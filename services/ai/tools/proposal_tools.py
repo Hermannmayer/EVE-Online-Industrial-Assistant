@@ -155,3 +155,46 @@ def _h_trade_propose_cart(args: dict[str, Any]) -> dict[str, Any]:
         entries,
         title=str(args.get("title") or "加入跨区搬砖购物车"),
     )
+
+
+def _h_plan_propose_delete(args: dict[str, Any]) -> dict[str, Any]:
+    """生成删除生产计划的高危提案（不写库，必须经用户确认）。"""
+    from services.ai.ai_proposals import build_plan_delete_proposal
+    from services.infra.database_manager import get_db
+
+    raw_ids = [int(pid) for pid in (args.get("plan_ids") or []) if int(pid) > 0][:20]
+    names_map: dict[int, str] = {}
+    if raw_ids:
+        placeholders = ",".join("?" * len(raw_ids))
+        rows = get_db().query_all(
+            "user",
+            f"SELECT id, product_name FROM production_plans WHERE id IN ({placeholders})",
+            tuple(raw_ids),
+        )
+        for r in rows:
+            names_map[int(r[0])] = str(r[1] or f"计划 #{r[0]}")
+    return build_plan_delete_proposal(
+        raw_ids,
+        names_map=names_map,
+        title=str(args.get("title") or "删除生产计划（高危操作）"),
+    )
+
+
+def _h_watchlist_propose_delete(args: dict[str, Any]) -> dict[str, Any]:
+    """生成移除市场关注条目的高危提案（不写库，必须经用户确认）。"""
+    from services.ai.ai_proposals import build_watchlist_delete_proposal
+
+    raw_items = list(args.get("items") or [])[:20]
+    entries = [dict(it) for it in raw_items if isinstance(it, dict)]
+    if not entries and args.get("ids"):
+        entries = [{"id": int(wid)} for wid in (args.get("ids") or []) if int(wid) > 0][:20]
+    tids = [int(e.get("type_id") or 0) for e in entries if int(e.get("type_id") or 0) > 0]
+    names = _names(tids) if tids else {}
+    for e in entries:
+        tid = int(e.get("type_id") or 0)
+        if tid > 0 and not e.get("name"):
+            e["name"] = names.get(tid, str(tid))
+    return build_watchlist_delete_proposal(
+        entries,
+        title=str(args.get("title") or "移除市场关注（高危操作）"),
+    )

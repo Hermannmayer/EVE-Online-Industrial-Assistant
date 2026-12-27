@@ -1,5 +1,5 @@
 /**
- * 合同市场页 ContractPage：1:1 复刻 ui_qml ContractPage + ContractTabPane，含 ESI 抓取/补齐进度条、全宇宙星域模糊搜索、3 定制主表、RhineSplitView 下半区 13 列物品明细与批量关注。
+ * 合同市场页 ContractPage：统一莱茵紧凑套利工作台（物品交换 / 拍卖 / 公开快递）。
  */
 
 import React, { useMemo } from "react";
@@ -11,6 +11,7 @@ import { ContractStatusBar } from "./components/ContractStatusBar";
 import { ContractTabsBar } from "./components/ContractTabsBar";
 import { ContractToolbar } from "./components/ContractToolbar";
 import { CourierTabPane } from "./components/CourierTabPane";
+import { MyContractsTabPane } from "./components/MyContractsTabPane";
 import { buildDetailColumns } from "./components/detailColumns";
 import { buildMainColumns } from "./components/mainColumns";
 import { useContractActions } from "./hooks/useContractActions";
@@ -31,24 +32,24 @@ export const ContractPage: React.FC = () => {
   return (
     <div className="flex flex-col w-full h-full min-h-0 bg-[var(--page-bg)]">
       <ContractToolbar
-        currentHubName={data.currentHubName}
+        savedRegions={data.savedRegions}
+        selectedRegionIds={data.selectedRegionIds}
         regionLabel={data.regionLabel}
         regionQuery={data.regionQuery}
         regionSuggests={data.regionSuggests}
-        suggestOpen={data.suggestOpen}
         regionBoxRef={data.regionBoxRef}
-        issuer={data.issuer}
-        busy={data.taskState.busy}
-        setRegionId={data.setRegionId}
-        setRegionLabel={data.setRegionLabel}
+        charName={data.charName}
+        charOptions={data.charOptions}
+        taxProfile={data.taxProfile}
         setRegionQuery={data.setRegionQuery}
         setRegionSuggests={data.setRegionSuggests}
-        setSuggestOpen={data.setSuggestOpen}
-        setIssuer={data.setIssuer}
-        loadContracts={data.loadContracts}
-        handleFetchContracts={data.handleFetchContracts}
-        handleFillItems={data.handleFillItems}
-        handleCancelTask={data.handleCancelTask}
+        addSavedRegion={data.addSavedRegion}
+        removeSavedRegion={data.removeSavedRegion}
+        toggleSelectRegion={data.toggleSelectRegion}
+        selectOnlyRegion={data.selectOnlyRegion}
+        selectAllSavedRegions={data.selectAllSavedRegions}
+        selectUniverseAll={data.selectUniverseAll}
+        setCharName={data.setCharName}
       />
       <ContractStatusBar
         statusText={data.statusText}
@@ -62,32 +63,62 @@ export const ContractPage: React.FC = () => {
         tab={data.tab}
         setTab={data.setTab}
         counts={data.counts}
-        priceType={data.priceType}
-        setPriceType={data.setPriceType}
+        elapsedMs={data.elapsedMs}
+        cached={data.cached}
+        itemsFilledCount={data.itemsFilledCount}
+        itemsTotalCount={data.itemsTotalCount}
         search={data.search}
         setSearch={data.setSearch}
         loadContracts={data.loadContracts}
       />
       {data.tab === "public_courier" ? (
-        <CourierTabPane regionId={data.regionId} />
+        <CourierTabPane
+          regionId={data.regionId}
+          regionIds={data.selectedRegionIds}
+          charName={data.charName}
+        />
+      ) : data.tab === "my_contracts" ? (
+        <MyContractsTabPane charName={data.charName} />
       ) : (
         <>
           <ContractFilters
-            tab={data.tab}
+            categories={data.categories}
+            techLevelOptions={data.techLevelOptions}
+            activePreset={data.activePreset}
+            applyPreset={data.applyPreset}
+            setActivePreset={data.setActivePreset}
+            profitMode={data.profitMode}
+            setProfitMode={data.setProfitMode}
+            composition={data.composition}
+            setComposition={data.setComposition}
+            bpMode={data.bpMode}
+            setBpMode={data.setBpMode}
+            categoryId={data.categoryId}
+            setCategoryId={data.setCategoryId}
+            subCategoryId={data.subCategoryId}
+            setSubCategoryId={data.setSubCategoryId}
+            techLevels={data.techLevels}
+            toggleTechLevel={data.toggleTechLevel}
+            filterScam={data.filterScam}
+            setFilterScam={data.setFilterScam}
+            minProfit={data.minProfit}
+            setMinProfit={data.setMinProfit}
+            minRoiPct={data.minRoiPct}
+            setMinRoiPct={data.setMinRoiPct}
+            minDailyIsk={data.minDailyIsk}
+            setMinDailyIsk={data.setMinDailyIsk}
+            maxDeviationPct={data.maxDeviationPct}
+            setMaxDeviationPct={data.setMaxDeviationPct}
             priceMin={data.priceMin}
             setPriceMin={data.setPriceMin}
             priceMax={data.priceMax}
             setPriceMax={data.setPriceMax}
-            blueprintOnly={data.blueprintOnly}
-            setBlueprintOnly={data.setBlueprintOnly}
             minHoursLeft={data.minHoursLeft}
             setMinHoursLeft={data.setMinHoursLeft}
             hideExpired={data.hideExpired}
             setHideExpired={data.setHideExpired}
-            jumpMode={data.jumpMode}
-            setJumpMode={data.setJumpMode}
-            minSecurity={data.minSecurity}
-            setMinSecurity={data.setMinSecurity}
+            issuer={data.issuer}
+            setIssuer={data.setIssuer}
             loadContracts={data.loadContracts}
             resetFilters={actions.resetFilters}
           />
@@ -99,7 +130,10 @@ export const ContractPage: React.FC = () => {
             selectedIndex={data.selectedIndex}
             selectedContract={data.selectedContract}
             detailItems={data.detailItems}
+            detailSummary={data.detailSummary}
             detailLoading={data.detailLoading}
+            verifyingBids={data.verifyingBids}
+            openingInGame={data.openingInGame}
             checkedDetailIds={data.checkedDetailIds}
             setSelectedIndex={data.setSelectedIndex}
             setSelectedContract={data.setSelectedContract}
@@ -108,6 +142,8 @@ export const ContractPage: React.FC = () => {
             addContractWholeToWatchlist={actions.addContractWholeToWatchlist}
             copySelectedIssuer={actions.copySelectedIssuer}
             handleAskAiContract={actions.handleAskAiContract}
+            verifyAuctionBids={data.verifyAuctionBids}
+            openContractInGame={data.openContractInGame}
             pushToast={pushToast}
           />
         </>

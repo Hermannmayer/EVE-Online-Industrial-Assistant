@@ -1,17 +1,30 @@
 /**
- * AI 助手停靠栏的会话、消息、用量与提案状态，以及加载与滚动副作用。
+ * AI 助手停靠栏的多会话状态机：按 sessionId 隔离消息缓存、并行流式状态、未读完成标记与提案状态。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet } from "../../../lib/api";
 import { getProposalPid, normalizeMsg } from "./helpers";
 import type {
   AiProposal,
   AppliedUndoState,
   ChatMsg,
+  ExecutionMode,
   ProposalDraftState,
   SessionSummary,
   UsageResp,
 } from "./types";
+
+const EXECUTION_MODE_STORAGE_KEY = "eve_ai_execution_mode";
+
+function readInitialExecutionMode(): ExecutionMode {
+  if (typeof window === "undefined") return "confirm";
+  try {
+    const raw = window.localStorage.getItem(EXECUTION_MODE_STORAGE_KEY);
+    return raw === "auto" ? "auto" : "confirm";
+  } catch {
+    return "confirm";
+  }
+}
 
 interface UseAiChatStateParams {
   aiOpen: boolean;
@@ -23,30 +36,134 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
   const [aiModelName, setAiModelName] = useState<string>("");
   const [supportsImage, setSupportsImage] = useState<boolean>(false);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [activeSessionId, setActiveSessionId] = useState<string>("");
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [activeSessionId, setActiveSessionIdState] = useState<string>("");
+  const [messagesBySession, setMessagesBySession] = useState<Record<string, ChatMsg[]>>({});
+  const [runningBySession, setRunningBySession] = useState<Record<string, boolean>>({});
+  const [unreadDoneSessions, setUnreadDoneSessions] = useState<Record<string, boolean>>({});
+  const [executionMode, setExecutionModeState] = useState<ExecutionMode>(readInitialExecutionMode);
   const [input, setInput] = useState("");
   const [pastedImage, setPastedImage] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
   const [statusText, setStatusText] = useState("");
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [scanTick, setScanTick] = useState(0);
 
-  // Usage / Context window / Compact banner
   const [usage, setUsage] = useState<UsageResp | null>(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [compacting, setCompacting] = useState(false);
 
-  // Multi-proposal card state keyed by pid
   const [proposals, setProposals] = useState<Record<string, AiProposal>>({});
   const [proposalDrafts, setProposalDrafts] = useState<Record<string, ProposalDraftState>>({});
   const [appliedUndoMap, setAppliedUndoMap] = useState<Record<string, AppliedUndoState>>({});
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const autoFollowRef = useRef(true);
-  const abortRef = useRef<AbortController | null>(null);
-  const activeReqIdRef = useRef<string>("");
+  const abortMapRef = useRef<Record<string, AbortController>>({});
+  const reqIdMapRef = useRef<Record<string, string>>({});
+  const activeSessionIdRef = useRef<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const setActiveSessionId = useCallback((sid: string) => {
+    activeSessionIdRef.current = sid;
+    setActiveSessionIdState(sid);
+  }, []);
+
+  const setExecutionMode = useCallback((mode: ExecutionMode) => {
+    setExecutionModeState(mode);
+    try {
+      window.localStorage.setItem(EXECUTION_MODE_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const messages = useMemo(
+    () => messagesBySession[activeSessionId] ?? [],
+    [messagesBySession, activeSessionId]
+  );
+
+  const running = useMemo(
+    () => Boolean(runningBySession[activeSessionId]),
+    [runningBySession, activeSessionId]
+  );
+
+  const setSessionMessages = useCallback((sid: string, next: ChatMsg[]) => {
+    setMessagesBySession((prev) => ({ ...prev, [sid]: next }));
+  }, []);
+
+  const updateSessionMessages = useCallback(
+    (sid: string, updater: (prev: ChatMsg[]) => ChatMsg[]) => {
+      setMessagesBySession((prev) => {
+        const current = prev[sid] ?? [];
+        const updated = updater(current);
+        if (updated === current) return prev;
+        return { ...prev, [sid]: updated };
+      });
+    },
+    []
+  );
+
+  const setMessages = useCallback(
+    (updater: ChatMsg[] | ((prev: ChatMsg[]) => ChatMsg[])) => {
+      const sid = activeSessionIdRef.current;
+      if (typeof updater === "function") {
+        updateSessionMessages(sid, updater);
+      } else {
+        setSessionMessages(sid, updater);
+      }
+    },
+    [setSessionMessages, updateSessionMessages]
+  );
+
+  const setSessionRunning = useCallback((sid: string, isRunning: boolean) => {
+    setRunningBySession((prev) => {
+      if (Boolean(prev[sid]) === isRunning) return prev;
+      const next = { ...prev };
+      if (isRunning) next[sid] = true;
+      else delete next[sid];
+      return next;
+    });
+  }, []);
+
+  const markUnreadDone = useCallback((sid: string) => {
+    if (!sid) return;
+    setUnreadDoneSessions((prev) => (prev[sid] ? prev : { ...prev, [sid]: true }));
+  }, []);
+
+  const clearUnreadDone = useCallback((sid: string) => {
+    if (!sid) return;
+    setUnreadDoneSessions((prev) => {
+      if (!prev[sid]) return prev;
+      const next = { ...prev };
+      delete next[sid];
+      return next;
+    });
+  }, []);
+
+  const migrateSessionKey = useCallback((fromSid: string, toSid: string) => {
+    if (!fromSid || !toSid || fromSid === toSid) return;
+    setMessagesBySession((prev) => {
+      if (!(fromSid in prev)) return prev;
+      const next = { ...prev };
+      next[toSid] = next[fromSid];
+      delete next[fromSid];
+      return next;
+    });
+    setRunningBySession((prev) => {
+      if (!(fromSid in prev)) return prev;
+      const next = { ...prev };
+      next[toSid] = next[fromSid];
+      delete next[fromSid];
+      return next;
+    });
+    if (abortMapRef.current[fromSid]) {
+      abortMapRef.current[toSid] = abortMapRef.current[fromSid];
+      delete abortMapRef.current[fromSid];
+    }
+    if (reqIdMapRef.current[fromSid]) {
+      reqIdMapRef.current[toSid] = reqIdMapRef.current[fromSid];
+      delete reqIdMapRef.current[fromSid];
+    }
+  }, []);
 
   const upsertProposal = useCallback((next: AiProposal) => {
     const pid = getProposalPid(next);
@@ -112,25 +229,37 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
   }, []);
 
   const loadSessions = useCallback(
-    async (syncMessages = false) => {
+    async (syncMessages = false, query?: string) => {
       try {
-        const res = await apiGet<{ items: SessionSummary[]; active_session_id?: string }>("/api/ai/sessions");
+        const qs = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+        const res = await apiGet<{ items: SessionSummary[]; active_session_id?: string }>(
+          `/api/ai/sessions${qs}`
+        );
         const items = res.items || [];
-        setSessions(items);
-        const aid = res.active_session_id || items.find((s) => s.active)?.id || items[0]?.id || "";
-        setActiveSessionId(aid);
-        if (syncMessages && aid) {
-          const mres = await apiGet<{ messages: Record<string, unknown>[] }>(
-            `/api/ai/sessions/${encodeURIComponent(aid)}/messages`
-          );
-          setMessages(Array.isArray(mres.messages) ? mres.messages.map(normalizeMsg) : []);
-          void loadUsage(aid);
+        if (!query || !query.trim()) {
+          setSessions(items);
+          const currentAid = activeSessionIdRef.current;
+          const aid =
+            syncMessages || !currentAid
+              ? res.active_session_id || items.find((s) => s.active)?.id || items[0]?.id || ""
+              : currentAid;
+          if (aid && aid !== currentAid) {
+            setActiveSessionId(aid);
+          }
+          if (syncMessages && aid) {
+            const mres = await apiGet<{ messages: Record<string, unknown>[] }>(
+              `/api/ai/sessions/${encodeURIComponent(aid)}/messages`
+            );
+            setSessionMessages(aid, Array.isArray(mres.messages) ? mres.messages.map(normalizeMsg) : []);
+            void loadUsage(aid);
+          }
         }
+        return items;
       } catch {
-        // ignore
+        return [];
       }
     },
-    [loadUsage]
+    [loadUsage, setActiveSessionId, setSessionMessages]
   );
 
   useEffect(() => {
@@ -142,10 +271,9 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
       })
       .catch(() => {});
     void loadSessions(true);
-    void loadUsage(activeSessionId || undefined);
+    void loadUsage(activeSessionIdRef.current || undefined);
   }, [loadSessions, loadUsage, settingsChangedVer]);
 
-  // 展开时触发 420ms 激光扫描线动画
   useEffect(() => {
     if (aiOpen) {
       setScanTick((t) => t + 1);
@@ -177,7 +305,9 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
 
   useEffect(() => {
     return () => {
-      abortRef.current?.abort();
+      Object.values(abortMapRef.current).forEach((ctrl) => ctrl.abort());
+      abortMapRef.current = {};
+      reqIdMapRef.current = {};
     };
   }, []);
 
@@ -192,6 +322,19 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
     setSessions,
     activeSessionId,
     setActiveSessionId,
+    activeSessionIdRef,
+    messagesBySession,
+    setMessagesBySession,
+    runningBySession,
+    unreadDoneSessions,
+    markUnreadDone,
+    clearUnreadDone,
+    setSessionRunning,
+    setSessionMessages,
+    updateSessionMessages,
+    migrateSessionKey,
+    executionMode,
+    setExecutionMode,
     messages,
     setMessages,
     input,
@@ -199,7 +342,6 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
     pastedImage,
     setPastedImage,
     running,
-    setRunning,
     statusText,
     setStatusText,
     showScrollBottom,
@@ -220,8 +362,8 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
     setAppliedUndoMap,
     scrollRef,
     autoFollowRef,
-    abortRef,
-    activeReqIdRef,
+    abortMapRef,
+    reqIdMapRef,
     fileInputRef,
     upsertProposal,
     removeProposal,

@@ -291,10 +291,18 @@ def _load_station_meta(station_ids: set[int]) -> dict[int, tuple[str, int, str, 
 def scan_courier_contracts(
     *,
     region_id: int | None = None,
+    region_ids: list[int] | None = None,
     npc_only: bool = True,
     highsec_only: bool = True,
     avoid_gank_systems: bool = True,
     avoid_systems: set[int] | None = None,
+    route_mode: str | None = None,
+    safe_whitelist: set[int] | None = None,
+    shortcut_max_kills: int = 1,
+    start_system_id: int = 0,
+    dest_system_id: int = 0,
+    max_detour_jumps: int = 3,
+    corridor_only: bool = False,
     max_volume_m3: float = 0.0,
     max_collateral_isk: float = 0.0,
     min_reward_isk: float = 0.0,
@@ -303,14 +311,31 @@ def scan_courier_contracts(
     sort_by: str = "isk_per_jump",
     limit: int = 500,
 ) -> dict[str, Any]:
-    """纯本地秒读公开快递合同快照（目标 10,000 条 `< 50ms`），附加避险跳数与建筑风险标签。"""
+    """纯本地秒读公开快递合同快照（目标 10,000 条 `< 50ms`），附加三档路由避险跳数、离我跳数、沿途绕路与建筑风险标签。"""
     t0 = time.perf_counter()
     _ensure_tables()
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")
 
+    effective_mode = (
+        str(route_mode).strip().lower()
+        if route_mode and str(route_mode).strip().lower() in ("highsec", "safe_shortcut", "shortest")
+        else ("highsec" if highsec_only else "shortest")
+    )
+    eff_highsec = effective_mode == "highsec"
+    whitelist = {int(x) for x in (safe_whitelist or set())}
+    start_sys = int(start_system_id or 0)
+    dest_sys = int(dest_system_id or 0)
+    detour_limit = max(0, int(max_detour_jumps if max_detour_jumps is not None else 3))
+    sc_max_kills = max(0, int(shortcut_max_kills))
+
     where = ["type = 'courier'", "(date_expired IS NULL OR date_expired = '' OR date_expired > ?)"]
     params: list[Any] = [now_iso]
-    if region_id and int(region_id) > 0:
+    rids = [int(x) for x in (region_ids or []) if int(x) > 0]
+    if rids:
+        placeholders = ",".join("?" for _ in rids)
+        where.append(f"region_id IN ({placeholders})")
+        params.extend(rids)
+    elif region_id and int(region_id) > 0:
         where.append("region_id = ?")
         params.append(int(region_id))
     if npc_only:
@@ -344,12 +369,75 @@ def scan_courier_contracts(
 
     station_meta = _load_station_meta(npc_ids)
     struct_cache = {} if npc_only else _load_structure_cache()
-    kill_map = get_system_kill_map() if avoid_gank_systems else {}
+    kill_map = get_system_kill_map() if (avoid_gank_systems or effective_mode in ("highsec", "safe_shortcut")) else {}
     kw = q.strip().lower()
 
     out: list[dict[str, Any]] = []
     # 只对前 limit*2 行按需算星门跳数，避免 10,000 行全算 Dijkstra 拖慢首屏
     jump_cache: dict[tuple[int, int], dict[str, Any]] = {}
+    hs_jump_cache: dict[tuple[int, int], int | None] = {}
+    _route_dist_cache: dict[tuple[int, int], int | None] = {}
+
+    def _get_route_dist(src: int, dst: int) -> int | None:
+        if not src or not dst:
+            return None
+        if src == dst:
+            return 0
+        key = (src, dst)
+        if key not in _route_dist_cache:
+            if len(_route_dist_cache) >= 3500:
+                return None
+            _route_dist_cache[key] = logistics.compute_safe_route(
+                src,
+                dst,
+                highsec_only=eff_highsec,
+                avoid_systems=avoid_systems,
+                gank_kill_threshold=5 if avoid_gank_systems else 0,
+                kill_map=kill_map,
+                route_mode=effective_mode,
+                safe_whitelist=whitelist,
+                shortcut_max_kills=sc_max_kills,
+            )["jumps"]
+        return _route_dist_cache.get(key)
+
+    corridor: dict[str, Any] | None = None
+    corridor_base_jumps: int | None = None
+    if start_sys > 0 and dest_sys > 0:
+        base_route = logistics.compute_safe_route(
+            start_sys,
+            dest_sys,
+            highsec_only=eff_highsec,
+            avoid_systems=avoid_systems,
+            gank_kill_threshold=5 if avoid_gank_systems else 0,
+            kill_map=kill_map,
+            route_mode=effective_mode,
+            safe_whitelist=whitelist,
+            shortcut_max_kills=sc_max_kills,
+        )
+        corridor_base_jumps = base_route["jumps"]
+        _route_dist_cache[(start_sys, dest_sys)] = corridor_base_jumps
+        hs_base_jumps: int | None = None
+        if effective_mode == "highsec":
+            hs_base_jumps = corridor_base_jumps
+        elif effective_mode == "safe_shortcut" and corridor_base_jumps is not None:
+            hs_base_jumps = logistics.compute_safe_route(
+                start_sys,
+                dest_sys,
+                route_mode="highsec",
+                avoid_systems=avoid_systems,
+                gank_kill_threshold=5 if avoid_gank_systems else 0,
+                kill_map=kill_map,
+            )["jumps"]
+        corridor = {
+            "start_system_id": start_sys,
+            "dest_system_id": dest_sys,
+            "start_system_name": logistics.get_system_name(start_sys),
+            "dest_system_name": logistics.get_system_name(dest_sys),
+            "base_jumps": corridor_base_jumps,
+            "highsec_base_jumps": hs_base_jumps,
+            "lowsec_systems": base_route.get("lowsec_systems") or [],
+        }
+
     for r in rows:
         sl = int(r["start_location_id"] or 0)
         el = int(r["end_location_id"] or 0)
@@ -385,7 +473,7 @@ def scan_courier_contracts(
                 continue
 
         if (
-            highsec_only
+            eff_highsec
             and s_sys
             and e_sys
             and (s_sec < logistics.HIGHSEC_MIN_SECURITY or e_sec < logistics.HIGHSEC_MIN_SECURITY)
@@ -394,6 +482,11 @@ def scan_courier_contracts(
 
         jumps: int | None = None
         high_risk: list[dict[str, Any]] = []
+        lowsec_systems: list[dict[str, Any]] = []
+        highsec_jumps: int | None = None
+        shortcut_saved_jumps: int | None = None
+        approach_jumps: int | None = None
+
         if s_sys and e_sys:
             jk = (s_sys, e_sys)
             rinfo = jump_cache.get(jk)
@@ -402,22 +495,60 @@ def scan_courier_contracts(
                     rinfo = logistics.compute_safe_route(
                         s_sys,
                         e_sys,
-                        highsec_only=highsec_only,
+                        highsec_only=eff_highsec,
                         avoid_systems=avoid_systems,
                         gank_kill_threshold=5 if avoid_gank_systems else 0,
                         kill_map=kill_map,
+                        route_mode=effective_mode,
+                        safe_whitelist=whitelist,
+                        shortcut_max_kills=sc_max_kills,
                     )
                     jump_cache[jk] = rinfo
             if rinfo is not None:
                 jumps = rinfo["jumps"]
                 high_risk = rinfo["high_risk_systems"]
-                if highsec_only and jumps is None:
+                lowsec_systems = rinfo.get("lowsec_systems") or []
+                if eff_highsec and jumps is None:
                     continue
+                if effective_mode == "highsec":
+                    highsec_jumps = jumps
+                elif effective_mode == "safe_shortcut" and jumps is not None:
+                    if jk not in hs_jump_cache:
+                        if len(hs_jump_cache) < 2500:
+                            hs_jump_cache[jk] = logistics.compute_safe_route(
+                                s_sys,
+                                e_sys,
+                                route_mode="highsec",
+                                avoid_systems=avoid_systems,
+                                gank_kill_threshold=5 if avoid_gank_systems else 0,
+                                kill_map=kill_map,
+                            )["jumps"]
+                    hs_j = hs_jump_cache.get(jk)
+                    if hs_j is not None:
+                        highsec_jumps = hs_j
+                        shortcut_saved_jumps = max(0, hs_j - jumps)
 
+        if start_sys > 0 and s_sys > 0:
+            approach_jumps = _get_route_dist(start_sys, s_sys)
+
+        via_jumps: int | None = None
+        detour_jumps: int | None = None
+        isk_per_detour_jump: float | None = None
         reward = float(r["reward"] or 0.0)
+        if corridor is not None and corridor_base_jumps is not None and s_sys > 0 and e_sys > 0 and jumps is not None:
+            tail_jumps = _get_route_dist(e_sys, dest_sys)
+            if approach_jumps is not None and tail_jumps is not None:
+                via_jumps = approach_jumps + jumps + tail_jumps
+                detour_jumps = via_jumps - corridor_base_jumps
+                isk_per_detour_jump = round(reward / max(1, max(0, detour_jumps)), 0)
+        if corridor_only and corridor is not None and (detour_jumps is None or detour_jumps > detour_limit):
+            continue
+
         collateral = float(r["collateral"] or 0.0)
         volume = float(r["volume"] or 0.0)
         isk_per_jump = round(reward / max(1, jumps), 0) if jumps is not None else 0.0
+        total_j = (approach_jumps or 0) + jumps if jumps is not None else None
+        total_isk_per_jump = round(reward / max(1, total_j), 0) if total_j is not None else 0.0
         isk_per_m3_jump = round(reward / max(0.01, volume * max(1, jumps)), 2) if jumps is not None else 0.0
         if min_isk_per_jump > 0 and isk_per_jump < min_isk_per_jump:
             continue
@@ -446,26 +577,44 @@ def scan_courier_contracts(
                 "start_is_structure": s_is_struct,
                 "end_is_structure": e_is_struct,
                 "jumps": jumps,
+                "approach_jumps": approach_jumps,
+                "via_jumps": via_jumps,
+                "detour_jumps": detour_jumps,
+                "isk_per_detour_jump": isk_per_detour_jump,
+                "highsec_jumps": highsec_jumps,
+                "shortcut_saved_jumps": shortcut_saved_jumps,
                 "isk_per_jump": isk_per_jump,
+                "total_isk_per_jump": total_isk_per_jump,
                 "isk_per_m3_jump": isk_per_m3_jump,
                 "high_risk_systems": high_risk,
+                "lowsec_systems": lowsec_systems,
                 "risk_flags": risk_flags,
             }
         )
 
-    sort_key = (
-        sort_by
-        if sort_by in {"isk_per_jump", "reward", "isk_per_m3_jump", "jumps", "volume", "collateral"}
-        else "isk_per_jump"
-    )
-    if sort_key == "jumps":
-        out.sort(key=lambda x: int(x["jumps"]) if x["jumps"] is not None else 99999)
+    valid_sorts = {
+        "isk_per_jump",
+        "total_isk_per_jump",
+        "reward",
+        "isk_per_m3_jump",
+        "jumps",
+        "approach_jumps",
+        "detour_jumps",
+        "isk_per_detour_jump",
+        "volume",
+        "collateral",
+    }
+    sort_key = sort_by if sort_by in valid_sorts else "isk_per_jump"
+    if sort_key in ("jumps", "approach_jumps", "detour_jumps"):
+        out.sort(key=lambda x: int(x[sort_key]) if x.get(sort_key) is not None else 99999)
     else:
         out.sort(key=lambda x: float(x.get(sort_key) or 0.0), reverse=True)
 
     return {
         "total_matched": len(out),
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        "route_mode": effective_mode,
+        "corridor": corridor,
         "items": out[:limit],
         "cutoff_date": (datetime.now(UTC) - timedelta(days=1)).isoformat(timespec="seconds"),
     }

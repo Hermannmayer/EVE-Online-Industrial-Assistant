@@ -518,3 +518,38 @@ def get_item_market_advice(
             {"label": text("卖单队列", "Sell order queue"), "value": queue_text},
         ],
     }
+
+
+@router.post("/open-market-in-game")
+def open_market_in_game_route(payload: dict[str, Any]) -> dict[str, Any]:
+    """通过 ESI `POST /ui/openwindow/marketdetails/` 在游戏客户端打开指定物品市场详情。"""
+    from services.esi import esi_oauth_service
+
+    try:
+        type_id = int(payload.get("type_id") or 0)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=400, detail=text("type_id 必须为正整数", "type_id must be a positive integer")
+        ) from exc
+    if type_id <= 0:
+        raise HTTPException(status_code=400, detail=text("type_id 必须为正整数", "type_id must be a positive integer"))
+
+    raw_cid = payload.get("character_id")
+    char_id: int | None = None
+    if raw_cid not in (None, "", 0):
+        try:
+            char_id = int(raw_cid)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400, detail=text("character_id 必须为整数", "character_id must be an integer")
+            ) from exc
+
+    tokens = esi_oauth_service.list_token_rows()
+    if not tokens:
+        msg = text("尚未绑定任何 ESI 角色，请先在人物设置中完成授权", "No ESI character authorized yet")
+        return {"ok": False, "code": "not_authorized", "message": msg, "error": msg}
+
+    if char_id is None or char_id <= 0:
+        char_id = int(tokens[0].get("character_id") or 0)
+
+    return esi_oauth_service.open_market_in_game(char_id, type_id)

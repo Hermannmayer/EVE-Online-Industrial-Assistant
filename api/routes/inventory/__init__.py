@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from . import assets, blueprints, hangars, imports
+from . import assets, blueprints, esi_sync, hangars, imports
 from .assets import (
     batch_delete_inventory_items,
     batch_move_inventory_items,
@@ -26,6 +26,7 @@ from .blueprints import (
     patch_inventory_blueprint,
     preview_blueprint_import,
 )
+from .esi_sync import apply_esi_inventory, preview_esi_inventory
 from .hangars import get_hangar_stock, list_hangars
 from .imports import (
     apply_inventory_import,
@@ -39,10 +40,12 @@ router.include_router(hangars.router)
 router.include_router(assets.router)
 router.include_router(imports.router)
 router.include_router(blueprints.router)
+router.include_router(esi_sync.router)
 
 __all__ = [
     "add_blueprints_to_plan",
     "apply_blueprint_import",
+    "apply_esi_inventory",
     "apply_inventory_import",
     "apply_wallet_import",
     "assets",
@@ -57,6 +60,7 @@ __all__ = [
     "create_inventory_blueprint",
     "delete_inventory_blueprint",
     "delete_inventory_item",
+    "esi_sync",
     "get_hangar_stock",
     "hangars",
     "imports",
@@ -67,6 +71,7 @@ __all__ = [
     "patch_inventory_blueprint",
     "patch_inventory_item",
     "preview_blueprint_import",
+    "preview_esi_inventory",
     "preview_inventory_import",
     "preview_wallet_import",
     "router",

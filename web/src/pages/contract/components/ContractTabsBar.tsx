@@ -1,5 +1,5 @@
 /**
- * 合同页分段 Tab 条：拍卖/物品交换/运输切换、估值口径与标题搜索。
+ * 合同页高对比分段主 Tab 条（物品交换 / 拍卖 / 公开快递）与缓存/补齐进度指示。
  */
 
 import React, { type Dispatch, type SetStateAction } from "react";
@@ -11,19 +11,30 @@ export interface ContractTabsBarProps {
   tab: ContractTabKey;
   setTab: Dispatch<SetStateAction<ContractTabKey>>;
   counts: ContractCounts;
-  priceType: "sell" | "buy";
-  setPriceType: Dispatch<SetStateAction<"sell" | "buy">>;
+  elapsedMs: number;
+  cached: boolean;
+  itemsFilledCount: number;
+  itemsTotalCount: number;
   search: string;
   setSearch: Dispatch<SetStateAction<string>>;
   loadContracts: () => Promise<void>;
 }
 
+const TAB_SUBTITLES: Record<ContractTabKey, string> = {
+  item_exchange: "一口价捡漏 · 蓝图套利 · 防反向索取",
+  auction: "临期狙击 · 实盘出价核验",
+  public_courier: "防私有堡垒 · 高安多单拼船",
+  my_contracts: "角色发起/接收 · 游戏内打开",
+};
+
 export const ContractTabsBar: React.FC<ContractTabsBarProps> = ({
   tab,
   setTab,
   counts,
-  priceType,
-  setPriceType,
+  elapsedMs,
+  cached,
+  itemsFilledCount,
+  itemsTotalCount,
   search,
   setSearch,
   loadContracts,
@@ -31,56 +42,62 @@ export const ContractTabsBar: React.FC<ContractTabsBarProps> = ({
   const { t } = useTranslation();
 
   return (
-    <div className="flex items-center justify-between gap-2 px-3 pt-2 shrink-0 flex-wrap">
-      <div className="inline-flex items-center bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-0.5">
-        {TAB_DEFS.map((tabDef, idx) => {
+    <div className="flex items-center justify-between gap-3 px-3 pt-2 pb-1 shrink-0 flex-wrap border-b border-[var(--border)] bg-[var(--bg-surface)]/65">
+      <div className="inline-flex items-stretch gap-1 p-1 rounded-[3px] bg-[var(--bg-surface-light)] border border-[var(--border)]">
+        {TAB_DEFS.map((tabDef) => {
           const active = tab === tabDef.key;
-          const count = counts[tabDef.key] ?? 0;
-          const nextActive = idx < TAB_DEFS.length - 1 && tab === TAB_DEFS[idx + 1]!.key;
+          const count =
+            tabDef.key === "public_courier"
+              ? (counts.courier ?? 0)
+              : (counts[tabDef.key] ?? 0);
           return (
-            <React.Fragment key={tabDef.key}>
-              <button
-                type="button"
-                onClick={() => setTab(tabDef.key)}
-                className={`inline-flex items-center gap-2 px-4 h-[30px] text-[12px] rounded-[2px] cursor-pointer transition-colors ${
-                  active
-                    ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <span>{t(tabDef.labelKey)}</span>
+            <button
+              key={tabDef.key}
+              type="button"
+              onClick={() => setTab(tabDef.key)}
+              className={`flex flex-col items-start px-3.5 py-1.5 rounded-[2px] cursor-pointer transition-all ${
+                active
+                  ? "bg-[var(--primary)] text-[var(--text-on-primary)] shadow-sm"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-[13px] font-bold leading-tight">
+                <span>{tabDef.label ?? t(tabDef.labelKey)}</span>
                 {count > 0 && (
-                  <span className="text-[11px] opacity-80 tabular-nums">
+                  <span
+                    className={`text-[11px] font-mono px-1.5 rounded-[2px] tabular-nums ${
+                      active ? "bg-black/20 text-white" : "bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                    }`}
+                  >
                     {count.toLocaleString("zh-CN")}
                   </span>
                 )}
-              </button>
-              {idx < TAB_DEFS.length - 1 && !active && !nextActive && (
-                <span className="w-[1px] h-4 bg-[var(--border)]" />
-              )}
-            </React.Fragment>
+              </div>
+              <span className={`text-[10px] mt-0.5 leading-none ${active ? "opacity-90" : "opacity-70"}`}>
+                {TAB_SUBTITLES[tabDef.key]}
+              </span>
+            </button>
           );
         })}
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap">
-        <select
-          aria-label={t("contract.tabsBar.priceBasis")}
-          value={priceType}
-          onChange={(e) => setPriceType(e.target.value as "sell" | "buy")}
-          className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
-        >
-          <option value="sell">{t("contract.tabsBar.priceSell")}</option>
-          <option value="buy">{t("contract.tabsBar.priceBuy")}</option>
-        </select>
-        <RhineSearchField
-          value={search}
-          onChange={setSearch}
-          onSubmit={() => void loadContracts()}
-          placeholder={t("contract.tabsBar.searchPlaceholder")}
-          className="w-[180px]"
-        />
-      </div>
+      {tab !== "public_courier" && tab !== "my_contracts" && (
+        <div className="flex items-center gap-2 flex-wrap">
+          {itemsTotalCount > 0 && (
+            <span className="text-[11px] font-mono px-2 py-0.5 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
+              物品已补齐 {itemsFilledCount}/{itemsTotalCount}
+              {elapsedMs > 0 ? ` · ${elapsedMs}ms${cached ? " (缓存)" : ""}` : ""}
+            </span>
+          )}
+          <RhineSearchField
+            value={search}
+            onChange={setSearch}
+            onSubmit={() => void loadContracts()}
+            placeholder={t("contract.tabsBar.searchPlaceholder")}
+            className="w-[190px]"
+          />
+        </div>
+      )}
     </div>
   );
 };

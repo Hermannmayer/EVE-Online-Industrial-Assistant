@@ -22,6 +22,8 @@ from services.infra.database_manager import get_db
 EVEREF_HISTORY_URL = "https://data.everef.net/market-history/{year}/market-history-{date_str}.csv.bz2"
 EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0 (history-archive-sync)"
 DEFAULT_REGION_ID = 10000002  # The Forge (Jita)
+DEFAULT_TRADE_HUB_REGION_IDS: tuple[int, ...] = (10000002, 10000043, 10000032, 10000030, 10000028)
+SQLITE_HISTORY_KEEP_DAYS = 35
 
 HISTORY_ARCHIVE_META_DDL = """
     CREATE TABLE IF NOT EXISTS history_archive_meta (
@@ -178,7 +180,7 @@ def sync_everef_history(
             progress_cb(idx, total, day_str)
 
     if rows_written > 0:
-        keep_window = max(int(days), 180)
+        keep_window = SQLITE_HISTORY_KEEP_DAYS
         cutoff_str = (datetime.now(UTC).date() - timedelta(days=keep_window)).isoformat()
         try:
             with conn_mgr.connect("mkt") as conn:

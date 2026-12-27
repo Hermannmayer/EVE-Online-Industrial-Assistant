@@ -31,11 +31,16 @@ export function useCharSettings() {
   const [rootData, setRootData] = useState<Record<string, unknown>>({ characters: {} });
   const [names, setNames] = useState<string[]>([]);
   const [selected, setSelected] = useState("");
-  const [nameDraft, setNameDraft] = useState("");
+  const [esiMeta, setEsiMeta] = useState<Record<string, { esi_character_id?: number; esi_name?: string }>>({});
+  const [orphanNames, setOrphanNames] = useState<string[]>([]);
+  const [orphanCounts, setOrphanCounts] = useState<Record<string, number>>({});
+  const [renamingChar, setRenamingChar] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
   const [addingChar, setAddingChar] = useState(false);
   const [newCharName, setNewCharName] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [tab, setTab] = useState<0 | 1 | 2>(0);
+  const [tab, setTab] = useState<0 | 1 | 2 | "esi">(0);
   const [catIndex, setCatIndex] = useState(0);
   const [marketResults, setMarketResults] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -56,12 +61,38 @@ export function useCharSettings() {
 
   const currentChar = selected ? charMap[selected] || null : null;
 
+  const reloadCharacters = async () => {
+    try {
+      const res = await apiGet<{
+        names: string[];
+        data: Record<string, unknown>;
+        esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }>;
+        orphan_names?: string[];
+        orphan_counts?: Record<string, number>;
+      }>("/api/system/characters");
+      const raw = res.data && typeof res.data === "object" ? res.data : {};
+      const wrapped = raw.characters && typeof raw.characters === "object" ? raw : { characters: raw };
+      const cmap = wrapped.characters as Record<string, Record<string, unknown>>;
+      const list = res.names?.length ? res.names : Object.keys(cmap);
+      setRootData(wrapped);
+      setNames(list);
+      setEsiMeta(res.esi_meta && typeof res.esi_meta === "object" ? res.esi_meta : {});
+      setOrphanNames(Array.isArray(res.orphan_names) ? res.orphan_names : []);
+      setOrphanCounts(res.orphan_counts && typeof res.orphan_counts === "object" ? res.orphan_counts : {});
+      setSelected((prev) => (prev && list.includes(prev) ? prev : list[0] || ""));
+    } catch (err) {
+      setError(i18n.t("dialogs.config.useCharSettings.loadError", { error: String(err) }));
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
     setTab(0);
     setCatIndex(0);
     setConfirmDelete(false);
     setAddingChar(false);
+    setRenamingChar(false);
+    setRenameDraft("");
     setNewCharName("");
     setError("");
     setSchemaError("");
@@ -73,23 +104,7 @@ export function useCharSettings() {
         setSchemaError(i18n.t("dialogs.config.useCharSettings.schemaError", { error: String(err) }))
       );
 
-    void apiGet<{ names: string[]; data: Record<string, unknown> }>("/api/system/characters")
-      .then((res) => {
-        const raw = res.data && typeof res.data === "object" ? res.data : {};
-        const wrapped = raw.characters && typeof raw.characters === "object" ? raw : { characters: raw };
-        const cmap = wrapped.characters as Record<string, Record<string, unknown>>;
-        const list = res.names?.length ? res.names : Object.keys(cmap);
-        setRootData(wrapped);
-        setNames(list);
-        if (list[0]) {
-          setSelected(list[0]);
-          setNameDraft(list[0]);
-        } else {
-          setSelected("");
-          setNameDraft("");
-        }
-      })
-      .catch((err) => setError(i18n.t("dialogs.config.useCharSettings.loadError", { error: String(err) })));
+    void reloadCharacters();
   }, [open]);
 
   // 实时计算市场费率（防抖）
@@ -227,31 +242,93 @@ export function useCharSettings() {
     });
   };
 
-  const commitRename = () => {
-    const trimmed = nameDraft.trim();
+  const applyCharSyncResponse = (res: {
+    data?: Record<string, unknown>;
+    names?: string[];
+    esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }>;
+    orphan_names?: string[];
+    orphan_counts?: Record<string, number>;
+  }, nextSelected?: string) => {
+    if (res.data) setRootData(res.data);
+    if (Array.isArray(res.names)) setNames(res.names);
+    if (res.esi_meta) setEsiMeta(res.esi_meta);
+    if (Array.isArray(res.orphan_names)) setOrphanNames(res.orphan_names);
+    if (res.orphan_counts) setOrphanCounts(res.orphan_counts);
+    if (nextSelected) setSelected(nextSelected);
+  };
+
+  const confirmRename = async () => {
+    const trimmed = renameDraft.trim();
     if (!selected || !trimmed || trimmed === selected) {
-      setNameDraft(selected);
+      setRenamingChar(false);
+      setRenameDraft("");
       return;
     }
     if (charMap[trimmed]) {
       setError(t("dialogs.config.useCharSettings.characterExists", { name: trimmed }));
-      setNameDraft(selected);
       return;
     }
+    setRenameBusy(true);
     setError("");
-    setRootData((prev) => {
-      const prevChars =
-        prev.characters && typeof prev.characters === "object"
-          ? (prev.characters as Record<string, Record<string, unknown>>)
-          : {};
-      const nextChars: Record<string, Record<string, unknown>> = {};
-      for (const [k, v] of Object.entries(prevChars)) {
-        nextChars[k === selected ? trimmed : k] = v;
-      }
-      return { ...prev, characters: nextChars };
-    });
-    setNames((prev) => prev.map((n) => (n === selected ? trimmed : n)));
-    setSelected(trimmed);
+    try {
+      const res = await apiSend<{
+        ok: boolean;
+        new_name: string;
+        updated_plans: number;
+        names: string[];
+        data: Record<string, unknown>;
+        esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }>;
+        orphan_names?: string[];
+        orphan_counts?: Record<string, number>;
+      }>("POST", "/api/system/characters/rename", {
+        old_name: selected,
+        new_name: trimmed,
+      });
+      applyCharSyncResponse(res, res.new_name);
+      setRenamingChar(false);
+      setRenameDraft("");
+      pushToast(
+        "重命名成功",
+        `已改为「${res.new_name}」，同步更新 ${res.updated_plans ?? 0} 条产线`,
+        "success"
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setRenameBusy(false);
+    }
+  };
+
+  const adoptOrphan = async (orphanName: string, mergeFrom?: string) => {
+    setRenameBusy(true);
+    setError("");
+    try {
+      const res = await apiSend<{
+        ok: boolean;
+        character_name: string;
+        updated_plans: number;
+        names: string[];
+        data: Record<string, unknown>;
+        esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }>;
+        orphan_names?: string[];
+        orphan_counts?: Record<string, number>;
+      }>("POST", "/api/system/characters/adopt-orphan", {
+        orphan_name: orphanName,
+        ...(mergeFrom ? { merge_from: mergeFrom } : {}),
+      });
+      applyCharSyncResponse(res, res.character_name);
+      pushToast(
+        mergeFrom ? "已恢复并合并人物" : "已恢复人物",
+        mergeFrom
+          ? `已将「${mergeFrom}」恢复为「${res.character_name}」`
+          : `已创建「${res.character_name}」默认配置`,
+        "success"
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setRenameBusy(false);
+    }
   };
 
   const confirmAddCharacter = () => {
@@ -274,7 +351,6 @@ export function useCharSettings() {
     });
     setNames((prev) => [...prev, trimmed]);
     setSelected(trimmed);
-    setNameDraft(trimmed);
     setNewCharName("");
     setAddingChar(false);
     setCatIndex(0);
@@ -294,7 +370,6 @@ export function useCharSettings() {
     const nextNames = names.filter((n) => n !== delName);
     setNames(nextNames);
     setSelected(nextNames[0] || "");
-    setNameDraft(nextNames[0] || "");
     setConfirmDelete(false);
   };
 
@@ -321,9 +396,13 @@ export function useCharSettings() {
       });
       if (res.data) setRootData(res.data);
       if (Array.isArray(res.names)) setNames(res.names);
-      if (res.current) {
-        setSelected(res.current);
-        setNameDraft(res.current);
+      if (res.current) setSelected(res.current);
+      if ((res as { esi_name?: string }).esi_name && res.current) {
+        const ename = (res as { esi_name?: string }).esi_name;
+        setEsiMeta((prev) => ({
+          ...prev,
+          [res.current]: { ...prev[res.current], esi_name: ename },
+        }));
       }
       setEsiStatus(res.note || t("dialogs.config.useCharSettings.esiImported"));
       pushToast(
@@ -374,8 +453,14 @@ export function useCharSettings() {
     names,
     selected,
     setSelected,
-    nameDraft,
-    setNameDraft,
+    esiMeta,
+    orphanNames,
+    orphanCounts,
+    renamingChar,
+    setRenamingChar,
+    renameDraft,
+    setRenameDraft,
+    renameBusy,
     addingChar,
     setAddingChar,
     newCharName,
@@ -398,13 +483,15 @@ export function useCharSettings() {
     allSkillsZero,
     activeCategory,
     canDelete,
-    commitRename,
+    confirmRename,
+    adoptOrphan,
     confirmAddCharacter,
     executeDeleteCharacter,
     runEsiImport,
     setSkillLevel,
     setImplantSlot,
     setHubStanding,
+    reloadCharacters,
     saveAll,
   };
 }

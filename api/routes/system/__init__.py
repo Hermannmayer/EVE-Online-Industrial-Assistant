@@ -11,7 +11,7 @@ from api.events import publish_event
 from core.paths import USR_DB_PATH
 from services.esi.implant_loader import load_implants
 
-from . import characters, diagnostics, esi_auth, hangars, init, search, settings, sync_jobs
+from . import characters, diagnostics, esi_auth, hangars, init, search, settings, sync_jobs, update
 from .settings import get_system_status
 
 router = APIRouter()
@@ -23,6 +23,7 @@ router.include_router(characters.router)
 router.include_router(esi_auth.router)
 router.include_router(hangars.router)
 router.include_router(search.router)
+router.include_router(update.router)
 
 _COMPAT_ATTRS = frozenset({"USR_DB_PATH", "publish_event", "load_implants"})
 

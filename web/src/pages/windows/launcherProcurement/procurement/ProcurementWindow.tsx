@@ -421,7 +421,7 @@ export const ProcurementWindow: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-2 gap-2 min-h-0">
+    <div className="flex flex-col w-full h-full bg-[var(--bg-dark)] text-[var(--text-primary)] p-2 gap-2 min-h-0">
       <ProcurementToolbar
         priceType={priceType}
         setPriceType={setPriceType}

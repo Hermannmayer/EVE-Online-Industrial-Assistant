@@ -6,6 +6,8 @@ import type { ColumnDef } from "@tanstack/react-table";
 import type { TFunction } from "i18next";
 import { RhineCard } from "../../../components/ui/RhineControls";
 import { RhineDataTable, type TableContextItem } from "../../../components/table/RhineDataTable";
+import { apiSend } from "../../../lib/api";
+import { useShellStore } from "../../../stores/useShellStore";
 import type { EstimateRow } from "../types";
 
 export interface EstimateTableCardProps {
@@ -34,6 +36,21 @@ function buildRowContextMenu(
       label: t("estimate.contextMenu.viewDetail"),
       disabled: !row.matched || !row.type_id,
       onClick: () => props.onJumpDetail(row),
+    },
+    {
+      label: "游戏内打开市场",
+      disabled: !row.matched || !row.type_id,
+      onClick: () => {
+        if (!row.type_id) return;
+        const pushToast = useShellStore.getState().pushToast;
+        void apiSend("POST", "/api/query/open-market-in-game", { type_id: row.type_id })
+          .then(() => {
+            pushToast("已发送游戏内指令", `已在游戏内打开 ${row.name} 市场页面`, "success");
+          })
+          .catch((err) => {
+            pushToast("打开游戏内市场失败", String(err), "error");
+          });
+      },
     },
     {
       label: t("estimate.contextMenu.addWatchlist"),
@@ -109,7 +126,7 @@ export function EstimateTableCard(props: EstimateTableCardProps) {
         persistKey="estimate_table_v3"
         rowHeight={36}
         getRowId={(r) => String(r.row_index)}
-        emptyText={t("estimate.empty.table")}
+        emptyText="从游戏内复制物品列表后点击「粘贴剪贴板」，按 Ctrl+V 即贴即算，或点击「手动输入」填写"
         onRowDoubleClick={(row, _index, columnId) => {
           if (columnId === "qty") {
             props.onStartQtyEdit(row);

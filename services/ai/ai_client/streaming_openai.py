@@ -10,6 +10,8 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from core.logger import log
+
 from .base import _AiClientBase
 from .errors import _cancelled_error, _sanitize_error_detail
 from .models import AiClientError, AiResponse, AiUsage, _decode_tool_calls, _ThinkStreamSplitter
@@ -96,8 +98,9 @@ class _OpenAIStreamMixin(_AiClientBase):
                     break
                 try:
                     chunk = json.loads(payload_str)
-                except json.JSONDecodeError as exc:
-                    raise AiClientError("模型返回的流式数据不是合法 JSON") from exc
+                except json.JSONDecodeError:
+                    log.debug("忽略非标准 OpenAI SSE 行: %r", payload_str[:160])
+                    continue
                 if not isinstance(chunk, dict):
                     continue
                 if chunk.get("error"):
@@ -240,6 +243,7 @@ class _OpenAIStreamMixin(_AiClientBase):
                 try:
                     ev = json.loads(payload_str)
                 except json.JSONDecodeError:
+                    log.debug("忽略非标准 Responses SSE 行: %r", payload_str[:160])
                     continue
                 if not isinstance(ev, dict):
                     continue

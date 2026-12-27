@@ -42,53 +42,81 @@ def _implants_to_three_slots(type_ids: list[int]) -> tuple[list[int | None], lis
     return [by_slot.get(key) for key in ("A", "B", "C")], unknown
 
 
-@router.post("/characters/esi-import")
-def import_character_from_esi(payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    """从 ESI OAuth 导入或刷新单个角色的技能与三槽增效体并持久化。"""
-    body = payload if isinstance(payload, dict) else {}
-    target_name = str(body.get("character_name") or "").strip() or None
-    force_browser = bool(body.get("force_browser", False))
+def _parse_scopes(raw: Any) -> list[str] | None:
+    if isinstance(raw, list | tuple):
+        return [str(s) for s in raw if isinstance(s, str)]
+    return None
 
+
+def _parse_character_id(payload: dict[str, Any]) -> int:
+    raw = payload.get("character_id")
+    if isinstance(raw, bool):
+        raise HTTPException(status_code=400, detail=t("character_id 无效", "Invalid character_id"))
     try:
-        esi_payload = esi_oauth_service.import_character_esi_payload(
-            character_name=target_name,
-            force_browser=force_browser,
-        )
-    except Exception as exc:
-        log.warning("ESI 角色导入失败 target=%s force_browser=%s: %s", target_name, force_browser, exc)
-        raise HTTPException(status_code=502, detail=str(exc) or t("从 ESI 导入失败", "Import from ESI failed")) from exc
+        cid = int(raw or 0)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=t("character_id 无效", "Invalid character_id")) from exc
+    if cid <= 0:
+        raise HTTPException(status_code=400, detail=t("character_id 必须为正整数", "character_id must be positive"))
+    return cid
 
+
+def _persist_esi_character(esi_payload: dict[str, Any], target_name: str | None) -> dict[str, Any]:
     char_name = str(esi_payload.get("character_name") or "").strip()
     if not char_name:
         raise HTTPException(
             status_code=502, detail=t("ESI 未返回有效角色名称", "ESI did not return a valid character name")
         )
+    raw_cid = esi_payload.get("character_id")
+    esi_cid = int(raw_cid) if isinstance(raw_cid, int | float) and int(raw_cid) > 0 else 0
 
     esi_skills = {str(k): int(v or 0) for k, v in dict(esi_payload.get("skills") or {}).items()}
     all_data = dict(char_config_resolver.load_all_data() or {})
     characters = dict(all_data.get("characters") or {})
 
-    if char_name in characters and isinstance(characters[char_name], dict):
-        entry = dict(characters[char_name])
+    # 优先按 esi_character_id 或 esi_name 匹配已有显示名，避免软件内改名后重复新建人物
+    matched_key: str | None = None
+    for key, val in characters.items():
+        if not isinstance(val, dict):
+            continue
+        if esi_cid and int(val.get("esi_character_id") or 0) == esi_cid:
+            matched_key = key
+            break
+        if str(val.get("esi_name") or "").strip() == char_name:
+            matched_key = key
+            break
+    if matched_key is None and char_name in characters:
+        matched_key = char_name
+    if matched_key is None and target_name and target_name in characters:
+        matched_key = target_name
+
+    if matched_key is not None and isinstance(characters.get(matched_key), dict):
+        display_key = matched_key
+        entry = dict(characters[display_key])
         old_skills = dict(entry.get("skills") or {})
         merged = merge_esi_skill_levels(old_skills, esi_skills, ALL_SKILLS)
         entry["skills"] = merged
         matched = sum(1 for name in merged if name in esi_skills)
         note = t(
-            f"已更新「{char_name}」：{matched}/{len(merged)} 个技能拿到等级",
-            f'Updated "{char_name}": levels received for {matched}/{len(merged)} skills',
+            f"已更新「{display_key}」：{matched}/{len(merged)} 个技能拿到等级",
+            f'Updated "{display_key}": levels received for {matched}/{len(merged)} skills',
         )
     else:
+        display_key = char_name
         entry = _new_character_dict()
         skills_map = union_skill_levels(characters, esi_skills, ALL_SKILLS)
         entry["skills"] = skills_map
         matched = sum(1 for name in skills_map if name in esi_skills)
         note = t(
-            f"已添加角色「{char_name}」：{matched}/{len(skills_map)} 个技能拿到等级",
-            f'Added character "{char_name}": levels received for {matched}/{len(skills_map)} skills',
+            f"已添加角色「{display_key}」：{matched}/{len(skills_map)} 个技能拿到等级",
+            f'Added character "{display_key}": levels received for {matched}/{len(skills_map)} skills',
         )
 
-    raw_implants = [int(t) for t in (esi_payload.get("implants") or [])]
+    entry["esi_name"] = char_name
+    if esi_cid:
+        entry["esi_character_id"] = esi_cid
+
+    raw_implants = [int(t_id) for t_id in (esi_payload.get("implants") or [])]
     slots, unknown = _implants_to_three_slots(raw_implants)
     if any(slot is not None for slot in slots):
         entry["implants"] = slots
@@ -100,17 +128,141 @@ def import_character_from_esi(payload: dict[str, Any] | None = None) -> dict[str
             f" ({len(unknown)} industrial implants not offered by this app were ignored)",
         )
 
-    characters[char_name] = entry
+    characters[display_key] = entry
     all_data["characters"] = characters
-    all_data["current"] = char_name
+    all_data["current"] = display_key
     char_config_resolver.save_all_data(all_data)
-    get_event_bus().publish(EVENT_CHAR_CONFIG_CHANGED, {"source": "esi", "character_name": char_name})
+    get_event_bus().publish(EVENT_CHAR_CONFIG_CHANGED, {"source": "esi", "character_name": display_key})
 
     return {
         "ok": True,
-        "character_name": char_name,
+        "character_id": esi_cid or None,
+        "character_name": display_key,
+        "esi_name": char_name,
         "note": note,
-        "current": char_name,
+        "current": display_key,
         "names": list(characters.keys()),
         "data": all_data,
     }
+
+
+@router.post("/characters/esi-import")
+def import_character_from_esi(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """从 ESI OAuth 导入或刷新单个角色的技能与三槽增效体并持久化。"""
+    body = payload if isinstance(payload, dict) else {}
+    target_name = str(body.get("character_name") or "").strip() or None
+    force_browser = bool(body.get("force_browser", False))
+    scopes = _parse_scopes(body.get("scopes"))
+
+    try:
+        esi_payload = esi_oauth_service.import_character_esi_payload(
+            character_name=target_name,
+            force_browser=force_browser,
+            requested_scopes=scopes,
+        )
+    except Exception as exc:
+        log.warning("ESI 角色导入失败 target=%s force_browser=%s: %s", target_name, force_browser, exc)
+        raise HTTPException(status_code=502, detail=str(exc) or t("从 ESI 导入失败", "Import from ESI failed")) from exc
+
+    return _persist_esi_character(esi_payload, target_name)
+
+
+@router.get("/esi/status")
+def get_esi_status() -> dict[str, Any]:
+    """返回 ESI 应用信息、权限清单与全部已绑定角色的令牌生命周期状态。"""
+    active_cid = esi_oauth_service.get_active_client_id()
+    return {
+        "client_id": active_cid,
+        "default_client_id": esi_oauth_service.CLIENT_ID,
+        "is_custom_client_id": active_cid != esi_oauth_service.CLIENT_ID,
+        "callback_url": esi_oauth_service.CALLBACK_URL,
+        "ccp_manage_url": esi_oauth_service.CCP_APPS_MANAGE_URL,
+        "privacy_notice": t(
+            "令牌仅使用本机加密存储（Windows DPAPI / 系统钥匙串），不会上传至任何第三方服务器；可随时撤销授权并清除本地记录。",
+            "Tokens are encrypted locally (Windows DPAPI / OS keyring) and never uploaded to third parties; you can revoke authorization and delete local records at any time.",
+        ),
+        "scope_catalog": list(esi_oauth_service.SCOPE_CATALOG),
+        "accounts": esi_oauth_service.list_esi_auth_status(),
+    }
+
+
+@router.patch("/esi/client-id")
+def update_esi_client_id(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """保存或清除自定义 CCP OAuth Client ID（留空则恢复内置 Client ID）。"""
+    from services.infra.user_settings import save_settings
+
+    body = payload if isinstance(payload, dict) else {}
+    raw_cid = str(body.get("client_id") or "").strip()
+    save_settings({"esi_client_id": raw_cid})
+    active_cid = esi_oauth_service.get_active_client_id()
+    return {
+        "ok": True,
+        "client_id": active_cid,
+        "default_client_id": esi_oauth_service.CLIENT_ID,
+        "is_custom_client_id": active_cid != esi_oauth_service.CLIENT_ID,
+    }
+
+
+@router.post("/esi/authorize")
+def authorize_esi_scopes(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """按所选 scope 发起或重新进行浏览器 PKCE 授权，可选顺带导入技能与增效体。"""
+    body = payload if isinstance(payload, dict) else {}
+    target_name = str(body.get("character_name") or "").strip() or None
+    scopes = _parse_scopes(body.get("scopes"))
+    import_skills = bool(body.get("import_skills", True))
+
+    try:
+        if import_skills:
+            esi_payload = esi_oauth_service.import_character_esi_payload(
+                character_name=target_name,
+                force_browser=True,
+                requested_scopes=scopes,
+            )
+            result = _persist_esi_character(esi_payload, target_name)
+            cid = int(esi_payload.get("character_id") or 0)
+            accounts = esi_oauth_service.list_esi_auth_status()
+            account = next((a for a in accounts if int(a["character_id"]) == cid), None)
+            result["account"] = account
+            return result
+        account = esi_oauth_service.authorize_character_scopes(
+            character_name=target_name,
+            scopes=scopes,
+            force_browser=True,
+        )
+        return {
+            "ok": True,
+            "character_id": account["character_id"],
+            "character_name": account["character_name"],
+            "account": account,
+        }
+    except Exception as exc:
+        log.warning("ESI 授权失败 target=%s scopes=%s: %s", target_name, scopes, exc)
+        raise HTTPException(status_code=502, detail=str(exc) or t("ESI 授权失败", "ESI authorization failed")) from exc
+
+
+@router.post("/esi/refresh")
+def refresh_esi_token(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """使用 refresh_token 强制刷新指定角色的 access_token 并返回最新状态。"""
+    body = payload if isinstance(payload, dict) else {}
+    cid = _parse_character_id(body)
+    try:
+        account = esi_oauth_service.refresh_character_token(cid)
+        return {"ok": True, "account": account}
+    except esi_oauth_service.EsiAuthRevoked as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except Exception as exc:
+        log.warning("ESI 令牌刷新失败 character_id=%s: %s", cid, exc)
+        raise HTTPException(status_code=502, detail=str(exc) or t("刷新令牌失败", "Token refresh failed")) from exc
+
+
+@router.post("/esi/revoke")
+def revoke_esi_token(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """向 CCP 撤销指定角色的 refresh_token 并清除本地令牌记录。"""
+    body = payload if isinstance(payload, dict) else {}
+    cid = _parse_character_id(body)
+    result = esi_oauth_service.revoke_character_auth(cid)
+    get_event_bus().publish(
+        EVENT_CHAR_CONFIG_CHANGED,
+        {"source": "esi_revoke", "character_id": cid, "character_name": result.get("character_name") or ""},
+    )
+    return result

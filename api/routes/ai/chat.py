@@ -28,10 +28,14 @@ from services.infra.database_manager import get_db
 
 from ._common import (
     _ACTIVE_CANCELS,
+    _APPLIABLE_PROPOSAL_KINDS,
+    _AUTO_EXECUTE_MAX_ITEMS,
+    _BASE_PROMPT_OVERHEAD_TOKENS,
     _CANCEL_LOCK,
     _COMPACT_KEEP_RECENT,
     _COMPACT_SUMMARY_MAX_CHARS,
     _DISPLAYABLE_PROPOSAL_KINDS,
+    _HIGH_RISK_PROPOSAL_KINDS,
     _MAX_CONTEXT_PILLS,
     _MAX_REPEAT_TOOL_CALLS,
     _MAX_ROUND_TOOL_CALLS,
@@ -39,11 +43,13 @@ from ._common import (
     _MAX_TOTAL_TOOL_CALLS,
     _PAGE_NAV_LABELS,
     _PROPOSAL_TOOL_NAMES,
+    _UI_ACTION_TOOL_NAMES,
     _args_summary,
     _chunk_text,
     _estimate_message_tokens,
     _execute_single_tool,
     _extractive_compact_summary,
+    _fast_model_compact_summary,
     _format_context_pills_prompt,
     _format_offline_reply,
     _parse_tool_call,
@@ -52,19 +58,40 @@ from ._common import (
     _run_chat_stream_round,
     _sse,
     _tool_result_max_chars,
+    _trim_history_to_window,
     _unregister_cancel,
     _validate_image_data_url,
 )
+from .proposals import _apply_proposal_core, _push_undo_entry
 
 router = APIRouter()
 
 
 @router.get("/sessions")
-def list_chat_sessions() -> dict[str, Any]:
-    """列出本地保存的 AI 对话会话。"""
+def list_chat_sessions(q: str | None = None) -> dict[str, Any]:
+    """列出或按关键词搜索本地保存的 AI 对话会话。"""
+    kw = (q or "").strip()
+    items = ai_chat_store.search_sessions(kw) if kw else ai_chat_store.list_sessions()
     return {
-        "items": ai_chat_store.list_sessions(),
+        "items": items,
         "active_session_id": ai_chat_store.active_session_id(),
+    }
+
+
+@router.patch("/sessions/{session_id}")
+def update_chat_session(session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """更新指定会话的标题或置顶状态。"""
+    updated = False
+    if "title" in payload and payload.get("title") is not None:
+        if ai_chat_store.rename_session(session_id, str(payload.get("title") or "")):
+            updated = True
+    if "pinned" in payload and payload.get("pinned") is not None:
+        if ai_chat_store.pin_session(session_id, bool(payload.get("pinned"))):
+            updated = True
+    return {
+        "ok": updated,
+        "session_id": session_id,
+        "items": ai_chat_store.list_sessions(),
     }
 
 
@@ -89,25 +116,35 @@ def get_session_messages(session_id: str) -> dict[str, Any]:
     }
 
 
-@router.post("/sessions/{session_id}/compact")
-def compact_chat_session(session_id: str) -> dict[str, Any]:
-    """对指定会话执行提取式零费历史压缩并写回会话。"""
-    messages = ai_chat_store.switch_session(session_id)
-    before_tokens = sum(_estimate_message_tokens(m) for m in messages)
+def _compact_session_messages(
+    session_id: str,
+    *,
+    mode: str = "extractive",
+    cfg: Any = None,
+) -> dict[str, Any]:
+    """归档被压缩的早期原文，并按 `extractive` / `fast_model` 模式生成摘要写回会话。"""
+    messages = ai_chat_store.load_messages(session_id)
+    before_tokens = _BASE_PROMPT_OVERHEAD_TOKENS + sum(_estimate_message_tokens(m) for m in messages)
     if len(messages) <= _COMPACT_KEEP_RECENT:
         return {
             "ok": True,
             "before_tokens": before_tokens,
             "after_tokens": before_tokens,
+            "mode": mode,
             "summary": "",
             "messages": messages,
         }
     older = messages[:-_COMPACT_KEEP_RECENT]
     recent = messages[-_COMPACT_KEEP_RECENT:]
-    summary = _extractive_compact_summary(older, max_chars=_COMPACT_SUMMARY_MAX_CHARS)
+    ai_chat_store.archive_messages(session_id, older)
+    if str(mode or "extractive").strip().lower() == "fast_model":
+        summary, used_mode = _fast_model_compact_summary(older, cfg, max_chars=_COMPACT_SUMMARY_MAX_CHARS)
+    else:
+        summary = _extractive_compact_summary(older, max_chars=_COMPACT_SUMMARY_MAX_CHARS)
+        used_mode = "extractive"
     new_messages: list[dict[str, Any]] = []
     if summary:
-        summary_text = f"【早期对话摘要（已压缩 {len(older)} 条消息）】\n{summary}"
+        summary_text = f"【早期对话摘要（已压缩 {len(older)} 条消息，模式：{used_mode}）】\n{summary}"
         new_messages.append(
             {
                 "role": "assistant",
@@ -117,18 +154,28 @@ def compact_chat_session(session_id: str) -> dict[str, Any]:
             }
         )
     new_messages.extend(recent)
-    ai_chat_store.truncate_from(0)
+    ai_chat_store.truncate_from(0, session_id=session_id)
     for msg in new_messages:
-        ai_chat_store.append_message(msg)
-    persisted = ai_chat_store.load_messages()
-    after_tokens = sum(_estimate_message_tokens(m) for m in persisted)
+        ai_chat_store.append_message(msg, session_id=session_id)
+    persisted = ai_chat_store.load_messages(session_id)
+    after_tokens = _BASE_PROMPT_OVERHEAD_TOKENS + sum(_estimate_message_tokens(m) for m in persisted)
     return {
         "ok": True,
         "before_tokens": before_tokens,
         "after_tokens": after_tokens,
+        "mode": used_mode,
         "summary": summary,
         "messages": persisted,
     }
+
+
+@router.post("/sessions/{session_id}/compact")
+def compact_chat_session(session_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """对指定会话执行双模式（提取式 / 快模型）历史压缩并归档原文。"""
+    ai_chat_store.switch_session(session_id)
+    cfg = load_ai_config() if is_configured() else None
+    req_mode = str((payload or {}).get("mode") or getattr(cfg, "compact_mode", "extractive") or "extractive")
+    return _compact_session_messages(session_id, mode=req_mode, cfg=cfg)
 
 
 @router.get("/sessions/{session_id}/export")
@@ -219,7 +266,18 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
             ai_chat_store.truncate_from(last_user_idx, session_id=target_session_id)
 
     if not user_text:
-        raise HTTPException(status_code=400, detail="message 不能为空")
+        if has_image:
+            user_text = "请分析这张图片"
+        else:
+            raise HTTPException(status_code=400, detail="message 不能为空")
+
+    execution_mode = (
+        str(payload.get("execution_mode") or (cfg.execution_mode if cfg is not None else "confirm") or "confirm")
+        .strip()
+        .lower()
+    )
+    if execution_mode not in ("confirm", "auto"):
+        execution_mode = "confirm"
 
     user_record: dict[str, Any] = {
         "role": "user",
@@ -243,6 +301,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
         proposal_out: dict[str, Any] | None = None
         used_llm = False
         was_cancelled = False
+        online_failed = False
         prompt_tokens = 0
         completion_tokens = 0
         cached_tokens = 0
@@ -257,9 +316,29 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
             if online and cfg is not None:
                 try:
                     client = AiClient(cfg)
-                    ctx_win = cfg.effective_context_window
+                    ctx_win = max(1, int(cfg.effective_context_window))
                     eff_tool_max_chars = _tool_result_max_chars(ctx_win)
-                    history = ai_chat_store.load_messages(target_session_id)[-12:]
+                    full_history = ai_chat_store.load_messages(target_session_id)
+                    est_ctx_tokens = _BASE_PROMPT_OVERHEAD_TOKENS + sum(
+                        _estimate_message_tokens(m) for m in full_history
+                    )
+                    if (
+                        cfg.auto_compact_enabled
+                        and len(full_history) > _COMPACT_KEEP_RECENT
+                        and (est_ctx_tokens / ctx_win) >= float(cfg.auto_compact_threshold)
+                    ):
+                        comp = _compact_session_messages(target_session_id, mode=cfg.compact_mode, cfg=cfg)
+                        full_history = list(comp.get("messages") or full_history)
+                        yield _sse(
+                            {
+                                "type": "context_compacted",
+                                "before_tokens": comp["before_tokens"],
+                                "after_tokens": comp["after_tokens"],
+                                "mode": comp["mode"],
+                                "summary": comp["summary"],
+                            }
+                        )
+                    history = _trim_history_to_window(full_history, ctx_win)
                     page_label = _PAGE_NAV_LABELS.get(page, page)
                     extra_prompt = f"## 用户当前所在页面\n{page_label}" + _format_context_pills_prompt(context_pills)
                     sys_prompt = build_system_prompt("chat", extra=extra_prompt)
@@ -283,7 +362,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                     else:
                         llm_messages.append({"role": "user", "content": user_text})
 
-                    schemas = tool_schemas(include_mcp=True)
+                    schemas = tool_schemas(include_mcp=True, include_actions=True)
                     call_counts: dict[tuple[str, str], int] = {}
 
                     for _round in range(_MAX_TOOL_ROUNDS):
@@ -408,6 +487,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                                     {
                                         "event": "tool_step",
                                         "type": "tool_step",
+                                        "call_id": _t_call_id,
                                         "tool": t_name,
                                         "args": t_args,
                                         "args_summary": _args_summary(t_args),
@@ -446,6 +526,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                                     step_ev = {
                                         "event": "tool_step",
                                         "type": "tool_step",
+                                        "call_id": _tcid,
                                         "tool": t_name,
                                         "args": t_args,
                                         "args_summary": _args_summary(t_args),
@@ -456,14 +537,58 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                                     }
                                     tool_steps.append(step_ev)
                                     yield _sse(step_ev)
+                                    if t_name in _UI_ACTION_TOOL_NAMES and ok_flag and isinstance(raw_res, dict):
+                                        ui_data = raw_res.get("data")
+                                        if isinstance(ui_data, dict):
+                                            yield _sse({"type": "ui_action", **ui_data})
                                     if t_name in _PROPOSAL_TOOL_NAMES and isinstance(raw_res, dict):
                                         p_data = raw_res.get("data")
                                         if (
                                             isinstance(p_data, dict)
                                             and p_data.get("kind") in _DISPLAYABLE_PROPOSAL_KINDS
                                         ):
-                                            proposal_out = p_data
-                                            yield _sse({"event": "proposal", "type": "proposal", "proposal": p_data})
+                                            p_kind = str(p_data.get("kind") or "")
+                                            p_items = p_data.get("items") or []
+                                            can_auto_exec = (
+                                                execution_mode == "auto"
+                                                and p_kind in _APPLIABLE_PROPOSAL_KINDS
+                                                and p_kind not in _HIGH_RISK_PROPOSAL_KINDS
+                                                and not t_name.startswith("esi.")
+                                                and 0 < len(p_items) <= _AUTO_EXECUTE_MAX_ITEMS
+                                            )
+                                            if can_auto_exec:
+                                                auto_res = _apply_proposal_core(p_data, list(range(len(p_items))))
+                                                if auto_res.get("ok"):
+                                                    pid = str(p_data.get("proposal_id") or "").strip()
+                                                    if pid:
+                                                        ai_chat_store.mark_proposal_applied(pid)
+                                                    undo_rec = dict(
+                                                        auto_res.pop("undo_record", None)
+                                                        or {"kind": p_kind, "ids": list(auto_res.get("ids") or [])}
+                                                    )
+                                                    undo_rec["pid"] = pid
+                                                    undo_rec["note"] = auto_res.get("note") or ""
+                                                    undo_token = _push_undo_entry(undo_rec)
+                                                    yield _sse(
+                                                        {
+                                                            "type": "action_executed",
+                                                            "kind": auto_res["kind"],
+                                                            "note": auto_res["note"],
+                                                            "ids": auto_res["ids"],
+                                                            "undo_token": undo_token,
+                                                            "target_nav": auto_res.get("target_nav") or "industry",
+                                                        }
+                                                    )
+                                                else:
+                                                    proposal_out = p_data
+                                                    yield _sse(
+                                                        {"event": "proposal", "type": "proposal", "proposal": p_data}
+                                                    )
+                                            else:
+                                                proposal_out = p_data
+                                                yield _sse(
+                                                    {"event": "proposal", "type": "proposal", "proposal": p_data}
+                                                )
 
                         for idx in range(len(tool_calls)):
                             if idx in executed_map:
@@ -537,21 +662,23 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                     if cancel_event.is_set():
                         was_cancelled = True
                     else:
-                        log.warning("LLM 流式调用失败，回退至本地只读工具模式: %s", exc, exc_info=True)
+                        log.warning("LLM 流式调用失败: %s", exc, exc_info=True)
+                        retryable = bool(getattr(exc, "retryable", isinstance(exc, (OSError, TimeoutError))))
+                        err_code = str(getattr(exc, "code", None) or type(exc).__name__)
                         yield _sse(
                             {
-                                "event": "tool_step",
-                                "type": "tool_step",
-                                "tool": "llm.chat_stream",
-                                "args": {},
-                                "duration_ms": 0,
-                                "ok": False,
-                                "status": "error",
-                                "summary": f"在线模型不可用，已切换至本地只读工具模式（{str(exc)[:60]}）",
+                                "type": "error",
+                                "code": err_code,
+                                "message": str(exc) or "模型服务调用失败",
+                                "retryable": retryable,
+                                "hint": "请检查网络、Base URL、API Key 与模型配置后重试",
                             }
                         )
+                        online_failed = True
+            else:
+                online_failed = False
 
-            if not used_llm and not was_cancelled:
+            if not online and not used_llm and not was_cancelled:
                 picked = _pick_offline_tools(user_text)
                 tool_outputs: list[tuple[str, Any]] = []
                 for tool_name, nav, args in picked:
@@ -622,7 +749,14 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                 assistant_record["meta"] = "已中止"
             ai_chat_store.append_message(assistant_record, session_id=target_session_id)
 
-            done_mode = "cancelled" if was_cancelled else ("llm" if used_llm else "offline_tools")
+            if was_cancelled:
+                done_mode = "cancelled"
+            elif used_llm:
+                done_mode = "llm"
+            elif online_failed:
+                done_mode = "error"
+            else:
+                done_mode = "offline_tools"
             if was_cancelled:
                 yield _sse(
                     {

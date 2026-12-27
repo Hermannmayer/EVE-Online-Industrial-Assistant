@@ -1,14 +1,33 @@
 /**
- * 人物设置对话框：3 Tab（技能 / 增效体 / 市场费率）与角色增删改。
+ * 人物设置对话框：4 Tab（技能 / 增效体 / 市场费率 / ESI 授权管理）与角色增删改。
  */
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { apiGet } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
 import { RhineIcon } from "../../ui/RhineIcon";
 import { DEFAULT_SLOT_TITLES } from "./charSchema";
+import { EsiAuthTab } from "./EsiAuthTab";
 import { useCharSettings } from "./useCharSettings";
+
+interface CharSkillQueueItem {
+  char_id: number;
+  char_name: string;
+  training: boolean;
+  skill_name: string;
+  finished_level: number;
+  finish_date?: string;
+  progress_pct?: number;
+  remaining_text?: string;
+  queue_count?: number;
+}
+
+interface CharSkillQueueResp {
+  ok: boolean;
+  items: CharSkillQueueItem[];
+}
 
 export const CharSettingsDialog: React.FC = () => {
   const { t } = useTranslation();
@@ -20,8 +39,14 @@ export const CharSettingsDialog: React.FC = () => {
     names,
     selected,
     setSelected,
-    nameDraft,
-    setNameDraft,
+    esiMeta,
+    orphanNames,
+    orphanCounts,
+    renamingChar,
+    setRenamingChar,
+    renameDraft,
+    setRenameDraft,
+    renameBusy,
     addingChar,
     setAddingChar,
     newCharName,
@@ -44,15 +69,40 @@ export const CharSettingsDialog: React.FC = () => {
     allSkillsZero,
     activeCategory,
     canDelete,
-    commitRename,
+    confirmRename,
+    adoptOrphan,
     confirmAddCharacter,
     executeDeleteCharacter,
     runEsiImport,
     setSkillLevel,
     setImplantSlot,
     setHubStanding,
+    reloadCharacters,
     saveAll,
   } = useCharSettings();
+
+  const [skillQueues, setSkillQueues] = useState<CharSkillQueueItem[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    apiGet<CharSkillQueueResp>("/api/system/characters/skillqueue")
+      .then((res) => {
+        if (!cancelled && res && res.ok !== false) {
+          setSkillQueues(res.items || []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSkillQueues([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const currentEsiName = selected ? esiMeta[selected]?.esi_name : undefined;
+  const activeSkillQueue = skillQueues.find(
+    (q) => q.char_name === selected || (currentEsiName && q.char_name === currentEsiName)
+  );
 
   return (
     <RhineDialog
@@ -65,10 +115,14 @@ export const CharSettingsDialog: React.FC = () => {
       error={error || schemaError}
       footer={
         <>
-          <RhineButton onClick={closeDialog}>{t("dialogs.config.charSettings.cancel")}</RhineButton>
-          <RhineButton variant="primary" disabled={saving} onClick={() => void saveAll()}>
-            {saving ? t("dialogs.config.charSettings.saving") : t("dialogs.config.charSettings.save")}
+          <RhineButton onClick={closeDialog}>
+            {tab === "esi" ? "关闭" : t("dialogs.config.charSettings.cancel")}
           </RhineButton>
+          {tab !== "esi" && (
+            <RhineButton variant="primary" disabled={saving} onClick={() => void saveAll()}>
+              {saving ? t("dialogs.config.charSettings.saving") : t("dialogs.config.charSettings.save")}
+            </RhineButton>
+          )}
         </>
       }
     >
@@ -82,11 +136,12 @@ export const CharSettingsDialog: React.FC = () => {
               onChange={(e) => {
                 const next = e.target.value;
                 setSelected(next);
-                setNameDraft(next);
+                setRenamingChar(false);
+                setRenameDraft("");
                 setConfirmDelete(false);
                 setCatIndex(0);
               }}
-              className="w-[155px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              className="w-[175px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
             >
               {names.map((n) => (
                 <option key={n} value={n}>
@@ -94,15 +149,34 @@ export const CharSettingsDialog: React.FC = () => {
                 </option>
               ))}
             </select>
-            <input
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              onBlur={commitRename}
-              onKeyDown={(e) => e.key === "Enter" && commitRename()}
-              placeholder={t("dialogs.config.charSettings.characterNamePlaceholder")}
-              className="w-[160px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 outline-none focus:border-[var(--primary)]"
-            />
-            <RhineButton size="compact" onClick={() => setAddingChar((v) => !v)}>
+            {selected && esiMeta[selected]?.esi_name && (
+              <span
+                className="px-1.5 py-0.5 rounded-[2px] bg-[var(--accent-cyan)]/10 border border-[var(--accent-cyan)]/40 text-[var(--accent-cyan)]"
+                style={{ fontSize: "var(--fs-xs)" }}
+                title="ESI 权威原名（永久保留，改名后仍可精准刷新技能）"
+              >
+                {esiMeta[selected].esi_name === selected
+                  ? "ESI 已绑定"
+                  : `ESI 原名: ${esiMeta[selected].esi_name}`}
+              </span>
+            )}
+            <RhineButton
+              size="compact"
+              onClick={() => {
+                setRenamingChar((v) => !v);
+                setRenameDraft(selected);
+                setAddingChar(false);
+              }}
+            >
+              重命名
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              onClick={() => {
+                setAddingChar((v) => !v);
+                setRenamingChar(false);
+              }}
+            >
               {t("dialogs.config.charSettings.addCharacter")}
             </RhineButton>
             <RhineButton
@@ -127,6 +201,62 @@ export const CharSettingsDialog: React.FC = () => {
               {t("dialogs.config.charSettings.delete")}
             </RhineButton>
           </div>
+
+          {renamingChar && selected && (
+            <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[var(--border)]/60">
+              <RhineInput
+                label="新显示名"
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && void confirmRename()}
+                placeholder="输入新名称（保留 ESI 原名）"
+                className="w-52"
+              />
+              <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                将同步更新关联产线执行人，并保留 ESI 原名
+              </span>
+              <RhineButton size="compact" variant="primary" disabled={renameBusy} onClick={() => void confirmRename()}>
+                {renameBusy ? "处理中…" : "确认重命名"}
+              </RhineButton>
+              <RhineButton size="compact" onClick={() => { setRenamingChar(false); setRenameDraft(""); }}>
+                {t("dialogs.config.charSettings.cancel")}
+              </RhineButton>
+            </div>
+          )}
+
+          {orphanNames.length > 0 && (
+            <div
+              className="flex flex-col gap-1.5 px-2.5 py-2 rounded-[2px] bg-[var(--accent-orange)]/10 border border-[var(--accent-orange)]/60"
+              style={{ fontSize: "var(--fs-xs)" }}
+            >
+              {orphanNames.map((oname) => (
+                <div key={oname} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[var(--accent-orange)]">
+                    检测到产线引用了未配置人物「{oname}」（{orphanCounts[oname] ?? 0} 条产线）
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {selected && (
+                      <RhineButton
+                        size="compact"
+                        variant="primary"
+                        disabled={renameBusy}
+                        onClick={() => void adoptOrphan(oname, selected)}
+                      >
+                        将当前「{selected}」改回此名
+                      </RhineButton>
+                    )}
+                    <RhineButton
+                      size="compact"
+                      disabled={renameBusy}
+                      onClick={() => void adoptOrphan(oname)}
+                    >
+                      新建默认配置恢复
+                    </RhineButton>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {addingChar && (
             <div className="flex items-center gap-2 pt-1 border-t border-[var(--border)]/60">
@@ -165,21 +295,63 @@ export const CharSettingsDialog: React.FC = () => {
               </div>
             </div>
           )}
+
+          {activeSkillQueue && (
+            <div
+              className={`flex flex-col gap-1 px-2.5 py-1.5 rounded-[2px] border ${
+                activeSkillQueue.training
+                  ? "bg-[var(--bg-surface-light)]/60 border-[var(--border)]"
+                  : "bg-[var(--accent-red)]/10 border-[var(--accent-red)]/55"
+              }`}
+              style={{ fontSize: "var(--fs-xs)" }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                {activeSkillQueue.training ? (
+                  <span className="text-[var(--text-bright)] truncate">
+                    正在训练：<strong>{activeSkillQueue.skill_name}</strong> Lv.{activeSkillQueue.finished_level}
+                    {typeof activeSkillQueue.queue_count === "number"
+                      ? `（队列 ${activeSkillQueue.queue_count} 项）`
+                      : ""}
+                  </span>
+                ) : (
+                  <span className="text-[var(--accent-red)] font-semibold">
+                    技能训练已停训：当前角色队列中没有正在训练的技能
+                  </span>
+                )}
+                {activeSkillQueue.training && (
+                  <span className="text-[var(--text-secondary)] shrink-0 tabular-nums">
+                    剩余 {activeSkillQueue.remaining_text || "计算中"} · {Number(activeSkillQueue.progress_pct ?? 0).toFixed(1)}%
+                  </span>
+                )}
+              </div>
+              {activeSkillQueue.training && (
+                <div className="h-[5px] w-full bg-[var(--bg-hover)]/70 rounded-[1px] overflow-hidden">
+                  <div
+                    className="h-full bg-[var(--primary)] transition-all"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, Number(activeSkillQueue.progress_pct ?? 0)))}%`,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* 3 Tab 标签栏 */}
+        {/* 4 Tab 标签栏 */}
         <div className="shrink-0 flex items-center gap-1 border-b border-[var(--border)]">
           {[
-            { key: "skills", label: t("dialogs.config.charSettings.tabs.skills") },
-            { key: "implants", label: t("dialogs.config.charSettings.tabs.implants") },
-            { key: "market", label: t("dialogs.config.charSettings.tabs.market") },
-          ].map(({ key, label }, idx) => {
-            const active = tab === idx;
+            { value: 0 as const, key: "skills", label: t("dialogs.config.charSettings.tabs.skills") },
+            { value: 1 as const, key: "implants", label: t("dialogs.config.charSettings.tabs.implants") },
+            { value: 2 as const, key: "market", label: t("dialogs.config.charSettings.tabs.market") },
+            { value: "esi" as const, key: "esi", label: "ESI 授权管理" },
+          ].map(({ value, key, label }) => {
+            const active = tab === value;
             return (
               <button
                 key={key}
                 type="button"
-                onClick={() => setTab(idx as 0 | 1 | 2)}
+                onClick={() => setTab(value)}
                 className={`px-3.5 py-1.5 border-b-2 transition-colors cursor-pointer ${
                   active
                     ? "border-[var(--primary)] text-[var(--text-bright)] font-semibold"
@@ -195,7 +367,9 @@ export const CharSettingsDialog: React.FC = () => {
 
         {/* Tab 正文 */}
         <div className="flex-1 min-h-0">
-          {!currentChar ? (
+          {tab === "esi" ? (
+            <EsiAuthTab onAuthChanged={() => void reloadCharacters()} />
+          ) : !currentChar ? (
             <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
               {t("dialogs.config.charSettings.selectOrAddCharacter")}
             </div>

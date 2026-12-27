@@ -195,6 +195,9 @@ export interface StorageDialogsActions {
   setImportOpen: (open: boolean) => void;
   walletImportOpen: boolean;
   setWalletImportOpen: (open: boolean) => void;
+  esiImportOpen: boolean;
+  esiImportKind: "items" | "blueprints";
+  setEsiImportOpen: (open: boolean) => void;
   coverageOpen: boolean;
   setCoverageOpen: (open: boolean) => void;
   bpImportOpen: boolean;

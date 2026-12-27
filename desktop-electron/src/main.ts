@@ -13,6 +13,10 @@ const DEV_WEB_URL = "http://127.0.0.1:5173";
 if (!hasLock) {
   app.quit();
 } else {
+  if (process.platform === "win32") {
+    app.setAppUserModelId("com.eveindustrialassistant.desktop");
+  }
+
   let manager: WindowManager | null = null;
   let sidecar: Sidecar | null = null;
   let tray: Tray | null = null;
@@ -27,6 +31,13 @@ if (!hasLock) {
   const preloadPath = (): string => path.join(__dirname, "preload.js");
   const stateFile = (): string => path.join(app.getPath("userData"), "window-state.json");
 
+  const appIconPath = (): string => {
+    const candidates = app.isPackaged
+      ? [path.join(process.resourcesPath, "icon.ico"), path.join(process.resourcesPath, "backend", "app", "web", "public", "assets", "app.ico")]
+      : [path.resolve(__dirname, "..", "..", "web", "public", "assets", "app.ico")];
+    return candidates.find((candidate) => fs.existsSync(candidate)) ?? "";
+  };
+
   const buildManager = (info: SidecarInfo): WindowManager => {
     return new WindowManager({
       pageUrl: isDev ? DEV_WEB_URL : info.url,
@@ -34,18 +45,12 @@ if (!hasLock) {
       token: info.token,
       preload: preloadPath(),
       stateFile: stateFile(),
+      icon: appIconPath() || undefined,
     });
   };
 
-  const trayIconPath = (): string => {
-    const candidates = app.isPackaged
-      ? [path.join(process.resourcesPath, "icon.ico"), path.join(process.resourcesPath, "backend", "app", "web", "public", "assets", "app.ico")]
-      : [path.resolve(__dirname, "..", "..", "web", "public", "assets", "app.ico")];
-    return candidates.find((candidate) => fs.existsSync(candidate)) ?? "";
-  };
-
   const createTray = (): void => {
-    const iconPath = trayIconPath();
+    const iconPath = appIconPath();
     if (!iconPath) return;
     const image = nativeImage.createFromPath(iconPath);
     const icon = process.platform === "win32" ? image.resize({ width: 16, height: 16 }) : image;

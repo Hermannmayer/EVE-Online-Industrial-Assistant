@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiGet } from "../../../lib/api";
+import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard, isDesktopEnv, openToolWindow } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
 import { fmtExact, formatWalletDisplay, HISTORY_STORAGE_KEY, PENDING_QUERY_KEY } from "../format";
@@ -260,11 +260,12 @@ export function useQueryPage() {
   useEffect(() => {
     if (selectedId || showAllItems) return;
     void loadDashboard(rangeKey);
+    if (activeNav !== "query") return;
     const timer = window.setInterval(() => {
-      void loadDashboard(rangeKey);
+      if (!document.hidden) void loadDashboard(rangeKey);
     }, 60000);
     return () => window.clearInterval(timer);
-  }, [selectedId, showAllItems, rangeKey, loadDashboard]);
+  }, [selectedId, showAllItems, rangeKey, activeNav, loadDashboard]);
 
   useEffect(() => {
     if (prevQueryTick.current === queryEventTick) return;
@@ -442,11 +443,52 @@ export function useQueryPage() {
   const handleOrderChangeError = (msg: string) => pushToast(t("query.toasts.orderCheckFailed"), msg, "error");
 
   const handleToggleHistoryChart = () => setShowHistoryChart((v) => !v);
-  const handleBackToBoard = () => {
+  const handleBackToBoard = useCallback(() => {
+    detailReqRef.current += 1;
+    liveOrdersReqRef.current += 1;
+    refineReqRef.current += 1;
+    materialsReqRef.current += 1;
+    suggestReqRef.current += 1;
+    setBusy(false);
+    setLiveOrdersBusy(false);
+    setShowAllItems(false);
     setSelectedId(null);
     setDetail(null);
     setLiveOrders(null);
-  };
+    setRefineData(null);
+    setMatData(null);
+    setSuggestions([]);
+  }, []);
+
+  useEffect(() => {
+    const onGoDashboard = () => {
+      handleBackToBoard();
+    };
+    window.addEventListener("eve:go-dashboard", onGoDashboard);
+    return () => window.removeEventListener("eve:go-dashboard", onGoDashboard);
+  }, [handleBackToBoard]);
+
+  const handleOpenMarketInGame = useCallback(async () => {
+    if (!selectedId) return;
+    try {
+      const res = await apiSend<{ ok?: boolean; message?: string; error?: string }>(
+        "POST",
+        "/api/query/open-market-in-game",
+        { type_id: selectedId }
+      );
+      if (res?.ok === false) {
+        pushToast("游戏内打开市场失败", res.error || res.message || "请求未成功", "error");
+        return;
+      }
+      pushToast(
+        "已发送打开市场指令",
+        res?.message || `已在游戏客户端请求打开 #${selectedId} 市场详情`,
+        "success"
+      );
+    } catch (err) {
+      pushToast("游戏内打开市场失败", String(err), "error");
+    }
+  }, [selectedId, pushToast]);
   const handleRefreshLiveOrders = () => {
     if (selectedId) void loadLiveOrders(selectedId, region, true);
   };
@@ -567,6 +609,7 @@ export function useQueryPage() {
     handleOrderChangeError,
     handleToggleHistoryChart,
     handleBackToBoard,
+    handleOpenMarketInGame,
     handleRefreshLiveOrders,
     handleCopyBestSell,
     handleCopyBestBuy,

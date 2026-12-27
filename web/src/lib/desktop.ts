@@ -22,6 +22,11 @@ export interface DesktopBridgeApi {
   set_tool_on_top?: (key: string, onTop: boolean) => Promise<{ ok: boolean; on_top?: boolean }>;
   get_tool_on_top?: (key: string) => Promise<{ ok: boolean; key?: string; on_top: boolean }>;
   close_tool_window?: (key: string) => Promise<{ ok: boolean }>;
+  current_window_minimize?: () => Promise<{ ok: boolean }>;
+  current_window_toggle_maximize?: () => Promise<{ ok: boolean; maximized: boolean }>;
+  current_window_get_state?: () => Promise<{ ok: boolean; maximized: boolean; on_top: boolean; title?: string }>;
+  current_window_set_on_top?: (onTop: boolean) => Promise<{ ok: boolean; on_top: boolean }>;
+  current_window_close?: () => Promise<{ ok: boolean }>;
   open_external_url?: (url: string) => Promise<{ ok: boolean }>;
   open_path_in_explorer?: (path: string) => Promise<{ ok: boolean }>;
   read_clipboard?: () => Promise<{ ok: boolean; text: string }>;

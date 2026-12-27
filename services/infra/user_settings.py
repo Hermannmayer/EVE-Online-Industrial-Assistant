@@ -5,6 +5,7 @@
 """
 
 import copy
+import locale
 import os
 import threading
 from collections.abc import Callable
@@ -23,20 +24,64 @@ _SETTINGS_CACHE: tuple[tuple[str, int, int], dict] | None = None
 SETTINGS_SCHEMA_VERSION = 1
 _SETTINGS_MIGRATIONS: dict[int, Callable[[dict], dict]] = {}
 
-#: 界面/物品显示名支持的语言代码。settings.json 可手改，白名单外一律按默认处理。
+#: 界面/物品显示名支持的实际语言代码。
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("zh-CN", "en-US")
+#: settings.json 中 language 字段允许的值（含自动跟随系统语言）。
+SUPPORTED_LANGUAGE_SETTINGS: tuple[str, ...] = ("auto", "zh-CN", "en-US")
 DEFAULT_LANGUAGE = "zh-CN"
+DEFAULT_LANGUAGE_SETTING = "auto"
+
+
+def detect_system_language() -> str:
+    """探测操作系统语言环境，含 zh 或 chinese 返回 zh-CN，否则返回 en-US。"""
+    candidates: list[str] = []
+    for getter in (locale.getlocale, locale.getdefaultlocale):
+        try:
+            loc = getter()
+        except Exception:
+            loc = None
+        if isinstance(loc, tuple) and loc:
+            if loc[0]:
+                candidates.append(str(loc[0]))
+        elif isinstance(loc, str) and loc:
+            candidates.append(loc)
+    for env_key in ("LC_ALL", "LANG", "LANGUAGE"):
+        val = os.environ.get(env_key)
+        if val:
+            candidates.append(val)
+    for raw in candidates:
+        low = raw.strip().lower()
+        if "zh" in low or "chinese" in low:
+            return "zh-CN"
+    return "en-US"
+
+
+def normalize_language_setting(value: object) -> str:
+    """把任意设置值归一为 `auto` / `zh-CN` / `en-US`；缺失或非法回落 `auto`。"""
+    text = str(value or "").strip()
+    if text in SUPPORTED_LANGUAGE_SETTINGS:
+        return text
+    return DEFAULT_LANGUAGE_SETTING
+
+
+def get_language_setting() -> str:
+    """读取 settings.language 原始设置值（`auto` | `zh-CN` | `en-US`）。"""
+    return normalize_language_setting(load_settings().get("language"))
 
 
 def normalize_language(value: object) -> str:
-    """把任意设置值归一为受支持的语言代码；缺失或白名单外回落 zh-CN。"""
+    """把任意设置值解析为实际受支持的语言代码；`auto` 或缺失时跟随系统语言。"""
     text = str(value or "").strip()
-    return text if text in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
+    if text in SUPPORTED_LANGUAGES:
+        return text
+    if text == "auto" or not text:
+        return detect_system_language()
+    return DEFAULT_LANGUAGE
 
 
 def get_language() -> str:
-    """读取界面/物品显示名语言（settings.language，缺失或非法回落 zh-CN）。"""
-    return normalize_language(load_settings().get("language"))
+    """读取界面/物品显示名实际生效语言（`auto` 会解析为 `zh-CN` 或 `en-US`）。"""
+    return normalize_language(get_language_setting())
 
 
 def _migrate_settings(data: dict) -> dict:

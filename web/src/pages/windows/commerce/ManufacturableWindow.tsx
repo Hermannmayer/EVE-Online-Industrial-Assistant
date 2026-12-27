@@ -366,7 +366,7 @@ export const ManufacturableWindow: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col w-full h-screen p-1.5 gap-1 bg-[var(--bg-dark)] text-[var(--text-primary)]">
+    <div className="flex flex-col w-full h-full p-1.5 gap-1 bg-[var(--bg-dark)] text-[var(--text-primary)]">
       {/* 1. 单行自适应折行工具栏 + 右侧固定置顶复选框 */}
       <MfgToolbar
         loading={loading}

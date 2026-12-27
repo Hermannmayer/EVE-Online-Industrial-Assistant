@@ -18,11 +18,14 @@ from core.logger import log
 
 __all__ = [
     "build_composite_proposal",
+    "build_courier_systems_update_proposal",
     "build_custom_plan_proposal",
+    "build_plan_delete_proposal",
     "build_plan_update_proposal",
     "build_proposal",
     "build_purchase_proposal",
     "build_trade_cart_proposal",
+    "build_watchlist_delete_proposal",
     "build_watchlist_proposal",
     "build_watchlist_update_proposal",
     "format_purchase_multibuy",
@@ -468,6 +471,122 @@ def build_trade_cart_proposal(
         "kind": "trade_cart_apply",
         "title": title,
         "summary": summary or f"建议加入 {len(items)} 项搬砖条目到购物车",
+        "items": items,
+    }
+
+
+def build_plan_delete_proposal(
+    plan_ids: list[int],
+    *,
+    names_map: Mapping[int, str] | None = None,
+    title: str = "删除生产计划（高危操作）",
+    summary: str = "",
+) -> dict[str, Any]:
+    """将删除生产计划建议包装为高危 `kind = "plan_delete"` 提案。"""
+    cmap = names_map or {}
+    items: list[dict[str, Any]] = []
+    for raw_id in plan_ids[:20]:
+        try:
+            pid = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        if pid <= 0:
+            continue
+        items.append(
+            {
+                "plan_id": pid,
+                "name": str(cmap.get(pid) or f"计划 #{pid}"),
+                "runs": 1,
+                "material_count": 0,
+                "missing": [],
+                "missing_count": 0,
+                "note": f"将永久删除生产计划 #{pid}（确认前不写库）",
+            }
+        )
+    return {
+        "proposal_id": str(uuid.uuid4()),
+        "kind": "plan_delete",
+        "risk": "high",
+        "title": title,
+        "summary": summary or f"将删除 {len(items)} 条生产计划，请仔细核对后确认",
+        "items": items,
+    }
+
+
+def build_watchlist_delete_proposal(
+    entries: list[dict[str, Any]],
+    *,
+    title: str = "移除市场关注（高危操作）",
+    summary: str = "",
+) -> dict[str, Any]:
+    """将移除市场关注条目建议包装为高危 `kind = "watchlist_delete"` 提案。"""
+    items: list[dict[str, Any]] = []
+    for e in entries[:20]:
+        wid = int(e.get("id") or e.get("item_id") or 0)
+        tid = int(e.get("type_id") or 0)
+        if wid <= 0 and tid <= 0:
+            continue
+        items.append(
+            {
+                "id": wid,
+                "type_id": tid,
+                "name": str(e.get("name") or (f"关注 #{wid}" if wid > 0 else str(tid))),
+                "runs": 1,
+                "material_count": 0,
+                "missing": [],
+                "missing_count": 0,
+                "note": str(e.get("note") or "移除该关注监控条目"),
+            }
+        )
+    return {
+        "proposal_id": str(uuid.uuid4()),
+        "kind": "watchlist_delete",
+        "risk": "high",
+        "title": title,
+        "summary": summary or f"将移除 {len(items)} 项市场关注，请仔细核对后确认",
+        "items": items,
+    }
+
+
+def build_courier_systems_update_proposal(
+    *,
+    list_type: str,
+    action: str,
+    systems: list[dict[str, Any]],
+    title: str = "更新快递星系避险/白名单",
+    summary: str = "",
+) -> dict[str, Any]:
+    """将增删快递星系黑/白名单建议包装为 `kind = "courier_systems_update"` 提案。"""
+    norm_list = "whitelist" if str(list_type).strip().lower() == "whitelist" else "blacklist"
+    norm_action = "remove" if str(action).strip().lower() == "remove" else "add"
+    list_label = "安全白名单" if norm_list == "whitelist" else "避险黑名单"
+    action_label = "移除" if norm_action == "remove" else "添加"
+    items: list[dict[str, Any]] = []
+    for s in systems[:30]:
+        sid = int(s.get("solar_system_id") or 0)
+        if sid <= 0:
+            continue
+        name = str(s.get("name") or sid)
+        items.append(
+            {
+                "solar_system_id": sid,
+                "name": name,
+                "list_type": norm_list,
+                "action": norm_action,
+                "runs": 1,
+                "material_count": 0,
+                "missing": [],
+                "missing_count": 0,
+                "note": f"从{list_label}{action_label}：{name} ({sid})",
+            }
+        )
+    return {
+        "proposal_id": str(uuid.uuid4()),
+        "kind": "courier_systems_update",
+        "list_type": norm_list,
+        "action": norm_action,
+        "title": title,
+        "summary": summary or f"拟向快递{list_label}{action_label} {len(items)} 个星系",
         "items": items,
     }
 

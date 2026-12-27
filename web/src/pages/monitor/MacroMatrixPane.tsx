@@ -395,7 +395,7 @@ export const MacroMatrixPane: React.FC<{
       {
         id: "actions",
         header: t("monitor.common.actions"),
-        size: 285,
+        size: 230,
         enableSorting: false,
         meta: { align: "right" },
         cell: (c) => {
@@ -423,9 +423,6 @@ export const MacroMatrixPane: React.FC<{
               <RhineButton size="compact" onClick={() => void addToPlan(tid, nm)}>
                 {t("monitor.macro.addPlan")}
               </RhineButton>
-              <RhineButton size="compact" onClick={() => askAiForItem(row)}>
-                {t("monitor.common.askAi")}
-              </RhineButton>
               <RhineButton size="compact" onClick={() => copyMultibuy(nm)}>
                 Multibuy
               </RhineButton>
@@ -434,7 +431,7 @@ export const MacroMatrixPane: React.FC<{
         },
       },
     ],
-    [watchedIds, onSelectItem, toggleWatch, addToPlan, askAiForItem, copyMultibuy, t]
+    [watchedIds, onSelectItem, toggleWatch, addToPlan, copyMultibuy, t]
   );
 
   const getItemContextMenu = useCallback(

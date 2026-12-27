@@ -21,6 +21,7 @@ __all__ = [
     "MAX_SESSIONS",
     "active_session_id",
     "append_message",
+    "archive_messages",
     "clear",
     "create_session",
     "delete_session",
@@ -30,6 +31,7 @@ __all__ = [
     "list_sessions",
     "load_messages",
     "mark_proposal_applied",
+    "pin_session",
     "record_usage",
     "rename_session",
     "search_sessions",
@@ -43,6 +45,7 @@ __all__ = [
 ]
 
 MAX_MESSAGES = 200
+MAX_ARCHIVED_MESSAGES = 500
 MAX_SESSIONS = 50
 _MAX_USAGE_DAYS = 30
 _MAX_APPLIED_PROPOSALS = 200
@@ -66,7 +69,9 @@ def _new_session(title: str = "新对话", messages: list[dict[str, Any]] | None
         "title": (title or "新对话").strip()[:40] or "新对话",
         "created_at": now,
         "updated_at": now,
+        "pinned": False,
         "messages": list(messages or []),
+        "archived_messages": [],
     }
 
 
@@ -115,13 +120,17 @@ def _normalize_data(data: Any) -> dict[str, Any]:
             sid = str(item.get("id") or uuid.uuid4().hex[:12])
             raw_msgs = item.get("messages")
             msgs: list[Any] = raw_msgs if isinstance(raw_msgs, list) else []
+            raw_archived = item.get("archived_messages")
+            archived: list[Any] = raw_archived if isinstance(raw_archived, list) else []
             sessions.append(
                 {
                     "id": sid,
                     "title": str(item.get("title") or "新对话")[:40],
                     "created_at": str(item.get("created_at") or _now_iso()),
                     "updated_at": str(item.get("updated_at") or _now_iso()),
+                    "pinned": bool(item.get("pinned", False)),
                     "messages": msgs[-MAX_MESSAGES:],
+                    "archived_messages": archived[-MAX_ARCHIVED_MESSAGES:],
                 }
             )
     if not sessions:
@@ -216,7 +225,7 @@ def active_session_id() -> str:
 
 
 def list_sessions() -> list[dict[str, Any]]:
-    """返回全部会话摘要（按最近更新时间降序）。"""
+    """返回全部会话摘要（置顶优先，同组按最近更新时间降序，不强行置顶当前活跃会话）。"""
     with _LOCK:
         data = _read()
         aid = data["active_session_id"]
@@ -227,14 +236,13 @@ def list_sessions() -> list[dict[str, Any]]:
                 "count": len(s["messages"]),
                 "updated_at": s["updated_at"],
                 "active": s["id"] == aid,
+                "pinned": bool(s.get("pinned", False)),
             }
             for s in data["sessions"]
         ]
-        items.sort(key=lambda x: (not x["active"], x["updated_at"]), reverse=False)
-        # 活跃置顶，其余按更新时间倒序
-        active_items = [x for x in items if x["active"]]
-        other_items = sorted((x for x in items if not x["active"]), key=lambda x: x["updated_at"], reverse=True)
-        return active_items + other_items
+        pinned_items = sorted((x for x in items if x["pinned"]), key=lambda x: x["updated_at"], reverse=True)
+        normal_items = sorted((x for x in items if not x["pinned"]), key=lambda x: x["updated_at"], reverse=True)
+        return pinned_items + normal_items
 
 
 def create_session(title: str = "新对话") -> dict[str, Any]:
@@ -246,7 +254,14 @@ def create_session(title: str = "新对话") -> dict[str, Any]:
         data["active_session_id"] = sess["id"]
         data["messages"] = sess["messages"]
         _write(data)
-        return {"id": sess["id"], "title": sess["title"], "count": 0, "updated_at": sess["updated_at"], "active": True}
+        return {
+            "id": sess["id"],
+            "title": sess["title"],
+            "count": 0,
+            "updated_at": sess["updated_at"],
+            "active": True,
+            "pinned": False,
+        }
 
 
 def switch_session(session_id: str) -> list[dict[str, Any]]:
@@ -274,6 +289,34 @@ def rename_session(session_id: str, title: str) -> bool:
                 _write(data)
                 return True
         return False
+
+
+def pin_session(session_id: str, pinned: bool) -> bool:
+    """设置或取消会话置顶状态。"""
+    with _LOCK:
+        data = _read()
+        for s in data["sessions"]:
+            if s["id"] == session_id:
+                s["pinned"] = bool(pinned)
+                _write(data)
+                return True
+        return False
+
+
+def archive_messages(session_id: str, messages: list[dict[str, Any]]) -> None:
+    """压缩前将原文消息追加归档到会话的 `archived_messages`，避免永久销毁。"""
+    if not messages:
+        return
+    with _LOCK:
+        data = _read()
+        sess = _session_by_id(data, session_id)
+        if sess is None:
+            return
+        archived = list(sess.get("archived_messages") or [])
+        for msg in messages:
+            archived.append(_sanitize_for_disk(msg))
+        sess["archived_messages"] = archived[-MAX_ARCHIVED_MESSAGES:]
+        _write(data)
 
 
 def delete_session(session_id: str) -> list[dict[str, Any]]:
@@ -310,9 +353,12 @@ def search_sessions(query: str) -> list[dict[str, Any]]:
                         "count": len(s["messages"]),
                         "updated_at": s["updated_at"],
                         "active": s["id"] == aid,
+                        "pinned": bool(s.get("pinned", False)),
                     }
                 )
-        return hits
+        pinned_hits = sorted((x for x in hits if x["pinned"]), key=lambda x: x["updated_at"], reverse=True)
+        normal_hits = sorted((x for x in hits if not x["pinned"]), key=lambda x: x["updated_at"], reverse=True)
+        return pinned_hits + normal_hits
 
 
 def export_session_markdown(session_id: str = "") -> str:

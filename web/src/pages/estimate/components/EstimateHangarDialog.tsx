@@ -1,8 +1,8 @@
 /** 估价页的入库确认弹窗：选择目标机库、记账单价基准并展示预计入库估值。 */
 
-import React from "react";
+import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import { fmtExact } from "../format";
 import type { EstimateTotals, HangarOption, PriceBasis } from "../types";
@@ -37,6 +37,18 @@ export function EstimateHangarDialog({
   onConfirm,
 }: EstimateHangarDialogProps) {
   const { t } = useTranslation();
+  const hangarOptions = useMemo(
+    () => hangars.map((h) => ({ value: String(h.id), label: h.name })),
+    [hangars]
+  );
+  const basisOptions = useMemo(
+    () => [
+      { value: "buy", label: t("estimate.dialogs.hangar.basisBuy") },
+      { value: "sell", label: t("estimate.dialogs.hangar.basisSell") },
+      { value: "avg", label: t("estimate.dialogs.hangar.basisAvg") },
+    ],
+    [t]
+  );
   return (
     <RhineDialog
       open={open}
@@ -57,32 +69,26 @@ export function EstimateHangarDialog({
       }
     >
       <div className="space-y-3 text-[12px]">
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <span className="text-[var(--text-secondary)]">{t("estimate.dialogs.hangar.targetHangar")}</span>
-          <select
-            value={targetHangarId}
-            onChange={(e) => onTargetHangarChange(Number(e.target.value))}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[12px]"
-          >
-            {hangars.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1">
+          <RhineSelect
+            ariaLabel={t("estimate.dialogs.hangar.targetHangar")}
+            value={String(targetHangarId)}
+            onChange={(val) => onTargetHangarChange(Number(val))}
+            options={hangarOptions}
+            className="w-full"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
           <span className="text-[var(--text-secondary)]">{t("estimate.dialogs.hangar.basisLabel")}</span>
-          <select
+          <RhineSelect
+            ariaLabel={t("estimate.dialogs.hangar.basisLabel")}
             value={priceBasis}
-            onChange={(e) => onPriceBasisChange(e.target.value as PriceBasis)}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[12px]"
-          >
-            <option value="buy">{t("estimate.dialogs.hangar.basisBuy")}</option>
-            <option value="sell">{t("estimate.dialogs.hangar.basisSell")}</option>
-            <option value="avg">{t("estimate.dialogs.hangar.basisAvg")}</option>
-          </select>
-        </label>
+            onChange={(val) => onPriceBasisChange(val as PriceBasis)}
+            options={basisOptions}
+            className="w-full"
+          />
+        </div>
         <div className="p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[11px] text-[var(--text-secondary)] tabular-nums">
           {t("estimate.dialogs.hangar.estimateLabel")}
           <b className="text-[var(--text-primary)] ml-1">

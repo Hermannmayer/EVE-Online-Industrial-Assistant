@@ -26,14 +26,19 @@ export interface BlueprintsTabProps {
   bpTechFilter: string;
   bpMarketGroupId: number | null;
   bpOnlyUnused: boolean;
+  bpOnlyProfitable: boolean;
+  bpOnlyReady: boolean;
   bpSearchInput: string;
   onTypeFilterChange: (value: string) => void;
   onTechFilterChange: (value: string) => void;
   onMarketGroupChange: (value: number | null) => void;
   onOnlyUnusedChange: (value: boolean) => void;
+  onOnlyProfitableChange: (value: boolean) => void;
+  onOnlyReadyChange: (value: boolean) => void;
   onSearchInputChange: (value: string) => void;
   onPriceSettingsChange: (patch: Partial<PriceSettings>) => void;
   onOpenImport: () => void;
+  onOpenEsiImport: () => void;
   onRefresh: () => void;
   onOpenClear: () => void;
   onAutoFill: () => void;
@@ -51,14 +56,19 @@ export const BlueprintsTab: React.FC<BlueprintsTabProps> = ({
   bpTechFilter,
   bpMarketGroupId,
   bpOnlyUnused,
+  bpOnlyProfitable,
+  bpOnlyReady,
   bpSearchInput,
   onTypeFilterChange,
   onTechFilterChange,
   onMarketGroupChange,
   onOnlyUnusedChange,
+  onOnlyProfitableChange,
+  onOnlyReadyChange,
   onSearchInputChange,
   onPriceSettingsChange,
   onOpenImport,
+  onOpenEsiImport,
   onRefresh,
   onOpenClear,
   onAutoFill,
@@ -79,14 +89,19 @@ export const BlueprintsTab: React.FC<BlueprintsTabProps> = ({
         bpTechFilter={bpTechFilter}
         bpMarketGroupId={bpMarketGroupId}
         bpOnlyUnused={bpOnlyUnused}
+        bpOnlyProfitable={bpOnlyProfitable}
+        bpOnlyReady={bpOnlyReady}
         bpSearchInput={bpSearchInput}
         onTypeFilterChange={onTypeFilterChange}
         onTechFilterChange={onTechFilterChange}
         onMarketGroupChange={onMarketGroupChange}
         onOnlyUnusedChange={onOnlyUnusedChange}
+        onOnlyProfitableChange={onOnlyProfitableChange}
+        onOnlyReadyChange={onOnlyReadyChange}
         onSearchInputChange={onSearchInputChange}
         onPriceSettingsChange={onPriceSettingsChange}
         onOpenImport={onOpenImport}
+        onOpenEsiImport={onOpenEsiImport}
         onRefresh={onRefresh}
         onOpenClear={onOpenClear}
         onAutoFill={onAutoFill}

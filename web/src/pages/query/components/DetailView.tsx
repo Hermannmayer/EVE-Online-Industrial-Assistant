@@ -19,6 +19,7 @@ interface DetailViewProps {
   showHistoryChart: boolean;
   onToggleHistoryChart: () => void;
   onBackToBoard: () => void;
+  onOpenMarketInGame?: () => void;
   dashboard: DashboardResp | null;
   historyChartOption: EChartsOption;
   refine: RefinePanelProps;
@@ -32,6 +33,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   showHistoryChart,
   onToggleHistoryChart,
   onBackToBoard,
+  onOpenMarketInGame,
   dashboard,
   historyChartOption,
   refine,
@@ -65,6 +67,15 @@ export const DetailView: React.FC<DetailViewProps> = ({
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenMarketInGame && (
+            <RhineButton
+              size="compact"
+              onClick={onOpenMarketInGame}
+              title="在游戏客户端中打开该物品的市场详情"
+            >
+              游戏内打开市场
+            </RhineButton>
+          )}
           <RhineButton
             size="compact"
             variant={showHistoryChart ? "primary" : "default"}

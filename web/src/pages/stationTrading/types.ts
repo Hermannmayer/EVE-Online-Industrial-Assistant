@@ -18,6 +18,7 @@ export interface TradeProfile {
   npc_broker_rate: number;
   relist_multiplier: number;
   standings_synced: boolean;
+  standings_source?: "esi" | "char_config" | "default";
   needs_reauth: boolean;
   satellite_hub: { name: string; system_id: number; default_owner_tax: number } | null;
 }
@@ -41,6 +42,9 @@ export interface StationTradingRow {
   daily_isk: number;
   daily_net_profit: number;
   fill_bias: number;
+  buy_fill_ease: "fast" | "medium" | "slow";
+  sell_fill_ease: "fast" | "medium" | "slow";
+  price_deviation_pct: number;
   balance_tag: "balanced" | "sell_heavy" | "buy_heavy" | "illiquid";
   suggested_qty: number;
   volume: number;

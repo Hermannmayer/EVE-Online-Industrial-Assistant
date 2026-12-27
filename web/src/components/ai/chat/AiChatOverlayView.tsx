@@ -1,5 +1,5 @@
-/** AI 助手停靠栏视图：根容器、扫描线样式与各纯展示子组件编排。 */
-import React from "react";
+/** AI 助手视图容器：根容器、扫描线样式、历史会话抽屉编排与各展示子组件集成。 */
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMessageList } from "./ChatMessageList";
@@ -8,17 +8,56 @@ import { ContextNotice } from "./ContextNotice";
 import { ContextPillBar } from "./ContextPillBar";
 import { ProposalPanel } from "./ProposalPanel";
 import { QuickPrompts } from "./QuickPrompts";
-import { SessionTabs } from "./SessionTabs";
+import { SessionDrawer } from "./SessionDrawer";
 import { StatusBar } from "./StatusBar";
 import type { AiChatController } from "./useAiChat";
 
-export const AiChatOverlayView: React.FC<AiChatController> = (chat) => {
+export type AiChatOverlayViewProps = AiChatController & {
+  standalone?: boolean;
+  onToggleWidthPreset?: () => void;
+  onPopout?: () => void;
+  onDockBack?: () => void;
+};
+
+export const AiChatOverlayView: React.FC<AiChatOverlayViewProps> = ({
+  standalone = false,
+  onToggleWidthPreset,
+  onPopout,
+  onDockBack,
+  ...chat
+}) => {
   const { t } = useTranslation();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [isWide, setIsWide] = useState<boolean>(standalone);
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(standalone);
+  const userToggledRef = useRef(false);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width ?? 0;
+      const wide = standalone || width >= 680;
+      setIsWide((prev) => {
+        if (prev !== wide && !userToggledRef.current) {
+          setDrawerOpen(wide);
+        }
+        return wide;
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [standalone]);
+
   const {
     scanTick,
     aiConfigured,
     sessions,
     activeSessionId,
+    activeSession,
+    runningBySession,
+    unreadDoneSessions,
+    executionMode,
     messages,
     running,
     quickPrompts,
@@ -35,12 +74,15 @@ export const AiChatOverlayView: React.FC<AiChatController> = (chat) => {
     scrollToBottom,
   } = chat;
 
+  const sessionTitle = activeSession?.title || t("shell.ai");
+  const pinnedOpen = isWide && drawerOpen;
+
   return (
     <div
+      ref={rootRef}
       className="flex flex-col h-full min-h-0 relative overflow-hidden"
       style={{ fontSize: "var(--fs-base)" }}
     >
-      {/* 展开时 420ms 顶部主色激光扫描线 */}
       {scanTick > 0 && (
         <div
           key={scanTick}
@@ -63,6 +105,21 @@ export const AiChatOverlayView: React.FC<AiChatController> = (chat) => {
       `}</style>
 
       <ChatHeader
+        sessionTitle={sessionTitle}
+        drawerOpen={drawerOpen}
+        onToggleDrawer={() => {
+          userToggledRef.current = true;
+          setDrawerOpen((v) => !v);
+        }}
+        onRenameSession={(title) => {
+          if (activeSessionId) void chat.handleRenameSession(activeSessionId, title);
+        }}
+        executionMode={executionMode}
+        onChangeExecutionMode={chat.setExecutionMode}
+        standalone={standalone}
+        onToggleWidthPreset={onToggleWidthPreset}
+        onPopout={onPopout}
+        onDockBack={onDockBack}
         onNewSession={() => void chat.handleNewSession()}
         onExportMarkdown={() => void chat.handleExportMarkdown()}
         onClearSession={() => void chat.handleClearSession()}
@@ -70,7 +127,6 @@ export const AiChatOverlayView: React.FC<AiChatController> = (chat) => {
         onClose={() => chat.setAiOpen(false)}
       />
 
-      {/* 未配置提示条 */}
       {aiConfigured === false && (
         <div
           className="shrink-0 px-2.5 py-1.5 bg-[var(--accent-yellow)]/10 border-b border-[var(--accent-yellow)]/30 flex items-center justify-between gap-2"
@@ -88,108 +144,129 @@ export const AiChatOverlayView: React.FC<AiChatController> = (chat) => {
         </div>
       )}
 
-      {/* 多会话横向可关闭标签栏（≥2 个会话显示） */}
-      {sessions.length >= 2 && (
-        <SessionTabs
+      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+        <SessionDrawer
+          open={drawerOpen}
+          pinnedOpen={pinnedOpen}
           sessions={sessions}
           activeSessionId={activeSessionId}
+          runningBySession={runningBySession}
+          unreadDoneSessions={unreadDoneSessions}
+          onClose={() => {
+            userToggledRef.current = true;
+            setDrawerOpen(false);
+          }}
+          onNewSession={() => void chat.handleNewSession()}
           onSwitchSession={(sid) => void chat.handleSwitchSession(sid)}
           onDeleteSession={(sid) => void chat.handleDeleteSessionById(sid)}
-          onNewSession={() => void chat.handleNewSession()}
+          onRenameSession={(sid, title) => void chat.handleRenameSession(sid, title)}
+          onTogglePinSession={(sid, pinned) => void chat.handleTogglePinSession(sid, pinned)}
+          onSearchSessions={chat.handleSearchSessions}
         />
-      )}
 
-      {/* 消息流 */}
-      <ChatMessageList
-        messages={messages}
-        running={running}
-        isEmptySession={isEmptySession}
-        sendPrompt={chat.sendPrompt}
-        pushToast={chat.pushToast}
-        setNav={chat.setNav}
-        scrollRef={scrollRef}
-        handleScroll={handleScroll}
-      />
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col relative overflow-hidden">
+          <ChatMessageList
+            messages={messages}
+            running={running}
+            isEmptySession={isEmptySession}
+            sendPrompt={chat.sendPrompt}
+            pushToast={chat.pushToast}
+            setNav={chat.setNav}
+            scrollRef={scrollRef}
+            handleScroll={handleScroll}
+            onCompactAndRetry={(prompt) => {
+              void (async () => {
+                await chat.handleCompactSession();
+                void chat.sendPrompt(prompt, null, { regenerate: true });
+              })();
+            }}
+            onOpenSettings={() => chat.openDialog("settings", 2)}
+            onUndoAction={(token) => void chat.handleUndoAction(token)}
+            onEntityClick={(entity) => {
+              if (entity.type === "plan") chat.setNav("industry");
+              else if (entity.type === "contract") chat.setNav("contract");
+              else chat.setNav("query");
+            }}
+          />
 
-      {/* 回到底部悬浮钮 */}
-      {showScrollBottom && (
-        <button
-          type="button"
-          onClick={scrollToBottom}
-          className="absolute right-4 bottom-36 z-20 px-2.5 py-1 rounded-full bg-[var(--bg-surface-light)] border border-[var(--accent-cyan)] text-[var(--accent-cyan)] shadow-lg cursor-pointer hover:brightness-110"
-          style={{ fontSize: "var(--fs-xs)" }}
-        >
-          {t("common.ai.scrollToBottom")}
-        </button>
-      )}
+          {showScrollBottom && (
+            <button
+              type="button"
+              onClick={scrollToBottom}
+              className="absolute right-4 bottom-36 z-20 px-2.5 py-1 rounded-full bg-[var(--bg-surface-light)] border border-[var(--accent-cyan)] text-[var(--accent-cyan)] shadow-lg cursor-pointer hover:brightness-110"
+              style={{ fontSize: "var(--fs-xs)" }}
+            >
+              {t("common.ai.scrollToBottom")}
+            </button>
+          )}
 
-      {/* 多提案卡片区域（按 pid 并存，不互相覆盖） */}
-      {hasProposals && (
-        <ProposalPanel
-          proposalEntries={proposalEntries}
-          proposalDrafts={proposalDrafts}
-          appliedUndoMap={appliedUndoMap}
-          running={running}
-          setNav={chat.setNav}
-          removeProposal={chat.removeProposal}
-          updateProposalDraft={chat.updateProposalDraft}
-          handleApplyProposal={chat.handleApplyProposal}
-          handleUndoProposal={chat.handleUndoProposal}
-          handleCopyMultibuy={chat.handleCopyMultibuy}
-        />
-      )}
+          {hasProposals && (
+            <ProposalPanel
+              proposalEntries={proposalEntries}
+              proposalDrafts={proposalDrafts}
+              appliedUndoMap={appliedUndoMap}
+              running={running}
+              setNav={chat.setNav}
+              removeProposal={chat.removeProposal}
+              updateProposalDraft={chat.updateProposalDraft}
+              handleApplyProposal={chat.handleApplyProposal}
+              handleUndoProposal={chat.handleUndoProposal}
+              handleCopyMultibuy={chat.handleCopyMultibuy}
+            />
+          )}
 
-      {/* @ 实体上下文胶囊栏 */}
-      {contextPills.length > 0 && (
-        <ContextPillBar contextPills={contextPills} removeContextPill={chat.removeContextPill} />
-      )}
+          {contextPills.length > 0 && (
+            <ContextPillBar contextPills={contextPills} removeContextPill={chat.removeContextPill} />
+          )}
 
-      {/* 上下文过长 / 已压缩横幅 */}
-      {showContextBanner && (
-        <ContextNotice
-          contextCompacted={chat.contextCompacted}
-          contextBannerText={chat.contextBannerText}
-          running={running}
-          messages={messages}
-          compacting={chat.compacting}
-          handleCompactSession={chat.handleCompactSession}
-          handleNewSession={chat.handleNewSession}
-          setBannerDismissed={chat.setBannerDismissed}
-        />
-      )}
+          {showContextBanner && (
+            <ContextNotice
+              contextCompacted={chat.contextCompacted}
+              contextBannerText={chat.contextBannerText}
+              running={running}
+              messages={messages}
+              compacting={chat.compacting}
+              handleCompactSession={chat.handleCompactSession}
+              handleNewSession={chat.handleNewSession}
+              setBannerDismissed={chat.setBannerDismissed}
+            />
+          )}
 
-      {/* 仅空会话展示快捷提问栏 */}
-      {isEmptySession && !running && quickPrompts.length > 0 && (
-        <QuickPrompts quickPrompts={quickPrompts} sendPrompt={chat.sendPrompt} />
-      )}
+          {isEmptySession && !running && quickPrompts.length > 0 && (
+            <QuickPrompts quickPrompts={quickPrompts} sendPrompt={chat.sendPrompt} />
+          )}
 
-      {/* 底部输入区 */}
-      <Composer
-        pastedImage={chat.pastedImage}
-        setPastedImage={chat.setPastedImage}
-        fileInputRef={chat.fileInputRef}
-        handlePickImage={chat.handlePickImage}
-        supportsImage={chat.supportsImage}
-        running={running}
-        input={chat.input}
-        setInput={chat.setInput}
-        handlePaste={chat.handlePaste}
-        sendPrompt={chat.sendPrompt}
-        stopStream={chat.stopStream}
-        contextRatio={chat.contextRatio}
-        contextCompacted={chat.contextCompacted}
-      />
+          <Composer
+            pastedImage={chat.pastedImage}
+            setPastedImage={chat.setPastedImage}
+            fileInputRef={chat.fileInputRef}
+            handlePickImage={chat.handlePickImage}
+            supportsImage={chat.supportsImage}
+            running={running}
+            input={chat.input}
+            setInput={chat.setInput}
+            handlePaste={chat.handlePaste}
+            sendPrompt={chat.sendPrompt}
+            stopStream={() => chat.stopStream()}
+            contextRatio={chat.contextRatio}
+            contextCompacted={chat.contextCompacted}
+            onOpenSettings={() => chat.openDialog("settings", 2)}
+            onAttachImage={(dataUrl) => chat.setPastedImage(dataUrl)}
+            active
+          />
 
-      <StatusBar
-        statusText={chat.statusText}
-        aiConfigured={aiConfigured}
-        aiModelName={chat.aiModelName}
-        contextTokensText={chat.contextTokensText}
-        contextRatio={chat.contextRatio}
-        contextCompacted={chat.contextCompacted}
-        usageText={chat.usageText}
-        messages={messages}
-      />
+          <StatusBar
+            statusText={chat.statusText}
+            aiConfigured={aiConfigured}
+            aiModelName={chat.aiModelName}
+            contextTokensText={chat.contextTokensText}
+            contextRatio={chat.contextRatio}
+            contextCompacted={chat.contextCompacted}
+            usageText={chat.usageText}
+            messages={messages}
+          />
+        </div>
+      </div>
     </div>
   );
 };

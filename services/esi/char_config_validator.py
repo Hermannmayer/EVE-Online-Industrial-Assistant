@@ -259,6 +259,10 @@ def _migrate_legacy_skill_keys(skills: dict) -> None:
             skills[new_name] = skills[old_name]
 
 
+# 已输出的校验警告去重集合，避免热路径反复读取配置时刷屏
+_LOGGED_CONFIG_WARNINGS: set[str] = set()
+
+
 def load_char_config(path: str) -> dict:
     """
     读取、校验、迁移一站式函数。
@@ -283,7 +287,12 @@ def load_char_config(path: str) -> dict:
             log.warning("配置校验错误: %s", error)
     if validation["warnings"]:
         for warning in validation["warnings"]:
-            log.info("配置校验警告: %s", warning)
+            warn_key = f"{path}|{warning}"
+            if warn_key in _LOGGED_CONFIG_WARNINGS:
+                log.debug("配置校验警告: %s", warning)
+            else:
+                _LOGGED_CONFIG_WARNINGS.add(warn_key)
+                log.info("配置校验警告: %s", warning)
 
     # 迁移配置
     migrated = migrate_char_config(data)

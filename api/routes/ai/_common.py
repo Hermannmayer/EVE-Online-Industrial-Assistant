@@ -5,21 +5,25 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import os
 import queue
+import re
 import threading
 import time
 from collections.abc import Iterator
+from datetime import datetime
 from typing import Any
 
 from fastapi import HTTPException
 
 from core.logger import log
+from core.paths import data_dir
 from services.ai import ai_chat_store, ai_image
 from services.ai.ai_client import AiClient
-from services.ai.ai_settings import AiConfig
+from services.ai.ai_settings import VALID_COMPACT_MODES, VALID_EXECUTION_MODES, AiConfig
 from services.ai.tools import TOOLS, call
 from services.infra.database_manager import get_db
-from services.infra.json_store import read_json_strict
+from services.infra.json_store import read_json_strict, write_json
 
 _PAGE_NAV_LABELS: dict[str, str] = {
     "query": "市场行情查询",
@@ -58,16 +62,37 @@ _COMPACT_KEEP_RECENT = 6
 
 _COMPACT_SUMMARY_MAX_CHARS = 2400
 
+_BASE_PROMPT_OVERHEAD_TOKENS = 6500
+
+_AUTO_EXECUTE_MAX_ITEMS = 10
+
 _PROPOSAL_TOOL_NAMES = frozenset(
     {
         "analytics.startable",
         "plan.propose_build",
         "plan.propose_custom",
         "plan.propose_update",
+        "plan.propose_delete",
         "purchase.propose",
         "watchlist.propose",
         "watchlist.propose_update",
+        "watchlist.propose_delete",
         "trade.propose_cart",
+        "courier.manage_systems",
+    }
+)
+
+_UI_ACTION_TOOL_NAMES = frozenset(
+    {
+        "ui.navigate",
+        "ui.select_entity",
+    }
+)
+
+_HIGH_RISK_PROPOSAL_KINDS = frozenset(
+    {
+        "plan_delete",
+        "watchlist_delete",
     }
 )
 
@@ -78,8 +103,11 @@ _DISPLAYABLE_PROPOSAL_KINDS = frozenset(
         "watchlist",
         "plan_create_custom",
         "plan_update",
+        "plan_delete",
         "watchlist_update",
+        "watchlist_delete",
         "trade_cart_apply",
+        "courier_systems_update",
         "composite",
     }
 )
@@ -90,9 +118,26 @@ _APPLIABLE_PROPOSAL_KINDS = frozenset(
         "watchlist",
         "plan_create_custom",
         "plan_update",
+        "plan_delete",
         "watchlist_update",
+        "watchlist_delete",
         "trade_cart_apply",
+        "courier_systems_update",
         "composite",
+    }
+)
+
+_PLAN_VALID_STATUSES = frozenset(
+    {
+        "ready",
+        "running",
+        "in_progress",
+        "paused",
+        "done",
+        "completed",
+        "cancelled",
+        "pending",
+        "draft",
     }
 )
 
@@ -113,6 +158,10 @@ _PLAN_UPDATE_ALLOWED_FIELDS = frozenset(
 
 _UNDO_MAX_ITEMS = 30
 
+_AUDIT_MAX_ITEMS = 30
+
+_AUDIT_UNDO_FILE = "ai_audit_undo.json"
+
 _CANCEL_LOCK = threading.RLock()
 
 _ACTIVE_CANCELS: dict[str, threading.Event] = {}
@@ -122,6 +171,54 @@ _PROPOSAL_LOCK = threading.RLock()
 _LAST_APPLIED_ACTION: dict[str, Any] = {}
 
 _UNDO_STACK: list[dict[str, Any]] = []
+
+_AUDIT_LOG: list[dict[str, Any]] = []
+
+
+def _audit_undo_path() -> str:
+    return os.path.join(data_dir(), _AUDIT_UNDO_FILE)
+
+
+def _load_audit_undo_state() -> None:
+    """从磁盘恢复撤销栈与操作审计记录。"""
+    raw, failed = read_json_strict(_audit_undo_path())
+    if failed or not isinstance(raw, dict):
+        return
+    with _PROPOSAL_LOCK:
+        stack = raw.get("undo_stack")
+        if isinstance(stack, list):
+            _UNDO_STACK.clear()
+            _UNDO_STACK.extend([x for x in stack if isinstance(x, dict)][-_UNDO_MAX_ITEMS:])
+            if _UNDO_STACK:
+                _LAST_APPLIED_ACTION.clear()
+                _LAST_APPLIED_ACTION.update(_UNDO_STACK[-1])
+        audit = raw.get("audit_log")
+        if isinstance(audit, list):
+            _AUDIT_LOG.clear()
+            _AUDIT_LOG.extend([x for x in audit if isinstance(x, dict)][-_AUDIT_MAX_ITEMS:])
+
+
+def _save_audit_undo_state() -> None:
+    """将撤销栈与操作审计原子持久化到 `data/ai_audit_undo.json`。"""
+    with _PROPOSAL_LOCK:
+        payload = {
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "undo_stack": list(_UNDO_STACK[-_UNDO_MAX_ITEMS:]),
+            "audit_log": list(_AUDIT_LOG[-_AUDIT_MAX_ITEMS:]),
+        }
+    try:
+        write_json(_audit_undo_path(), payload, indent=2, fsync=True)
+    except OSError:
+        log.warning("持久化 AI 审计与撤销栈失败", exc_info=True)
+
+
+def _append_audit_entry(entry: dict[str, Any]) -> None:
+    record = {"ts": datetime.now().isoformat(timespec="seconds"), **entry}
+    with _PROPOSAL_LOCK:
+        _AUDIT_LOG.append(record)
+        if len(_AUDIT_LOG) > _AUDIT_MAX_ITEMS:
+            del _AUDIT_LOG[:-_AUDIT_MAX_ITEMS]
+    _save_audit_undo_state()
 
 
 def _sse(payload: dict[str, Any]) -> str:
@@ -157,29 +254,129 @@ def _estimate_message_tokens(message: dict[str, Any]) -> int:
     return 4 + _estimate_text_tokens(text) + _estimate_text_tokens(reasoning)
 
 
+_KEY_FACT_RE = re.compile(
+    r"(?:#\d+|type_id\s*[:=]\s*\d+|\d{1,3}(?:,\d{3})*(?:\.\d+)?\s*(?:ISK|亿|万|m3|跳|件|轮))",
+    re.IGNORECASE,
+)
+
+
 def _extractive_compact_summary(
     messages: list[dict[str, Any]],
     max_chars: int = _COMPACT_SUMMARY_MAX_CHARS,
 ) -> str:
-    """零额外 token 的提取式压缩：提炼早期消息要点，保留物品/数字/决策。"""
+    """零额外 token 的提取式压缩：提炼早期消息要点，保留 `type_id` / `#plan_id` / 角色名 / 金额数字。"""
     if not messages:
         return ""
     lines: list[str] = []
-    per_msg = max(60, min(120, max_chars // max(1, len(messages))))
+    facts: list[str] = []
+    per_msg = max(60, min(140, max_chars // max(1, len(messages))))
     for msg in messages:
         role = "用户" if msg.get("role") == "user" else "助手"
         text = " ".join(str(msg.get("text") or msg.get("content") or "").split())
         if not text:
             continue
+        for hit in _KEY_FACT_RE.findall(text):
+            if hit not in facts and len(facts) < 24:
+                facts.append(hit)
         snippet = text if len(text) <= per_msg else (text[: per_msg - 1].rstrip() + "…")
         lines.append(f"- {role}：{snippet}")
-    joined = "\n".join(lines)
+    header = f"关键锚点：{' · '.join(facts)}\n" if facts else ""
+    joined = header + "\n".join(lines)
     if len(joined) > max_chars:
         joined = joined[-max_chars:]
         nl = joined.find("\n")
         if 0 <= nl < 120:
             joined = joined[nl + 1 :]
     return joined.strip()
+
+
+def _fast_model_compact_summary(
+    messages: list[dict[str, Any]],
+    cfg: AiConfig | None,
+    max_chars: int = _COMPACT_SUMMARY_MAX_CHARS,
+) -> tuple[str, str]:
+    """尝试使用 `fast_model` 生成结构化摘要；未配置或失败时平滑降级到零费结构化提取。"""
+    if cfg is None or not cfg.configured or not (cfg.fast_model or "").strip():
+        return _extractive_compact_summary(messages, max_chars=max_chars), "extractive"
+    raw_lines: list[str] = []
+    for m in messages:
+        role = "用户" if m.get("role") == "user" else "助手"
+        txt = " ".join(str(m.get("text") or m.get("content") or "").split())
+        if txt:
+            raw_lines.append(f"{role}: {txt[:400]}")
+    if not raw_lines:
+        return "", "extractive"
+    transcript = "\n".join(raw_lines)[-12_000:]
+    fast_cfg = AiConfig(
+        base_url=cfg.base_url,
+        model=cfg.fast_model.strip(),
+        api_key=cfg.api_key,
+        max_tokens=min(1024, max(256, cfg.max_tokens)),
+        temperature=0.1,
+        price_in=cfg.price_in,
+        price_out=cfg.price_out,
+        timeout=min(25.0, float(cfg.timeout)),
+        provider=cfg.provider,
+        models=list(cfg.models),
+        supports_image=False,
+        context_window=cfg.context_window,
+        allow_lan=cfg.allow_lan,
+        fast_model=cfg.fast_model,
+        protocol=cfg.protocol,
+        model_context_windows=dict(cfg.model_context_windows),
+    )
+    try:
+        client = AiClient(fast_cfg)
+        resp = client.chat(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "你是对话压缩摘要器。请将以下 EVE 工业助手历史对话浓缩为简洁的中文要点列表，"
+                        "务必保留所有 type_id、#plan_id、角色名、星系名与 ISK 金额数字，不超过 800 字。"
+                    ),
+                },
+                {"role": "user", "content": transcript},
+            ]
+        )
+        summary = str(getattr(resp, "content", "") or "").strip()
+        if summary:
+            return summary[:max_chars], "fast_model"
+    except Exception:
+        log.warning("快模型压缩摘要失败，已平滑降级为提取式压缩", exc_info=True)
+    return _extractive_compact_summary(messages, max_chars=max_chars), "extractive"
+
+
+def _trim_history_to_window(
+    history: list[dict[str, Any]],
+    context_window: int,
+) -> list[dict[str, Any]]:
+    """按模型有效上下文窗口动态裁剪历史（保留最近消息并在超出预算时附带早期摘要）。"""
+    if not history:
+        return []
+    budget = max(2048, int(context_window or 32_000) - _BASE_PROMPT_OVERHEAD_TOKENS - 2048)
+    kept: list[dict[str, Any]] = []
+    used = 0
+    for m in reversed(history):
+        est = _estimate_message_tokens(m)
+        if kept and used + est > budget:
+            break
+        kept.append(m)
+        used += est
+    kept.reverse()
+    if len(kept) < len(history):
+        older = history[: len(history) - len(kept)]
+        summary = _extractive_compact_summary(older, max_chars=1200)
+        if summary:
+            return [
+                {
+                    "role": "assistant",
+                    "text": f"【更早历史摘要】\n{summary}",
+                    "content": f"【更早历史摘要】\n{summary}",
+                },
+                *kept,
+            ]
+    return kept
 
 
 def _parse_tool_call(tool_call: Any) -> tuple[str, dict[str, Any], str]:
@@ -208,6 +405,15 @@ def _build_config_from_payload(cur: AiConfig, body: dict[str, Any]) -> AiConfig:
         api_key = ""
     fast_model = str(body["fast_model"]).strip() if "fast_model" in body else cur.fast_model
     protocol = str(body["protocol"]).strip() if "protocol" in body else cur.protocol
+    raw_exec_mode = str(body.get("execution_mode", cur.execution_mode) or "confirm").strip().lower()
+    execution_mode = raw_exec_mode if raw_exec_mode in VALID_EXECUTION_MODES else cur.execution_mode
+    raw_compact_mode = str(body.get("compact_mode", cur.compact_mode) or "extractive").strip().lower()
+    compact_mode = raw_compact_mode if raw_compact_mode in VALID_COMPACT_MODES else cur.compact_mode
+    try:
+        raw_threshold = float(body.get("auto_compact_threshold", cur.auto_compact_threshold))
+    except (TypeError, ValueError):
+        raw_threshold = cur.auto_compact_threshold
+    auto_compact_threshold = min(0.95, max(0.3, raw_threshold))
     return AiConfig(
         base_url=str(body.get("base_url") or cur.base_url).strip(),
         model=str(body.get("model") or cur.model).strip(),
@@ -225,6 +431,12 @@ def _build_config_from_payload(cur: AiConfig, body: dict[str, Any]) -> AiConfig:
         fast_model=fast_model,
         protocol=protocol,
         model_context_windows=dict(cur.model_context_windows),
+        execution_mode=execution_mode,
+        auto_compact_enabled=bool(body.get("auto_compact_enabled", cur.auto_compact_enabled)),
+        auto_compact_threshold=auto_compact_threshold,
+        compact_mode=compact_mode,
+        popout_always_on_top=bool(body.get("popout_always_on_top", cur.popout_always_on_top)),
+        popout_collapse_sidebar=bool(body.get("popout_collapse_sidebar", cur.popout_collapse_sidebar)),
     )
 
 

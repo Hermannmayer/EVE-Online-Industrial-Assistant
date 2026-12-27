@@ -3,13 +3,14 @@
  * 对接 api/routes/industry.py 全部核心接口，逐项对齐 ui_qml/qml/pages/IndustryPage.qml。
  */
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiSend } from "../../lib/api";
+import { apiGet, apiSend } from "../../lib/api";
 import { isDesktopEnv, openToolWindow } from "../../lib/desktop";
 import { RhineSplitView } from "../../components/ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
 import { PlanWorkbenchDrawer } from "./PlanWorkbenchDrawer";
+import { EsiJobsReconcileBar, type EsiJobsResp } from "./components/EsiJobsReconcileBar";
 import { GanttView } from "./components/GanttView";
 import { IndustryDialogs } from "./components/IndustryDialogs";
 import { IndustryMenus } from "./components/IndustryMenus";
@@ -39,6 +40,33 @@ export const IndustryPage: React.FC = () => {
   const [view, setView] = useState<IndustryView>("data");
   const [moreAddOpen, setMoreAddOpen] = useState(false);
   const [batchMenuOpen, setBatchMenuOpen] = useState(false);
+  const [esiReconcileOpen, setEsiReconcileOpen] = useState(false);
+  const [esiJobsData, setEsiJobsData] = useState<EsiJobsResp | null>(null);
+  const [esiJobsLoading, setEsiJobsLoading] = useState(false);
+  const [esiJobsError, setEsiJobsError] = useState<string | null>(null);
+
+  const loadEsiJobs = useCallback(async (silent = false) => {
+    if (!silent) {
+      setEsiJobsLoading(true);
+      setEsiJobsError(null);
+    }
+    try {
+      const res = await apiGet<EsiJobsResp>("/api/industry/esi-jobs?scope=all");
+      if (res && res.ok !== false) {
+        setEsiJobsData(res);
+      } else if (!silent) {
+        setEsiJobsError(res?.error || "无法读取 ESI 实盘产线");
+      }
+    } catch (err) {
+      if (!silent) setEsiJobsError(String(err));
+    } finally {
+      if (!silent) setEsiJobsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadEsiJobs(true);
+  }, [loadEsiJobs]);
 
   const plansState = useIndustryPlans(pushToast);
   const gantt = useIndustryGantt(pushToast);
@@ -137,6 +165,16 @@ export const IndustryPage: React.FC = () => {
             dialogs.setCharUsageOpen(true);
           }
         }}
+        esiReconcileOpen={esiReconcileOpen}
+        onToggleEsiReconcile={() => {
+          setEsiReconcileOpen((prev) => {
+            const next = !prev;
+            if (next) void loadEsiJobs(false);
+            return next;
+          });
+        }}
+        esiDiffCount={esiJobsData?.reconcile_diffs?.length ?? 0}
+        esiReadyCount={esiJobsData?.summary?.ready ?? 0}
         openStrategyDialog={price.openStrategyDialog}
         minBuyNetPct={price.minBuyNetPct}
         minBuyNetIsk={price.minBuyNetIsk}
@@ -180,6 +218,15 @@ export const IndustryPage: React.FC = () => {
         onAutoAssignChars={actions.handleAutoAssignChars}
         onBatchDecomposeMothers={actions.handleBatchDecomposeMothers}
         onBatchParallel={actions.handleBatchParallel}
+      />
+
+      <EsiJobsReconcileBar
+        open={esiReconcileOpen}
+        loading={esiJobsLoading}
+        error={esiJobsError}
+        data={esiJobsData}
+        onRefresh={() => void loadEsiJobs(false)}
+        onClose={() => setEsiReconcileOpen(false)}
       />
 
       {/* 3. 主工作区（原生可拖拽双栏：左侧精简/20列计划表 + 右侧 5 合 1 单计划工作台） */}

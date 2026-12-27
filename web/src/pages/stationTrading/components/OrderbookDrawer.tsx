@@ -51,9 +51,9 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
     pushToast("已复制", `${label}: ${val}`, "success");
   };
 
-  const addToList = async (listType: "buy_order" | "sell_order") => {
+  const addToList = async (listType: "station_buy" | "station_sell") => {
     const targetPrice =
-      listType === "buy_order" ? data?.rec_buy_price || row.rec_buy_price : data?.rec_sell_price || row.rec_sell_price;
+      listType === "station_buy" ? data?.rec_buy_price || row.rec_buy_price : data?.rec_sell_price || row.rec_sell_price;
     try {
       await apiSend("POST", "/api/commerce/trade/cart/items", {
         type_id: row.type_id,
@@ -61,8 +61,8 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
         en_name: row.en_name,
         src_region: hubName,
         dst_region: hubName,
-        from_mode: listType === "buy_order" ? "buy" : "sell",
-        to_mode: listType === "buy_order" ? "sell" : "buy",
+        from_mode: listType === "station_buy" ? "buy" : "sell",
+        to_mode: listType === "station_buy" ? "sell" : "buy",
         buy_price: row.rec_buy_price,
         sell_price: row.rec_sell_price,
         spread: row.unit_net_profit,
@@ -75,7 +75,7 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
         breakeven_price: row.rec_sell_price,
         jumps: 0,
       });
-      pushToast("已加入执行单", `${row.name} (${listType === "buy_order" ? "挂买单" : "挂卖单"})`, "success");
+      pushToast("已加入交易购物车", `${row.name} (${listType === "station_buy" ? "蹲站·挂买单" : "蹲站·挂卖单"})`, "success");
     } catch (err) {
       pushToast("加入失败", String(err), "error");
     }
@@ -139,11 +139,11 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
         </div>
 
         <div className="flex gap-1.5">
-          <RhineButton size="compact" variant="primary" className="flex-1" onClick={() => void addToList("buy_order")}>
-            + 挂买单执行单
+          <RhineButton size="compact" variant="primary" className="flex-1" onClick={() => void addToList("station_buy")}>
+            + 买单购物车
           </RhineButton>
-          <RhineButton size="compact" className="flex-1" onClick={() => void addToList("sell_order")}>
-            + 挂卖单执行单
+          <RhineButton size="compact" className="flex-1" onClick={() => void addToList("station_sell")}>
+            + 卖单购物车
           </RhineButton>
         </div>
       </div>

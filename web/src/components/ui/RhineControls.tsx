@@ -8,6 +8,8 @@ import { useShellStore } from "../../stores/useShellStore";
 import { isDesktopEnv, subscribeDesktopReady } from "../../lib/desktop";
 import { RhineIcon } from "./RhineIcon";
 
+export { RhineSelect, type RhineSelectOption, type RhineSelectProps } from "./RhineSelect";
+
 /** 响应式检测当前是否运行在桌面壳环境中。 */
 export function useIsDesktop(): boolean {
   const [desktop, setDesktop] = useState<boolean>(() => isDesktopEnv());

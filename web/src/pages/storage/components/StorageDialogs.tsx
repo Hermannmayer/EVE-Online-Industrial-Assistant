@@ -4,7 +4,7 @@
 
 import React from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { RhineButton, RhineInput } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineInput, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import {
   BatchCostPriceDialog,
@@ -15,6 +15,7 @@ import {
   WalletPurchaseImportDialog,
 } from "../../../components/dialogs/StorageDialogs";
 import { BlueprintImportReviewDialog } from "../../../components/dialogs/ExtendedDialogs";
+import { EsiImportDialog } from "./EsiImportDialog";
 import { fmtNum } from "../../../lib/api";
 import {
   bpDisplayName,
@@ -38,6 +39,9 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
     setImportOpen,
     walletImportOpen,
     setWalletImportOpen,
+    esiImportOpen,
+    esiImportKind,
+    setEsiImportOpen,
     coverageOpen,
     setCoverageOpen,
     bpImportOpen,
@@ -107,6 +111,16 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
         hangars={hangars}
         defaultHangarId={hangarId ?? hangars[0]?.id ?? null}
         onApplied={handleItemsApplied}
+      />
+
+      {/* 个人 / 小军团 ESI 同步导入弹窗 */}
+      <EsiImportDialog
+        open={esiImportOpen}
+        onOpenChange={setEsiImportOpen}
+        kind={esiImportKind}
+        hangars={hangars}
+        defaultHangarId={hangarId ?? hangars[0]?.id ?? null}
+        onApplied={esiImportKind === "items" ? handleItemsApplied : handlePlanCreated}
       />
 
       {/* 批量设置成本价弹窗（market / manual） */}
@@ -402,22 +416,21 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
           )}
 
           {(editBpMode === "full" || editBpMode === "hangar") && (
-            <label className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <span className="text-[var(--text-secondary)]">
                 {t("storage.dialogs.editBp.targetHangar")}
               </span>
-              <select
-                value={bpTargetHangar}
-                onChange={(e) => setBpTargetHangar(Number(e.target.value))}
-                className="h-8 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-              >
-                {hangars.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {getHangarDisplayLabel(h)}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <RhineSelect
+                value={bpTargetHangar ? String(bpTargetHangar) : ""}
+                onChange={(val) => setBpTargetHangar(Number(val))}
+                options={hangars.map((h) => ({
+                  value: String(h.id),
+                  label: getHangarDisplayLabel(h),
+                }))}
+                ariaLabel={t("storage.dialogs.editBp.targetHangar")}
+                className="w-full"
+              />
+            </div>
           )}
         </div>
       </RhineDialog>

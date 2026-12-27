@@ -5,12 +5,15 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineButton } from "../../ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../ui/RhineControls";
 import {
+  CORP_DIVISION_OPTIONS,
   DEFAULT_HANGAR_ROWS,
+  ESI_BINDING_MODE_OPTIONS,
   FACILITY_OPTIONS,
   formatRigLabel,
   getBaseBonusText,
+  type HangarEsiMode,
 } from "./hangarSchema";
 import { SystemSearchDialog } from "./SystemSearchDialog";
 import { useHangarSettings } from "./useHangarSettings";
@@ -46,6 +49,14 @@ export const HangarSettingsDialog: React.FC = () => {
     rigGroups,
     summaryText,
     patchDraft,
+    patchEsiBinding,
+    esiChars,
+    esiPreviewLoading,
+    esiPreviewError,
+    setEsiPreviewError,
+    esiPreviewGroups,
+    setEsiPreviewGroups,
+    fetchEsiPreview,
     toggleRig,
     handleInlineSubmit,
     requestDelete,
@@ -232,23 +243,206 @@ export const HangarSettingsDialog: React.FC = () => {
                           <span className="text-right text-[var(--text-secondary)]">
                             {t("dialogs.config.hangarSettings.facilityLabel")}
                           </span>
-                          <select
+                          <RhineSelect
                             value={currentDraft.facility_type}
-                            onChange={(e) => patchDraft(selectedId, { facility_type: e.target.value, rigs: [] })}
-                            className="w-[240px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-                          >
-                            {FACILITY_OPTIONS.map((f) => (
-                              <option key={f.value} value={f.value}>
-                                {f.label}
-                              </option>
-                            ))}
-                          </select>
+                            onChange={(val) => patchDraft(selectedId, { facility_type: val, rigs: [] })}
+                            options={FACILITY_OPTIONS.map((f) => ({ value: f.value, label: f.label }))}
+                            className="w-[240px]"
+                          />
                           <span className="text-right text-[var(--text-secondary)]">
                             {t("dialogs.config.hangarSettings.baseBonusLabel")}
                           </span>
                           <span className="text-[var(--text-secondary)]">
                             {getBaseBonusText(currentDraft.facility_type)}
                           </span>
+                        </div>
+                      </div>
+
+                      {/* ESI 数据源绑定 */}
+                      <div className="p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[var(--text-bright)]">
+                            ESI 数据源绑定
+                          </span>
+                          {currentDraft.esi_binding.mode !== "manual" && (
+                            <RhineButton
+                              size="compact"
+                              disabled={esiPreviewLoading}
+                              onClick={() => void fetchEsiPreview(selectedId)}
+                            >
+                              {esiPreviewLoading ? "拉取中…" : "拉取空间站与分部列表"}
+                            </RhineButton>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-[88px_1fr] gap-2 items-center">
+                          <span className="text-right text-[var(--text-secondary)]">数据源模式</span>
+                          <RhineSelect
+                            value={currentDraft.esi_binding.mode}
+                            onChange={(val) => {
+                              const nextMode = val as HangarEsiMode;
+                              setEsiPreviewGroups([]);
+                              setEsiPreviewError("");
+                              if (nextMode === "manual") {
+                                patchDraft(selectedId, { esi_binding: { mode: "manual" } });
+                              } else {
+                                patchEsiBinding(selectedId, {
+                                  mode: nextMode,
+                                  division: nextMode === "corp" ? currentDraft.esi_binding.division : undefined,
+                                  division_label:
+                                    nextMode === "corp" ? currentDraft.esi_binding.division_label : undefined,
+                                });
+                              }
+                            }}
+                            options={ESI_BINDING_MODE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                            className="w-[240px]"
+                          />
+
+                          {currentDraft.esi_binding.mode !== "manual" && (
+                            <>
+                              <span className="text-right text-[var(--text-secondary)]">授权角色</span>
+                              <RhineSelect
+                                value={
+                                  currentDraft.esi_binding.char_id
+                                    ? String(currentDraft.esi_binding.char_id)
+                                    : ""
+                                }
+                                onChange={(val) => {
+                                  if (!val) {
+                                    patchEsiBinding(selectedId, { char_id: undefined, char_name: undefined });
+                                    return;
+                                  }
+                                  const cid = Number(val);
+                                  const hit = esiChars.find((c) => c.character_id === cid);
+                                  patchEsiBinding(selectedId, {
+                                    char_id: cid,
+                                    char_name: hit?.character_name,
+                                  });
+                                }}
+                                options={[
+                                  { value: "", label: "默认授权角色" },
+                                  ...esiChars.map((c) => ({
+                                    value: String(c.character_id),
+                                    label: c.character_name,
+                                  })),
+                                ]}
+                                className="w-[240px]"
+                              />
+
+                              <span className="text-right text-[var(--text-secondary)]">空间站/建筑</span>
+                              <RhineSelect
+                                value={
+                                  currentDraft.esi_binding.location_id
+                                    ? String(currentDraft.esi_binding.location_id)
+                                    : ""
+                                }
+                                onChange={(val) => {
+                                  if (!val) {
+                                    patchEsiBinding(selectedId, {
+                                      location_id: undefined,
+                                      location_name: undefined,
+                                    });
+                                    return;
+                                  }
+                                  const locId = Number(val);
+                                  const hit = esiPreviewGroups.find((g) => g.location_id === locId);
+                                  patchEsiBinding(selectedId, {
+                                    location_id: locId,
+                                    location_name:
+                                      hit?.location_name ||
+                                      hit?.label ||
+                                      currentDraft.esi_binding.location_name ||
+                                      String(locId),
+                                  });
+                                }}
+                                options={(() => {
+                                  const map = new Map<number, string>();
+                                  for (const g of esiPreviewGroups) {
+                                    if (g.location_id != null) {
+                                      const name = g.location_name || g.label || String(g.location_id);
+                                      if (!map.has(g.location_id)) map.set(g.location_id, name);
+                                    }
+                                  }
+                                  if (
+                                    currentDraft.esi_binding.location_id != null &&
+                                    !map.has(currentDraft.esi_binding.location_id)
+                                  ) {
+                                    map.set(
+                                      currentDraft.esi_binding.location_id,
+                                      currentDraft.esi_binding.location_name ||
+                                        String(currentDraft.esi_binding.location_id)
+                                    );
+                                  }
+                                  return [
+                                    { value: "", label: "不限 / 请先拉取列表" },
+                                    ...Array.from(map.entries()).map(([id, name]) => ({
+                                      value: String(id),
+                                      label: name,
+                                    })),
+                                  ];
+                                })()}
+                                className="max-w-[360px]"
+                              />
+
+                              {currentDraft.esi_binding.mode === "corp" && (
+                                <>
+                                  <span className="text-right text-[var(--text-secondary)]">军团分部</span>
+                                  <RhineSelect
+                                    value={currentDraft.esi_binding.division || ""}
+                                    onChange={(val) => {
+                                      if (!val) {
+                                        patchEsiBinding(selectedId, {
+                                          division: undefined,
+                                          division_label: undefined,
+                                        });
+                                        return;
+                                      }
+                                      const baseOpt = CORP_DIVISION_OPTIONS.find((o) => o.value === val);
+                                      patchEsiBinding(selectedId, {
+                                        division: val,
+                                        division_label: baseOpt?.label || val,
+                                      });
+                                    }}
+                                    options={(() => {
+                                      const map = new Map<string, string>();
+                                      for (const o of CORP_DIVISION_OPTIONS) {
+                                        map.set(o.value, o.label);
+                                      }
+                                      for (const g of esiPreviewGroups) {
+                                        if (g.division) {
+                                          const existing = map.get(g.division);
+                                          if (!existing || (g.label && !existing.includes(g.label))) {
+                                            map.set(
+                                              g.division,
+                                              g.label ? `${g.division} · ${g.label}` : existing || g.division
+                                            );
+                                          }
+                                        }
+                                      }
+                                      return [
+                                        { value: "", label: "请选择分部（CorpSAG1~7）" },
+                                        ...Array.from(map.entries()).map(([value, label]) => ({
+                                          value,
+                                          label,
+                                        })),
+                                      ];
+                                    })()}
+                                    className="w-[260px]"
+                                  />
+                                </>
+                              )}
+                            </>
+                          )}
+                        </div>
+
+                        {esiPreviewError && currentDraft.esi_binding.mode !== "manual" && (
+                          <div className="text-[var(--accent-yellow)]" style={{ fontSize: "var(--fs-xs)" }}>
+                            {esiPreviewError}
+                          </div>
+                        )}
+
+                        <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                          ESI 同步仅更新数量与蓝图属性，严格保留本地手工记录的账面成本价。
                         </div>
                       </div>
 

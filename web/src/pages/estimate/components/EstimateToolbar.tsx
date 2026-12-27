@@ -1,10 +1,11 @@
-/** 估价页工具栏与折叠粘贴区：价格/人物/精炼口径切换、行勾选快捷状态与清单粘贴。 */
+/** 估价页工具栏与可折叠手动输入区：价格/人物/精炼口径切换、折扣倍率快捷档、历史回看与拖放解析。 */
 
-import React from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TRADE_HUBS } from "../../../theme/tokens";
-import { RhineBadge, RhineButton, RhineInput } from "../../../components/ui/RhineControls";
-import { REFINE_MODES } from "../format";
+import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../../components/ui/RhineControls";
+import { DISCOUNT_PRESETS, fmtHistoryTime, fmtShortIsk, formatSourceLabel, REFINE_MODES } from "../format";
+import type { EstimateHistoryEntry } from "../types";
 
 export interface EstimateToolbarProps {
   loading: boolean;
@@ -20,7 +21,10 @@ export interface EstimateToolbarProps {
   selectedCount: number;
   unmatchedCount: number;
   refineFailed: number;
+  sourceFormat: string;
+  mergedGroups: number;
   statusMsg: string;
+  history: EstimateHistoryEntry[];
   onPasteFromClipboard: () => Promise<void>;
   onClearAll: () => void;
   onTogglePaste: () => void;
@@ -30,11 +34,13 @@ export interface EstimateToolbarProps {
   onHubChange: (hub: string) => void;
   onDiscountChange: (raw: string) => void;
   onDiscountCommit: () => void;
-  onRefreshPrices: () => Promise<void>;
+  onDiscountPreset: (value: number) => void;
   onAskAi: () => void;
   onCharNameChange: (name: string) => void;
   onFacilityChange: (isPlayer: boolean) => void;
   onToggleSelectAll: () => void;
+  onSelectHistory: (entry: EstimateHistoryEntry) => Promise<void>;
+  onClearHistory: () => void;
 }
 
 export function EstimateToolbar({
@@ -51,7 +57,10 @@ export function EstimateToolbar({
   selectedCount,
   unmatchedCount,
   refineFailed,
+  sourceFormat,
+  mergedGroups,
   statusMsg,
+  history,
   onPasteFromClipboard,
   onClearAll,
   onTogglePaste,
@@ -61,17 +70,87 @@ export function EstimateToolbar({
   onHubChange,
   onDiscountChange,
   onDiscountCommit,
-  onRefreshPrices,
+  onDiscountPreset,
   onAskAi,
   onCharNameChange,
   onFacilityChange,
   onToggleSelectAll,
+  onSelectHistory,
+  onClearHistory,
 }: EstimateToolbarProps) {
   const { t } = useTranslation();
+  const [dragActive, setDragActive] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (historyRef.current && !historyRef.current.contains(e.target as Node)) {
+        setHistoryOpen(false);
+      }
+    };
+    const onDocKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setHistoryOpen(false);
+    };
+    document.addEventListener("mousedown", onDocMouseDown);
+    document.addEventListener("keydown", onDocKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocMouseDown);
+      document.removeEventListener("keydown", onDocKeyDown);
+    };
+  }, [historyOpen]);
+
+  const hubOptions = useMemo(
+    () => TRADE_HUBS.map((h) => ({ value: h.name, label: t(`estimate.hubs.${h.name}`) })),
+    [t]
+  );
+
+  const charOptions = useMemo(() => {
+    if (characters.length === 0) {
+      return [{ value: "", label: t("estimate.toolbar.defaultSkills") }];
+    }
+    return characters.map((name) => ({ value: name, label: name }));
+  }, [characters, t]);
+
+  const facilityOptions = useMemo(
+    () =>
+      REFINE_MODES.map((m) => ({
+        value: m.isPlayer ? "player" : "station",
+        label: t(`estimate.refineMode.${m.key}`),
+      })),
+    [t]
+  );
+
+  const sourceLabel = formatSourceLabel(sourceFormat);
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const content = String(reader.result || "");
+        if (content.trim()) {
+          onRawTextChange(content);
+          void onRunParse(content);
+        }
+      };
+      reader.readAsText(file);
+      return;
+    }
+    const droppedText = e.dataTransfer.getData("text/plain");
+    if (droppedText && droppedText.trim()) {
+      onRawTextChange(droppedText);
+      void onRunParse(droppedText);
+    }
+  };
 
   return (
     <>
-      {/* ── 段 1：工具栏（两行三组，1:1 对齐 EstimatePage.qml）── */}
+      {/* ── 段 1：工具栏（两行三组）── */}
       <div className="shrink-0 flex flex-col gap-1.5">
         {/* 行 1：数据进出 + 取价口径 */}
         <div className="flex items-center gap-3 flex-wrap">
@@ -85,18 +164,78 @@ export function EstimateToolbar({
               {loading ? t("estimate.toolbar.calcInProgress") : t("estimate.toolbar.pasteFromClipboard")}
             </RhineButton>
             <RhineButton
+              size="compact"
+              variant={pasteOpen ? "primary" : "ghost"}
+              onClick={onTogglePaste}
+            >
+              手动输入
+            </RhineButton>
+            <RhineButton
               disabled={rowsCount === 0}
               onClick={onClearAll}
             >
               {t("estimate.toolbar.clear")}
             </RhineButton>
-            <RhineButton
-              size="compact"
-              variant={pasteOpen ? "primary" : "ghost"}
-              onClick={onTogglePaste}
-            >
-              {pasteOpen ? t("estimate.toolbar.collapsePaste") : t("estimate.toolbar.manualPaste")}
-            </RhineButton>
+            <div ref={historyRef} className="relative">
+              <RhineButton
+                size="compact"
+                variant={historyOpen ? "primary" : "ghost"}
+                onClick={() => setHistoryOpen((v) => !v)}
+              >
+                历史{history.length > 0 ? ` (${history.length})` : ""}
+              </RhineButton>
+              {historyOpen && (
+                <div className="absolute left-0 top-full mt-1 z-50 w-[340px] max-h-[300px] overflow-y-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1 flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between px-2 py-1 border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)]">
+                    <span>最近估价记录（最多 20 条）</span>
+                    {history.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onClearHistory()}
+                        className="text-[var(--accent-red)] hover:underline cursor-pointer"
+                      >
+                        清空
+                      </button>
+                    )}
+                  </div>
+                  {history.length === 0 ? (
+                    <div className="px-2 py-3 text-center text-[11px] text-[var(--text-secondary)]">
+                      暂无历史记录
+                    </div>
+                  ) : (
+                    history.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => {
+                          setHistoryOpen(false);
+                          void onSelectHistory(entry);
+                        }}
+                        className="w-full text-left px-2 py-1.5 rounded-[2px] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer flex flex-col gap-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-[var(--text-primary)] tabular-nums">
+                            {fmtHistoryTime(entry.ts)} · {entry.matchedCount}/{entry.rowCount} 条
+                          </span>
+                          {entry.sourceFormat && (
+                            <span className="text-[10px] text-[var(--accent-cyan)] truncate">
+                              {formatSourceLabel(entry.sourceFormat)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums text-[var(--text-secondary)]">
+                          <span>卖 {fmtShortIsk(entry.sellTotal)}</span>
+                          <span>买 {fmtShortIsk(entry.buyTotal)}</span>
+                          <span className="truncate max-w-[140px] opacity-80">
+                            {entry.rawText.split(/\r?\n/)[0]}
+                          </span>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
             <span
               className="text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-help select-none"
               title={t("estimate.toolbar.helpTitle")}
@@ -107,21 +246,17 @@ export function EstimateToolbar({
 
           <div className="flex-1" />
 
-          <div className="flex items-center gap-4 flex-wrap">
-            <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
               <span>{t("estimate.toolbar.priceHub")}</span>
-              <select
+              <RhineSelect
+                ariaLabel={t("estimate.toolbar.priceHub")}
                 value={hub}
-                onChange={(e) => onHubChange(e.target.value)}
-                className="w-[132px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-              >
-                {TRADE_HUBS.map((h) => (
-                  <option key={h.name} value={h.name}>
-                    {t(`estimate.hubs.${h.name}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={onHubChange}
+                options={hubOptions}
+                className="w-[132px]"
+              />
+            </div>
 
             <RhineInput
               label={t("estimate.toolbar.discount")}
@@ -135,15 +270,30 @@ export function EstimateToolbar({
               onKeyDown={(e) => {
                 if (e.key === "Enter") onDiscountCommit();
               }}
-              className="w-[84px] tabular-nums"
+              className="w-[78px] tabular-nums"
             />
 
-            <RhineButton
-              disabled={loading || rowsCount === 0}
-              onClick={() => void onRefreshPrices()}
-            >
-              {t("estimate.toolbar.refreshPrices")}
-            </RhineButton>
+            <div className="inline-flex items-center gap-1">
+              {DISCOUNT_PRESETS.map((preset) => {
+                const active = Math.abs(discount - preset.value) < 0.001;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    title="折扣倍率"
+                    onClick={() => onDiscountPreset(preset.value)}
+                    className={`px-1.5 py-0.5 text-[11px] rounded-[2px] border tabular-nums transition-colors cursor-pointer ${
+                      active
+                        ? "border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)] font-medium"
+                        : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--primary)]/50"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
             <RhineButton
               icon="star"
               disabled={rowsCount === 0}
@@ -154,41 +304,29 @@ export function EstimateToolbar({
           </div>
         </div>
 
-        {/* 行 2：精炼口径 + 行勾选快捷状态 */}
-        <div className="flex items-center gap-4 flex-wrap text-[12px]">
-          <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+        {/* 行 2：精炼口径 + 来源/合并徽标 + 行勾选快捷状态 */}
+        <div className="flex items-center gap-3 flex-wrap text-[12px]">
+          <div className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
             <span>{t("estimate.toolbar.character")}</span>
-            <select
+            <RhineSelect
+              ariaLabel={t("estimate.toolbar.character")}
               value={charName}
-              onChange={(e) => onCharNameChange(e.target.value)}
-              className="w-[140px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-            >
-              {characters.length === 0 ? (
-                <option value="">{t("estimate.toolbar.defaultSkills")}</option>
-              ) : (
-                characters.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
+              onChange={onCharNameChange}
+              options={charOptions}
+              className="w-[140px]"
+            />
+          </div>
 
-          <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+          <div className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
             <span>{t("estimate.toolbar.refineFacility")}</span>
-            <select
+            <RhineSelect
+              ariaLabel={t("estimate.toolbar.refineFacility")}
               value={isPlayerFacility ? "player" : "station"}
-              onChange={(e) => onFacilityChange(e.target.value === "player")}
-              className="w-[104px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-            >
-              {REFINE_MODES.map((m) => (
-                <option key={m.key} value={m.isPlayer ? "player" : "station"}>
-                  {t(`estimate.refineMode.${m.key}`)}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={(val) => onFacilityChange(val === "player")}
+              options={facilityOptions}
+              className="w-[110px]"
+            />
+          </div>
 
           {matchedCount > 0 && (
             <button
@@ -200,6 +338,12 @@ export function EstimateToolbar({
             </button>
           )}
 
+          {sourceLabel && (
+            <RhineBadge tone="cyan">来源: {sourceLabel}</RhineBadge>
+          )}
+          {mergedGroups > 0 && (
+            <RhineBadge tone="neutral">已合并 {mergedGroups} 组</RhineBadge>
+          )}
           {unmatchedCount > 0 && (
             <RhineBadge tone="yellow">{t("estimate.toolbar.unmatchedBadge", { count: unmatchedCount })}</RhineBadge>
           )}
@@ -212,9 +356,40 @@ export function EstimateToolbar({
         </div>
       </div>
 
-      {/* ── 段 2：折叠式粘贴触发与提示区（默认不常驻占高）── */}
+      {/* ── 段 2：可折叠手动输入区（点击「手动输入」展开，支持 Ctrl+Enter 与拖入文本/文件）── */}
       {pasteOpen && (
-        <div className="shrink-0 p-2 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex flex-col gap-1.5">
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!dragActive) setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={handleDrop}
+          className={`shrink-0 px-2 py-1.5 bg-[var(--bg-surface)] border rounded-[2px] flex flex-col gap-1.5 transition-colors ${
+            dragActive ? "border-[var(--primary)] bg-[var(--primary)]/10" : "border-[var(--border)]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+            <span>手动输入（Ctrl+Enter 立即解析，支持拖入 .txt 文本文件）</span>
+            <div className="flex items-center gap-1.5">
+              {rawText && (
+                <RhineButton size="compact" variant="ghost" onClick={() => onRawTextChange("")}>
+                  清空文本
+                </RhineButton>
+              )}
+              <RhineButton size="compact" onClick={onClosePaste}>
+                收起
+              </RhineButton>
+              <RhineButton
+                size="compact"
+                variant="primary"
+                disabled={loading || !rawText.trim()}
+                onClick={() => void onRunParse(rawText)}
+              >
+                {t("estimate.toolbar.parseAndAppraise")}
+              </RhineButton>
+            </div>
+          </div>
           <textarea
             value={rawText}
             onChange={(e) => onRawTextChange(e.target.value)}
@@ -225,16 +400,8 @@ export function EstimateToolbar({
               }
             }}
             placeholder={t("estimate.toolbar.pastePlaceholder")}
-            className="h-20 w-full bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] p-2 text-[12px] outline-none focus:border-[var(--primary)] selectable resize-none"
+            className="h-24 w-full bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] p-2 text-[12px] outline-none focus:border-[var(--primary)] selectable resize-none"
           />
-          <div className="flex items-center justify-end gap-2">
-            <RhineButton size="compact" onClick={onClosePaste}>
-              {t("estimate.dialogs.common.cancel")}
-            </RhineButton>
-            <RhineButton size="compact" variant="primary" disabled={loading || !rawText.trim()} onClick={() => void onRunParse(rawText)}>
-              {t("estimate.toolbar.parseAndAppraise")}
-            </RhineButton>
-          </div>
         </div>
       )}
     </>

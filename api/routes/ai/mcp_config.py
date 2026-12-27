@@ -19,6 +19,7 @@ from services.ai.ai_settings import (
 )
 
 from ._common import (
+    _BASE_PROMPT_OVERHEAD_TOKENS,
     _build_config_from_payload,
     _estimate_message_tokens,
     _read_session_messages_readonly,
@@ -74,6 +75,12 @@ def get_ai_config() -> dict[str, Any]:
         "model_context_windows": dict(cfg.model_context_windows),
         "supports_image": cfg.supports_image,
         "allow_lan": getattr(cfg, "allow_lan", False),
+        "execution_mode": getattr(cfg, "execution_mode", "confirm"),
+        "auto_compact_enabled": getattr(cfg, "auto_compact_enabled", True),
+        "auto_compact_threshold": getattr(cfg, "auto_compact_threshold", 0.75),
+        "compact_mode": getattr(cfg, "compact_mode", "extractive"),
+        "popout_always_on_top": getattr(cfg, "popout_always_on_top", False),
+        "popout_collapse_sidebar": getattr(cfg, "popout_collapse_sidebar", True),
         "providers": presets,
     }
 
@@ -151,6 +158,12 @@ def fetch_ai_models(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         fast_model=cur.fast_model,
         protocol=cur.protocol,
         model_context_windows=merged_ctx,
+        execution_mode=cur.execution_mode,
+        auto_compact_enabled=cur.auto_compact_enabled,
+        auto_compact_threshold=cur.auto_compact_threshold,
+        compact_mode=cur.compact_mode,
+        popout_always_on_top=cur.popout_always_on_top,
+        popout_collapse_sidebar=cur.popout_collapse_sidebar,
     )
     save_ai_config(persisted)
     return {
@@ -172,13 +185,14 @@ def get_ai_usage(session_id: str | None = None) -> dict[str, Any]:
         messages = _read_session_messages_readonly(target_sid)
     else:
         messages = ai_chat_store.load_messages()
-    ctx_tokens = sum(_estimate_message_tokens(m) for m in messages)
+    ctx_tokens = _BASE_PROMPT_OVERHEAD_TOKENS + sum(_estimate_message_tokens(m) for m in messages)
     ctx_window = max(1, int(cfg.effective_context_window))
     ratio = round(ctx_tokens / ctx_window, 4)
     return {
         "usage_today": usage,
         "usage_text": text,
         "context_tokens": ctx_tokens,
+        "base_overhead_tokens": _BASE_PROMPT_OVERHEAD_TOKENS,
         "context_window": ctx_window,
         "usage_ratio": ratio,
         "context_usage_ratio": ratio,

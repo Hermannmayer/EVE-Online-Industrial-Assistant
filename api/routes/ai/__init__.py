@@ -54,6 +54,7 @@ from .chat import (
     export_chat_session,
     get_session_messages,
     list_chat_sessions,
+    update_chat_session,
 )
 from .mcp_config import (
     detect_local_ai,
@@ -68,6 +69,7 @@ from .proposals import (
     _push_undo_entry,
     _rollback_undo_record,
     apply_ai_proposal,
+    list_ai_audit,
     proposal_multibuy,
     undo_ai_proposal,
 )
@@ -94,6 +96,7 @@ __all__ = [
     "get_prompt_preview",
     "get_session_messages",
     "invoke_ai_tool",
+    "list_ai_audit",
     "list_ai_tools",
     "list_chat_sessions",
     "proposal_multibuy",
@@ -101,6 +104,7 @@ __all__ = [
     "test_ai_connection",
     "undo_ai_proposal",
     "update_ai_config",
+    "update_chat_session",
     "_ACTIVE_CANCELS",
     "_APPLIABLE_PROPOSAL_KINDS",
     "_CANCEL_LOCK",

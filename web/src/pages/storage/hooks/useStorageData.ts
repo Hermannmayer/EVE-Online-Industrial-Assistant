@@ -51,6 +51,10 @@ export interface StorageData {
   setBpMarketGroupId: Dispatch<SetStateAction<number | null>>;
   bpOnlyUnused: boolean;
   setBpOnlyUnused: Dispatch<SetStateAction<boolean>>;
+  bpOnlyProfitable: boolean;
+  setBpOnlyProfitable: Dispatch<SetStateAction<boolean>>;
+  bpOnlyReady: boolean;
+  setBpOnlyReady: Dispatch<SetStateAction<boolean>>;
   bpSearchInput: string;
   setBpSearchInput: Dispatch<SetStateAction<string>>;
   loadHangars: () => Promise<void>;
@@ -109,6 +113,8 @@ export function useStorageData(): StorageData {
   const [bpTechFilter, setBpTechFilter] = useState<string>("all");
   const [bpMarketGroupId, setBpMarketGroupId] = useState<number | null>(null);
   const [bpOnlyUnused, setBpOnlyUnused] = useState(false);
+  const [bpOnlyProfitable, setBpOnlyProfitable] = useState(false);
+  const [bpOnlyReady, setBpOnlyReady] = useState(false);
   const [bpSearchInput, setBpSearchInput] = useState("");
   const [bpSearchQuery, setBpSearchQuery] = useState("");
 
@@ -257,6 +263,8 @@ export function useStorageData(): StorageData {
   const filteredBlueprints = useMemo(() => {
     return blueprints.filter((bp) => {
       if (bpOnlyUnused && bp.occupied) return false;
+      if (bpOnlyProfitable && (bp.profit_per_run == null || bp.profit_per_run <= 0)) return false;
+      if (bpOnlyReady && (bp.occupied || (!bp.is_bpo && bp.runs <= 0))) return false;
       if (bpTechFilter === "faction") {
         if (bp.tech_level_num < 4) {
           return false;
@@ -264,7 +272,7 @@ export function useStorageData(): StorageData {
       }
       return true;
     });
-  }, [blueprints, bpOnlyUnused, bpTechFilter]);
+  }, [blueprints, bpOnlyUnused, bpOnlyProfitable, bpOnlyReady, bpTechFilter]);
 
   const shortageItems = useMemo(
     () => items.filter((r) => Number(r.shortage || 0) > 0),
@@ -417,6 +425,10 @@ export function useStorageData(): StorageData {
     setBpMarketGroupId,
     bpOnlyUnused,
     setBpOnlyUnused,
+    bpOnlyProfitable,
+    setBpOnlyProfitable,
+    bpOnlyReady,
+    setBpOnlyReady,
     bpSearchInput,
     setBpSearchInput,
     loadHangars,

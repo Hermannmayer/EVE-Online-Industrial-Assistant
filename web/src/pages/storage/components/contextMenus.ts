@@ -19,7 +19,10 @@ export interface ItemContextMenuHandlers {
   onPickFromOther: () => void;
   onCopyNames: (rows: InventoryItemRow[]) => void;
   onCopyTypeIds: (rows: InventoryItemRow[]) => void;
+  onCopyMultibuy: (rows: InventoryItemRow[]) => void;
+  onSendToEstimate: (rows: InventoryItemRow[]) => void;
   onViewDetails: (row: InventoryItemRow) => void;
+  onOpenMarketInGame: (row: InventoryItemRow) => void;
   onAddWatchlist: (row: InventoryItemRow) => void;
   onAskAi: (row: InventoryItemRow) => void;
 }
@@ -28,6 +31,7 @@ export interface BlueprintContextMenuHandlers {
   onResearch: (row: BlueprintRow) => void;
   onCopyNames: (rows: BlueprintRow[]) => void;
   onCopyTypeIds: (rows: BlueprintRow[]) => void;
+  onSendToEstimate: (rows: BlueprintRow[]) => void;
   onDelete: (rows: BlueprintRow[]) => void;
   onEdit: (rows: BlueprintRow[], mode: BlueprintEditMode) => void;
   onAutoFillCost: (rows: BlueprintRow[]) => void;
@@ -102,6 +106,31 @@ export function buildItemContextMenu(
       : []),
     { separator: true, label: "" },
     {
+      label: targetRows.length > 1 ? `送去估价台 (${targetRows.length})` : "送去估价台",
+      icon: "coins",
+      onClick: () => handlers.onSendToEstimate(targetRows),
+    },
+    ...(single
+      ? [
+          {
+            label: "查看物品盘口",
+            icon: "magnifying-glass",
+            onClick: () => handlers.onViewDetails(row),
+          },
+          {
+            label: "游戏内打开市场",
+            icon: "arrow-square-out",
+            onClick: () => handlers.onOpenMarketInGame(row),
+          },
+        ]
+      : []),
+    {
+      label: targetRows.length > 1 ? `复制 Multibuy (${targetRows.length})` : "复制 Multibuy",
+      icon: "copy",
+      onClick: () => handlers.onCopyMultibuy(targetRows),
+    },
+    { separator: true, label: "" },
+    {
       label: t("storage.menus.item.copyName"),
       icon: "copy",
       onClick: () => handlers.onCopyNames(targetRows),
@@ -114,11 +143,6 @@ export function buildItemContextMenu(
     ...(single
       ? [
           { separator: true, label: "" },
-          {
-            label: t("storage.menus.item.viewDetails"),
-            icon: "magnifying-glass",
-            onClick: () => handlers.onViewDetails(row),
-          },
           {
             label: t("storage.menus.item.addWatchlist"),
             icon: "star",
@@ -181,13 +205,24 @@ export function buildBlueprintContextMenu(
     { separator: true, label: "" },
     {
       label: single
-        ? t("storage.menus.blueprint.addToManufacturing")
-        : t("storage.menus.blueprint.addToManufacturingMulti", { count: targetRows.length }),
-      onClick: () =>
-        single
-          ? handlers.onAddToPlan(row, "manufacturing")
-          : handlers.onBatchAddToManufacturingPlan(targetRows),
+        ? "一键加入工业排产"
+        : `一键加入工业排产 (${targetRows.length})`,
+      icon: "factory",
+      onClick: () => handlers.onBatchAddToManufacturingPlan(targetRows),
     },
+    {
+      label: targetRows.length > 1 ? `送去估价对比 (${targetRows.length})` : "送去估价对比",
+      icon: "coins",
+      onClick: () => handlers.onSendToEstimate(targetRows),
+    },
+    ...(single
+      ? [
+          {
+            label: t("storage.menus.blueprint.addToManufacturing"),
+            onClick: () => handlers.onAddToPlan(row, "manufacturing"),
+          },
+        ]
+      : []),
     {
       label: t("storage.menus.blueprint.addToCopy"),
       onClick: () => handlers.onAddToPlan(row, "copying"),

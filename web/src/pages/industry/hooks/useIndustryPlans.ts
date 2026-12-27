@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
+import { useShellStore } from "../../../stores/useShellStore";
 import type { BlueprintAuditResp } from "../BlueprintAuditDialog";
 import type {
   BpAuditSummary,
@@ -15,6 +16,7 @@ import type {
 
 export function useIndustryPlans(pushToast: ToastFn) {
   const { t } = useTranslation();
+  const isActive = useShellStore((s) => s.activeNav === "industry");
   const [statusFilter, setStatusFilter] = useState<string>("全部");
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [plans, setPlans] = useState<ExtendedPlanRow[]>([]);
@@ -93,13 +95,14 @@ export function useIndustryPlans(pushToast: ToastFn) {
     loadPlans();
   }, [loadPlans]);
 
-  // 仅在页面可见时每 30 秒静默同步服务端到期状态（倒计时已下沉到独立子组件，不再每秒重绘整表）
+  // 仅在页面激活且可见时每 30 秒静默同步服务端到期状态
   useEffect(() => {
+    if (!isActive) return;
     const syncTimer = window.setInterval(() => {
       if (!document.hidden) loadPlans(true);
     }, 30000);
     return () => window.clearInterval(syncTimer);
-  }, [loadPlans]);
+  }, [isActive, loadPlans]);
 
   return {
     plans,

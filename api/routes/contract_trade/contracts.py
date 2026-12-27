@@ -13,23 +13,29 @@ from api.jobs import CancelToken, JobRecord, ProgressReporter, get_job_manager
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from domain import contract_analysis as ca
+from services.esi import character_trade_profile, data_sync_service, esi_oauth_service
 from services.importers import getcontracts
 from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_WATCHLIST_CHANGED, get_event_bus
-from services.market import contract_service, watchlist_manager
+from services.market import contract_service, trade_math, watchlist_manager
 
 from .._i18n_text import is_english
 from .._i18n_text import text as t
 from ._events import publish_event
 from .contract_queries import (
+    _abyssal_type_ids,
     _attach_icon_fields,
     _blueprint_type_ids,
     _build_contract_where,
     _count_contracts_sql,
+    _enrich_arbitrage_fields,
     _enrich_contract_rows_multi_region,
+    _history_stats_for,
+    _latest_bids_for,
     _query_contract_rows_sql,
     _recipes_for,
+    get_item_taxonomy_cache,
 )
 from .schemas import _icon_url, _resolve_hub_region_id, _table_exists, _validate_side
 
@@ -238,6 +244,464 @@ class _ContractTaskTracker:
 
 _task_tracker = _ContractTaskTracker()
 
+_LIST_CACHE_TTL_S = 120.0
+_LIST_CACHE_LOCK = threading.RLock()
+_LIST_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+_LIST_CACHE_GEN = 0
+
+_BIDS_CACHE_TTL_S = 30.0
+_BIDS_CACHE_LOCK = threading.RLock()
+_BIDS_CACHE: dict[int, tuple[float, dict[str, Any]]] = {}
+
+
+def _invalidate_contract_cache() -> None:
+    """清理合同列表内存缓存并递增代际计数。"""
+    global _LIST_CACHE_GEN
+    with _LIST_CACHE_LOCK:
+        _LIST_CACHE.clear()
+        _LIST_CACHE_GEN += 1
+
+
+def _items_fill_progress(region_id: int | None, contract_type: str) -> tuple[int, int]:
+    """统计指定星域与合同类型下已补齐物品的合同数与总未过期合同数。"""
+    if contract_type not in ("item_exchange", "auction") or not _table_exists("mkt", "public_contracts"):
+        return 0, 0
+    where = ["type = ?"]
+    params: list[Any] = [contract_type]
+    if region_id is not None and region_id > 0:
+        where.append("region_id = ?")
+        params.append(int(region_id))
+    clause = " AND ".join(where)
+    row = get_db().query_one(
+        "mkt",
+        f"SELECT SUM(CASE WHEN items_fetched_at IS NOT NULL THEN 1 ELSE 0 END), COUNT(*) "
+        f"FROM public_contracts WHERE {clause}",
+        tuple(params),
+    )
+    if not row:
+        return 0, 0
+    return int(row[0] or 0), int(row[1] or 0)
+
+
+def _resolve_tax_profile(region_id: int | None, char_name: str) -> dict[str, Any]:
+    """解析角色真实交易税率与中介费率（直接读取 char_config.json）；未绑定时返回 7.5% / 3.0%。"""
+    rid = int(region_id) if region_id is not None and region_id > 0 else contract_service.FALLBACK_REGION_ID
+    name = char_name.strip()
+    if not name:
+        return {
+            "char_name": "",
+            "sales_tax_rate": 0.075,
+            "broker_fee_rate": 0.03,
+            "source": "default",
+        }
+    try:
+        cfg_name, cfg_entry = character_trade_profile._resolve_char_config_entry(char_name=name)
+        if not cfg_entry:
+            return {
+                "char_name": name,
+                "sales_tax_rate": 0.075,
+                "broker_fee_rate": 0.03,
+                "source": "default",
+            }
+        acc, br, _abr = character_trade_profile._skills_from_char_config(cfg_entry)
+        fac, corp, has_st = character_trade_profile._standings_from_char_config(cfg_entry, rid)
+        return {
+            "char_name": cfg_name or name,
+            "sales_tax_rate": trade_math.sales_tax_rate(acc),
+            "broker_fee_rate": trade_math.npc_broker_rate(br, fac, corp),
+            "standings_source": "char_config" if has_st else "default",
+            "source": "char_config",
+        }
+    except Exception:
+        log.warning("读取角色交易税率失败: char=%s", name, exc_info=True)
+        return {
+            "char_name": name,
+            "sales_tax_rate": 0.075,
+            "broker_fee_rate": 0.03,
+            "source": "default",
+        }
+
+
+def _sort_contract_rows(rows: list[dict[str, Any]], sort_by: str, sort_dir: str) -> list[dict[str, Any]]:
+    """对合同行按指定字段安全排序，None 值始终排在末尾。"""
+    key = sort_by.strip().lower()
+    reverse = sort_dir.strip().lower() != "asc"
+    field_map = {
+        "instant_profit": "instant_profit",
+        "retail_profit": "retail_profit",
+        "mfg_profit": "mfg_profit",
+        "bp_verdict_profit_retail": "bp_verdict_profit_retail",
+        "bp_verdict_profit_instant": "bp_verdict_profit_instant",
+        "instant_roi_pct": "instant_roi_pct",
+        "retail_roi_pct": "retail_roi_pct",
+        "effective_cost": "effective_cost",
+        "price_diff": "price_diff",
+        "diff_pct": "diff_pct",
+        "remaining_seconds": "remaining_seconds",
+        "bpc_mfg_value": "bpc_mfg_value",
+        "bpo_market_value": "bpo_market_value",
+        "market_value": "market_value",
+        "entry_cost": "entry_cost",
+        "buyout": "buyout",
+        "current_bid": "current_bid",
+    }
+    col = field_map.get(key)
+    if not col:
+        return rows
+    valid: list[tuple[float, dict[str, Any]]] = []
+    missing: list[dict[str, Any]] = []
+    for r in rows:
+        v = r.get(col)
+        if v is None or v == "":
+            missing.append(r)
+            continue
+        try:
+            valid.append((float(v), r))
+        except (TypeError, ValueError):
+            missing.append(r)
+    valid.sort(key=lambda pair: pair[0], reverse=reverse)
+    return [pair[1] for pair in valid] + missing
+
+
+@router.post("/contracts/smart-sync")
+def start_contracts_smart_sync(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """一键智能同步：优先走 EVE Ref 全服快照（支持 `force`），失败或指定 `esi` 时回退 ESI 并同时补齐交换与拍卖。"""
+    body = payload or {}
+    raw_ids = body.get("region_ids")
+    target_region_ids: list[int] = []
+    if isinstance(raw_ids, list):
+        target_region_ids = sorted({int(r) for r in raw_ids if r is not None and int(r) > 0})
+    raw_rid = body.get("region_id")
+    if not target_region_ids:
+        rid_single = int(raw_rid) if raw_rid is not None and int(raw_rid) > 0 else int(TRADE_HUB_IDS["Jita"])
+        target_region_ids = [rid_single]
+    region_id = target_region_ids[0]
+    contract_type = _normalize_contract_type(str(body.get("contract_type") or "item_exchange"))
+    max_fill = max(1, min(int(body.get("max_fill") or 600), 5000))
+    source = str(body.get("source") or "auto").strip().lower()
+    if source not in ("auto", "everef", "esi"):
+        source = "auto"
+    force = bool(body.get("force", False))
+
+    def _run(token: CancelToken, report: ProgressReporter, update_state: Any) -> dict[str, Any]:
+        stopped = lambda: token.cancelled  # noqa: E731
+        everef_err: Exception | None = None
+
+        if source in ("auto", "everef"):
+            try:
+                from services.importers import everef_contracts  # type: ignore[attr-defined]
+
+                sync_fn = getattr(everef_contracts, "sync_everef_contracts", None)
+                if sync_fn is None:
+                    raise ImportError("everef_contracts.sync_everef_contracts unavailable")
+                msg_ev = t(
+                    "正在通过 EVE Ref 同步全服公开合同快照...",
+                    "Syncing full-universe public contracts via EVE Ref...",
+                )
+                update_state(current=0, total=1, message=msg_ev)
+                report(0, 1, msg_ev)
+                ev_res = sync_fn(force=force, should_stop=stopped)
+                _invalidate_contract_cache()
+                skipped = bool(ev_res.get("skipped")) if isinstance(ev_res, dict) else False
+                fetched_cnt = (
+                    int(ev_res.get("contracts") or ev_res.get("fetched_count") or 0) if isinstance(ev_res, dict) else 0
+                )
+                written_cnt = int(ev_res.get("items") or ev_res.get("written") or 0) if isinstance(ev_res, dict) else 0
+                msg_done = (
+                    t(
+                        "EVE Ref 快照未更新，已秒级跳过（如需强制重下请勾选强制同步）",
+                        "EVE Ref snapshot unchanged; skipped (use force to redownload)",
+                    )
+                    if skipped
+                    else t(
+                        f"EVE Ref 全服同步完成：合同 {fetched_cnt:,} 条，物品 {written_cnt:,} 行",
+                        f"EVE Ref sync complete: {fetched_cnt:,} contracts, {written_cnt:,} items",
+                    )
+                )
+                data_sync_service._record_sync_meta("contracts", "ok", msg_done)
+                publish_event("contracts_updated", {"kind": "smart_sync_everef", "region_id": region_id})
+                return {
+                    "source": "everef",
+                    "skipped": skipped,
+                    "fetched_count": fetched_cnt,
+                    "written": written_cnt,
+                    "current": 1,
+                    "total": 1,
+                    "message": msg_done,
+                }
+            except Exception as exc:  # 捕获未安装或网络故障，auto 模式下回退 ESI
+                everef_err = exc
+                if source == "everef":
+                    raise
+                log.warning("EVE Ref 合同同步失败，自动回退 ESI: %s", exc, exc_info=True)
+
+        fallback_prefix = (
+            t("EVE Ref 暂不可用，已自动回退 ESI；", "EVE Ref unavailable, falling back to ESI; ")
+            if everef_err is not None
+            else ""
+        )
+        msg_list = fallback_prefix + t(
+            f"阶段 1/2：正在拉取 {len(target_region_ids)} 个星域公开合同列表...",
+            f"Phase 1/2: fetching public contract lists for {len(target_region_ids)} region(s)...",
+        )
+        update_state(current=0, total=2, message=msg_list)
+        report(0, 2, msg_list)
+        counts = getcontracts.run_contract_update(target_region_ids)
+        fetched_total = int(sum(counts.values()))
+        _invalidate_contract_cache()
+        publish_event("contracts_updated", {"kind": "smart_sync_list", "region_id": region_id})
+
+        if token.cancelled:
+            return {
+                "source": "esi",
+                "fetched_count": fetched_total,
+                "written": 0,
+                "message": t(
+                    f"已取消（已落库 {fetched_total:,} 条列表）", f"Cancelled ({fetched_total:,} contracts stored)"
+                ),
+            }
+
+        ids_seen: set[int] = set()
+        ids: list[int] = []
+        fill_types = ("item_exchange", "auction")
+        for rid in target_region_ids:
+            for ft in fill_types:
+                for cid in getcontracts.list_contracts_needing_items_prioritized(rid, ft, limit=max_fill):
+                    if cid not in ids_seen:
+                        ids_seen.add(cid)
+                        ids.append(cid)
+
+        if not ids:
+            summary_empty = fallback_prefix + t(
+                f"已同步 {fetched_total:,} 条列表，交换/拍卖物品已全部补齐",
+                f"Synced {fetched_total:,} contracts; exchange & auction items already filled",
+            )
+            data_sync_service._record_sync_meta("contracts", "ok", summary_empty)
+            return {
+                "source": "esi",
+                "fetched_count": fetched_total,
+                "written": 0,
+                "current": 1,
+                "total": 1,
+                "message": summary_empty,
+            }
+
+        total_ids = len(ids)
+        written_total = 0
+        chunk_size = 30
+        update_state(
+            current=0,
+            total=total_ids,
+            fetched_count=fetched_total,
+            message=fallback_prefix
+            + t(
+                f"阶段 2/2：优先流式补齐 {total_ids:,} 份交换/拍卖合同物品...",
+                f"Phase 2/2: streaming items for {total_ids:,} exchange/auction contracts...",
+            ),
+        )
+        for start in range(0, total_ids, chunk_size):
+            if stopped():
+                break
+            batch = ids[start : start + chunk_size]
+
+            def _on_sub(done_sub: int, _tot_sub: int, base: int = start) -> None:
+                done = min(total_ids, base + done_sub)
+                msg = fallback_prefix + t(
+                    f"阶段 2/2：流式补齐中 {done:,}/{total_ids:,}（列表 {fetched_total:,}）",
+                    f"Phase 2/2: filling {done:,}/{total_ids:,} (list {fetched_total:,})",
+                )
+                update_state(current=done, total=total_ids, message=msg)
+                report(done, total_ids, msg)
+
+            written_total += int(getcontracts.run_items_fill(batch, progress_cb=_on_sub, should_stop=stopped))
+            _invalidate_contract_cache()
+            publish_event("contracts_updated", {"kind": "smart_sync_batch", "region_id": region_id})
+
+        final_msg = fallback_prefix + (
+            t(
+                f"已取消（列表 {fetched_total:,} 条，已写入物品 {written_total:,} 行）",
+                f"Cancelled ({fetched_total:,} list, {written_total:,} items written)",
+            )
+            if token.cancelled
+            else t(
+                f"智能同步完成：列表 {fetched_total:,} 条，优先补齐写入 {written_total:,} 行物品",
+                f"Smart sync complete: {fetched_total:,} contracts, {written_total:,} items filled",
+            )
+        )
+        if not token.cancelled:
+            data_sync_service._record_sync_meta("contracts", "ok", final_msg)
+        return {
+            "source": "esi",
+            "fetched_count": fetched_total,
+            "written": written_total,
+            "total": total_ids,
+            "message": final_msg,
+        }
+
+    state = _task_tracker.start(
+        kind="smart_sync",
+        title=t(
+            f"一键智能同步星域 {region_id} ({source})",
+            f"Smart sync region {region_id} ({source})",
+        ),
+        region_id=region_id,
+        contract_type=contract_type,
+        fn=_run,
+    )
+    return {"ok": True, **state}
+
+
+@router.get("/contracts/personal")
+def get_personal_contracts(character_id: int | None = Query(default=None)) -> dict[str, Any]:
+    """拉取角色个人合同列表并补齐地点名称、剩余时间与金额摘要字段。"""
+    from datetime import UTC, datetime
+
+    res = esi_oauth_service.fetch_character_contracts(character_id)
+    if not res.get("ok"):
+        return {
+            "ok": False,
+            "items": [],
+            "character_id": res.get("character_id") or character_id,
+            "error": str(res.get("error") or "拉取个人合同失败"),
+            "error_code": res.get("error_code"),
+        }
+
+    raw_items: list[dict[str, Any]] = list(res.get("items") or [])
+    loc_ids: set[int] = set()
+    for it in raw_items:
+        for k in ("start_location_id", "end_location_id"):
+            lid = int(it.get(k) or 0)
+            if 0 < lid < 1_000_000_000_000:
+                loc_ids.add(lid)
+    station_map: dict[int, tuple[str, str]] = {}
+    if loc_ids:
+        try:
+            station_map = name_resolver.resolve_stations_by_ids(loc_ids)
+        except Exception:
+            log.debug("个人合同补齐空间站名失败", exc_info=True)
+
+    now_dt = datetime.now(UTC)
+    items: list[dict[str, Any]] = []
+    for it in raw_items:
+        s_lid = int(it.get("start_location_id") or 0)
+        e_lid = int(it.get("end_location_id") or 0)
+        s_name = station_map[s_lid][0] if s_lid in station_map else (f"建筑 #{s_lid}" if s_lid > 0 else "")
+        e_name = station_map[e_lid][0] if e_lid in station_map else (f"建筑 #{e_lid}" if e_lid > 0 else "")
+
+        exp_raw = str(it.get("date_expired") or "").strip()
+        remaining_text = ""
+        remaining_seconds = 0
+        if exp_raw:
+            try:
+                exp_iso = exp_raw[:-1] + "+00:00" if exp_raw.endswith("Z") else exp_raw
+                exp_dt = datetime.fromisoformat(exp_iso)
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=UTC)
+                rem_s = int((exp_dt - now_dt).total_seconds())
+                remaining_seconds = max(0, rem_s)
+                if rem_s <= 0:
+                    remaining_text = "已过期"
+                else:
+                    days, rem = divmod(rem_s, 86400)
+                    hours = rem // 3600
+                    remaining_text = f"{days}天{hours}小时" if days > 0 else f"{max(1, hours)}小时"
+            except ValueError:
+                remaining_text = ""
+
+        c_type = str(it.get("type") or "")
+        price = float(it.get("price") or 0.0)
+        reward = float(it.get("reward") or 0.0)
+        collateral = float(it.get("collateral") or 0.0)
+        amount = reward if c_type == "courier" and reward > 0 else price
+
+        items.append(
+            {
+                "contract_id": int(it.get("contract_id") or 0),
+                "type": c_type,
+                "status": str(it.get("status") or ""),
+                "availability": str(it.get("availability") or ""),
+                "title": str(it.get("title") or "").strip() or f"合同 #{it.get('contract_id')}",
+                "issuer_id": int(it.get("issuer_id") or 0),
+                "assignee_id": int(it.get("assignee_id") or 0),
+                "start_location_id": s_lid,
+                "start_location_name": s_name,
+                "end_location_id": e_lid,
+                "end_location_name": e_name,
+                "location_name": s_name or e_name,
+                "volume": float(it.get("volume") or 0.0),
+                "price": price,
+                "reward": reward,
+                "collateral": collateral,
+                "amount": amount,
+                "date_issued": it.get("date_issued"),
+                "date_expired": exp_raw or None,
+                "remaining_seconds": remaining_seconds,
+                "remaining_text": remaining_text,
+            }
+        )
+
+    return {
+        "ok": True,
+        "character_id": res.get("character_id"),
+        "character_name": res.get("character_name"),
+        "items": items,
+    }
+
+
+@router.get("/contracts/{contract_id}/bids")
+def get_contract_bids(contract_id: int) -> dict[str, Any]:
+    """实时核验拍卖合同最新实盘出价（带 30 秒内存缓存）。"""
+    cid = int(contract_id)
+    now = time.monotonic()
+    with _BIDS_CACHE_LOCK:
+        hit = _BIDS_CACHE.get(cid)
+        if hit and now - hit[0] < _BIDS_CACHE_TTL_S:
+            return {**hit[1], "cached": True}
+    res = getcontracts.fetch_auction_bids(cid)
+    if res.get("ok"):
+        with _BIDS_CACHE_LOCK:
+            _BIDS_CACHE[cid] = (now, res)
+    return {**res, "cached": False}
+
+
+@router.post("/contracts/{contract_id}/open-in-game")
+def open_contract_in_game_route(contract_id: int, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """通过 ESI `POST /ui/openwindow/contract/` 在游戏客户端打开指定合同窗口。"""
+    body = payload or {}
+    char_name = str(body.get("char_name") or "").strip()
+    tokens = esi_oauth_service.list_token_rows()
+    if not tokens:
+        return {
+            "ok": False,
+            "code": "not_authorized",
+            "message": t("尚未绑定任何 ESI 角色，请先在人物设置中完成授权", "No ESI character authorized yet"),
+        }
+
+    target_row: dict[str, Any] | None = None
+    if char_name:
+        target_row = next((r for r in tokens if str(r.get("character_name") or "") == char_name), None)
+        if target_row is None:
+            # 允许软件重命名后的显示名通过 char_config.json 的 esi_character_id/esi_name 映射
+            try:
+                _cfg_name, cfg_entry = character_trade_profile._resolve_char_config_entry(char_name=char_name)
+                if cfg_entry:
+                    esi_cid = int(cfg_entry.get("esi_character_id") or 0)
+                    esi_ename = str(cfg_entry.get("esi_name") or "").strip()
+                    if esi_cid > 0:
+                        target_row = next((r for r in tokens if int(r.get("character_id") or 0) == esi_cid), None)
+                    if target_row is None and esi_ename:
+                        target_row = next(
+                            (r for r in tokens if str(r.get("character_name") or "").strip() == esi_ename),
+                            None,
+                        )
+            except Exception:
+                target_row = None
+    if target_row is None:
+        target_row = tokens[0]
+
+    char_id = int(target_row.get("character_id") or 0)
+    return esi_oauth_service.open_contract_in_game(char_id, int(contract_id))
+
 
 @router.get("/contracts/regions")
 def search_contract_regions(
@@ -247,6 +711,16 @@ def search_contract_regions(
     """全宇宙星域模糊搜索（中英文名称均可匹配）。"""
     rows = contract_service.list_regions(query=q, limit=limit)
     return {"items": rows}
+
+
+@router.get("/contracts/categories")
+def get_contract_categories() -> dict[str, Any]:
+    """返回合同筛选所需的物品大类/二级分类树与科技等级定义。"""
+    taxonomy = get_item_taxonomy_cache()
+    return {
+        "categories": taxonomy["categories"],
+        "tech_levels": taxonomy["tech_levels"],
+    }
 
 
 @router.get("/contracts/task-status")
@@ -304,6 +778,7 @@ def start_contracts_fetch(payload: dict[str, Any] | None = None) -> dict[str, An
                 f"星域 {rid} 落库 {cnt:,} 条合同 ({idx + 1}/{total_regions})",
                 f"Region {rid}: stored {cnt:,} contracts ({idx + 1}/{total_regions})",
             )
+            _invalidate_contract_cache()
             update_state(current=idx + 1, total=total_regions, fetched_count=total_fetched, message=done_msg)
             report(idx + 1, total_regions, done_msg)
 
@@ -428,6 +903,7 @@ def start_contracts_fill_items(payload: dict[str, Any]) -> dict[str, Any]:
             report(done, tot, msg)
 
         written = int(getcontracts.run_items_fill(ids, progress_cb=_on_progress, should_stop=stopped))
+        _invalidate_contract_cache()
         parts = [
             t("已取消", "Cancelled") if token.cancelled else t("补齐完成", "Fill complete"),
             t(f"写入 {written:,} 条物品", f"wrote {written:,} items"),
@@ -513,6 +989,7 @@ def batch_add_contract_items_to_watchlist(payload: dict[str, Any]) -> dict[str, 
 def list_contracts(
     contract_type: str = "item_exchange",
     region_id: int | None = None,
+    region_ids: str = "",
     q: str = "",
     issuer: str = "",
     min_price: float | None = None,
@@ -523,11 +1000,38 @@ def list_contracts(
     price_type: str = "sell",
     jump_mode: str = "none",
     min_security: float = 0.45,
+    char_name: str = "",
+    arbitrage_only: bool = False,
+    profit_mode: str = "all",
+    composition: str = "all",
+    category_id: int | None = None,
+    group_id: int | None = None,
+    tech_levels: str = "",
+    bp_mode: str = "all",
+    filter_scam: bool = True,
+    min_profit: float | None = None,
+    min_roi_pct: float | None = None,
+    min_daily_isk: float = 5_000_000.0,
+    max_deviation_pct: float = 50.0,
+    sort_by: str = "instant_profit",
+    sort_dir: str = "desc",
     limit: int = Query(default=contract_service.DEFAULT_LIMIT, ge=1, le=contract_service.DEFAULT_LIMIT),
 ) -> dict[str, Any]:
-    """查询本地缓存的公共合同列表（完整复用 contract_service / domain.contract_analysis）。"""
+    """查询本地缓存的公共合同列表（双口径套利估值、防骗筛选、分类/构成/科技等级与内存缓存）。"""
+    t0 = time.perf_counter()
     norm_type = _normalize_contract_type(contract_type)
     norm_price_type = _validate_side(price_type, "price_type")
+    norm_bp_mode = bp_mode.strip().lower()
+    if norm_bp_mode not in ("all", "any", "bpo", "bpc"):
+        norm_bp_mode = "all"
+    norm_profit_mode = profit_mode.strip().lower()
+    if norm_profit_mode not in ("all", "any", "instant", "retail", "mfg"):
+        norm_profit_mode = "all"
+    if arbitrage_only and norm_profit_mode == "all":
+        norm_profit_mode = "any"
+    norm_composition = composition.strip().lower()
+    if norm_composition not in ("all", "items_only", "blueprints_only", "mixed"):
+        norm_composition = "all"
     norm_jump_mode = jump_mode.strip().lower()
     if norm_jump_mode not in _VALID_JUMP_MODES:
         raise HTTPException(
@@ -535,25 +1039,85 @@ def list_contracts(
             detail=t(f"不支持的 jump_mode: {jump_mode}", f"Unsupported jump_mode: {jump_mode}"),
         )
 
+    parsed_rids: list[int] = []
+    if region_ids.strip():
+        for part in region_ids.split(","):
+            s = part.strip()
+            if s.isdigit() and int(s) > 0:
+                parsed_rids.append(int(s))
+        parsed_rids = sorted(set(parsed_rids))
+    if not parsed_rids and region_id is not None and region_id > 0:
+        parsed_rids = [int(region_id)]
+    single_rid: int | None = parsed_rids[0] if len(parsed_rids) == 1 else None
+
+    tl_filter = tuple(sorted({p.strip().lower() for p in tech_levels.split(",") if p.strip()}))
+
     if not _table_exists("mkt", "public_contracts"):
         return {
             "items": [],
             "counts": {"auction": 0, "item_exchange": 0, "courier": 0},
             "contract_type": norm_type,
-            "region_id": region_id,
+            "region_id": single_rid,
+            "region_ids": parsed_rids,
             "region_label": "",
+            "elapsed_ms": 0.0,
+            "cached": False,
+            "items_filled_count": 0,
+            "items_total_count": 0,
         }
 
+    kw = q.strip()
+    effective_bp_only = bool(blueprint_only or norm_bp_mode in ("any", "bpo", "bpc"))
+    cache_key = (
+        _LIST_CACHE_GEN,
+        norm_type,
+        tuple(parsed_rids),
+        kw,
+        issuer.strip(),
+        min_price,
+        max_price,
+        min_hours_left,
+        effective_bp_only,
+        norm_bp_mode,
+        norm_profit_mode,
+        norm_composition,
+        category_id,
+        group_id,
+        tl_filter,
+        hide_expired,
+        norm_price_type,
+        norm_jump_mode,
+        round(float(min_security), 3),
+        char_name.strip(),
+        arbitrage_only,
+        filter_scam,
+        min_profit,
+        min_roi_pct,
+        float(min_daily_isk),
+        float(max_deviation_pct),
+        sort_by.strip().lower(),
+        sort_dir.strip().lower(),
+        int(limit),
+    )
+    now_m = time.monotonic()
+    with _LIST_CACHE_LOCK:
+        hit = _LIST_CACHE.get(cache_key)
+        if hit and now_m - hit[0] < _LIST_CACHE_TTL_S:
+            return {
+                **hit[1],
+                "cached": True,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+    tax_profile = _resolve_tax_profile(single_rid, char_name)
     base_filters: dict[str, Any] = {
         "price_min": min_price if min_price is not None and min_price > 0 else None,
         "price_max": max_price if max_price is not None and max_price > 0 else None,
-        "blueprint_only": blueprint_only if norm_type == "item_exchange" else False,
+        "blueprint_only": False,
         "min_hours_left": min_hours_left if min_hours_left is not None and min_hours_left > 0 else None,
         "issuer": issuer.strip() or None,
         "hide_expired": hide_expired,
     }
-    kw = q.strip()
-    single_rid: int | None = int(region_id) if region_id is not None and region_id > 0 else None
 
     if single_rid is not None and not kw:
         rid = single_rid
@@ -567,22 +1131,19 @@ def list_contracts(
 
         counts: dict[str, int] = {}
         for tab_type in ("auction", "item_exchange", "courier"):
-            tab_filters = {
-                **base_filters,
-                "blueprint_only": blueprint_only if tab_type == "item_exchange" else False,
-            }
-            counts[tab_type] = contract_service.count_tab(rid, tab_type, tab_filters)
+            counts[tab_type] = contract_service.count_tab(rid, tab_type, base_filters)
         region_label = _region_label(rid)
     else:
         clause, params = _build_contract_where(
             region_id=single_rid,
+            region_ids=parsed_rids if len(parsed_rids) > 1 else None,
             contract_type=norm_type,
             q=kw,
             issuer=issuer,
             min_price=min_price,
             max_price=max_price,
             min_hours_left=min_hours_left,
-            blueprint_only=blueprint_only,
+            blueprint_only=False,
             hide_expired=hide_expired,
         )
         raw_rows = _query_contract_rows_sql(clause, params, limit)
@@ -597,28 +1158,117 @@ def list_contracts(
         for tab_type in ("auction", "item_exchange", "courier"):
             c_clause, c_params = _build_contract_where(
                 region_id=single_rid,
+                region_ids=parsed_rids if len(parsed_rids) > 1 else None,
                 contract_type=tab_type,
                 q=kw,
                 issuer=issuer,
                 min_price=min_price,
                 max_price=max_price,
                 min_hours_left=min_hours_left,
-                blueprint_only=blueprint_only if tab_type == "item_exchange" else False,
+                blueprint_only=False,
                 hide_expired=hide_expired,
             )
             counts[tab_type] = _count_contracts_sql(c_clause, c_params)
-        region_label = _region_label(single_rid)
+        region_label = (
+            t(f"{len(parsed_rids)} 个星域", f"{len(parsed_rids)} regions")
+            if len(parsed_rids) > 1
+            else _region_label(single_rid)
+        )
 
-    return {
+    if norm_type in ("item_exchange", "auction") and rows:
+        _enrich_arbitrage_fields(
+            rows=rows,
+            contract_type=norm_type,
+            region_id=single_rid,
+            sales_tax_rate=float(tax_profile["sales_tax_rate"]),
+            broker_fee_rate=float(tax_profile["broker_fee_rate"]),
+            min_daily_isk=float(min_daily_isk),
+            max_price_deviation_pct=float(max_deviation_pct),
+        )
+        filtered: list[dict[str, Any]] = []
+        blocking = {"buyer_gives_items", "low_liquidity_inflated", "has_abyssal"}
+        tl_set = set(tl_filter)
+        for r in rows:
+            if norm_bp_mode == "any" and not r.get("has_blueprint"):
+                continue
+            if norm_bp_mode == "bpo" and not r.get("has_bpo"):
+                continue
+            if norm_bp_mode == "bpc" and not r.get("has_bpc"):
+                continue
+            if blueprint_only and norm_bp_mode == "all" and not r.get("has_blueprint"):
+                continue
+            if norm_composition != "all" and str(r.get("composition") or "") != norm_composition:
+                continue
+            if category_id is not None and category_id > 0:
+                cat_match = (int(category_id) in (r.get("top_cat_ids") or ())) or (
+                    int(category_id) in (r.get("product_cat_ids") or ())
+                )
+                if not cat_match:
+                    continue
+            if group_id is not None and group_id > 0:
+                if int(group_id) not in (r.get("sub_cat_ids") or ()):
+                    continue
+            if tl_set and not (tl_set & set(r.get("tech_levels") or ())):
+                continue
+
+            flags = set(r.get("risk_flags") or ())
+            if filter_scam and (flags & blocking):
+                continue
+            if norm_profit_mode != "all":
+                if r.get("status") != "ok":
+                    continue
+                if flags & {"buyer_gives_items", "has_abyssal"}:
+                    continue
+                ip = float(r["instant_profit"]) if r.get("instant_profit") is not None else -1.0
+                rp = float(r["retail_profit"]) if r.get("retail_profit") is not None else -1.0
+                mp = float(r["mfg_profit"]) if r.get("mfg_profit") is not None else -1.0
+                if norm_profit_mode == "any" and not (ip > 0 or rp > 0 or mp > 0):
+                    continue
+                if norm_profit_mode == "instant" and not (ip > 0):
+                    continue
+                if norm_profit_mode == "retail" and not (rp > 0):
+                    continue
+                if norm_profit_mode == "mfg" and not (mp > 0):
+                    continue
+            if min_profit is not None:
+                best_p = max(
+                    float(r["instant_profit"]) if r.get("instant_profit") is not None else float("-inf"),
+                    float(r["retail_profit"]) if r.get("retail_profit") is not None else float("-inf"),
+                )
+                if best_p < float(min_profit):
+                    continue
+            if min_roi_pct is not None:
+                best_roi = max(
+                    float(r["instant_roi_pct"]) if r.get("instant_roi_pct") is not None else float("-inf"),
+                    float(r["retail_roi_pct"]) if r.get("retail_roi_pct") is not None else float("-inf"),
+                )
+                if best_roi < float(min_roi_pct):
+                    continue
+            filtered.append(r)
+        rows = _sort_contract_rows(filtered, sort_by, sort_dir)
+
+    filled_cnt, total_cnt = _items_fill_progress(single_rid, norm_type)
+    payload_out: dict[str, Any] = {
         "items": rows,
         "counts": counts,
         "contract_type": norm_type,
         "region_id": single_rid,
+        "region_ids": parsed_rids,
         "region_label": region_label,
         "price_type": norm_price_type,
         "jump_mode": norm_jump_mode,
         "hide_expired": hide_expired,
         "limit": limit,
+        "tax_profile": tax_profile,
+        "items_filled_count": filled_cnt,
+        "items_total_count": total_cnt,
+    }
+    with _LIST_CACHE_LOCK:
+        _LIST_CACHE[cache_key] = (time.monotonic(), payload_out)
+    return {
+        **payload_out,
+        "cached": False,
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
     }
 
 
@@ -628,8 +1278,9 @@ def get_contract_items(
     region_id: int | None = None,
     region: str = "",
     price_type: str = "sell",
+    char_name: str = "",
 ) -> dict[str, Any]:
-    """查询单份公共合同物品明细（13 列，按合同所在星域计价，缺价回落 Jita）。"""
+    """查询单份公共合同物品明细（含双口径估值、蓝图套利拆解与风险高亮）。"""
     norm_price_type = _validate_side(price_type, "price_type")
     if not _table_exists("mkt", "contract_items"):
         return {
@@ -656,6 +1307,17 @@ def get_contract_items(
         target_region_id = contract_service.FALLBACK_REGION_ID
 
     rows = contract_service.load_contract_items(contract_id)
+    if (
+        not rows
+        and contract_row is not None
+        and str(contract_row.get("type") or "") in ("item_exchange", "auction")
+        and hasattr(getcontracts, "fetch_single_contract_items")
+    ):
+        try:
+            getcontracts.fetch_single_contract_items(int(contract_id))
+            rows = contract_service.load_contract_items(contract_id)
+        except Exception:
+            log.warning("实时补拉单份合同物品失败: contract_id=%s", contract_id, exc_info=True)
     if not rows:
         return {
             "contract_id": contract_id,
@@ -668,21 +1330,35 @@ def get_contract_items(
     item_type_ids = {int(r["type_id"]) for r in rows if r.get("type_id")}
     blueprint_ids = _blueprint_type_ids(item_type_ids)
     recipes = _recipes_for(blueprint_ids) if blueprint_ids else {}
+    abyssal_ids = _abyssal_type_ids(item_type_ids)
     needed_price_ids = set(item_type_ids)
+    product_type_ids: set[int] = set()
     for recipe in recipes.values():
-        needed_price_ids.add(int(recipe["product_type_id"]))
+        pid = int(recipe["product_type_id"])
+        needed_price_ids.add(pid)
+        product_type_ids.add(pid)
         needed_price_ids.update(int(mid) for mid, _ in recipe["materials"])
 
     price_map = contract_service.price_map_for(needed_price_ids, target_region_id, norm_price_type)
+    buy_price_map = contract_service.price_map_for(needed_price_ids, target_region_id, "buy")
+    sell_price_map = contract_service.price_map_for(needed_price_ids, target_region_id, "sell")
+    history_stats = _history_stats_for(item_type_ids, target_region_id)
+    tax_profile = _resolve_tax_profile(target_region_id, char_name)
 
     meta: dict[int, dict[str, Any]] = {}
-    if item_type_ids:
+    meta_ids = sorted(item_type_ids | product_type_ids)
+    if meta_ids:
         meta_rows = get_db().query_by_ids(
             "ref",
             "SELECT type_id, zh_name, en_name, volume FROM item WHERE type_id IN ({placeholders})",
-            sorted(item_type_ids),
+            meta_ids,
         )
         meta = {int(m["type_id"]): dict(m) for m in meta_rows}
+
+    bid_info: tuple[float, int] | None = None
+    if contract_row is not None and str(contract_row.get("type") or "") == "auction":
+        bid_info = _latest_bids_for([int(contract_row["contract_id"])]).get(int(contract_row["contract_id"]))
+    current_bid_override = bid_info[0] if bid_info else None
 
     contract_summary: dict[str, Any] = {}
     if contract_row is not None:
@@ -697,6 +1373,22 @@ def get_contract_items(
                 else ca.exchange_metrics(contract_row, rows, price_map)
             )
             contract_summary["has_blueprint"] = has_bp
+        arb = ca.evaluate_contract_arbitrage(
+            contract_row,
+            rows,
+            buy_price_map,
+            sell_price_map,
+            recipes=recipes,
+            blueprint_type_ids=blueprint_ids,
+            history_stats_map=history_stats,
+            abyssal_type_ids=abyssal_ids,
+            sales_tax_rate=float(tax_profile["sales_tax_rate"]),
+            broker_fee_rate=float(tax_profile["broker_fee_rate"]),
+            current_bid_override=current_bid_override,
+        )
+        contract_summary.update(arb)
+        if ctype == "auction":
+            contract_summary["bid_count"] = bid_info[1] if bid_info else 0
         contract_summary["contract_id"] = int(contract_row["contract_id"])
         contract_summary["region_id"] = target_region_id
         contract_summary["type"] = ctype
@@ -711,8 +1403,10 @@ def get_contract_items(
             "market_value": mv,
             "price_diff": None,
             "status": status,
+            "inflated_type_ids": [],
         }
 
+    inflated_set = {int(x) for x in (contract_summary.get("inflated_type_ids") or ())}
     entry_cost = contract_summary.get("entry_cost")
     market_value = contract_summary.get("market_value")
     price_diff = contract_summary.get("price_diff")
@@ -726,12 +1420,36 @@ def get_contract_items(
         en = str(r.get("en_name") or info.get("en_name") or "")
         qty = int(r.get("quantity") or 0)
         raw_unit_price = price_map.get(tid)
-        is_bpc = bool(r.get("is_blueprint_copy"))
+        is_bp = tid in blueprint_ids or tid in recipes
+        is_bpc = bool(r.get("is_blueprint_copy")) and is_bp
         is_included = r.get("is_included", True) not in (0, False)
-        # BPC 与 BPO 共用 type_id 市价：BPO 全价不能当 BPC 单价；
-        # is_included=0 是买方需交付项，不计入到手价值，小计留空。
         unit_price = float(raw_unit_price) if raw_unit_price is not None and raw_unit_price > 0 and not is_bpc else None
         subtotal = unit_price * qty if unit_price is not None and is_included else None
+        b_price = float(buy_price_map.get(tid) or 0.0) if not is_bpc else 0.0
+        s_price = float(sell_price_map.get(tid) or 0.0) if not is_bpc else 0.0
+        st = history_stats.get(tid) or {}
+        bpc_mfg_p: float | None = None
+        bp_breakdown: dict[str, Any] | None = None
+        if is_bp and tid in recipes:
+            bp_breakdown = ca.blueprint_item_mfg_breakdown(
+                r,
+                recipes[tid],
+                buy_price_map,
+                sell_price_map,
+                sales_tax_rate=float(tax_profile["sales_tax_rate"]),
+                broker_fee_rate=float(tax_profile["broker_fee_rate"]),
+            )
+        if is_bpc and tid in recipes:
+            bpc_mfg_p = round(
+                ca.manufacturing_profit(
+                    r,
+                    recipes[tid],
+                    sell_price_map,
+                    market_tax_rate=float(tax_profile["sales_tax_rate"]),
+                )
+                * qty,
+                2,
+            )
 
         display = name_resolver.pick_item_name(zh, en, lang) or str(tid)
         r["name"] = display
@@ -739,12 +1457,45 @@ def get_contract_items(
         r["en_name"] = en
         r["icon_url"] = _icon_url(tid)
         r["volume"] = float(info.get("volume") or 0.0)
+        r["is_blueprint"] = 1 if is_bp else 0
         r["is_blueprint_copy"] = 1 if is_bpc else 0
         r["is_included"] = 1 if is_included else 0
+        r["is_buyer_ask"] = 0 if is_included else 1
+        r["is_inflated"] = 1 if tid in inflated_set else 0
+        r["is_abyssal"] = 1 if tid in abyssal_ids else 0
         r["material_efficiency"] = int(r.get("material_efficiency") or 0)
         r["time_efficiency"] = int(r.get("time_efficiency") or 0)
         r["runs"] = int(r.get("runs") or 1) if is_bpc else None
         r["unit_price"] = unit_price
+        r["buy_unit_price"] = b_price if b_price > 0 else None
+        r["sell_unit_price"] = s_price if s_price > 0 else None
+        r["daily_isk"] = float(st.get("daily_isk") or 0.0) if st else None
+        r["bpc_mfg_profit"] = bpc_mfg_p
+        if bp_breakdown is not None:
+            pid = int(bp_breakdown["product_type_id"])
+            pmeta = meta.get(pid, {})
+            pname = name_resolver.pick_item_name(pmeta.get("zh_name"), pmeta.get("en_name"), lang) or str(pid)
+            mfg_p_sell = float(bp_breakdown["mfg_profit_sell"]) * qty
+            mfg_p_buy = float(bp_breakdown["mfg_profit_buy"]) * qty
+            r["product_type_id"] = pid
+            r["product_name"] = pname
+            r["product_total_qty"] = int(bp_breakdown["total_output_qty"]) * qty
+            r["product_sell_total"] = round(float(bp_breakdown["product_sell_total"]) * qty, 2)
+            r["product_buy_total"] = round(float(bp_breakdown["product_buy_total"]) * qty, 2)
+            r["mfg_material_cost"] = round(float(bp_breakdown["material_cost"]) * qty, 2)
+            r["mfg_profit_sell"] = round(mfg_p_sell, 2)
+            r["mfg_profit_buy"] = round(mfg_p_buy, 2)
+            r["bp_mfg_loss"] = bool(bp_breakdown["has_complete_price"] and mfg_p_sell < 0)
+        else:
+            r["product_type_id"] = None
+            r["product_name"] = ""
+            r["product_total_qty"] = None
+            r["product_sell_total"] = None
+            r["product_buy_total"] = None
+            r["mfg_material_cost"] = None
+            r["mfg_profit_sell"] = None
+            r["mfg_profit_buy"] = None
+            r["bp_mfg_loss"] = False
         r["total_value"] = round(subtotal, 2) if subtotal is not None else None
         r["subtotal"] = round(subtotal, 2) if subtotal is not None else None
         r["entry_cost"] = entry_cost
@@ -758,4 +1509,5 @@ def get_contract_items(
         "price_type": norm_price_type,
         "contract": contract_summary,
         "items": rows,
+        "tax_profile": tax_profile,
     }

@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from . import blueprints, bom, execution, parallel, plans, research, workbench
+from . import blueprints, bom, esi_jobs, execution, parallel, plans, research, workbench
 from .workbench import get_procurement
 
 router = APIRouter()
@@ -13,5 +13,6 @@ router.include_router(blueprints.router)
 router.include_router(parallel.router)
 router.include_router(research.router)
 router.include_router(workbench.router)
+router.include_router(esi_jobs.router)
 
 __all__ = ["get_procurement", "router"]

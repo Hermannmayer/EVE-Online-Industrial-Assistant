@@ -25,7 +25,6 @@ export function buildLpColumns({
   selectedOfferId,
   onOpenBpcPanel,
   onSelectItem,
-  onAskAi,
   t,
 }: LpColumnsOptions): ColumnDef<LpRow, unknown>[] {
   return [
@@ -263,7 +262,7 @@ export function buildLpColumns({
     {
       id: "actions",
       header: t("monitor.common.actions"),
-      size: 168,
+      size: 118,
       enableSorting: false,
       meta: { align: "right" },
       cell: (c) => {
@@ -292,28 +291,6 @@ export function buildLpColumns({
             >
               {t("monitor.common.kline")}
             </RhineButton>
-            {onAskAi && (
-              <RhineButton
-                size="compact"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onAskAi(
-                    t("monitor.lp.aiPromptRow", {
-                      name: row.name,
-                      corp: row.corp_name,
-                      lpCost: row.lp_cost,
-                      orderIskPerLp: fmtNum(row.order_isk_per_lp, 0),
-                      instantIskPerLp: fmtNum(row.instant_isk_per_lp, 0),
-                      netProfit: fmtSignedIsk(row.net_profit),
-                      dailyIsk: fmtIsk(row.daily_isk_30d ?? row.daily_isk),
-                    }),
-                    [{ id: String(row.type_id), label: row.name, type: "item" }]
-                  );
-                }}
-              >
-                {t("monitor.lp.askAiCompact")}
-              </RhineButton>
-            )}
           </div>
         );
       },

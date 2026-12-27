@@ -7,7 +7,7 @@ import { apiGet } from "../../../lib/api";
 import type { StationTradingRow, TradeProfile } from "../types";
 
 export interface CharacterOption {
-  character_id: number;
+  character_id: number | null;
   character_name: string;
 }
 
@@ -22,6 +22,7 @@ export const STATION_HUB_OPTIONS = [
 export function useStationTrading() {
   const [regionId, setRegionId] = useState<number>(10000002);
   const [characters, setCharacters] = useState<CharacterOption[]>([]);
+  const [selectedCharName, setSelectedCharName] = useState<string>("");
   const [characterId, setCharacterId] = useState<number | null>(null);
   const [useSatelliteBuy, setUseSatelliteBuy] = useState(false);
   const [satelliteOwnerTaxPct, setSatelliteOwnerTaxPct] = useState(0);
@@ -29,12 +30,22 @@ export function useStationTrading() {
   const [sellRelists, setSellRelists] = useState(2);
   const [maxPositionIsk, setMaxPositionIsk] = useState(100_000_000);
   const [minDailyIsk, setMinDailyIsk] = useState(50_000_000);
+  const [minDailyOrders, setMinDailyOrders] = useState(5);
+  const [minDailyVolume, setMinDailyVolume] = useState(0);
+  const [minBuyPrice, setMinBuyPrice] = useState(0);
+  const [maxBuyPrice, setMaxBuyPrice] = useState(0);
+  const [minBreakevenRelists, setMinBreakevenRelists] = useState(0);
   const [minNetMarginPct, setMinNetMarginPct] = useState(3.0);
+  const [filterAnomalies, setFilterAnomalies] = useState(true);
+  const [maxPriceDeviationPct, setMaxPriceDeviationPct] = useState(45);
+  const [maxMarginAnomalyPct, setMaxMarginAnomalyPct] = useState(60);
   const [metaGroups, setMetaGroups] = useState<number[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
-  const [balanceFilter, setBalanceFilter] = useState<"" | "balanced">("");
+  const [selectedGroupName, setSelectedGroupName] = useState<string>("");
+  const [balanceFilter, setBalanceFilter] = useState<"" | "balanced" | "easy_buy" | "easy_sell">("");
   const [keyword, setKeyword] = useState("");
   const [sortBy, setSortBy] = useState("daily_net_profit");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const [profile, setProfile] = useState<TradeProfile | null>(null);
   const [rows, setRows] = useState<StationTradingRow[]>([]);
@@ -48,16 +59,35 @@ export function useStationTrading() {
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    void apiGet<{ characters?: CharacterOption[] }>("/api/system/characters")
+    void apiGet<{
+      names?: string[];
+      data?: { current?: string };
+      esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }>;
+    }>("/api/system/characters")
       .then((res) => {
-        const list = res.characters || [];
+        const names = Array.isArray(res.names) ? res.names : [];
+        const meta = res.esi_meta || {};
+        const list: CharacterOption[] = names.map((displayName) => ({
+          character_id: meta[displayName]?.esi_character_id ? Number(meta[displayName].esi_character_id) : null,
+          character_name: displayName,
+        }));
         setCharacters(list);
-        if (list.length > 0) setCharacterId((prev) => prev ?? list[0]!.character_id);
+        const preferred = res.data?.current && names.includes(res.data.current) ? res.data.current : names[0] || "";
+        if (preferred) {
+          setSelectedCharName((prev) => prev || preferred);
+          setCharacterId((prev) => prev ?? (meta[preferred]?.esi_character_id ? Number(meta[preferred].esi_character_id) : null));
+        }
       })
       .catch(() => {
         setCharacters([]);
       });
   }, []);
+
+  const selectCharacter = (name: string) => {
+    setSelectedCharName(name);
+    const hit = characters.find((c) => c.character_name === name);
+    setCharacterId(hit?.character_id ?? null);
+  };
 
   const currentHub = STATION_HUB_OPTIONS.find((h) => h.id === regionId) || STATION_HUB_OPTIONS[0];
 
@@ -76,11 +106,21 @@ export function useStationTrading() {
       sell_relists: String(sellRelists),
       max_position_isk: String(maxPositionIsk),
       min_daily_isk: String(minDailyIsk),
+      min_daily_orders: String(minDailyOrders),
+      min_daily_volume: String(minDailyVolume),
+      min_buy_price: String(minBuyPrice),
+      max_buy_price: String(maxBuyPrice),
+      min_breakeven_relists: String(minBreakevenRelists),
       min_net_margin_pct: String(minNetMarginPct),
+      filter_anomalies: String(filterAnomalies),
+      max_price_deviation_pct: String(maxPriceDeviationPct),
+      max_margin_anomaly_pct: String(maxMarginAnomalyPct),
       sort_by: sortBy,
+      sort_dir: sortDir,
       limit: "500",
     });
     if (characterId) params.set("character_id", String(characterId));
+    if (selectedCharName) params.set("char_name", selectedCharName);
     if (metaGroups.length > 0) params.set("meta_groups", metaGroups.join(","));
     if (selectedGroupId) params.set("group_ids", String(selectedGroupId));
     if (balanceFilter) params.set("balance_filter", balanceFilter);
@@ -106,6 +146,7 @@ export function useStationTrading() {
   }, [
     regionId,
     characterId,
+    selectedCharName,
     useSatelliteBuy,
     currentHub.satellite,
     satelliteOwnerTaxPct,
@@ -113,12 +154,21 @@ export function useStationTrading() {
     sellRelists,
     maxPositionIsk,
     minDailyIsk,
+    minDailyOrders,
+    minDailyVolume,
+    minBuyPrice,
+    maxBuyPrice,
+    minBreakevenRelists,
     minNetMarginPct,
+    filterAnomalies,
+    maxPriceDeviationPct,
+    maxMarginAnomalyPct,
     metaGroups,
     selectedGroupId,
     balanceFilter,
     keyword,
     sortBy,
+    sortDir,
   ]);
 
   useEffect(() => {
@@ -126,11 +176,41 @@ export function useStationTrading() {
     return () => window.clearTimeout(timer);
   }, [loadScan]);
 
+  const toggleSort = (col: string) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortBy(col);
+      setSortDir("desc");
+    }
+  };
+
+  const resetFilters = () => {
+    setMetaGroups([]);
+    setSelectedGroupId(null);
+    setSelectedGroupName("");
+    setBalanceFilter("");
+    setMinNetMarginPct(3.0);
+    setMinDailyIsk(50_000_000);
+    setMinDailyOrders(5);
+    setMinDailyVolume(0);
+    setMinBuyPrice(0);
+    setMaxBuyPrice(0);
+    setMinBreakevenRelists(0);
+    setMaxPositionIsk(100_000_000);
+    setFilterAnomalies(true);
+    setMaxPriceDeviationPct(45);
+    setMaxMarginAnomalyPct(60);
+    setKeyword("");
+  };
+
   return {
     regionId,
     setRegionId,
     currentHub,
     characters,
+    selectedCharName,
+    selectCharacter,
     characterId,
     setCharacterId,
     useSatelliteBuy,
@@ -145,18 +225,39 @@ export function useStationTrading() {
     setMaxPositionIsk,
     minDailyIsk,
     setMinDailyIsk,
+    minDailyOrders,
+    setMinDailyOrders,
+    minDailyVolume,
+    setMinDailyVolume,
+    minBuyPrice,
+    setMinBuyPrice,
+    maxBuyPrice,
+    setMaxBuyPrice,
+    minBreakevenRelists,
+    setMinBreakevenRelists,
     minNetMarginPct,
     setMinNetMarginPct,
+    resetFilters,
+    filterAnomalies,
+    setFilterAnomalies,
+    maxPriceDeviationPct,
+    setMaxPriceDeviationPct,
+    maxMarginAnomalyPct,
+    setMaxMarginAnomalyPct,
     metaGroups,
     setMetaGroups,
     selectedGroupId,
     setSelectedGroupId,
+    selectedGroupName,
+    setSelectedGroupName,
     balanceFilter,
     setBalanceFilter,
     keyword,
     setKeyword,
     sortBy,
     setSortBy,
+    sortDir,
+    toggleSort,
     profile,
     rows,
     totalMatched,

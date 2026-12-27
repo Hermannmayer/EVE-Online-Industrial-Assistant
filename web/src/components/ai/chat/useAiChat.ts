@@ -1,5 +1,5 @@
 /**
- * AI 助手停靠栏的状态与动作编排，并派生上下文用量与提案视图数据。
+ * AI 助手停靠栏的状态与动作编排，并派生上下文用量、活跃会话与提案视图数据。
  */
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -52,6 +52,8 @@ export function useAiChat({
     clearContextPills,
     pendingPrompt,
     consumePendingAiPrompt,
+    setNav,
+    pushToast,
   });
   const actions = useAiChatActions({ state, stopStream, pushToast });
 
@@ -60,12 +62,20 @@ export function useAiChat({
     [activeNav, t]
   );
 
-  const contextRatio = Math.min(1, Math.max(0, Number(state.usage?.context_usage_ratio ?? state.usage?.usage_ratio ?? 0)));
-  const contextTokensText = state.usage?.context_tokens_text || (
-    state.usage?.context_tokens && state.usage?.context_window
-      ? `${Math.round(state.usage.context_tokens / 1000)}K / ${Math.round(state.usage.context_window / 1000)}K (${Math.round(contextRatio * 100)}%)`
-      : ""
+  const activeSession = useMemo(
+    () => state.sessions.find((s) => s.id === state.activeSessionId) || null,
+    [state.sessions, state.activeSessionId]
   );
+
+  const contextRatio = Math.min(
+    1,
+    Math.max(0, Number(state.usage?.context_usage_ratio ?? state.usage?.usage_ratio ?? 0))
+  );
+  const contextTokensText =
+    state.usage?.context_tokens_text ||
+    (state.usage?.context_tokens && state.usage?.context_window
+      ? `${Math.round(state.usage.context_tokens / 1000)}K / ${Math.round(state.usage.context_window / 1000)}K (${Math.round(contextRatio * 100)}%)`
+      : "");
   const contextCompacted = Boolean(state.usage?.context_compacted);
   const showContextBanner =
     !state.bannerDismissed &&
@@ -90,7 +100,9 @@ export function useAiChat({
 
   return {
     ...state,
-    stopStream,
+    activeSession,
+    stopStream: () => stopStream(),
+    stopSessionStream: stopStream,
     sendPrompt,
     ...actions,
     quickPrompts,

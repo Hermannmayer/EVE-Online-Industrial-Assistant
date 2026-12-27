@@ -7,6 +7,8 @@ import time
 from typing import Any
 
 from core.logger import log
+from core.skill_keys import ACCOUNTING, ADVANCED_BROKER_RELATIONS, BROKER_RELATIONS
+from services.esi import char_config_resolver
 from services.esi.client import APIClient
 from services.esi.esi_oauth_service import (
     ESI_BASE,
@@ -54,9 +56,100 @@ NPC_CORP_TO_FACTION: dict[int, int] = {
     1000052: 500002,  # Republic Fleet -> Minmatar Republic
 }
 
+#: 星域 ID -> char_config.json 市场键映射。
+REGION_TO_MARKET_HUB: dict[int, str] = {
+    10000002: "jita",
+    10000043: "amarr",
+    10000032: "dodixie",
+    10000030: "rens",
+    10000028: "hek",
+}
+
 _STANDINGS_TTL_S = 900.0
 _STANDINGS_CACHE: dict[int, tuple[float, list[dict[str, Any]], bool, bool]] = {}
 _CACHE_LOCK = threading.Lock()
+
+
+def _resolve_char_config_entry(
+    *,
+    char_name: str | None = None,
+    character_id: int | None = None,
+    token_name: str = "",
+) -> tuple[str, dict[str, Any] | None]:
+    """从 `char_config.json` 中按显示名、esi_character_id 或 esi_name 匹配角色配置条目。"""
+    try:
+        data = char_config_resolver.load_all_data() or {}
+    except Exception:
+        return "", None
+    raw_chars = data.get("characters")
+    if not isinstance(raw_chars, dict) or not raw_chars:
+        return "", None
+
+    req_name = (char_name or "").strip()
+    if req_name and isinstance(raw_chars.get(req_name), dict):
+        return req_name, raw_chars[req_name]
+
+    if character_id:
+        for k, v in raw_chars.items():
+            if isinstance(v, dict) and int(v.get("esi_character_id") or 0) == int(character_id):
+                return k, v
+    if token_name:
+        if isinstance(raw_chars.get(token_name), dict):
+            return token_name, raw_chars[token_name]
+        for k, v in raw_chars.items():
+            if isinstance(v, dict) and str(v.get("esi_name") or "").strip() == token_name:
+                return k, v
+
+    if not req_name and not character_id:
+        cur = str(data.get("current") or "").strip()
+        if cur and isinstance(raw_chars.get(cur), dict):
+            return cur, raw_chars[cur]
+        first_key = next(iter(raw_chars))
+        first_val = raw_chars.get(first_key)
+        if isinstance(first_val, dict):
+            return first_key, first_val
+    return "", None
+
+
+def _skills_from_char_config(entry: dict[str, Any] | None) -> tuple[int, int, int]:
+    """从 `char_config.json` 角色条目的 `skills` 读取贸易三技能等级（兼容中英文键）。"""
+    if not isinstance(entry, dict):
+        return 0, 0, 0
+    skills = entry.get("skills")
+    if not isinstance(skills, dict):
+        return 0, 0, 0
+
+    def _lv(*keys: str) -> int:
+        best = 0
+        for k in keys:
+            val = skills.get(k)
+            if isinstance(val, int | float):
+                best = max(best, max(0, min(5, int(val))))
+        return best
+
+    return (
+        _lv(ACCOUNTING, "Accounting"),
+        _lv(BROKER_RELATIONS, "Broker Relations"),
+        _lv(ADVANCED_BROKER_RELATIONS, "Advanced Broker Relations"),
+    )
+
+
+def _standings_from_char_config(entry: dict[str, Any] | None, region_id: int) -> tuple[float, float, bool]:
+    """从 `char_config.json` 角色条目的 `market[hub]` 读取势力/军团声望。"""
+    if not isinstance(entry, dict):
+        return 0.0, 0.0, False
+    hub_key = REGION_TO_MARKET_HUB.get(int(region_id))
+    if not hub_key:
+        return 0.0, 0.0, False
+    market = entry.get("market")
+    if not isinstance(market, dict):
+        return 0.0, 0.0, False
+    hub_cfg = market.get(hub_key)
+    if not isinstance(hub_cfg, dict):
+        return 0.0, 0.0, False
+    if "faction_standing" not in hub_cfg and "corp_standing" not in hub_cfg:
+        return 0.0, 0.0, False
+    return float(hub_cfg.get("faction_standing") or 0.0), float(hub_cfg.get("corp_standing") or 0.0), True
 
 
 def _load_trade_skills(character_id: int | None) -> tuple[int, int, int, str]:
@@ -154,10 +247,13 @@ async def resolve_character_trade_profile(
     character_id: int | None = None,
     station_id: int | None = None,
     region_id: int | None = None,
+    char_name: str | None = None,
 ) -> dict[str, Any]:
     """解析角色在指定空间站/星域的真实贸易税费配置。
 
-    未传 `character_id` 或旧 token 缺声望 scope 时优雅回退并标注 `needs_reauth: True`，绝不抛 500。
+    技能优先级：`char_config.json` -> `user.db.user_skills` -> `0`。
+    声望优先级：ESI 实盘声望 -> `char_config.json` 人物设置声望 -> `0.0`。
+    未传 `character_id` 或旧 token 缺声望 scope 时优雅回退，绝不抛 500。
     """
     resolved_region = int(region_id or 10000002)
     resolved_station = int(station_id or DEFAULT_HUB_STATIONS.get(resolved_region, 60003760))
@@ -167,27 +263,68 @@ async def resolve_character_trade_profile(
     faction_id = NPC_CORP_TO_FACTION.get(corp_id, 0)
 
     resolved_cid = int(character_id) if character_id else None
-    if resolved_cid is None:
-        token_rows = list_token_rows()
-        if token_rows:
-            resolved_cid = int(token_rows[0]["character_id"])
+    token_rows = list_token_rows()
+    token_name = ""
+    if resolved_cid is not None:
+        for tr in token_rows:
+            if int(tr.get("character_id") or 0) == resolved_cid:
+                token_name = str(tr.get("character_name") or "").strip()
+                break
+    elif char_name:
+        cfg_name_probe, cfg_entry_probe = _resolve_char_config_entry(char_name=char_name)
+        if cfg_entry_probe:
+            esi_cid = int(cfg_entry_probe.get("esi_character_id") or 0)
+            esi_ename = str(cfg_entry_probe.get("esi_name") or "").strip()
+            for tr in token_rows:
+                tr_cid = int(tr.get("character_id") or 0)
+                tr_name = str(tr.get("character_name") or "").strip()
+                if (esi_cid and tr_cid == esi_cid) or (esi_ename and tr_name == esi_ename) or tr_name == cfg_name_probe:
+                    resolved_cid = tr_cid
+                    token_name = tr_name
+                    break
+    elif token_rows:
+        resolved_cid = int(token_rows[0]["character_id"])
+        token_name = str(token_rows[0].get("character_name") or "").strip()
 
-    accounting, broker, abr, char_name = _load_trade_skills(resolved_cid)
+    cfg_name, cfg_entry = _resolve_char_config_entry(
+        char_name=char_name,
+        character_id=resolved_cid,
+        token_name=token_name,
+    )
+
+    cfg_acc, cfg_br, cfg_abr = _skills_from_char_config(cfg_entry)
+    db_acc, db_br, db_abr, db_char_name = _load_trade_skills(resolved_cid)
+    if cfg_acc or cfg_br or cfg_abr:
+        accounting, broker, abr = cfg_acc, cfg_br, cfg_abr
+    else:
+        accounting, broker, abr = db_acc, db_br, db_abr
+
+    resolved_name = cfg_name or db_char_name or token_name or (char_name or "")
+
     faction_standing = 0.0
     corp_standing = 0.0
     standings_synced = False
     needs_reauth = False
+    standings_source = "default"
 
     if resolved_cid is not None:
         standings, standings_synced, needs_reauth = await _fetch_character_standings(resolved_cid)
-        for s in standings:
-            fid = int(s.get("from_id") or 0)
-            ftype = str(s.get("from_type") or "")
-            val = float(s.get("standing") or 0.0)
-            if ftype == "npc_corp" and corp_id and fid == corp_id:
-                corp_standing = val
-            elif ftype == "faction" and faction_id and fid == faction_id:
-                faction_standing = val
+        if standings_synced:
+            standings_source = "esi"
+            for s in standings:
+                fid = int(s.get("from_id") or 0)
+                ftype = str(s.get("from_type") or "")
+                val = float(s.get("standing") or 0.0)
+                if ftype == "npc_corp" and corp_id and fid == corp_id:
+                    corp_standing = val
+                elif ftype == "faction" and faction_id and fid == faction_id:
+                    faction_standing = val
+
+    if standings_source != "esi":
+        cfg_fac, cfg_corp, has_cfg_standing = _standings_from_char_config(cfg_entry, resolved_region)
+        if has_cfg_standing:
+            faction_standing, corp_standing = cfg_fac, cfg_corp
+            standings_source = "char_config"
 
     s_tax = sales_tax_rate(accounting)
     n_broker = npc_broker_rate(broker, faction_standing, corp_standing)
@@ -195,7 +332,7 @@ async def resolve_character_trade_profile(
 
     return {
         "character_id": resolved_cid,
-        "character_name": char_name,
+        "character_name": resolved_name,
         "region_id": resolved_region,
         "station_id": resolved_station,
         "corporation_id": corp_id,
@@ -209,6 +346,7 @@ async def resolve_character_trade_profile(
         "npc_broker_rate": round(n_broker, 6),
         "relist_multiplier": round(r_mult, 4),
         "standings_synced": standings_synced,
+        "standings_source": standings_source,
         "needs_reauth": needs_reauth,
         "satellite_hub": satellite_hub_for_region(resolved_region),
     }

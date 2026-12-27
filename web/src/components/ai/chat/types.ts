@@ -1,8 +1,10 @@
 /**
- * AI 助手停靠栏的数据契约：上下文胶囊、工具步骤、会话消息、提案与用量类型。
+ * AI 助手停靠栏的数据契约：上下文胶囊、工具步骤、会话消息、提案、执行模式与用量类型。
  */
 import type { NavKey } from "../../../theme/tokens";
 import type { useShellStore } from "../../../stores/useShellStore";
+
+export type ExecutionMode = "confirm" | "auto";
 
 export interface AiContextPill {
   id: string;
@@ -19,6 +21,7 @@ export type ShellStoreWithPills = ReturnType<typeof useShellStore.getState> & {
 };
 
 export interface ToolStep {
+  call_id?: string;
   name: string;
   status: "running" | "done" | "ok" | "error";
   summary?: string;
@@ -29,6 +32,21 @@ export interface EvidenceChip {
   label: string;
   nav: NavKey;
   tool?: string;
+}
+
+export interface ChatErrorInfo {
+  code?: string;
+  message: string;
+  retryable?: boolean;
+  hint?: string;
+}
+
+export interface ExecutedAction {
+  kind: string;
+  note?: string;
+  ids?: Array<number | string>;
+  undo_token?: string;
+  target_nav?: string;
 }
 
 export type ProposalKind =
@@ -93,8 +111,10 @@ export interface ChatMsg {
   role: "user" | "assistant" | "system";
   content: string;
   reasoning?: string;
-  meta?: string;
+  meta?: string | Record<string, unknown>;
   failed?: boolean;
+  errorInfo?: ChatErrorInfo;
+  executedActions?: ExecutedAction[];
   image?: string | null;
   toolSteps?: ToolStep[];
   evidence?: EvidenceChip[];
@@ -106,6 +126,7 @@ export interface SessionSummary {
   count: number;
   updated_at?: string;
   active?: boolean;
+  pinned?: boolean;
 }
 
 export interface UsageResp {

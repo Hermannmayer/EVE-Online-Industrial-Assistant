@@ -1,7 +1,10 @@
-/** 看板视图，组合产线详情、资产折线图与挂单列表三栏。 */
+/** 看板视图，组合顶部经营 KPI 概览条与产线详情、资产折线图、挂单列表三栏。 */
 
-import React from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RhineSplitView } from "../../../components/ui/RhineControls";
+import { useShellStore } from "../../../stores/useShellStore";
+import type { NavKey } from "../../../theme/tokens";
+import { formatAxisMoney } from "../format";
 import { AssetChartPanel, type AssetChartPanelProps } from "./AssetChartPanel";
 import { OccupancyPanel, type OccupancyPanelProps } from "./OccupancyPanel";
 import { OpenOrdersPanel, type OpenOrdersPanelProps } from "./OpenOrdersPanel";
@@ -10,25 +13,205 @@ interface DashboardViewProps {
   occupancy: OccupancyPanelProps;
   assetChart: AssetChartPanelProps;
   openOrders: OpenOrdersPanelProps;
+  setNav: (nav: NavKey) => void;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({ occupancy, assetChart, openOrders }) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  occupancy,
+  assetChart,
+  openOrders,
+  setNav,
+}) => {
+  const aiAlertBadge = useShellStore((s) => s.aiAlertBadge);
+  const openOrdersWrapRef = useRef<HTMLDivElement | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const [ordersHighlighted, setOrdersHighlighted] = useState(false);
+
+  const dashboard = assetChart.dashboard ?? occupancy.dashboard ?? openOrders.dashboard;
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const kpi = useMemo(() => {
+    const summaryRows = dashboard?.asset_summary ?? [];
+    const totalRow = summaryRows.find((r) => r.key === "total") ?? summaryRows[0];
+    const totalText = totalRow?.value_text
+      ? totalRow.latest !== null && totalRow.latest !== undefined
+        ? `${formatAxisMoney(totalRow.latest)} ISK`
+        : totalRow.value_text
+      : "—";
+    const totalDeltaText = totalRow?.delta_text && totalRow.delta_text !== "—" ? totalRow.delta_text : "暂无基准";
+    const totalDeltaClass =
+      !totalRow || totalRow.delta_text === "—"
+        ? "text-[var(--text-secondary)]"
+        : totalRow.delta_pos
+        ? "text-[var(--accent-green)]"
+        : "text-[var(--accent-red)]";
+
+    let activeSlots = 0;
+    let maxSlots = 0;
+    let readyN = 0;
+    let freeN = 0;
+    for (const block of dashboard?.occupancy?.by_char ?? []) {
+      for (const line of block.lines ?? []) {
+        activeSlots += line.active || 0;
+        maxSlots += line.max || 0;
+        readyN += line.readyN || 0;
+        freeN += typeof line.freeN === "number" ? line.freeN : Math.max(0, (line.max || 0) - (line.active || 0));
+      }
+    }
+
+    const sellOrders = dashboard?.sell_orders ?? [];
+    const buyOrders = dashboard?.buy_orders ?? [];
+    const sellTotal = sellOrders.reduce((acc, r) => acc + (r.price || 0) * (r.volume_remain || 0), 0);
+    const buyCount = buyOrders.length;
+
+    return {
+      totalText,
+      totalTitle: totalRow?.value_text ? `${totalRow.value_text} ISK` : undefined,
+      totalDeltaText,
+      totalDeltaClass,
+      activeSlots,
+      maxSlots,
+      readyN,
+      freeN,
+      sellTotal,
+      sellCount: sellOrders.length,
+      buyCount,
+    };
+  }, [dashboard]);
+
+  const handleFocusOpenOrders = () => {
+    openOrdersWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setOrdersHighlighted(true);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setOrdersHighlighted(false);
+    }, 1400);
+  };
+
   return (
-    <RhineSplitView
-      direction="horizontal"
-      initialRatio={0.22}
-      persistKey="query_dashboard.left"
-      minFirstPx={190}
-      first={<OccupancyPanel {...occupancy} />}
-      second={
+    <div className="flex flex-col h-full gap-1.5 min-h-0">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => setNav("storage")}
+          title="点击前往仓库管理查看资产"
+          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--primary)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
+        >
+          <span className="text-[10px] text-[var(--text-secondary)] flex items-center justify-between gap-1">
+            <span>总净资产</span>
+            <span className="opacity-0 group-hover:opacity-100 text-[var(--primary)] transition-opacity">→ 仓库</span>
+          </span>
+          <span
+            className="text-[14px] font-semibold text-[var(--text-bright)] tabular-nums truncate"
+            title={kpi.totalTitle}
+          >
+            {kpi.totalText}
+          </span>
+          <span className={`text-[10px] tabular-nums truncate ${kpi.totalDeltaClass}`} title={kpi.totalDeltaText}>
+            {kpi.totalDeltaText}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setNav("industry")}
+          title="点击前往工业制造查看产线"
+          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent-orange)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
+        >
+          <span className="text-[10px] text-[var(--text-secondary)] flex items-center justify-between gap-1">
+            <span>工业产线</span>
+            <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-orange)] transition-opacity">→ 工业</span>
+          </span>
+          <span className="text-[14px] font-semibold text-[var(--text-bright)] tabular-nums truncate">
+            {kpi.activeSlots}/{kpi.maxSlots} 运行
+          </span>
+          <span className="text-[10px] tabular-nums truncate flex items-center gap-2">
+            <span className={kpi.readyN > 0 ? "text-[var(--accent-orange)] font-medium" : "text-[var(--text-secondary)]"}>
+              可交付 {kpi.readyN}
+            </span>
+            <span className="text-[var(--text-secondary)]">空闲 {kpi.freeN}</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleFocusOpenOrders}
+          title="点击聚焦右侧在挂买卖单"
+          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent-green)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
+        >
+          <span className="text-[10px] text-[var(--text-secondary)] flex items-center justify-between gap-1">
+            <span>在挂买卖单</span>
+            <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-green)] transition-opacity">↓ 聚焦</span>
+          </span>
+          <span className="text-[14px] font-semibold text-[var(--accent-red)] tabular-nums truncate">
+            {formatAxisMoney(kpi.sellTotal)} ISK
+          </span>
+          <span className="text-[10px] text-[var(--text-secondary)] tabular-nums truncate">
+            卖单 {kpi.sellCount} · 买单 {kpi.buyCount} 笔
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setNav("watchlist")}
+          title="点击前往市场监控查看预警"
+          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent-cyan)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
+        >
+          <span className="text-[10px] text-[var(--text-secondary)] flex items-center justify-between gap-1">
+            <span>市场监控预警</span>
+            <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-cyan)] transition-opacity">→ 监控</span>
+          </span>
+          <span
+            className={`text-[14px] font-semibold tabular-nums truncate ${
+              aiAlertBadge > 0 ? "text-[var(--accent-orange)]" : "text-[var(--text-bright)]"
+            }`}
+          >
+            {aiAlertBadge} 条激活
+          </span>
+          <span className="text-[10px] text-[var(--text-secondary)] truncate">
+            {aiAlertBadge > 0 ? "存在待关注价格/盘口异动" : "当前暂无活跃告警"}
+          </span>
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0">
         <RhineSplitView
           direction="horizontal"
-          initialRatio={0.59}
-          persistKey="query_dashboard.right"
-          first={<AssetChartPanel {...assetChart} />}
-          second={<OpenOrdersPanel {...openOrders} />}
+          initialRatio={0.22}
+          persistKey="query_dashboard.left"
+          minFirstPx={190}
+          first={<OccupancyPanel {...occupancy} setNav={occupancy.setNav ?? setNav} />}
+          second={
+            <RhineSplitView
+              direction="horizontal"
+              initialRatio={0.59}
+              persistKey="query_dashboard.right"
+              first={<AssetChartPanel {...assetChart} setNav={assetChart.setNav ?? setNav} />}
+              second={
+                <div
+                  ref={openOrdersWrapRef}
+                  className={`h-full rounded-[2px] transition-shadow duration-300 ${
+                    ordersHighlighted
+                      ? "ring-2 ring-[var(--primary)] ring-inset"
+                      : ""
+                  }`}
+                >
+                  <OpenOrdersPanel {...openOrders} />
+                </div>
+              }
+            />
+          }
         />
-      }
-    />
+      </div>
+    </div>
   );
 };

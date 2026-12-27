@@ -4,6 +4,18 @@
 
 import i18n from "../../../i18n";
 
+export type HangarEsiMode = "manual" | "personal" | "corp";
+
+export interface HangarEsiBinding {
+  mode: HangarEsiMode;
+  char_id?: number;
+  char_name?: string;
+  location_id?: number;
+  location_name?: string;
+  division?: string;
+  division_label?: string;
+}
+
 export interface HangarRow {
   id: number;
   name: string;
@@ -13,6 +25,58 @@ export interface HangarRow {
   facility_type?: string;
   facility_tax?: number | null;
   rigs?: number[];
+  esi_binding?: HangarEsiBinding | string | null;
+}
+
+export const ESI_BINDING_MODE_OPTIONS: { value: HangarEsiMode; label: string }[] = [
+  { value: "manual", label: "纯手工（不自动同步）" },
+  { value: "personal", label: "个人 ESI 资产" },
+  { value: "corp", label: "军团 ESI 机库" },
+];
+
+export const CORP_DIVISION_OPTIONS: { value: string; label: string }[] = [
+  { value: "CorpSAG1", label: "分部 1 (CorpSAG1)" },
+  { value: "CorpSAG2", label: "分部 2 (CorpSAG2)" },
+  { value: "CorpSAG3", label: "分部 3 (CorpSAG3)" },
+  { value: "CorpSAG4", label: "分部 4 (CorpSAG4)" },
+  { value: "CorpSAG5", label: "分部 5 (CorpSAG5)" },
+  { value: "CorpSAG6", label: "分部 6 (CorpSAG6)" },
+  { value: "CorpSAG7", label: "分部 7 (CorpSAG7)" },
+];
+
+/** 解析并归一化后端返回的机库 esi_binding 字段。 */
+export function parseEsiBinding(raw: unknown): HangarEsiBinding {
+  let obj: Record<string, unknown> | null = null;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    obj = raw as Record<string, unknown>;
+  } else if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      obj = null;
+    }
+  }
+  if (!obj) return { mode: "manual" };
+  const modeRaw = String(obj.mode ?? "manual");
+  const mode: HangarEsiMode =
+    modeRaw === "personal" || modeRaw === "corp" ? modeRaw : "manual";
+  const charId = obj.char_id != null && Number.isFinite(Number(obj.char_id)) ? Number(obj.char_id) : undefined;
+  const locationId =
+    obj.location_id != null && Number.isFinite(Number(obj.location_id)) ? Number(obj.location_id) : undefined;
+  return {
+    mode,
+    char_id: charId,
+    char_name: typeof obj.char_name === "string" && obj.char_name.trim() ? obj.char_name.trim() : undefined,
+    location_id: locationId,
+    location_name:
+      typeof obj.location_name === "string" && obj.location_name.trim() ? obj.location_name.trim() : undefined,
+    division: typeof obj.division === "string" && obj.division.trim() ? obj.division.trim() : undefined,
+    division_label:
+      typeof obj.division_label === "string" && obj.division_label.trim() ? obj.division_label.trim() : undefined,
+  };
 }
 
 export interface RigCatalogItem {
@@ -35,6 +99,7 @@ export interface HangarDraft {
   tax_follow_default: boolean;
   tax_value: number;
   rigs: number[];
+  esi_binding: HangarEsiBinding;
 }
 
 export const FACILITY_OPTIONS: { value: string; label: string; mat: number; cost: number; time: number }[] = [

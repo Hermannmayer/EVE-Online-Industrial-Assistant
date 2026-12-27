@@ -4,7 +4,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton, WindowPinButton } from "../../../../components/ui/RhineControls";
+import { RhineButton } from "../../../../components/ui/RhineControls";
 import { dispatchAskAiFromToolWindow } from "../../../../lib/desktop";
 import type { OccupancyRow } from "../types";
 import { LAUNCHER_CATEGORIES } from "./helpers";
@@ -30,8 +30,6 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
   occupancyRows,
   occupancySummary,
   filterSummary,
-  onTop,
-  toggleOnTop,
   loadLauncher,
 }) => {
   const { t } = useTranslation();
@@ -62,7 +60,6 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
         ))}
       </select>
       <span className="text-[12px] text-[var(--text-secondary)] truncate flex-1">{filterSummary}</span>
-      <WindowPinButton pinned={onTop} onToggle={() => void toggleOnTop()} />
       <RhineButton
         size="compact"
         icon="star"

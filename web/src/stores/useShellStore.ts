@@ -5,6 +5,7 @@
 import { create } from "zustand";
 import i18n from "../i18n";
 import { applyAppLanguage } from "../i18n";
+import { isAiPopoutAlive, publishAiBridge } from "../lib/aiBridge";
 import { apiGet, apiSend } from "../lib/api";
 import {
   type AccentId,
@@ -36,10 +37,19 @@ export interface PriceFreshness {
 }
 
 export interface SyncDomain {
+  key?: string;
   domain: string;
   label: string;
+  source?: string;
+  description?: string;
   last_updated: string | null;
+  isFresh?: boolean;
   stale: boolean;
+  ageText?: string;
+  ttlSeconds?: number;
+  autoEnabled?: boolean;
+  nextDueSeconds?: number;
+  options?: Record<string, unknown>;
   summary: string;
 }
 
@@ -64,6 +74,7 @@ export interface AiContextPill {
 export type ActiveGlobalDialog =
   | null
   | "settings"
+  | "sync-config"
   | "init-wizard"
   | "char-settings"
   | "hangar-settings";
@@ -82,6 +93,8 @@ interface ShellState {
   aiWidth: number;
   aiConfigured: boolean;
   aiContextPills: AiContextPill[];
+  aiExecutionMode: "confirm" | "auto";
+  aiPendingFilter: { nav: NavKey; filters?: Record<string, unknown>; entity?: Record<string, unknown>; ts: number } | null;
   pinnedOnTop: boolean;
   autoUpdateEnabled: boolean;
   updateInterval: number;
@@ -109,6 +122,8 @@ interface ShellState {
   setAiOpen: (open: boolean) => void;
   setAiWidth: (w: number) => void;
   setAiConfigured: (configured: boolean) => void;
+  setAiExecutionMode: (mode: "confirm" | "auto") => void;
+  setAiPendingFilter: (payload: { nav: NavKey; filters?: Record<string, unknown>; entity?: Record<string, unknown>; ts: number } | null) => void;
   addAiContextPill: (pill: AiContextPill) => void;
   removeAiContextPill: (id: string) => void;
   clearAiContextPills: () => void;
@@ -219,6 +234,19 @@ function normalizeIntervalMinutes(raw: unknown, fallback = 30): number {
   return Math.max(0, Math.min(1440, Math.round(n)));
 }
 
+const AI_WIDTH_CACHE_KEY = "eve_ai_width";
+
+function readCachedAiWidth(): number {
+  if (typeof window === "undefined") return 420;
+  try {
+    const raw = Number(window.localStorage.getItem(AI_WIDTH_CACHE_KEY));
+    if (Number.isFinite(raw) && raw >= 340) return Math.min(1400, Math.round(raw));
+  } catch {
+    // ignore storage errors
+  }
+  return 420;
+}
+
 const _initTheme = typeof window !== "undefined" ? readCachedTheme() : { themeId: "rhine-lab-dark" as ThemeId, accent: RHINE_DEFAULTS.accent, fontSize: 13 };
 if (typeof document !== "undefined") {
   applyDomTheme(_initTheme.themeId, _initTheme.accent, _initTheme.fontSize);
@@ -255,9 +283,11 @@ export const useShellStore = create<ShellState>((set, get) => ({
   transitionTick: 0,
   navCollapsed: false,
   aiOpen: false,
-  aiWidth: 380,
+  aiWidth: readCachedAiWidth(),
   aiConfigured: false,
   aiContextPills: [],
+  aiExecutionMode: "confirm",
+  aiPendingFilter: null,
   pinnedOnTop: false,
   autoUpdateEnabled: true,
   updateInterval: 30,
@@ -313,7 +343,8 @@ export const useShellStore = create<ShellState>((set, get) => ({
       const fontSize = Math.min(20, Math.max(10, Number(settings.font_size ?? 13) || 13));
       const uiLayout = (settings.ui_layout as Record<string, unknown>) || {};
       const navCollapsed = Boolean(uiLayout["shell.nav_collapsed"]);
-      const aiWidth = Math.min(640, Math.max(300, Number(uiLayout["shell.ai_width"] ?? 380) || 380));
+      const rawSavedWidth = Number(uiLayout["shell.ai_width"] ?? readCachedAiWidth());
+      const aiWidth = Math.min(1400, Math.max(340, Number.isFinite(rawSavedWidth) ? rawSavedWidth : 420));
       const interval = normalizeIntervalMinutes(
         status.auto_update_interval ?? status.update_interval ?? settings.update_interval ?? 30
       );
@@ -364,11 +395,18 @@ export const useShellStore = create<ShellState>((set, get) => ({
   toggleAi: () => set((s) => ({ aiOpen: !s.aiOpen })),
   setAiOpen: (open) => set({ aiOpen: open }),
   setAiWidth: (w) => {
-    const clamped = Math.min(640, Math.max(300, Math.round(w)));
+    const clamped = Math.min(1400, Math.max(340, Math.round(w)));
     set({ aiWidth: clamped });
+    try {
+      window.localStorage.setItem(AI_WIDTH_CACHE_KEY, String(clamped));
+    } catch {
+      // ignore storage errors
+    }
     get().setUiLayout("shell.ai_width", clamped);
   },
   setAiConfigured: (configured) => set({ aiConfigured: configured }),
+  setAiExecutionMode: (mode) => set({ aiExecutionMode: mode }),
+  setAiPendingFilter: (payload) => set({ aiPendingFilter: payload }),
 
   /** 添加 `@` 实体上下文胶囊：按 id 去重，容量上限 8 个（超出时淘汰最早条目）。 */
   addAiContextPill: (pill) => {
@@ -395,7 +433,21 @@ export const useShellStore = create<ShellState>((set, get) => ({
 
   clearAiContextPills: () => set({ aiContextPills: [] }),
 
-  askAi: (prompt) => set({ aiOpen: true, pendingAiPrompt: prompt }),
+  askAi: (prompt) => {
+    const inAiPopout =
+      typeof window !== "undefined" && window.location.pathname.startsWith("/window/ai");
+    if (!inAiPopout && isAiPopoutAlive()) {
+      publishAiBridge({
+        type: "ai_ask_prompt",
+        prompt,
+        pills: get().aiContextPills,
+        ts: Date.now(),
+      });
+      set({ aiContextPills: [] });
+      return;
+    }
+    set({ aiOpen: true, pendingAiPrompt: prompt });
+  },
   consumePendingAiPrompt: () => {
     const p = get().pendingAiPrompt;
     if (p !== null) set({ pendingAiPrompt: null });

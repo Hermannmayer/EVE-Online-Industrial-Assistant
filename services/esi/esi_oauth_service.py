@@ -9,10 +9,12 @@ import asyncio
 import base64
 import hashlib
 import json
+import re
 import secrets
 import threading
 import time
 import webbrowser
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
@@ -25,23 +27,231 @@ from core.logger import log
 from services.infra.database_manager import get_db
 
 CLIENT_ID = "248d379a8723486bbc2a7d6d0c1718a1"
+
+
+def get_active_client_id() -> str:
+    """读取当前生效的 CCP OAuth Client ID：优先使用 settings.json 的 esi_client_id，空则回退内置值。"""
+    try:
+        from services.infra.user_settings import load_settings
+
+        custom = str(load_settings().get("esi_client_id") or "").strip()
+        if custom:
+            return custom
+    except Exception:
+        log.debug("读取自定义 esi_client_id 失败，回退内置 CLIENT_ID", exc_info=True)
+    return CLIENT_ID
+
+
 CALLBACK_PORT = 8721
 CALLBACK_URL = f"http://localhost:{CALLBACK_PORT}/callback"
 AUTHORIZE_URL = "https://login.eveonline.com/v2/oauth/authorize"
 TOKEN_URL = "https://login.eveonline.com/v2/oauth/token"
+REVOKE_URL = "https://login.eveonline.com/v2/oauth/revoke"
+CCP_APPS_MANAGE_URL = "https://community.eveonline.com/support/third-party-applications/"
 ESI_BASE = "https://esi.evetech.net/latest"
 
-SCOPES = (
+CORE_SCOPES = (
     "esi-skills.read_skills.v1",
     "esi-skills.read_skillqueue.v1",
     "esi-clones.read_implants.v1",
     "esi-wallet.read_character_wallet.v1",
     "esi-markets.read_character_orders.v1",
-    "esi-characters.read_standings.v1",
-    "esi-universe.read_structures.v1",
-    "esi-contracts.read_character_contracts.v1",
 )
+SCOPES = CORE_SCOPES
 CORP_WALLET_SCOPE = "esi-wallet.read_corporation_wallets.v1"
+
+SCOPE_CATALOG: tuple[dict[str, Any], ...] = (
+    {
+        "scope": "esi-skills.read_skills.v1",
+        "label": "读取角色技能",
+        "description": "获取角色已训练技能与有效等级，用于制造/市场税率计算。",
+        "access_type": "read_only",
+        "privacy_note": "仅只读本地保存，不上传任何第三方。",
+        "tier": "core",
+        "group": "core",
+        "required_role": "",
+        "default_enabled": True,
+    },
+    {
+        "scope": "esi-skills.read_skillqueue.v1",
+        "label": "读取技能队列",
+        "description": "检查已到时间完成的队列技能，自动合并进当前技能等级。",
+        "access_type": "read_only",
+        "privacy_note": "仅只读本地保存，不修改技能队列。",
+        "tier": "core",
+        "group": "core",
+        "required_role": "",
+        "default_enabled": True,
+    },
+    {
+        "scope": "esi-clones.read_implants.v1",
+        "label": "读取当前增效体",
+        "description": "同步角色当前插槽中的工业/研究相关增效体。",
+        "access_type": "read_only",
+        "privacy_note": "仅只读本地匹配工业增效体。",
+        "tier": "core",
+        "group": "core",
+        "required_role": "",
+        "default_enabled": True,
+    },
+    {
+        "scope": "esi-wallet.read_character_wallet.v1",
+        "label": "读取角色钱包",
+        "description": "同步角色 ISK 余额用于资产快照与资金监控。",
+        "access_type": "read_only",
+        "privacy_note": "仅只读本地记录，不发起任何转账或支出。",
+        "tier": "core",
+        "group": "core",
+        "required_role": "",
+        "default_enabled": True,
+    },
+    {
+        "scope": "esi-markets.read_character_orders.v1",
+        "label": "读取角色市场挂单",
+        "description": "同步角色当前未结买单与卖单。",
+        "access_type": "read_only",
+        "privacy_note": "仅只读本地分析，不修改或撤销挂单。",
+        "tier": "core",
+        "group": "core",
+        "required_role": "",
+        "default_enabled": True,
+    },
+    {
+        "scope": "esi-characters.read_standings.v1",
+        "label": "读取角色声望",
+        "description": "同步 NPC 军团/势力声望，用于估算交易税与中介费。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 scope。",
+        "tier": "optional",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-contracts.read_character_contracts.v1",
+        "label": "读取个人合同",
+        "description": "读取角色相关个人合同信息以辅助快递与交易追踪。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 scope。",
+        "tier": "optional",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-ui.open_window.v1",
+        "label": "游戏内打开窗口",
+        "description": "远程在 EVE 客户端打开合同或市场窗口。",
+        "access_type": "ui_action",
+        "privacy_note": "仅触发客户端窗口打开指令，不读取额外隐私数据。",
+        "tier": "optional",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-ui.write_waypoint.v1",
+        "label": "游戏内设置自动驾驶航点",
+        "description": "远程在 EVE 客户端设置自动驾驶目的地航点。",
+        "access_type": "ui_action",
+        "privacy_note": "仅设置游戏内航点，不读取角色其他数据。",
+        "tier": "optional",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-location.read_location.v1",
+        "label": "读取当前所在星系位置",
+        "description": "读取角色当前所在星系与停靠站点。",
+        "access_type": "read_only",
+        "privacy_note": "仅用于航线与跑商起点辅助，本地保存不外传。",
+        "tier": "optional",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-wallet.read_corporation_wallets.v1",
+        "label": "读取军团钱包",
+        "description": "在角色具备军团会计权限时同步军团钱包余额。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 scope。",
+        "tier": "optional",
+        "group": "corp_industry",
+        "required_role": "Accountant / Junior Accountant",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-assets.read_assets.v1",
+        "label": "读取个人仓库资产",
+        "description": "读取角色在各空间站/建筑的个人物品资产用于同步预览。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 Scope。",
+        "tier": "optional",
+        "group": "personal_industry",
+        "required_role": "",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-characters.read_blueprints.v1",
+        "label": "读取个人蓝图库",
+        "description": "读取角色名下的 BPO/BPC 蓝图列表及 ME/TE/剩余流程。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 Scope。",
+        "tier": "optional",
+        "group": "personal_industry",
+        "required_role": "",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-industry.read_character_jobs.v1",
+        "label": "读取个人工业产线",
+        "description": "读取角色正在进行的制造、拷贝、发明与研究作业。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 Scope。",
+        "tier": "optional",
+        "group": "personal_industry",
+        "required_role": "",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-assets.read_corporation_assets.v1",
+        "label": "读取军团仓库资产",
+        "description": "读取所属军团在各空间站/建筑及分部机库的共享资产。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 Scope。",
+        "tier": "optional",
+        "group": "corp_industry",
+        "required_role": "Director",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-corporations.read_divisions.v1",
+        "label": "读取军团机库分部名称",
+        "description": "解析 CorpSAG1~CorpSAG7 军团机库分部的自定义名称。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 Scope。",
+        "tier": "optional",
+        "group": "corp_industry",
+        "required_role": "Director",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-corporations.read_blueprints.v1",
+        "label": "读取军团蓝图库",
+        "description": "读取所属军团机库中的共享蓝图原图与拷贝。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 Scope。",
+        "tier": "optional",
+        "group": "corp_industry",
+        "required_role": "Director",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-industry.read_corporation_jobs.v1",
+        "label": "读取军团工业产线",
+        "description": "读取所属军团的共享制造、拷贝、发明与研究作业。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 Scope。",
+        "tier": "optional",
+        "group": "corp_industry",
+        "required_role": "Factory Manager / Director",
+        "default_enabled": False,
+    },
+)
+
+_SCOPE_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 
 _EXPIRY_MARGIN_S = 60
 _DEFAULT_EXPIRES_IN = 1200
@@ -50,6 +260,7 @@ _TIMEOUT = aiohttp.ClientTimeout(total=30)
 _TOKEN_RETRIES = 3
 _TOKEN_RETRY_BASE_S = 1.0
 _TOKEN_COLUMNS = "character_id, character_name, refresh_token, access_token, access_expires_at"
+_TOKEN_LIST_COLUMNS = f"{_TOKEN_COLUMNS}, updated_at"
 
 _ENSURED_GUARD = threading.Lock()
 _ENSURED_PATHS: set[str] = set()
@@ -304,12 +515,37 @@ def _extra_scopes() -> tuple[str, ...]:
     return (CORP_WALLET_SCOPE,) if get_include_corp_wallet() else ()
 
 
-def _authorize_url(code_challenge: str, state: str, extra_scopes: tuple[str, ...] = ()) -> str:
+def _resolve_requested_scopes(
+    requested_scopes: Sequence[str] | None = None,
+    extra_scopes: tuple[str, ...] = (),
+) -> tuple[str, ...]:
+    """规范化并去重 OAuth scope；为 None 时默认使用核心只读 scope 加可选扩展。"""
+    source: Sequence[str] = (*CORE_SCOPES, *extra_scopes) if requested_scopes is None else requested_scopes
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in source:
+        if not isinstance(raw, str):
+            continue
+        item = raw.strip()
+        if not item or item in seen or not _SCOPE_PATTERN.fullmatch(item):
+            continue
+        seen.add(item)
+        result.append(item)
+    return tuple(result) if result else CORE_SCOPES
+
+
+def _authorize_url(
+    code_challenge: str,
+    state: str,
+    extra_scopes: tuple[str, ...] = (),
+    requested_scopes: Sequence[str] | None = None,
+) -> str:
+    scopes = _resolve_requested_scopes(requested_scopes, extra_scopes)
     params = {
         "response_type": "code",
-        "client_id": CLIENT_ID,
+        "client_id": get_active_client_id(),
         "redirect_uri": CALLBACK_URL,
-        "scope": " ".join((*SCOPES, *extra_scopes)),
+        "scope": " ".join(scopes),
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
         "state": state,
@@ -397,7 +633,7 @@ async def _refresh_token(client: Any, row: dict[str, Any]) -> tuple[str, int, st
         {
             "grant_type": "refresh_token",
             "refresh_token": str(row["refresh_token"]),
-            "client_id": CLIENT_ID,
+            "client_id": get_active_client_id(),
         },
     )
     return _persist_token_payload(
@@ -408,7 +644,11 @@ async def _refresh_token(client: Any, row: dict[str, Any]) -> tuple[str, int, st
     )
 
 
-async def _browser_authorize(client: Any) -> tuple[str, int, str]:
+async def _authorize_via_browser(
+    client: Any,
+    fallback_name: str | None = None,
+    requested_scopes: Sequence[str] | None = None,
+) -> tuple[str, int, str]:
     verifier, challenge = _pkce_pair()
     state = secrets.token_urlsafe(16)
     try:
@@ -416,7 +656,8 @@ async def _browser_authorize(client: Any) -> tuple[str, int, str]:
     except OSError as exc:
         raise RuntimeError(f"回调端口 {CALLBACK_PORT} 被占用，请关掉占用它的程序后重试") from exc
     try:
-        webbrowser.open(_authorize_url(challenge, state, _extra_scopes()))
+        extra = _extra_scopes() if requested_scopes is None else ()
+        webbrowser.open(_authorize_url(challenge, state, extra, requested_scopes=requested_scopes))
         deadline = time.monotonic() + _AUTH_TIMEOUT_S
         while server.pending is None:
             if time.monotonic() > deadline:
@@ -439,21 +680,22 @@ async def _browser_authorize(client: Any) -> tuple[str, int, str]:
             {
                 "grant_type": "authorization_code",
                 "code": str(code),
-                "client_id": CLIENT_ID,
+                "client_id": get_active_client_id(),
                 "code_verifier": verifier,
             },
         )
     except _TokenError as exc:
         raise RuntimeError(f"换取令牌失败：{exc}") from exc
-    return _persist_token_payload(payload)
+    return _persist_token_payload(payload, fallback_name=fallback_name)
 
 
 async def _obtain_token(
     client: Any,
     character_name: str | None,
     *,
-    force_browser: bool,
+    force_browser: bool = False,
     allow_browser: bool = True,
+    requested_scopes: Sequence[str] | None = None,
 ) -> tuple[str, int, str]:
     if character_name and not force_browser:
         row = load_token_row(character_name)
@@ -497,7 +739,7 @@ async def _obtain_token(
                 lock.release()
     if not allow_browser:
         raise EsiAuthRevoked("授权已失效或未绑定，请在角色设置中重新授权")
-    return await _browser_authorize(client)
+    return await _authorize_via_browser(client, fallback_name=character_name, requested_scopes=requested_scopes)
 
 
 def _resolve_skill_names(skill_ids: list[int]) -> dict[int, str]:
@@ -528,11 +770,241 @@ async def get_valid_access_token(character_id: int) -> tuple[str, int, str]:
         return await _obtain_token(client, name, force_browser=False, allow_browser=False)
 
 
-async def _import_async(character_name: str | None, *, force_browser: bool) -> dict[str, Any]:
+def _detect_storage_encryption(raw_value: str | None) -> str:
+    """根据密文前缀识别本地令牌加密方式。"""
+    text = str(raw_value or "")
+    if text.startswith("dpapi:"):
+        return "Windows DPAPI"
+    if text.startswith("keyring:"):
+        return "系统钥匙串"
+    if text.startswith("b64:"):
+        return "Base64 编码"
+    return "本地存储"
+
+
+def _build_auth_status_row(raw_row: Any) -> dict[str, Any]:
+    raw_dict = dict(raw_row)
+    raw_refresh = str(raw_dict.get("refresh_token") or "")
+    raw_access = str(raw_dict.get("access_token") or "")
+    encryption = _detect_storage_encryption(raw_refresh or raw_access)
+    refresh_token = _decode_token_field(raw_refresh)
+    access_token = _decode_token_field(raw_access)
+    expires_at = str(raw_dict.get("access_expires_at") or "")
+
+    granted_scopes: list[str] = []
+    remaining_seconds = 0
+    if access_token:
+        try:
+            claims = _jwt_claims(access_token)
+            raw_scp = claims.get("scp")
+            if isinstance(raw_scp, str):
+                granted_scopes = [s.strip() for s in raw_scp.split() if s.strip()]
+            elif isinstance(raw_scp, list):
+                granted_scopes = [str(s).strip() for s in raw_scp if str(s).strip()]
+            raw_exp = claims.get("exp")
+            if isinstance(raw_exp, int | float):
+                exp_dt = datetime.fromtimestamp(float(raw_exp), tz=UTC)
+                expires_at = exp_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+                remaining_seconds = max(0, int((exp_dt - datetime.now(UTC)).total_seconds()))
+        except Exception:
+            log.debug("解析 ESI access_token claims 失败 character_id=%s", raw_dict.get("character_id"), exc_info=True)
+
+    if remaining_seconds == 0 and expires_at:
+        try:
+            exp_dt = datetime.strptime(expires_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+            remaining_seconds = max(0, int((exp_dt - datetime.now(UTC)).total_seconds()))
+        except ValueError:
+            remaining_seconds = 0
+
+    return {
+        "character_id": int(raw_dict["character_id"]),
+        "character_name": str(raw_dict.get("character_name") or ""),
+        "access_valid": bool(access_token) and _still_valid(expires_at),
+        "access_expires_at": expires_at or None,
+        "access_remaining_seconds": remaining_seconds,
+        "has_refresh_token": bool(refresh_token),
+        "granted_scopes": granted_scopes,
+        "updated_at": str(raw_dict.get("updated_at") or "") or None,
+        "storage_encryption": encryption,
+    }
+
+
+def list_esi_auth_status() -> list[dict[str, Any]]:
+    """查询全部已绑定 ESI 角色的授权状态、过期倒计时、已授权 scope 与加密方式。"""
+    _ensure_tokens_table()
+    rows = get_db().query_all(
+        "user",
+        f"SELECT {_TOKEN_LIST_COLUMNS} FROM esi_tokens ORDER BY character_name",
+    )
+    return [_build_auth_status_row(r) for r in rows]
+
+
+def _load_auth_status_by_id(character_id: int) -> dict[str, Any] | None:
+    _ensure_tokens_table()
+    row = get_db().query_one(
+        "user",
+        f"SELECT {_TOKEN_LIST_COLUMNS} FROM esi_tokens WHERE character_id = ?",
+        (int(character_id),),
+    )
+    return _build_auth_status_row(row) if row is not None else None
+
+
+async def _refresh_character_token_async(character_id: int) -> dict[str, Any]:
+    from services.esi.client import APIClient
+
+    cid = int(character_id)
+    row = load_token_row_by_id(cid)
+    if row is None or not row.get("refresh_token"):
+        raise EsiAuthRevoked("未找到可用的 refresh_token，请重新授权")
+
+    lock = _get_refresh_lock(cid)
+    await _acquire_refresh_lock(lock)
+    try:
+        latest = load_token_row_by_id(cid)
+        if latest is None or not latest.get("refresh_token"):
+            raise EsiAuthRevoked("未找到可用的 refresh_token，请重新授权")
+        async with APIClient(timeout=30) as client:
+            try:
+                await _refresh_token(client, latest)
+            except _TokenError as exc:
+                if exc.code == "invalid_grant":
+                    raise EsiAuthRevoked("授权已失效或被撤销，请重新授权") from exc
+                raise RuntimeError(f"刷新授权失败：{exc}") from exc
+    finally:
+        lock.release()
+
+    status = _load_auth_status_by_id(cid)
+    if status is None:
+        raise RuntimeError("刷新成功但无法读取最新授权状态")
+    return status
+
+
+def refresh_character_token(character_id: int) -> dict[str, Any]:
+    """同步入口：使用 refresh_token 强制换新 access_token 并落库，返回最新授权状态。"""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(_refresh_character_token_async(character_id))
+    finally:
+        loop.close()
+        try:
+            get_db().close_thread_connections()
+        except Exception:
+            log.debug("ESI 刷新令牌回收线程 DB 连接失败", exc_info=True)
+
+
+async def _revoke_character_auth_async(character_id: int) -> dict[str, Any]:
+    cid = int(character_id)
+    row = load_token_row_by_id(cid)
+    char_name = str(row.get("character_name") or "") if row else ""
+    refresh_token = str(row.get("refresh_token") or "") if row else ""
+    remote_revoked = False
+
+    if refresh_token:
+        try:
+            async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+                async with session.post(
+                    REVOKE_URL,
+                    data={
+                        "client_id": get_active_client_id(),
+                        "token_type_hint": "refresh_token",
+                        "token": refresh_token,
+                    },
+                ) as resp:
+                    remote_revoked = resp.status in (200, 204)
+                    if not remote_revoked:
+                        log.warning("ESI 远端撤销令牌返回 HTTP %s character_id=%s", resp.status, cid)
+        except Exception as exc:
+            log.warning("ESI 远端撤销令牌失败 character_id=%s: %s", cid, exc)
+
+    delete_token_row(cid)
+    message = (
+        f"已撤销「{char_name or cid}」的远端授权并清除本地令牌"
+        if remote_revoked
+        else f"已清除「{char_name or cid}」的本地令牌（远端撤销未确认，可在 CCP 后台手动撤销）"
+    )
+    return {
+        "ok": True,
+        "remote_revoked": remote_revoked,
+        "character_id": cid,
+        "character_name": char_name,
+        "message": message,
+    }
+
+
+def revoke_character_auth(character_id: int) -> dict[str, Any]:
+    """同步入口：向 CCP 撤销 refresh_token 并清除本地令牌记录。"""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(_revoke_character_auth_async(character_id))
+    finally:
+        loop.close()
+        try:
+            get_db().close_thread_connections()
+        except Exception:
+            log.debug("ESI 撤销令牌回收线程 DB 连接失败", exc_info=True)
+
+
+async def _authorize_character_scopes_async(
+    *,
+    character_name: str | None = None,
+    scopes: Sequence[str] | None = None,
+    force_browser: bool = True,
+) -> dict[str, Any]:
     from services.esi.client import APIClient
 
     async with APIClient(timeout=30) as client:
-        access, char_id, resolved_name = await _obtain_token(client, character_name, force_browser=force_browser)
+        _access, char_id, _resolved_name = await _obtain_token(
+            client,
+            character_name,
+            force_browser=force_browser,
+            allow_browser=True,
+            requested_scopes=scopes,
+        )
+    status = _load_auth_status_by_id(char_id)
+    if status is None:
+        raise RuntimeError("授权成功但无法读取最新授权状态")
+    return status
+
+
+def authorize_character_scopes(
+    *,
+    character_name: str | None = None,
+    scopes: Sequence[str] | None = None,
+    force_browser: bool = True,
+) -> dict[str, Any]:
+    """同步入口：按指定 scope 发起或重新进行浏览器 PKCE 授权，返回最新授权状态。"""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(
+            _authorize_character_scopes_async(
+                character_name=character_name,
+                scopes=scopes,
+                force_browser=force_browser,
+            )
+        )
+    finally:
+        loop.close()
+        try:
+            get_db().close_thread_connections()
+        except Exception:
+            log.debug("ESI 授权回收线程 DB 连接失败", exc_info=True)
+
+
+async def _import_async(
+    character_name: str | None,
+    *,
+    force_browser: bool = False,
+    requested_scopes: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    from services.esi.client import APIClient
+
+    async with APIClient(timeout=30) as client:
+        access, char_id, resolved_name = await _obtain_token(
+            client,
+            character_name,
+            force_browser=force_browser,
+            requested_scopes=requested_scopes,
+        )
         base = f"{ESI_BASE}/characters/{char_id}"
         skills_raw = await _get_json(client, f"{base}/skills/", access) or {}
         queue_raw = await _get_json(client, f"{base}/skillqueue/", access) or []
@@ -562,6 +1034,7 @@ def import_character_esi_payload(
     character_name: str | None = None,
     *,
     force_browser: bool = False,
+    requested_scopes: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """同步入口：从 ESI 获取单个角色的技能与增效体（有绑定且非强制浏览器则静默刷新）。
 
@@ -569,7 +1042,13 @@ def import_character_esi_payload(
     """
     loop = asyncio.new_event_loop()
     try:
-        return loop.run_until_complete(_import_async(character_name, force_browser=force_browser))
+        return loop.run_until_complete(
+            _import_async(
+                character_name,
+                force_browser=force_browser,
+                requested_scopes=requested_scopes,
+            )
+        )
     finally:
         loop.close()
         try:
@@ -798,3 +1277,734 @@ def sync_all_characters_wallet_and_orders(
         "include_corp": bool(include_corp),
         "errors": list(payload.get("errors") or []),
     }
+
+
+async def _open_contract_in_game_async(character_id: int, contract_id: int) -> dict[str, Any]:
+    """调用 ESI `POST /ui/openwindow/contract/` 远程在游戏客户端弹出指定合同窗口。"""
+    cid = int(contract_id)
+    try:
+        access_token, _, char_name = await get_valid_access_token(int(character_id))
+    except EsiAuthRevoked:
+        return {"ok": False, "code": "auth_revoked", "message": "ESI 授权已失效，请重新授权"}
+    except Exception as exc:
+        return {"ok": False, "code": "not_authorized", "message": f"未找到可用授权: {exc}"}
+
+    url = f"{ESI_BASE}/ui/openwindow/contract/?contract_id={cid}"
+    headers = {"Authorization": f"Bearer {access_token}"}
+    try:
+        async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            async with session.post(url, headers=headers) as resp:
+                if resp.status in (200, 204):
+                    return {
+                        "ok": True,
+                        "code": "ok",
+                        "contract_id": cid,
+                        "character_id": int(character_id),
+                        "character_name": char_name,
+                        "message": f"已向角色 {char_name} 发送游戏内打开合同 #{cid} 指令",
+                    }
+                body = await resp.text()
+                if resp.status == 403:
+                    return {
+                        "ok": False,
+                        "code": "missing_scope",
+                        "status": 403,
+                        "message": "当前角色缺少 esi-ui.open_window.v1 权限，请在 CCP 开发者后台勾选后重新授权角色",
+                    }
+                if resp.status == 401:
+                    return {
+                        "ok": False,
+                        "code": "auth_revoked",
+                        "status": 401,
+                        "message": "ESI 令牌已失效，请重新授权角色",
+                    }
+                return {
+                    "ok": False,
+                    "code": "esi_error",
+                    "status": resp.status,
+                    "message": f"ESI 返回 HTTP {resp.status}: {body[:200]}",
+                }
+    except Exception as exc:
+        return {"ok": False, "code": "network_error", "message": f"请求游戏内打开合同失败: {exc}"}
+
+
+def open_contract_in_game(character_id: int, contract_id: int) -> dict[str, Any]:
+    """同步入口：调用 ESI 远程在 EVE 客户端打开指定合同窗口。"""
+    return asyncio.run(_open_contract_in_game_async(character_id, contract_id))
+
+
+async def _open_market_in_game_async(character_id: int, type_id: int) -> dict[str, Any]:
+    """调用 ESI `POST /ui/openwindow/marketdetails/` 远程在游戏客户端弹出指定物品市场窗口。"""
+    tid = int(type_id)
+    try:
+        access_token, _, char_name = await get_valid_access_token(int(character_id))
+    except EsiAuthRevoked:
+        msg = "ESI 授权已失效，请重新授权"
+        return {"ok": False, "code": "auth_revoked", "message": msg, "error": msg}
+    except Exception as exc:
+        msg = f"未找到可用授权: {exc}"
+        return {"ok": False, "code": "not_authorized", "message": msg, "error": msg}
+
+    url = f"{ESI_BASE}/ui/openwindow/marketdetails/?type_id={tid}"
+    headers = {"Authorization": f"Bearer {access_token}"}
+    try:
+        async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            async with session.post(url, headers=headers) as resp:
+                if resp.status in (200, 204):
+                    return {
+                        "ok": True,
+                        "code": "ok",
+                        "type_id": tid,
+                        "character_id": int(character_id),
+                        "character_name": char_name,
+                        "message": f"已向角色 {char_name} 发送游戏内打开市场详情（#{tid}）指令",
+                    }
+                body = await resp.text()
+                if resp.status == 403:
+                    msg = "当前角色缺少 esi-ui.open_window.v1 权限，请在 CCP 开发者后台勾选后重新授权角色"
+                    return {"ok": False, "code": "missing_scope", "status": 403, "message": msg, "error": msg}
+                if resp.status == 401:
+                    msg = "ESI 令牌已失效，请重新授权角色"
+                    return {"ok": False, "code": "auth_revoked", "status": 401, "message": msg, "error": msg}
+                msg = f"ESI 返回 HTTP {resp.status}: {body[:200]}"
+                return {"ok": False, "code": "esi_error", "status": resp.status, "message": msg, "error": msg}
+    except Exception as exc:
+        msg = f"请求游戏内打开市场窗口失败: {exc}"
+        return {"ok": False, "code": "network_error", "message": msg, "error": msg}
+
+
+def open_market_in_game(character_id: int, type_id: int) -> dict[str, Any]:
+    """同步入口：调用 ESI 远程在 EVE 客户端打开指定物品市场详情窗口。"""
+    return asyncio.run(_open_market_in_game_async(character_id, type_id))
+
+
+async def _set_autopilot_waypoint_async(
+    character_id: int,
+    destination_id: int,
+    *,
+    add_to_beginning: bool = False,
+    clear_other_waypoints: bool = False,
+) -> dict[str, Any]:
+    """调用 ESI `POST /ui/autopilot/waypoint/` 远程设置角色自动驾驶航点。"""
+    dst_id = int(destination_id)
+    try:
+        access_token, _, char_name = await get_valid_access_token(int(character_id))
+    except EsiAuthRevoked:
+        return {"ok": False, "code": "auth_revoked", "message": "ESI 授权已失效，请重新授权"}
+    except Exception as exc:
+        return {"ok": False, "code": "not_authorized", "message": f"未找到可用授权: {exc}"}
+
+    url = f"{ESI_BASE}/ui/autopilot/waypoint/"
+    params = {
+        "destination_id": str(dst_id),
+        "add_to_beginning": "true" if add_to_beginning else "false",
+        "clear_other_waypoints": "true" if clear_other_waypoints else "false",
+    }
+    headers = {"Authorization": f"Bearer {access_token}"}
+    try:
+        async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            async with session.post(url, params=params, headers=headers) as resp:
+                if resp.status in (200, 204):
+                    return {
+                        "ok": True,
+                        "code": "ok",
+                        "destination_id": dst_id,
+                        "character_id": int(character_id),
+                        "character_name": char_name,
+                        "message": f"已为角色 {char_name} 设置航点 {dst_id}",
+                    }
+                body = await resp.text()
+                if resp.status == 403:
+                    return {
+                        "ok": False,
+                        "code": "missing_scope",
+                        "status": 403,
+                        "message": "当前角色缺少 esi-ui.write_waypoint.v1 权限，请在开发者后台勾选后重新授权角色",
+                    }
+                if resp.status == 401:
+                    return {
+                        "ok": False,
+                        "code": "auth_revoked",
+                        "status": 401,
+                        "message": "ESI 令牌已失效，请重新授权角色",
+                    }
+                return {
+                    "ok": False,
+                    "code": "esi_error",
+                    "status": resp.status,
+                    "message": f"ESI 返回 HTTP {resp.status}: {body[:200]}",
+                }
+    except Exception as exc:
+        return {"ok": False, "code": "network_error", "message": f"设置航点失败: {exc}"}
+
+
+def set_autopilot_waypoint(
+    character_id: int,
+    destination_id: int,
+    *,
+    add_to_beginning: bool = False,
+    clear_other_waypoints: bool = False,
+) -> dict[str, Any]:
+    """同步入口：调用 ESI 远程为 EVE 客户端设置自动驾驶航点。"""
+    return asyncio.run(
+        _set_autopilot_waypoint_async(
+            character_id,
+            destination_id,
+            add_to_beginning=add_to_beginning,
+            clear_other_waypoints=clear_other_waypoints,
+        )
+    )
+
+
+async def _get_character_location_async(character_id: int) -> dict[str, Any]:
+    """调用 ESI `GET /characters/{character_id}/location/` 获取角色当前所在星系并补全本地名称与安等。"""
+    cid = int(character_id)
+    try:
+        access_token, _, char_name = await get_valid_access_token(cid)
+    except EsiAuthRevoked:
+        return {"ok": False, "code": "auth_revoked", "message": "ESI 授权已失效，请重新授权"}
+    except Exception as exc:
+        return {"ok": False, "code": "not_authorized", "message": f"未找到可用授权: {exc}"}
+
+    url = f"{ESI_BASE}/characters/{cid}/location/"
+    headers = {"Authorization": f"Bearer {access_token}"}
+    try:
+        async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            async with session.get(url, headers=headers) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    sid = int((data or {}).get("solar_system_id") or 0)
+                    sys_name = str(sid)
+                    sec: float | None = None
+                    if sid > 0:
+                        row = get_db().query_one(
+                            "ref",
+                            "SELECT solar_system_name, security FROM solar_system WHERE solar_system_id = ?",
+                            (sid,),
+                        )
+                        if row is not None:
+                            sys_name = str(row["solar_system_name"] or sid)
+                            sec = round(float(row["security"] or 0.0), 2)
+                    return {
+                        "ok": True,
+                        "code": "ok",
+                        "character_id": cid,
+                        "character_name": char_name,
+                        "solar_system_id": sid,
+                        "solar_system_name": sys_name,
+                        "security": sec,
+                        "station_id": (data or {}).get("station_id"),
+                        "structure_id": (data or {}).get("structure_id"),
+                    }
+                body = await resp.text()
+                if resp.status == 403:
+                    return {
+                        "ok": False,
+                        "code": "missing_scope",
+                        "status": 403,
+                        "message": "当前角色缺少 esi-location.read_location.v1 权限，请在开发者后台勾选后重新授权角色",
+                    }
+                if resp.status == 401:
+                    return {
+                        "ok": False,
+                        "code": "auth_revoked",
+                        "status": 401,
+                        "message": "ESI 令牌已失效，请重新授权角色",
+                    }
+                return {
+                    "ok": False,
+                    "code": "esi_error",
+                    "status": resp.status,
+                    "message": f"ESI 返回 HTTP {resp.status}: {body[:200]}",
+                }
+    except Exception as exc:
+        return {"ok": False, "code": "network_error", "message": f"获取角色位置失败: {exc}"}
+
+
+def get_character_location(character_id: int) -> dict[str, Any]:
+    """同步入口：获取角色当前所在星系 ID、名称与安全等级。"""
+    return asyncio.run(_get_character_location_async(character_id))
+
+
+def _resolve_target_token_row(character_id: int | None = None) -> dict[str, Any] | None:
+    if character_id is not None and int(character_id) > 0:
+        return load_token_row_by_id(int(character_id))
+    rows = list_token_rows()
+    return rows[0] if rows else None
+
+
+def _extract_granted_scopes(access_token: str) -> set[str]:
+    if not access_token:
+        return set()
+    try:
+        claims = _jwt_claims(access_token)
+        raw_scp = claims.get("scp")
+        if isinstance(raw_scp, str):
+            return {s.strip() for s in raw_scp.split() if s.strip()}
+        if isinstance(raw_scp, list):
+            return {str(s).strip() for s in raw_scp if str(s).strip()}
+    except Exception:
+        log.debug("解析 ESI token scp 失败", exc_info=True)
+    return set()
+
+
+def _format_403_error(
+    *,
+    required_scope: str,
+    required_role: str,
+    granted_scopes: set[str],
+    label: str,
+) -> tuple[str, str]:
+    """区分缺少 OAuth Scope 与缺少游戏内军团角色（Director / Factory Manager）。"""
+    if required_scope not in granted_scopes:
+        return (
+            "missing_scope",
+            f"当前角色未授权 {required_scope}（{label}）。请在 CCP 开发者应用勾选该 Scope 后，前往人物设置重新授权。",
+        )
+    if required_role:
+        return (
+            "missing_role",
+            f"已授权 {required_scope}，但 ESI 返回 403：该角色在游戏内缺少「{required_role}」军团权限，无法读取{label}。",
+        )
+    return (
+        "forbidden",
+        f"ESI 返回 403：无权读取{label}（请检查授权状态或 CCP 开发者应用配置）。",
+    )
+
+
+async def _get_paged_json_async(
+    session: aiohttp.ClientSession,
+    url: str,
+    access_token: str,
+    *,
+    required_scope: str,
+    required_role: str = "",
+    label: str,
+    granted_scopes: set[str],
+    max_concurrency: int = 8,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """并发分页拉取 ESI 列表接口（依据 `X-Pages` 头，并发上限 8），403 时返回结构化错误。"""
+    headers = {"Authorization": f"Bearer {access_token}"}
+    sep = "&" if "?" in url else "?"
+
+    async def _fetch_page(page: int) -> tuple[int, list[dict[str, Any]], int, str]:
+        page_url = f"{url}{sep}page={page}"
+        for attempt in range(3):
+            try:
+                async with session.get(page_url, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        pages = (
+                            int(resp.headers.get("X-Pages") or "1")
+                            if str(resp.headers.get("X-Pages") or "").isdigit()
+                            else 1
+                        )
+                        items = [x for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+                        return 200, items, pages, ""
+                    if resp.status in (401, 403):
+                        return resp.status, [], 1, await resp.text()
+                    if resp.status in (429, 500, 502, 503, 504) and attempt < 2:
+                        await asyncio.sleep(min(2**attempt, 4))
+                        continue
+                    return resp.status, [], 1, await resp.text()
+            except (TimeoutError, aiohttp.ClientError) as exc:
+                if attempt >= 2:
+                    return 0, [], 1, str(exc)
+                await asyncio.sleep(min(2**attempt, 4))
+        return 0, [], 1, "重试耗尽"
+
+    status, first_items, total_pages, body = await _fetch_page(1)
+    if status == 401:
+        return [], {"ok": False, "error_code": "auth_revoked", "status": 401, "error": "ESI 授权已失效，请重新授权"}
+    if status == 403:
+        code, msg = _format_403_error(
+            required_scope=required_scope,
+            required_role=required_role,
+            granted_scopes=granted_scopes,
+            label=label,
+        )
+        return [], {"ok": False, "error_code": code, "status": 403, "error": msg}
+    if status != 200:
+        return [], {
+            "ok": False,
+            "error_code": "esi_error",
+            "status": status,
+            "error": f"拉取{label}失败（HTTP {status}）: {body[:160]}",
+        }
+
+    all_items = list(first_items)
+    if total_pages > 1:
+        sem = asyncio.Semaphore(max(1, min(8, max_concurrency)))
+
+        async def _guarded(p: int) -> tuple[int, list[dict[str, Any]], int, str]:
+            async with sem:
+                return await _fetch_page(p)
+
+        results = await asyncio.gather(*(_guarded(p) for p in range(2, total_pages + 1)))
+        for p_status, p_items, _p_total, p_body in results:
+            if p_status == 200:
+                all_items.extend(p_items)
+            elif p_status == 403:
+                code, msg = _format_403_error(
+                    required_scope=required_scope,
+                    required_role=required_role,
+                    granted_scopes=granted_scopes,
+                    label=label,
+                )
+                return [], {"ok": False, "error_code": code, "status": 403, "error": msg}
+            else:
+                return [], {
+                    "ok": False,
+                    "error_code": "partial_failure",
+                    "status": p_status,
+                    "error": f"拉取{label}分页失败（HTTP {p_status}）: {p_body[:160]}",
+                }
+    return all_items, None
+
+
+async def _fetch_character_corp_id_async(session: aiohttp.ClientSession, char_id: int) -> int:
+    try:
+        async with session.get(f"{ESI_BASE}/characters/{int(char_id)}/") as resp:
+            if resp.status == 200:
+                data = await resp.json()
+                return int((data or {}).get("corporation_id") or 0)
+    except Exception:
+        log.debug("获取角色所属军团 ID 失败 char_id=%s", char_id, exc_info=True)
+    return 0
+
+
+async def _fetch_corp_divisions_map_async(
+    session: aiohttp.ClientSession,
+    corp_id: int,
+    access_token: str,
+) -> dict[str, str]:
+    """解析军团 `CorpSAG1`~`CorpSAG7` 自定义分部名称；失败时回落默认中文名。"""
+    defaults = {f"CorpSAG{i}": f"分部 {i}" for i in range(1, 8)}
+    headers = {"Authorization": f"Bearer {access_token}"}
+    try:
+        async with session.get(f"{ESI_BASE}/corporations/{int(corp_id)}/divisions/", headers=headers) as resp:
+            if resp.status != 200:
+                return defaults
+            data = await resp.json()
+            for entry in (data or {}).get("hangar") or []:
+                div = int(entry.get("division") or 0)
+                name = str(entry.get("name") or "").strip()
+                if 1 <= div <= 7 and name:
+                    defaults[f"CorpSAG{div}"] = name
+    except Exception:
+        log.debug("读取军团分部名称失败 corp_id=%s", corp_id, exc_info=True)
+    return defaults
+
+
+async def _fetch_esi_resource_async(
+    *,
+    kind: str,
+    is_corp: bool,
+    character_id: int | None = None,
+) -> dict[str, Any]:
+    row = _resolve_target_token_row(character_id)
+    if row is None:
+        return {
+            "ok": False,
+            "error_code": "not_authorized",
+            "error": "尚未绑定任何 ESI 角色，请先在人物设置中完成授权。",
+        }
+    cid = int(row["character_id"])
+    try:
+        access_token, cid, char_name = await get_valid_access_token(cid)
+    except EsiAuthRevoked:
+        return {"ok": False, "error_code": "auth_revoked", "error": "ESI 授权已失效，请重新授权角色。"}
+    except Exception as exc:
+        return {"ok": False, "error_code": "not_authorized", "error": f"获取有效授权令牌失败: {exc}"}
+
+    granted = _extract_granted_scopes(access_token)
+    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+        corp_id = 0
+        divisions: dict[str, str] = {}
+        if is_corp:
+            corp_id = await _fetch_character_corp_id_async(session, cid)
+            if corp_id <= 0:
+                return {"ok": False, "error_code": "corp_not_found", "error": "无法解析角色所属军团 ID。"}
+            divisions = await _fetch_corp_divisions_map_async(session, corp_id, access_token)
+
+        if kind == "assets":
+            if is_corp:
+                url = f"{ESI_BASE}/corporations/{corp_id}/assets/"
+                req_scope, req_role, label = "esi-assets.read_corporation_assets.v1", "Director", "军团资产"
+            else:
+                url = f"{ESI_BASE}/characters/{cid}/assets/"
+                req_scope, req_role, label = "esi-assets.read_assets.v1", "", "个人资产"
+        elif kind == "blueprints":
+            if is_corp:
+                url = f"{ESI_BASE}/corporations/{corp_id}/blueprints/"
+                req_scope, req_role, label = "esi-corporations.read_blueprints.v1", "Director", "军团蓝图"
+            else:
+                url = f"{ESI_BASE}/characters/{cid}/blueprints/"
+                req_scope, req_role, label = "esi-characters.read_blueprints.v1", "", "个人蓝图"
+        elif kind == "jobs":
+            if is_corp:
+                url = f"{ESI_BASE}/corporations/{corp_id}/industry/jobs/?include_completed=false"
+                req_scope, req_role, label = (
+                    "esi-industry.read_corporation_jobs.v1",
+                    "Factory Manager / Director",
+                    "军团工业产线",
+                )
+            else:
+                url = f"{ESI_BASE}/characters/{cid}/industry/jobs/?include_completed=false"
+                req_scope, req_role, label = "esi-industry.read_character_jobs.v1", "", "个人工业产线"
+        elif kind == "contracts":
+            if is_corp:
+                return {"ok": False, "error_code": "invalid_kind", "error": "暂不支持通过此入口拉取军团合同"}
+            url = f"{ESI_BASE}/characters/{cid}/contracts/"
+            req_scope, req_role, label = "esi-contracts.read_character_contracts.v1", "", "个人合同"
+        else:
+            return {"ok": False, "error_code": "invalid_kind", "error": f"不支持的 ESI 资源类型: {kind}"}
+
+        items, err = await _get_paged_json_async(
+            session,
+            url,
+            access_token,
+            required_scope=req_scope,
+            required_role=req_role,
+            label=label,
+            granted_scopes=granted,
+        )
+        if err is not None:
+            err["character_id"] = cid
+            err["character_name"] = char_name
+            if corp_id:
+                err["corporation_id"] = corp_id
+            return err
+
+    return {
+        "ok": True,
+        "character_id": cid,
+        "character_name": char_name,
+        "corporation_id": corp_id or None,
+        "divisions": divisions,
+        "items": items,
+        "count": len(items),
+    }
+
+
+def _run_esi_fetch_sync(*, kind: str, is_corp: bool, character_id: int | None = None) -> dict[str, Any]:
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(_fetch_esi_resource_async(kind=kind, is_corp=is_corp, character_id=character_id))
+    finally:
+        loop.close()
+        try:
+            get_db().close_thread_connections()
+        except Exception:
+            log.debug("ESI 拉取回收线程 DB 连接失败", exc_info=True)
+
+
+def fetch_personal_assets(character_id: int | None = None) -> dict[str, Any]:
+    """拉取个人仓库资产（并发分页），403 时返回结构化中文错误。"""
+    return _run_esi_fetch_sync(kind="assets", is_corp=False, character_id=character_id)
+
+
+def fetch_corp_assets(character_id: int | None = None) -> dict[str, Any]:
+    """拉取军团仓库资产并解析 `CorpSAG1`~`CorpSAG7` 自定义分部名称。"""
+    return _run_esi_fetch_sync(kind="assets", is_corp=True, character_id=character_id)
+
+
+def fetch_personal_blueprints(character_id: int | None = None) -> dict[str, Any]:
+    """拉取个人蓝图库（并发分页），403 时返回结构化中文错误。"""
+    return _run_esi_fetch_sync(kind="blueprints", is_corp=False, character_id=character_id)
+
+
+def fetch_corp_blueprints(character_id: int | None = None) -> dict[str, Any]:
+    """拉取军团蓝图库并解析分部名称，403 时区分缺少 Scope 与缺少 Director 权限。"""
+    return _run_esi_fetch_sync(kind="blueprints", is_corp=True, character_id=character_id)
+
+
+def fetch_corp_industry_jobs(character_id: int | None = None) -> dict[str, Any]:
+    """拉取军团工业产线作业，403 时区分缺少 Scope 与缺少 Factory Manager / Director 权限。"""
+    return _run_esi_fetch_sync(kind="jobs", is_corp=True, character_id=character_id)
+
+
+def fetch_personal_industry_jobs(character_id: int | None = None) -> dict[str, Any]:
+    """拉取个人工业产线作业（`include_completed=false`），403 时返回结构化中文错误。"""
+    return _run_esi_fetch_sync(kind="jobs", is_corp=False, character_id=character_id)
+
+
+def fetch_character_contracts(character_id: int | None = None) -> dict[str, Any]:
+    """拉取角色个人合同列表（并发分页），403 时返回结构化中文错误。"""
+    return _run_esi_fetch_sync(kind="contracts", is_corp=False, character_id=character_id)
+
+
+def _format_remaining_zh(seconds: int) -> str:
+    sec = max(0, int(seconds))
+    if sec <= 0:
+        return "即将完成"
+    days, rem = divmod(sec, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+    parts: list[str] = []
+    if days > 0:
+        parts.append(f"{days}天")
+    if hours > 0:
+        parts.append(f"{hours}小时")
+    if days == 0 and minutes > 0:
+        parts.append(f"{minutes}分钟")
+    return "".join(parts) if parts else "不足1分钟"
+
+
+def _parse_iso_utc(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        dt = datetime.fromisoformat(text)
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+async def _fetch_character_skillqueue_async(character_id: int | None = None) -> dict[str, Any]:
+    row = _resolve_target_token_row(character_id)
+    if row is None:
+        return {
+            "ok": False,
+            "error_code": "not_authorized",
+            "error": "尚未绑定任何 ESI 角色，请先在人物设置中完成授权。",
+        }
+    cid = int(row["character_id"])
+    try:
+        access_token, cid, char_name = await get_valid_access_token(cid)
+    except EsiAuthRevoked:
+        return {"ok": False, "error_code": "auth_revoked", "error": "ESI 授权已失效，请重新授权角色。"}
+    except Exception as exc:
+        return {"ok": False, "error_code": "not_authorized", "error": f"获取有效授权令牌失败: {exc}"}
+
+    granted = _extract_granted_scopes(access_token)
+    url = f"{ESI_BASE}/characters/{cid}/skillqueue/"
+    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+        headers = {"Authorization": f"Bearer {access_token}"}
+        try:
+            async with session.get(url, headers=headers) as resp:
+                if resp.status == 401:
+                    return {
+                        "ok": False,
+                        "character_id": cid,
+                        "character_name": char_name,
+                        "error_code": "auth_revoked",
+                        "error": "ESI 授权已失效，请重新授权角色。",
+                    }
+                if resp.status == 403:
+                    code, msg = _format_403_error(
+                        required_scope="esi-skills.read_skillqueue.v1",
+                        required_role="",
+                        granted_scopes=granted,
+                        label="技能队列",
+                    )
+                    return {
+                        "ok": False,
+                        "character_id": cid,
+                        "character_name": char_name,
+                        "error_code": code,
+                        "error": msg,
+                    }
+                if resp.status != 200:
+                    body = await resp.text()
+                    return {
+                        "ok": False,
+                        "character_id": cid,
+                        "character_name": char_name,
+                        "error_code": "esi_error",
+                        "error": f"拉取技能队列失败（HTTP {resp.status}）: {body[:160]}",
+                    }
+                raw_data = await resp.json()
+        except (TimeoutError, aiohttp.ClientError) as exc:
+            return {
+                "ok": False,
+                "character_id": cid,
+                "character_name": char_name,
+                "error_code": "network_error",
+                "error": f"拉取技能队列网络失败: {exc}",
+            }
+
+    queue = [e for e in (raw_data or []) if isinstance(e, dict)] if isinstance(raw_data, list) else []
+
+    def _queue_pos(e: dict[str, Any]) -> int:
+        qp = e.get("queue_position")
+        return int(qp) if qp is not None else 999999
+
+    queue.sort(key=_queue_pos)
+    now_dt = datetime.now(UTC)
+
+    active_entries: list[dict[str, Any]] = []
+    for entry in queue:
+        fin_dt = _parse_iso_utc(entry.get("finish_date"))
+        if fin_dt is not None and fin_dt <= now_dt:
+            continue
+        active_entries.append(entry)
+
+    queue_count = len(active_entries)
+    current = next((e for e in active_entries if _parse_iso_utc(e.get("start_date")) is not None), None)
+    if current is None and active_entries:
+        current = active_entries[0]
+
+    if current is None:
+        return {
+            "ok": True,
+            "character_id": cid,
+            "character_name": char_name,
+            "training": False,
+            "skill_id": 0,
+            "skill_name": "",
+            "finished_level": 0,
+            "finish_date": None,
+            "progress_pct": 0.0,
+            "remaining_seconds": 0,
+            "remaining_text": "队列空闲",
+            "queue_count": 0,
+        }
+
+    skill_id = int(current.get("skill_id") or 0)
+    names = _resolve_skill_names([skill_id]) if skill_id > 0 else {}
+    skill_name = str(names.get(skill_id) or skill_id)
+    finished_level = int(current.get("finished_level") or 0)
+    start_dt = _parse_iso_utc(current.get("start_date"))
+    finish_dt = _parse_iso_utc(current.get("finish_date"))
+    finish_iso = str(current.get("finish_date") or "") or None
+
+    progress_pct = 0.0
+    remaining_seconds = 0
+    if start_dt is not None and finish_dt is not None and finish_dt > start_dt:
+        total_s = (finish_dt - start_dt).total_seconds()
+        elapsed_s = max(0.0, (now_dt - start_dt).total_seconds())
+        progress_pct = round(min(100.0, (elapsed_s / total_s) * 100.0), 1)
+    if finish_dt is not None:
+        remaining_seconds = max(0, int((finish_dt - now_dt).total_seconds()))
+
+    return {
+        "ok": True,
+        "character_id": cid,
+        "character_name": char_name,
+        "training": True,
+        "skill_id": skill_id,
+        "skill_name": skill_name,
+        "finished_level": finished_level,
+        "finish_date": finish_iso,
+        "progress_pct": progress_pct,
+        "remaining_seconds": remaining_seconds,
+        "remaining_text": _format_remaining_zh(remaining_seconds),
+        "queue_count": queue_count,
+    }
+
+
+def fetch_character_skillqueue(character_id: int | None = None) -> dict[str, Any]:
+    """拉取并解析角色当前技能训练队列（当前训练技能、进度百分比、剩余时间与队列数）。"""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(_fetch_character_skillqueue_async(character_id))
+    finally:
+        loop.close()
+        try:
+            get_db().close_thread_connections()
+        except Exception:
+            log.debug("ESI 技能队列拉取回收线程 DB 连接失败", exc_info=True)

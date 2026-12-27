@@ -1,11 +1,12 @@
 /**
- * AI 助手停靠栏的会话操作、Markdown 导出、上下文压缩、图片校验与提案应用/撤销/复制动作。
+ * AI 助手停靠栏的会话操作、重命名、置顶、搜索、导出、压缩、图片校验与提案动作。
  */
 import { useCallback, type ChangeEvent, type ClipboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { copyToClipboard } from "../../../lib/desktop";
 import { apiFetch, apiGet, apiSend } from "../../../lib/api";
-import type { useShellStore } from "../../../stores/useShellStore";
+import { publishAiBridge } from "../../../lib/aiBridge";
+import { useShellStore } from "../../../stores/useShellStore";
 import { MAX_IMAGE_BYTES } from "./constants";
 import { downloadTextFile, normalizeMsg, proposalDefaultNav } from "./helpers";
 import type { AiChatState } from "./useAiChatState";
@@ -15,7 +16,7 @@ type ShellState = ReturnType<typeof useShellStore.getState>;
 
 interface UseAiChatActionsParams {
   state: AiChatState;
-  stopStream: () => void;
+  stopStream: (targetSid?: string) => void;
   pushToast: ShellState["pushToast"];
 }
 
@@ -23,11 +24,15 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
   const { t } = useTranslation();
   const {
     running,
+    runningBySession,
+    messagesBySession,
     activeSessionId,
     setActiveSessionId,
     setSessions,
+    setSessionMessages,
     messages,
     setMessages,
+    clearUnreadDone,
     compacting,
     setCompacting,
     setBannerDismissed,
@@ -45,7 +50,6 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
   } = state;
 
   const handleNewSession = async () => {
-    if (running) stopStream();
     try {
       const res = await apiSend<{ session: SessionSummary; items: SessionSummary[] }>(
         "POST",
@@ -53,10 +57,12 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
       );
       setSessions(res.items || []);
       setActiveSessionId(res.session.id);
-      setMessages([]);
+      setSessionMessages(res.session.id, []);
+      clearUnreadDone(res.session.id);
       clearAllProposals();
       setBannerDismissed(false);
       setStatusText(t("common.ai.session.createdStatus"));
+      publishAiBridge({ type: "ai_session_sync", sessionId: res.session.id, ts: Date.now() });
       void loadUsage(res.session.id);
     } catch {
       // ignore
@@ -64,7 +70,7 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
   };
 
   const handleClearSession = async () => {
-    if (running) stopStream();
+    if (running) stopStream(activeSessionId);
     if (!activeSessionId) {
       setMessages([]);
       clearAllProposals();
@@ -72,7 +78,7 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     }
     try {
       await apiSend("POST", `/api/ai/sessions/${encodeURIComponent(activeSessionId)}/clear`);
-      setMessages([]);
+      setSessionMessages(activeSessionId, []);
       clearAllProposals();
       setBannerDismissed(false);
       void loadSessions(false);
@@ -84,26 +90,74 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
   };
 
   const handleSwitchSession = async (sid: string) => {
-    if (!sid || sid === activeSessionId) return;
-    if (running) stopStream();
+    if (!sid) return;
+    clearUnreadDone(sid);
+    if (sid === activeSessionId) return;
     setActiveSessionId(sid);
     clearAllProposals();
     setBannerDismissed(false);
+    setStatusText("");
+    publishAiBridge({ type: "ai_session_sync", sessionId: sid, ts: Date.now() });
+
+    const isTargetRunning = Boolean(runningBySession[sid]);
+    if (isTargetRunning && messagesBySession[sid]) {
+      void loadUsage(sid);
+      return;
+    }
     try {
       const res = await apiGet<{ messages: Record<string, unknown>[] }>(
         `/api/ai/sessions/${encodeURIComponent(sid)}/messages`
       );
-      setMessages(Array.isArray(res.messages) ? res.messages.map(normalizeMsg) : []);
-      void loadSessions(false);
+      if (!runningBySession[sid]) {
+        setSessionMessages(sid, Array.isArray(res.messages) ? res.messages.map(normalizeMsg) : []);
+      }
       void loadUsage(sid);
     } catch {
       // ignore
     }
   };
 
+  const handleRenameSession = async (sid: string, title: string) => {
+    const trimmed = title.trim();
+    if (!sid || !trimmed) return;
+    try {
+      await apiSend("PATCH", `/api/ai/sessions/${encodeURIComponent(sid)}`, { title: trimmed });
+      setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, title: trimmed } : s)));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleTogglePinSession = async (sid: string, pinned: boolean) => {
+    if (!sid) return;
+    try {
+      await apiSend("PATCH", `/api/ai/sessions/${encodeURIComponent(sid)}`, { pinned });
+      setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, pinned } : s)));
+      void loadSessions(false);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSearchSessions = useCallback(
+    async (query: string) => {
+      return loadSessions(false, query);
+    },
+    [loadSessions]
+  );
+
   const handleDeleteSessionById = async (sid: string) => {
     if (!sid) return;
-    if (running && sid === activeSessionId) stopStream();
+    const ok = await useShellStore.getState().openConfirm({
+      title: "删除对话",
+      message: "确认永久删除该对话及其历史消息？此操作无法撤销。",
+      confirmText: "删除",
+      cancelText: "取消",
+      danger: true,
+    });
+    if (!ok) return;
+
+    if (runningBySession[sid]) stopStream(sid);
     try {
       const res = await apiSend<{
         active_session_id: string;
@@ -111,10 +165,14 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
         messages: Record<string, unknown>[];
       }>("DELETE", `/api/ai/sessions/${encodeURIComponent(sid)}`);
       setSessions(res.items || []);
-      setActiveSessionId(res.active_session_id || "");
-      setMessages(Array.isArray(res.messages) ? res.messages.map(normalizeMsg) : []);
+      const nextActive = res.active_session_id || "";
+      setActiveSessionId(nextActive);
+      if (nextActive) {
+        setSessionMessages(nextActive, Array.isArray(res.messages) ? res.messages.map(normalizeMsg) : []);
+      }
+      clearUnreadDone(sid);
       clearAllProposals();
-      void loadUsage(res.active_session_id || undefined);
+      void loadUsage(nextActive || undefined);
     } catch {
       // ignore
     }
@@ -155,17 +213,19 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     pushToast(t("common.ai.session.exportTitle"), t("common.ai.session.exportDone"), "success");
   };
 
-  const handleCompactSession = async () => {
-    if (!activeSessionId || compacting || running) return;
+  const handleCompactSession = async (mode?: "extractive" | "fast_model") => {
+    if (!activeSessionId || compacting || running) return false;
     setCompacting(true);
     setStatusText(t("common.ai.compaction.running"));
     try {
+      const body = mode ? { mode } : undefined;
       const res = await apiSend<{ ok?: boolean; summary?: string; messages?: Record<string, unknown>[] }>(
         "POST",
-        `/api/ai/sessions/${encodeURIComponent(activeSessionId)}/compact`
+        `/api/ai/sessions/${encodeURIComponent(activeSessionId)}/compact`,
+        body
       );
       if (Array.isArray(res.messages)) {
-        setMessages(res.messages.map(normalizeMsg));
+        setSessionMessages(activeSessionId, res.messages.map(normalizeMsg));
       }
       setBannerDismissed(false);
       setStatusText(res.summary || t("common.ai.compaction.done"));
@@ -175,11 +235,35 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
         "success"
       );
       void loadUsage(activeSessionId);
+      return true;
     } catch (err) {
       setStatusText(t("common.ai.compaction.failedStatus", { error: String(err) }));
       pushToast(t("common.ai.compaction.failedTitle"), String(err), "error");
+      return false;
     } finally {
       setCompacting(false);
+    }
+  };
+
+  const handleUndoAction = async (undoToken?: string) => {
+    if (!undoToken) return;
+    try {
+      const res = await apiSend<{ ok?: boolean; note?: string; message?: string }>(
+        "POST",
+        "/api/ai/proposals/undo",
+        { undo_token: undoToken }
+      );
+      const msg =
+        res.message ||
+        res.note ||
+        (res.ok === false ? t("common.ai.undo.failed") : t("common.ai.undo.done"));
+      pushToast(
+        res.ok === false ? t("common.ai.undo.failed") : t("common.ai.undo.done"),
+        msg,
+        res.ok === false ? "error" : "info"
+      );
+    } catch (err) {
+      pushToast(t("common.ai.undo.failed"), String(err), "error");
     }
   };
 
@@ -236,7 +320,7 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
         return { ...prev, [pid]: updater(cur) };
       });
     },
-    []
+    [setProposalDrafts]
   );
 
   const handleApplyProposal = async (pid: string) => {
@@ -332,9 +416,11 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     if (draft?.busy) return;
     updateProposalDraft(pid, (cur) => ({ ...cur, busy: true }));
     try {
-      const res = await apiSend<{ ok?: boolean; note?: string; message?: string }>("POST", "/api/ai/proposals/undo", {
-        undo_token: undoState?.undoToken || undefined,
-      });
+      const res = await apiSend<{ ok?: boolean; note?: string; message?: string }>(
+        "POST",
+        "/api/ai/proposals/undo",
+        { undo_token: undoState?.undoToken || undefined }
+      );
       const msg =
         res.message ||
         res.note ||
@@ -390,9 +476,13 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     handleNewSession,
     handleClearSession,
     handleSwitchSession,
+    handleRenameSession,
+    handleTogglePinSession,
+    handleSearchSessions,
     handleDeleteSessionById,
     handleExportMarkdown,
     handleCompactSession,
+    handleUndoAction,
     handlePaste,
     handlePickImage,
     updateProposalDraft,

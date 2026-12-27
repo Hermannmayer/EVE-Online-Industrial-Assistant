@@ -17,7 +17,7 @@ from services.industry.hangar_industry_config import (
 from services.infra import user_settings
 from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_HANGAR_CONFIG_CHANGED, get_event_bus
-from services.storage import inventory_manager
+from services.storage import hangar_service, inventory_manager
 
 from .._i18n_text import is_english
 from .._i18n_text import text as t
@@ -83,11 +83,13 @@ def list_hangars() -> dict[str, Any]:
     raw_hangars = inventory_manager.get_hangars() if hasattr(inventory_manager, "get_hangars") else []
     sids = [int(h["solar_system_id"]) for h in raw_hangars if h.get("solar_system_id")]
     sys_names = resolve_system_display_names_batch(sids) if sids else {}
+    bindings = hangar_service.get_all_hangar_esi_bindings()
     hangars: list[dict[str, Any]] = []
     for h in raw_hangars:
         item = dict(h)
         sid = item.get("solar_system_id")
         item["system_name"] = sys_names.get(int(sid), "") if sid else ""
+        item["esi_binding"] = bindings.get(str(int(item["id"])), {"mode": "manual"})
         hangars.append(item)
     settings = user_settings.load_settings()
     defaults = {
@@ -132,6 +134,8 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
         if problems:
             raise HTTPException(status_code=400, detail="；".join(problems))
         inventory_manager.update_hangar_config(hangar_id, facility_type, tax_val, rigs)
+    if "esi_binding" in payload:
+        hangar_service.save_hangar_esi_binding(hangar_id, payload.get("esi_binding"))
     get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id})
     return {"ok": True, "id": hangar_id}
 
@@ -216,7 +220,14 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail="；".join(problems))
         inventory_manager.update_hangar_config(hangar_id, next_ft, next_tax, next_rigs)
 
+    if "esi_binding" in payload:
+        saved_binding = hangar_service.save_hangar_esi_binding(hangar_id, payload.get("esi_binding"))
+    else:
+        saved_binding = hangar_service.get_hangar_esi_binding(hangar_id)
+
     updated = next((h for h in inventory_manager.get_hangars() if int(h["id"]) == hangar_id), None)
+    if updated is not None:
+        updated = {**updated, "esi_binding": saved_binding}
     resolved = resolve_hangar_industry_config(hangar_id, system_id=next_system_id)
     get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id})
     return {
@@ -224,6 +235,7 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         "id": hangar_id,
         "hangar": updated,
         "bonuses": resolved,
+        "esi_binding": saved_binding,
     }
 
 

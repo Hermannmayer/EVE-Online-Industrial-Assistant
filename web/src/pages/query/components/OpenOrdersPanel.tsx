@@ -9,7 +9,6 @@ import { openOrderCols } from "./columns";
 
 export interface OpenOrdersPanelProps {
   dashboard: DashboardResp | null;
-  isSyncBusy: boolean;
   esiSyncBusy: boolean;
   orderStatusMsg: string;
   walletInput: string;
@@ -18,15 +17,14 @@ export interface OpenOrdersPanelProps {
   onRecordWallet: () => void;
   onToggleCorpWallet: (checked: boolean) => void;
   onSyncEsi: () => void;
-  onRefreshPrices: () => void;
   onReadOrders: () => void;
   onPasteWalletJournal: () => void;
   onDiagnoseOrders: () => void;
+  onSelectItem?: (typeId: number, name?: string) => void;
 }
 
 export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
   dashboard,
-  isSyncBusy,
   esiSyncBusy,
   orderStatusMsg,
   walletInput,
@@ -35,10 +33,10 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
   onRecordWallet,
   onToggleCorpWallet,
   onSyncEsi,
-  onRefreshPrices,
   onReadOrders,
   onPasteWalletJournal,
   onDiagnoseOrders,
+  onSelectItem,
 }) => {
   const { t } = useTranslation();
   const columns = useMemo(() => openOrderCols(t), [t]);
@@ -49,6 +47,12 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
     t("query.openOrders.syncAt", {
       time: dashboard?.open_order_summary?.esi_orders_synced_at,
     });
+
+  const handleRowClick = (row: { type_id: number; name: string }) => {
+    if (row.type_id > 0) {
+      onSelectItem?.(row.type_id, row.name);
+    }
+  };
 
   return (
     <RhineCard title={t("query.openOrders.title")} className="h-full ml-1">
@@ -68,14 +72,6 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
             onClick={() => void onSyncEsi()}
           >
             {esiSyncBusy ? t("query.openOrders.syncing") : t("query.openOrders.sync")}
-          </RhineButton>
-          <RhineButton
-            size="compact"
-            disabled={isSyncBusy}
-            onClick={() => void onRefreshPrices()}
-            title={isSyncBusy ? t("query.openOrders.refreshing") : t("query.common.refreshMarket")}
-          >
-            {isSyncBusy ? t("query.openOrders.refreshing") : t("query.common.refreshMarket")}
           </RhineButton>
           <RhineButton size="compact" onClick={onReadOrders} title={t("query.openOrders.readOrders")}>
             {t("query.openOrders.readOrders")}
@@ -152,6 +148,7 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
               persistKey="open_orders_sell_v2"
               rowHeight={25}
               getRowId={(r) => String(r.order_id)}
+              onRowClick={onSelectItem ? (r) => handleRowClick(r) : undefined}
               emptyText={t("query.openOrders.emptySell")}
             />
           </div>
@@ -166,6 +163,7 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
               persistKey="open_orders_buy_v2"
               rowHeight={25}
               getRowId={(r) => String(r.order_id)}
+              onRowClick={onSelectItem ? (r) => handleRowClick(r) : undefined}
               emptyText={t("query.openOrders.emptyBuy")}
             />
           </div>

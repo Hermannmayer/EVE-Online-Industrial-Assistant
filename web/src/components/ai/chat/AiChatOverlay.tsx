@@ -5,7 +5,19 @@ import { AiChatOverlayView } from "./AiChatOverlayView";
 import { useAiChat } from "./useAiChat";
 import type { ShellStoreWithPills } from "./types";
 
-export const AiChatOverlay: React.FC = () => {
+export interface AiChatOverlayProps {
+  standalone?: boolean;
+  onToggleWidthPreset?: () => void;
+  onPopout?: () => void;
+  onDockBack?: () => void;
+}
+
+export const AiChatOverlay: React.FC<AiChatOverlayProps> = ({
+  standalone = false,
+  onToggleWidthPreset,
+  onPopout,
+  onDockBack,
+}) => {
   const activeNav = useShellStore((s) => s.activeNav);
   const aiOpen = useShellStore((s) => s.aiOpen);
   const setNav = useShellStore((s) => s.setNav);
@@ -21,7 +33,7 @@ export const AiChatOverlay: React.FC = () => {
 
   const chat = useAiChat({
     activeNav,
-    aiOpen,
+    aiOpen: standalone ? true : aiOpen,
     settingsChangedVer,
     pendingPrompt,
     consumePendingAiPrompt,
@@ -34,5 +46,13 @@ export const AiChatOverlay: React.FC = () => {
     pushToast,
   });
 
-  return <AiChatOverlayView {...chat} />;
+  return (
+    <AiChatOverlayView
+      {...chat}
+      standalone={standalone}
+      onToggleWidthPreset={onToggleWidthPreset}
+      onPopout={onPopout}
+      onDockBack={onDockBack}
+    />
+  );
 };

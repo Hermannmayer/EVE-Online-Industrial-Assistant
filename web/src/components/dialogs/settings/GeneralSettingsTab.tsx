@@ -4,7 +4,8 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton, RhineInput } from "../../ui/RhineControls";
+import { detectSystemLanguage, type LanguagePreference } from "../../../i18n";
+import { RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { isDesktopEnv, openToolWindow } from "../../../lib/desktop";
 import type { GeneralSettingsController } from "./useGeneralSettings";
 
@@ -13,7 +14,29 @@ export const GeneralSettingsTab: React.FC<{
   setWizardOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }> = ({ general, setWizardOpen }) => {
   const { t } = useTranslation();
-  const { fontDraft, setFontDraft, aboutVisible, setAboutVisible } = general;
+  const {
+    fontDraft,
+    setFontDraft,
+    languagePref,
+    setLanguagePref,
+    autoUpdateCheckDraft,
+    setAutoUpdateCheckDraft,
+    updateMirrorDraft,
+    setUpdateMirrorDraft,
+    currentVersion,
+    checkingUpdate,
+    updateInfo,
+    downloadingUpdate,
+    downloadProgress,
+    downloadMessage,
+    downloadedPath,
+    checkForUpdates,
+    startDownloadUpdate,
+    openUpdateDir,
+    aboutVisible,
+    setAboutVisible,
+  } = general;
+  const systemLangLabel = detectSystemLanguage() === "en-US" ? "English" : "简体中文";
 
   return (
 
@@ -44,6 +67,130 @@ export const GeneralSettingsTab: React.FC<{
                       {t("dialogs.settings.generalSettings.fontSizeRange")}
                     </span>
                   </div>
+                </div>
+
+                <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-3">
+                  <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
+                    界面语言
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <RhineSelect
+                      ariaLabel="界面语言"
+                      value={languagePref}
+                      onChange={(v) => setLanguagePref(v as LanguagePreference)}
+                      className="w-64"
+                      options={[
+                        { value: "auto", label: `跟随系统（当前：${systemLangLabel}）` },
+                        { value: "zh-CN", label: "简体中文" },
+                        { value: "en-US", label: "English" },
+                      ]}
+                    />
+                    <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+                      保存后立即生效
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
+                      版本与更新
+                    </div>
+                    <span className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
+                      当前版本：{currentVersion || "—"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={autoUpdateCheckDraft}
+                        onChange={(e) => setAutoUpdateCheckDraft(e.target.checked)}
+                        className="accent-[var(--primary)]"
+                      />
+                      启动时自动检查更新（每 12 小时一次）
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
+                      加速镜像前缀（可选）
+                    </span>
+                    <RhineInput
+                      aria-label="加速镜像前缀"
+                      value={updateMirrorDraft}
+                      onChange={(e) => setUpdateMirrorDraft(e.target.value)}
+                      placeholder="例如 https://ghproxy.net/"
+                      className="flex-1 min-w-[200px]"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <RhineButton
+                      size="compact"
+                      variant="primary"
+                      disabled={checkingUpdate}
+                      onClick={() => void checkForUpdates()}
+                    >
+                      {checkingUpdate ? "检查中..." : "立即检查"}
+                    </RhineButton>
+                    {updateInfo?.has_update && (
+                      <RhineButton
+                        size="compact"
+                        disabled={downloadingUpdate}
+                        onClick={() => void startDownloadUpdate()}
+                      >
+                        {downloadingUpdate ? "下载中..." : `下载 ${updateInfo.latest_version || "新版本"}`}
+                      </RhineButton>
+                    )}
+                    {updateInfo?.release_url && (
+                      <RhineButton
+                        size="compact"
+                        onClick={() => window.open(updateInfo.release_url, "_blank", "noopener,noreferrer")}
+                      >
+                        打开 Release 页
+                      </RhineButton>
+                    )}
+                    <RhineButton size="compact" onClick={() => void openUpdateDir()}>
+                      打开安装包/目录
+                    </RhineButton>
+                  </div>
+
+                  {updateInfo && (
+                    <div
+                      className="p-2 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] space-y-1 text-[var(--text-secondary)]"
+                      style={{ fontSize: "var(--fs-sm)" }}
+                    >
+                      <div className="text-[var(--text-bright)] font-medium">
+                        {updateInfo.has_update
+                          ? `发现新版本：${updateInfo.latest_version || "未知"}`
+                          : "当前已是最新版本"}
+                      </div>
+                      {updateInfo.release_notes && (
+                        <div className="whitespace-pre-wrap break-words max-h-24 overflow-y-auto">
+                          {updateInfo.release_notes}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(downloadingUpdate || downloadProgress !== null || downloadMessage || downloadedPath) && (
+                    <div className="space-y-1">
+                      {downloadProgress !== null && (
+                        <div className="w-full h-2 bg-[var(--bg-dark)] border border-[var(--border)] rounded-[1px] overflow-hidden">
+                          <div
+                            className="h-full bg-[var(--primary)] transition-all"
+                            style={{ width: `${Math.max(0, Math.min(100, downloadProgress))}%` }}
+                          />
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between gap-2 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                        <span className="truncate">{downloadMessage || downloadedPath || "下载进行中..."}</span>
+                        {downloadProgress !== null && <span className="tabular-nums shrink-0">{downloadProgress}%</span>}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">

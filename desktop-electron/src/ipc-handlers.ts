@@ -1,4 +1,4 @@
-import { app, clipboard, ipcMain, shell } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import type { WindowManager } from "./window-manager";
@@ -30,6 +30,21 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
   );
   ipcMain.handle("get_tool_on_top", (_event, key: string) => manager.getToolOnTop(String(key || "")));
   ipcMain.handle("close_tool_window", (_event, key: string) => manager.closeToolWindow(String(key || "")));
+  ipcMain.handle("current_window_minimize", (event) =>
+    manager.minimizeWindow(BrowserWindow.fromWebContents(event.sender))
+  );
+  ipcMain.handle("current_window_toggle_maximize", (event) =>
+    manager.toggleMaximizeWindow(BrowserWindow.fromWebContents(event.sender))
+  );
+  ipcMain.handle("current_window_get_state", (event) =>
+    manager.getWindowState(BrowserWindow.fromWebContents(event.sender))
+  );
+  ipcMain.handle("current_window_set_on_top", (event, onTop: boolean) =>
+    manager.setWindowOnTop(BrowserWindow.fromWebContents(event.sender), Boolean(onTop))
+  );
+  ipcMain.handle("current_window_close", (event) =>
+    manager.closeWindow(BrowserWindow.fromWebContents(event.sender), quit)
+  );
   ipcMain.handle("open_external_url", async (_event, rawUrl: string) => {
     try {
       const url = new URL(String(rawUrl || ""));
@@ -74,6 +89,11 @@ export function unregisterIpcHandlers(): void {
     "set_tool_on_top",
     "get_tool_on_top",
     "close_tool_window",
+    "current_window_minimize",
+    "current_window_toggle_maximize",
+    "current_window_get_state",
+    "current_window_set_on_top",
+    "current_window_close",
     "open_external_url",
     "open_path_in_explorer",
     "read_clipboard",

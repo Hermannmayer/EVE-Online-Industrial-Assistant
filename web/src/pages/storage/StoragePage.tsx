@@ -1,13 +1,12 @@
 /**
- * 仓库管理页 StoragePage：共享机库切换、机库管理（10 列）与蓝图管理（14 列 + 双行价源 + 4 筛选器）
- * 双 Tab、全套右键多选菜单、剪贴板/钱包/蓝图导入审阅弹窗与底部可折叠 FAiDrawer 盘点摘要。
+ * 仓库管理页 StoragePage：共享机库切换、机库管理（10 列）与蓝图管理（14 列 + 双行价源 + 筛选器）
+ * 双 Tab、全套右键多选菜单、跨页联动出口与剪贴板/钱包/ESI 同步导入弹窗。
  */
 
 import React from "react";
 import { BlueprintsTab } from "./components/BlueprintsTab";
 import { ItemsTab } from "./components/ItemsTab";
 import { StorageDialogs } from "./components/StorageDialogs";
-import { StorageDrawer } from "./components/StorageDrawer";
 import { StorageHeader } from "./components/StorageHeader";
 import { useStorageActions } from "./hooks/useStorageActions";
 import { useStorageAi } from "./hooks/useStorageAi";
@@ -41,6 +40,7 @@ export const StoragePage: React.FC = () => {
           hasOtherHangars={data.otherHangarsForPick.length > 0}
           onOpenImport={actions.handleOpenImport}
           onOpenWalletImport={actions.openWalletImport}
+          onOpenEsiImport={() => actions.openEsiImport("items")}
           onOpenCoverage={actions.openCoverage}
           menuHandlers={menus.itemMenuHandlers}
         />
@@ -58,32 +58,25 @@ export const StoragePage: React.FC = () => {
           bpTechFilter={data.bpTechFilter}
           bpMarketGroupId={data.bpMarketGroupId}
           bpOnlyUnused={data.bpOnlyUnused}
+          bpOnlyProfitable={data.bpOnlyProfitable}
+          bpOnlyReady={data.bpOnlyReady}
           bpSearchInput={data.bpSearchInput}
           onTypeFilterChange={data.setBpTypeFilter}
           onTechFilterChange={data.setBpTechFilter}
           onMarketGroupChange={data.setBpMarketGroupId}
           onOnlyUnusedChange={data.setBpOnlyUnused}
+          onOnlyProfitableChange={data.setBpOnlyProfitable}
+          onOnlyReadyChange={data.setBpOnlyReady}
           onSearchInputChange={data.setBpSearchInput}
           onPriceSettingsChange={data.handlePriceSettingsChange}
           onOpenImport={actions.openBpImport}
+          onOpenEsiImport={() => actions.openEsiImport("blueprints")}
           onRefresh={actions.refreshBlueprints}
           onOpenClear={actions.openClearBp}
           onAutoFill={actions.handleAutoFillFiltered}
           menuHandlers={menus.blueprintMenuHandlers}
         />
       )}
-
-      {/* 底部可折叠 AI 盘点抽屉 */}
-      <StorageDrawer
-        activeTab={data.activeTab}
-        summary={data.drawerSummary}
-        expanded={actions.drawerExpanded}
-        busy={data.activeTab === "items" ? data.itemsLoading : data.bpsLoading}
-        metrics={data.drawerMetrics}
-        onToggle={actions.handleDrawerToggle}
-        onRefresh={actions.handleDrawerRefresh}
-        onPushToAi={ai.handlePushDrawerToAi}
-      />
 
       <StorageDialogs data={data} actions={actions} ai={ai} />
     </div>

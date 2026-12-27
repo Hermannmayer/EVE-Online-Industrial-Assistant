@@ -6,7 +6,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
-import { ACCENT_PRESETS, type BgMode, type LogoStyle, type TransitionMode } from "../../../theme/tokens";
+import { ACCENT_PRESETS, type BgMode, type TransitionMode } from "../../../theme/tokens";
 
 const BACKGROUND_MODES: [BgMode, string][] = [
   ["horizon", "dialogs.settings.themeSettings.background.horizon"],
@@ -17,10 +17,6 @@ const TRANSITION_MODES: [TransitionMode, string][] = [
   ["iris", "dialogs.settings.themeSettings.transition.iris"],
   ["glitch", "dialogs.settings.themeSettings.transition.glitch"],
   ["none", "dialogs.settings.themeSettings.transition.none"],
-];
-const LOGO_STYLES: [LogoStyle, string][] = [
-  ["cell", "dialogs.settings.themeSettings.logo.cell"],
-  ["plate", "dialogs.settings.themeSettings.logo.plate"],
 ];
 const ACCENT_LABEL_KEYS: Record<string, string> = {
   orange: "dialogs.settings.themeSettings.accent.orange",
@@ -167,31 +163,6 @@ export const ThemeSettingsTab: React.FC = () => {
                           key={id}
                           type="button"
                           onClick={() => setRhineOption("transition", id)}
-                          className={`px-3 h-7 border rounded-[2px] cursor-pointer ${
-                            active
-                              ? "bg-[var(--bg-surface-light)] border-2 border-[var(--primary)] text-[var(--text-bright)]"
-                              : "bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-primary)] hover:border-[var(--primary)]/50"
-                          }`}
-                          style={{ fontSize: "var(--fs-sm)" }}
-                        >
-                          {t(labelKey)}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Logo 样式 */}
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="w-[72px] shrink-0 text-[var(--text-secondary)]">
-                      {t("dialogs.settings.themeSettings.logoStyleLabel")}
-                    </span>
-                    {LOGO_STYLES.map(([id, labelKey]) => {
-                      const active = rhine.logo_style === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setRhineOption("logo_style", id)}
                           className={`px-3 h-7 border rounded-[2px] cursor-pointer ${
                             active
                               ? "bg-[var(--bg-surface-light)] border-2 border-[var(--primary)] text-[var(--text-bright)]"

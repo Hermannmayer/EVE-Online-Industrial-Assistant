@@ -18,7 +18,10 @@ from services.infra.database_manager import get_db
 from services.market.trade_math import (
     calc_breakeven_relists,
     calc_fill_bias,
+    calc_fill_ease,
+    calc_price_deviation_pct,
     calc_unit_net_profit,
+    infer_meta_group_id,
     next_buy_price,
     next_sell_price,
     satellite_hub_for_region,
@@ -35,45 +38,94 @@ _ORDERBOOK_INFLIGHT: dict[tuple[int, int], asyncio.Task[list[dict[str, Any]]]] =
 _ORDERBOOK_LOCK = asyncio.Lock()
 
 _HISTORY_7D_TTL_S = 300.0
-_HISTORY_7D_CACHE: dict[tuple[int, str], tuple[float, dict[int, tuple[float, float, float, float, float, int]]]] = {}
+_HISTORY_7D_CACHE: dict[
+    tuple[int, int, str], tuple[float, dict[int, tuple[float, float, float, float, float, int]]]
+] = {}
+
+_SCAN_CACHE_TTL_S = 120.0
+_SCAN_CACHE_MAX = 64
+_SCAN_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any], list[dict[str, Any]]]] = {}
+_HAS_DB_META_GROUPS: bool | None = None
+
+
+def has_db_meta_groups() -> bool:
+    """探测 `reference.db.item.meta_group_id` 是否已填充（进程级缓存）。"""
+    global _HAS_DB_META_GROUPS
+    if _HAS_DB_META_GROUPS is not None:
+        return _HAS_DB_META_GROUPS
+    row = get_db().query_one(
+        "ref", "SELECT COUNT(*) AS cnt FROM item WHERE meta_group_id IS NOT NULL AND meta_group_id > 0"
+    )
+    _HAS_DB_META_GROUPS = bool(row and int(row["cnt"] or 0) > 0)
+    return _HAS_DB_META_GROUPS
+
+
+def _put_scan_cache(key: tuple[Any, ...], meta: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    if len(_SCAN_CACHE) >= _SCAN_CACHE_MAX:
+        oldest_key = min(_SCAN_CACHE.items(), key=lambda kv: kv[1][0])[0]
+        _SCAN_CACHE.pop(oldest_key, None)
+    _SCAN_CACHE[key] = (time.monotonic(), meta, rows)
 
 
 def get_region_7d_history_cached(region_id: int) -> dict[int, tuple[float, float, float, float, float, int]]:
-    """按星域缓存近 7 日 `price_history` 聚合结果（5 分钟 TTL）。
+    """按星域缓存 `price_history` 聚合结果（5 分钟 TTL + 数据同步代际失效）。
 
+    优先使用相对该星域最新历史日期的近 7 天统计；若某物品近 7 天无记录，自动回退使用近 30 天记录，
+    避免非吉他中心（如艾玛/多迪谢）因近 7 天覆盖不足被大量误截断。
     返回 `{type_id: (avg_price, max_high, min_low, total_vol, total_orders, days_cnt)}`。
     """
-    since_date = (datetime.now(UTC) - timedelta(days=7)).strftime("%Y-%m-%d")
-    key = (int(region_id), since_date)
+    from services.esi.data_sync_service import get_cache_generation
+
+    rid = int(region_id)
+    gen = get_cache_generation()
     now = time.monotonic()
+    db = get_db()
+    max_row = db.query_one("mkt", "SELECT MAX(date) AS max_d FROM price_history WHERE region_id = ?", (rid,))
+    anchor_str = (
+        str(max_row["max_d"])[:10] if (max_row and max_row["max_d"]) else datetime.now(UTC).strftime("%Y-%m-%d")
+    )
+    key = (rid, gen, anchor_str)
     cached = _HISTORY_7D_CACHE.get(key)
     if cached and now - cached[0] < _HISTORY_7D_TTL_S:
         return cached[1]
-    rows = get_db().query_all(
-        "mkt",
-        "SELECT type_id, "
-        "       SUM(average * volume) / NULLIF(SUM(volume), 0) AS avg_price, "
-        "       MAX(highest) AS max_high, "
-        "       MIN(lowest) AS min_low, "
-        "       SUM(volume) AS total_vol, "
-        "       SUM(order_count) AS total_orders, "
-        "       COUNT(*) AS days_cnt "
-        "FROM price_history "
-        "WHERE region_id = ? AND date >= ? "
-        "GROUP BY type_id",
-        (int(region_id), since_date),
-    )
-    out: dict[int, tuple[float, float, float, float, float, int]] = {
-        int(r["type_id"]): (
-            float(r["avg_price"] or 0.0),
-            float(r["max_high"] or 0.0),
-            float(r["min_low"] or 0.0),
-            float(r["total_vol"] or 0.0),
-            float(r["total_orders"] or 0.0),
-            int(r["days_cnt"] or 0),
+
+    try:
+        anchor_dt = datetime.strptime(anchor_str, "%Y-%m-%d").replace(tzinfo=UTC)
+    except ValueError:
+        anchor_dt = datetime.now(UTC)
+    since_7d = (anchor_dt - timedelta(days=7)).strftime("%Y-%m-%d")
+    since_30d = (anchor_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+
+    def _agg(since_date: str) -> dict[int, tuple[float, float, float, float, float, int]]:
+        rows = db.query_all(
+            "mkt",
+            "SELECT type_id, "
+            "       SUM(average * volume) / NULLIF(SUM(volume), 0) AS avg_price, "
+            "       MAX(highest) AS max_high, "
+            "       MIN(lowest) AS min_low, "
+            "       SUM(volume) AS total_vol, "
+            "       SUM(order_count) AS total_orders, "
+            "       COUNT(*) AS days_cnt "
+            "FROM price_history "
+            "WHERE region_id = ? AND date >= ? "
+            "GROUP BY type_id",
+            (rid, since_date),
         )
-        for r in rows
-    }
+        return {
+            int(r["type_id"]): (
+                float(r["avg_price"] or 0.0),
+                float(r["max_high"] or 0.0),
+                float(r["min_low"] or 0.0),
+                float(r["total_vol"] or 0.0),
+                float(r["total_orders"] or 0.0),
+                int(r["days_cnt"] or 0),
+            )
+            for r in rows
+        }
+
+    # 先加载近 30 天作为回退底表，再以近 7 天覆盖（保证最新市场趋势优先）
+    out = _agg(since_30d)
+    out.update(_agg(since_7d))
     _HISTORY_7D_CACHE[key] = (now, out)
     return out
 
@@ -85,7 +137,10 @@ _SORT_KEYS = frozenset(
         "unit_net_profit",
         "daily_isk",
         "daily_volume",
+        "daily_orders",
         "breakeven_relists",
+        "rec_buy_price",
+        "rec_sell_price",
         "fill_bias",
     }
 )
@@ -140,12 +195,14 @@ async def fetch_region_type_orders_cached(region_id: int, type_id: int) -> list[
 @router.get("/trade/profile")
 async def get_trade_profile(
     character_id: int | None = None,
+    char_name: str | None = None,
     station_id: int | None = None,
     region_id: int | None = None,
 ) -> dict[str, Any]:
     """返回角色在指定空间站/星域的真实贸易税率、声望状态与卫星星城信息。"""
     return await resolve_character_trade_profile(
         character_id=character_id,
+        char_name=char_name,
         station_id=station_id,
         region_id=region_id,
     )
@@ -155,23 +212,35 @@ async def get_trade_profile(
 async def scan_station_trading(
     region_id: int = 10000002,
     character_id: int | None = None,
+    char_name: str | None = None,
     use_satellite_buy: bool = False,
     satellite_owner_tax_pct: float = 0.0,
     buy_relists: int = Query(default=2, ge=0, le=50),
     sell_relists: int = Query(default=2, ge=0, le=50),
     max_position_isk: float = Query(default=100_000_000.0, ge=0.0),
     min_daily_isk: float = Query(default=50_000_000.0, ge=0.0),
+    min_daily_orders: float = Query(default=5.0, ge=0.0),
+    min_daily_volume: float = Query(default=0.0, ge=0.0),
+    min_buy_price: float = Query(default=0.0, ge=0.0),
+    max_buy_price: float = Query(default=0.0, ge=0.0),
+    min_breakeven_relists: int = Query(default=0, ge=0),
     min_net_margin_pct: float = 3.0,
+    filter_anomalies: bool = True,
+    max_price_deviation_pct: float = Query(default=45.0, ge=5.0, le=500.0),
+    max_margin_anomaly_pct: float = Query(default=60.0, ge=10.0, le=500.0),
     meta_groups: str = "",
     group_ids: str = "",
     balance_filter: str = "",
     q: str = "",
     sort_by: str = "daily_net_profit",
+    sort_dir: str = "desc",
     limit: int = Query(default=500, ge=1, le=5000),
 ) -> dict[str, Any]:
     """纯本地蹲站做市扫描（强制 `manufacturable_only=False`，`< 100ms` 响应）。"""
     t0 = time.perf_counter()
-    profile = await resolve_character_trade_profile(character_id=character_id, region_id=region_id)
+    from services.esi.data_sync_service import get_cache_generation
+
+    profile = await resolve_character_trade_profile(character_id=character_id, char_name=char_name, region_id=region_id)
     sales_tax = float(profile["sales_tax_rate"])
     npc_broker = float(profile["npc_broker_rate"])
     abr_level = int(profile["advanced_broker_relations_level"])
@@ -179,9 +248,53 @@ async def scan_station_trading(
     buy_broker = upwell_broker_rate(satellite_owner_tax_pct / 100.0) if (use_satellite_buy and sat_hub) else npc_broker
     sell_broker = npc_broker
 
-    history_map = get_region_7d_history_cached(region_id)
     meta_filter = _parse_int_list(meta_groups)
     grp_filter = _parse_int_list(group_ids)
+    kw = q.strip().lower()
+    bf = balance_filter.strip().lower()
+    sk = sort_by if sort_by in _SORT_KEYS else "daily_net_profit"
+    reverse = str(sort_dir).lower() != "asc"
+
+    cache_key = (
+        get_cache_generation(),
+        int(region_id),
+        round(sales_tax, 6),
+        round(buy_broker, 6),
+        round(sell_broker, 6),
+        abr_level,
+        bool(use_satellite_buy and sat_hub),
+        int(buy_relists),
+        int(sell_relists),
+        float(max_position_isk),
+        float(min_daily_isk),
+        float(min_daily_orders),
+        float(min_daily_volume),
+        float(min_buy_price),
+        float(max_buy_price),
+        int(min_breakeven_relists),
+        float(min_net_margin_pct),
+        bool(filter_anomalies),
+        float(max_price_deviation_pct),
+        float(max_margin_anomaly_pct),
+        tuple(meta_filter),
+        tuple(grp_filter),
+        bf,
+        kw,
+    )
+    cached_hit = _SCAN_CACHE.get(cache_key)
+    if cached_hit and (time.monotonic() - cached_hit[0]) < _SCAN_CACHE_TTL_S:
+        sorted_rows = sorted(cached_hit[2], key=lambda x: float(x.get(sk) or 0.0), reverse=reverse)
+        return {
+            **cached_hit[1],
+            "profile": profile,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "cached": True,
+            "items": sorted_rows[:limit],
+        }
+
+    history_map = get_region_7d_history_cached(region_id)
+    use_sql_meta = bool(meta_filter and has_db_meta_groups())
+    meta_filter_set = set(meta_filter)
 
     where = [
         "COALESCE(mp.buy_price, 0) > 0",
@@ -189,7 +302,7 @@ async def scan_station_trading(
     ]
     params: list[Any] = [int(region_id)]
 
-    if meta_filter:
+    if use_sql_meta:
         ph = ",".join("?" for _ in meta_filter)
         where.append(f"i.meta_group_id IN ({ph})")
         params.extend(meta_filter)
@@ -207,7 +320,6 @@ async def scan_station_trading(
         join_grp = "JOIN grp ON grp.id = i.market_group_id "
         params = [*grp_filter, *params]
 
-    kw = q.strip().lower()
     if kw:
         if kw.isdigit():
             where.append(
@@ -231,12 +343,19 @@ async def scan_station_trading(
     with get_db().connect("ref", "mkt") as conn:
         raw_rows = conn.execute(sql, params).fetchall()
 
-    # 先用快速日成交额过滤，再做 Decimal 四位有效数字规整与盈利计算
+    # 先用快速日成交额过滤，再做四位有效数字规整与盈利计算
     lang = name_resolver.current_item_language()
     results: list[dict[str, Any]] = []
-    bf = balance_filter.strip().lower()
     for r in raw_rows:
         tid = int(r[0])
+        zh = str(r[1] or "")
+        en = str(r[2] or "")
+        raw_meta_id = int(r[3]) if r[3] is not None else None
+        if meta_filter_set and not use_sql_meta:
+            inferred_meta = infer_meta_group_id(raw_meta_id, en, zh)
+            if inferred_meta not in meta_filter_set:
+                continue
+        meta_id = raw_meta_id if raw_meta_id is not None else infer_meta_group_id(None, en, zh)
         h_info = history_map.get(tid)
         if not h_info:
             if min_daily_isk > 0:
@@ -261,9 +380,10 @@ async def scan_station_trading(
         daily_isk = daily_vol * avg_p
         if daily_isk < min_daily_isk:
             continue
-        zh = str(r[1] or "")
-        en = str(r[2] or "")
-        meta_id = int(r[3]) if r[3] is not None else None
+        if daily_orders < min_daily_orders:
+            continue
+        if min_daily_volume > 0 and daily_vol < min_daily_volume:
+            continue
         buy_vol = int(r[7] or 0)
         sell_vol = int(r[8] or 0)
 
@@ -271,7 +391,12 @@ async def scan_station_trading(
         rec_sell = next_sell_price(sell_p)
         if rec_sell <= rec_buy:
             continue
+        if min_buy_price > 0 and rec_buy < min_buy_price:
+            continue
+        if max_buy_price > 0 and rec_buy > max_buy_price:
+            continue
 
+        price_dev_pct = calc_price_deviation_pct(sell_p, avg_p) if h_info else 0.0
         unit_profit = calc_unit_net_profit(
             rec_buy,
             rec_sell,
@@ -285,6 +410,8 @@ async def scan_station_trading(
         net_margin = (unit_profit / rec_buy * 100.0) if rec_buy > 0 else 0.0
         if net_margin < min_net_margin_pct:
             continue
+        if filter_anomalies and (net_margin > max_margin_anomaly_pct or price_dev_pct > max_price_deviation_pct):
+            continue
 
         breakeven_r = calc_breakeven_relists(
             rec_buy,
@@ -294,6 +421,8 @@ async def scan_station_trading(
             sell_broker_rate=sell_broker,
             abr_level=abr_level,
         )
+        if min_breakeven_relists > 0 and breakeven_r < min_breakeven_relists:
+            continue
         fill_bias, balance_tag = calc_fill_bias(
             avg_p,
             high_p,
@@ -302,7 +431,17 @@ async def scan_station_trading(
             avg_daily_orders=daily_orders,
             min_daily_isk=min_daily_isk,
         )
+        buy_fill_ease, sell_fill_ease = calc_fill_ease(
+            fill_bias,
+            daily_orders,
+            avg_daily_isk=daily_isk,
+            min_daily_isk=min_daily_isk,
+        )
         if bf == "balanced" and balance_tag != "balanced":
+            continue
+        if bf == "easy_buy" and buy_fill_ease != "fast":
+            continue
+        if bf == "easy_sell" and sell_fill_ease != "fast":
             continue
 
         # 估计个人可吃到的日交易量（按总日均量 15% 与单品仓位上限双重约束）
@@ -313,7 +452,7 @@ async def scan_station_trading(
         risk_flags: list[str] = []
         if breakeven_r < buy_relists + sell_relists + 2:
             risk_flags.append("low_breakeven_relists")
-        if net_margin > 60.0:
+        if net_margin > max_margin_anomaly_pct or price_dev_pct > max_price_deviation_pct:
             risk_flags.append("wide_spread_anomaly")
         if balance_tag == "sell_heavy":
             risk_flags.append("sell_heavy")
@@ -342,6 +481,9 @@ async def scan_station_trading(
                 "daily_isk": round(daily_isk, 0),
                 "daily_net_profit": round(daily_net_profit, 0),
                 "fill_bias": fill_bias,
+                "buy_fill_ease": buy_fill_ease,
+                "sell_fill_ease": sell_fill_ease,
+                "price_deviation_pct": price_dev_pct,
                 "balance_tag": balance_tag,
                 "suggested_qty": suggested_qty,
                 "volume": float(r[4] or 0.0),
@@ -349,19 +491,24 @@ async def scan_station_trading(
             }
         )
 
-    sk = sort_by if sort_by in _SORT_KEYS else "daily_net_profit"
-    results.sort(key=lambda x: float(x.get(sk) or 0.0), reverse=True)
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-
-    return {
+    meta_resp = {
         "region_id": int(region_id),
-        "profile": profile,
         "use_satellite_buy": bool(use_satellite_buy and sat_hub),
         "effective_buy_broker_rate": round(buy_broker, 6),
         "effective_sell_broker_rate": round(sell_broker, 6),
         "total_matched": len(results),
+    }
+    _put_scan_cache(cache_key, meta_resp, results)
+
+    sorted_rows = sorted(results, key=lambda x: float(x.get(sk) or 0.0), reverse=reverse)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+    return {
+        **meta_resp,
+        "profile": profile,
         "elapsed_ms": elapsed_ms,
-        "items": results[:limit],
+        "cached": False,
+        "items": sorted_rows[:limit],
     }
 
 

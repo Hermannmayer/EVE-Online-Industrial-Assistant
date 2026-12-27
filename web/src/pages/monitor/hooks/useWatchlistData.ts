@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
+import { useShellStore } from "../../../stores/useShellStore";
 import type { AlertPayload, HubOption, PushToast, WatchDetailPayload, WatchItem } from "../types/watchlist";
 import { ALERT_POLL_MS, DEFAULT_HUBS } from "../components/watchlist/watchlistFormat";
 
@@ -13,6 +14,7 @@ export interface UseWatchlistDataArgs {
 
 export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs) {
   const { i18n } = useTranslation();
+  const isActive = useShellStore((s) => s.activeNav === "watchlist");
   const [items, setItems] = useState<WatchItem[]>([]);
   const [hubs, setHubs] = useState<HubOption[]>(DEFAULT_HUBS);
   const [loading, setLoading] = useState(false);
@@ -128,11 +130,12 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
 
   useEffect(() => {
     void checkAlerts(false);
+    if (!isActive) return;
     const timer = window.setInterval(() => {
-      void checkAlerts(false);
+      if (!document.hidden) void checkAlerts(false);
     }, ALERT_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [checkAlerts]);
+  }, [isActive, checkAlerts]);
 
   useEffect(() => {
     void loadDetail(selectedId, klineDays, showMaterials);

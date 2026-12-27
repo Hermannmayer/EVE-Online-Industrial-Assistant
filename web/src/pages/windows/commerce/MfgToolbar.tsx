@@ -4,7 +4,7 @@
 
 import { useTranslation } from "react-i18next";
 import { TRADE_HUBS } from "../../../theme/tokens";
-import { RhineButton, RhineSearchField, WindowPinButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
 import type { MfgCategoryOption, MfgFilterOption } from "./types";
 
 export interface MfgToolbarProps {
@@ -74,8 +74,6 @@ export function MfgToolbar({
   rowCount,
   selectedTreeName,
   onAskAi,
-  pinned,
-  onToggleTop,
 }: MfgToolbarProps) {
   const { t } = useTranslation();
   return (
@@ -223,7 +221,6 @@ export function MfgToolbar({
         <option value="sell">{t("windows.commerce.mfg.toolbar.sellBuyout")}</option>
         <option value="buy">{t("windows.common.allBuy")}</option>
       </select>
-      <WindowPinButton pinned={pinned} onToggle={onToggleTop} />
     </div>
   );
 };

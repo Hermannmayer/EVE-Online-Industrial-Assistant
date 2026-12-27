@@ -45,6 +45,8 @@ export function useStorageActions(data: StorageData) {
   const [importOpen, setImportOpen] = useState(false);
   const [importMode, setImportMode] = useState<ImportMode>("full");
   const [walletImportOpen, setWalletImportOpen] = useState(false);
+  const [esiImportOpen, setEsiImportOpen] = useState(false);
+  const [esiImportKind, setEsiImportKind] = useState<"items" | "blueprints">("items");
   const [coverageOpen, setCoverageOpen] = useState(false);
   const [bpImportOpen, setBpImportOpen] = useState(false);
   const [clearBpOpen, setClearBpOpen] = useState(false);
@@ -87,6 +89,11 @@ export function useStorageActions(data: StorageData) {
   };
 
   const openWalletImport = () => setWalletImportOpen(true);
+
+  const openEsiImport = (kind: "items" | "blueprints") => {
+    setEsiImportKind(kind);
+    setEsiImportOpen(true);
+  };
 
   const openCoverage = () => setCoverageOpen(true);
 
@@ -496,6 +503,9 @@ export function useStorageActions(data: StorageData) {
     importMode,
     walletImportOpen,
     setWalletImportOpen,
+    esiImportOpen,
+    esiImportKind,
+    setEsiImportOpen,
     coverageOpen,
     setCoverageOpen,
     bpImportOpen,
@@ -536,6 +546,7 @@ export function useStorageActions(data: StorageData) {
     setResearchTarget,
     handleOpenImport,
     openWalletImport,
+    openEsiImport,
     openCoverage,
     handleSaveQty,
     handleDeleteItems,

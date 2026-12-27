@@ -30,6 +30,12 @@ export interface EstimateRow {
   ore_skill_name: string;
   me: number;
   te: number;
+  merged_count?: number;
+  is_blueprint?: boolean;
+  is_bpc?: boolean;
+  runs?: number | null;
+  mfg_cost?: number | null;
+  mfg_profit?: number | null;
 }
 
 export interface EstimateTotals {
@@ -54,10 +60,30 @@ export interface EstimateApiResp {
   refine_mode: string;
   is_player_facility: boolean;
   refine_failed: number;
+  source_format?: string;
+  merged_groups?: number;
   items: EstimateRow[];
   unmatched: string[];
   totals: EstimateTotals;
   selected_totals: EstimateTotals;
+}
+
+export interface EstimateToPlanResp {
+  ok: boolean;
+  created: number;
+  skipped: number;
+  errors?: string[];
+}
+
+export interface EstimateHistoryEntry {
+  id: string;
+  ts: number;
+  rowCount: number;
+  matchedCount: number;
+  sellTotal: number;
+  buyTotal: number;
+  sourceFormat: string;
+  rawText: string;
 }
 
 export interface HangarOption {

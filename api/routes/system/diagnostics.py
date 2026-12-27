@@ -1,4 +1,4 @@
-"""user.db 备份与恢复路由。"""
+"""user.db 备份恢复与本地存储诊断瘦身路由。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from starlette.background import BackgroundTask
 
 from core.logger import log
 from core.paths import USR_DB_PATH
-from services.infra import db_backup, user_settings
+from services.infra import db_backup, db_maintenance, user_settings
 
 from .._i18n_text import text as t
 from .common import _remove_temp_file
@@ -96,3 +96,28 @@ def open_backup_dir() -> dict[str, Any]:
     else:
         subprocess.Popen(["xdg-open", str(target)])
     return {"ok": True, "path": str(target)}
+
+
+@router.get("/storage/stats")
+def storage_stats() -> dict[str, Any]:
+    """返回四库体积、market.db 前 8 大表行数、Parquet 体积与可清理 SDE 原始包列表。"""
+    return db_maintenance.get_storage_stats()
+
+
+@router.post("/storage/cleanup")
+def storage_cleanup(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """执行数据库热冷裁剪、可选 VACUUM 与白名单 SDE 原始包清理。"""
+    body = payload or {}
+    clean_sde = body.get("clean_sde_files")
+    if clean_sde is not None and not isinstance(clean_sde, list):
+        raise HTTPException(
+            status_code=400,
+            detail=t("clean_sde_files 必须是文件名数组", "clean_sde_files must be a list of filenames"),
+        )
+    return db_maintenance.cleanup_storage(
+        prune_history=bool(body.get("prune_history", True)),
+        prune_snapshots=bool(body.get("prune_snapshots", True)),
+        prune_old_prices=bool(body.get("prune_old_prices", True)),
+        vacuum=bool(body.get("vacuum", True)),
+        clean_sde_files=clean_sde,
+    )

@@ -7,8 +7,23 @@ import { apiSend } from "../../../lib/api";
 import { copyToClipboard, readFromClipboard } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
 import { buildEstimateColumns } from "../components/EstimateColumns";
-import { EMPTY_TOTALS, fmtExact, PENDING_QUERY_KEY } from "../format";
-import type { EstimateApiResp, EstimateRow, EstimateTotals } from "../types";
+import {
+  buildMultibuyText,
+  EMPTY_TOTALS,
+  ESTIMATE_HISTORY_LIMIT,
+  fmtExact,
+  loadEstimateHistory,
+  PENDING_ESTIMATE_TEXT_KEY,
+  PENDING_QUERY_KEY,
+  saveEstimateHistory,
+} from "../format";
+import type {
+  EstimateApiResp,
+  EstimateHistoryEntry,
+  EstimateRow,
+  EstimateToPlanResp,
+  EstimateTotals,
+} from "../types";
 import { useEstimateAi } from "./useEstimateAi";
 import { useEstimateConfig } from "./useEstimateConfig";
 import { useEstimateHangar } from "./useEstimateHangar";
@@ -45,8 +60,12 @@ export function useEstimatePage() {
   const [totals, setTotals] = useState<EstimateTotals>(EMPTY_TOTALS);
   const [selectedTotals, setSelectedTotals] = useState<EstimateTotals>(EMPTY_TOTALS);
   const [refineFailed, setRefineFailed] = useState(0);
+  const [sourceFormat, setSourceFormat] = useState("");
+  const [mergedGroups, setMergedGroups] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [sendingToPlan, setSendingToPlan] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
+  const [history, setHistory] = useState<EstimateHistoryEntry[]>(() => loadEstimateHistory());
 
   const [editingRowIndex, setEditingRowIndex] = useState<number | null>(null);
   const [editingQty, setEditingQty] = useState("");
@@ -66,12 +85,18 @@ export function useEstimatePage() {
   const hangar = useEstimateHangar(rows, discount);
   const { loadHangars } = hangar;
 
-  const applyResponse = useCallback((res: EstimateApiResp) => {
+  const applyResponse = useCallback((res: EstimateApiResp, isParse = false) => {
     setRows(res.items || []);
     setUnmatched(res.unmatched || []);
     setTotals(res.totals || EMPTY_TOTALS);
     setSelectedTotals(res.selected_totals || res.totals || EMPTY_TOTALS);
     setRefineFailed(Number(res.refine_failed || 0));
+    if (isParse || res.source_format !== undefined) {
+      setSourceFormat(String(res.source_format || ""));
+    }
+    if (isParse || res.merged_groups !== undefined) {
+      setMergedGroups(Number(res.merged_groups || 0));
+    }
     if (Array.isArray(res.characters) && res.characters.length > 0) {
       setCharacters(res.characters);
     }
@@ -79,6 +104,25 @@ export function useEstimatePage() {
       setCharName(res.char_name);
     }
   }, [setCharacters, setCharName]);
+
+  const recordHistory = useCallback((raw: string, res: EstimateApiResp) => {
+    const entry: EstimateHistoryEntry = {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      ts: Date.now(),
+      rowCount: res.items?.length || 0,
+      matchedCount: res.totals?.matched_count || 0,
+      sellTotal: res.totals?.sell || 0,
+      buyTotal: res.totals?.buy || 0,
+      sourceFormat: String(res.source_format || ""),
+      rawText: raw,
+    };
+    setHistory((prev) => {
+      const deduped = prev.filter((item) => item.rawText !== raw);
+      const next = [entry, ...deduped].slice(0, ESTIMATE_HISTORY_LIMIT);
+      saveEstimateHistory(next);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     loadHangars();
@@ -159,23 +203,25 @@ export function useEstimatePage() {
     void recalcRows(rowsRef.current, { refreshPrices: true, quiet: true });
   }, [pricesTick, recalcRows]);
 
-  const runParse = async (text: string) => {
+  const runParse = useCallback(async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) {
       setPasteOpen(true);
       pushToast(t("estimate.toasts.clipboardEmptyTitle"), t("estimate.toasts.clipboardEmptyMsg"), "warning");
       return;
     }
+    const cur = paramsRef.current;
     setLoading(true);
     try {
       const res = await apiSend<EstimateApiResp>("POST", "/api/estimate/parse", {
         text: trimmed,
-        hub,
-        discount,
-        char_name: charName,
-        is_player_facility: isPlayerFacility,
+        hub: cur.hub,
+        discount: cur.discount,
+        char_name: cur.charName,
+        is_player_facility: cur.isPlayerFacility,
       });
-      applyResponse(res);
+      applyResponse(res, true);
+      recordHistory(trimmed, res);
       setPasteOpen(false);
       const statusParts = [t("estimate.status.parsed", { count: res.totals.matched_count })];
       if (res.unmatched.length > 0) {
@@ -198,7 +244,45 @@ export function useEstimatePage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [applyResponse, pushToast, recordHistory, t]);
+
+  const modalOpenRef = useRef(false);
+  modalOpenRef.current = Boolean(bpDialogRow || priceDialogRow || hangar.hangarModalOpen);
+
+  useEffect(() => {
+    let pending = "";
+    try {
+      pending = window.sessionStorage.getItem(PENDING_ESTIMATE_TEXT_KEY) || "";
+      if (pending) {
+        window.sessionStorage.removeItem(PENDING_ESTIMATE_TEXT_KEY);
+      }
+    } catch {
+      pending = "";
+    }
+    if (pending.trim()) {
+      setRawText(pending);
+      void runParse(pending);
+    }
+  }, [runParse]);
+
+  useEffect(() => {
+    const onWindowPaste = (e: ClipboardEvent) => {
+      if (modalOpenRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable) return;
+        if (target.closest?.("[contenteditable='true']")) return;
+      }
+      const text = e.clipboardData?.getData("text/plain") || "";
+      if (!text.trim()) return;
+      e.preventDefault();
+      setRawText(text);
+      void runParse(text);
+    };
+    window.addEventListener("paste", onWindowPaste);
+    return () => window.removeEventListener("paste", onWindowPaste);
+  }, [runParse]);
 
   const handlePasteFromClipboard = async () => {
     const clip = await readFromClipboard();
@@ -223,6 +307,8 @@ export function useEstimatePage() {
     setTotals(EMPTY_TOTALS);
     setSelectedTotals(EMPTY_TOTALS);
     setRefineFailed(0);
+    setSourceFormat("");
+    setMergedGroups(0);
     setRawText("");
     setEditingRowIndex(null);
     setStatusMsg("");
@@ -286,6 +372,13 @@ export function useEstimatePage() {
   const matchedCount = useMemo(() => rows.filter((r) => r.matched).length, [rows]);
   const selectedCount = useMemo(() => rows.filter((r) => r.matched && r.selected).length, [rows]);
   const displayTotals = selectedCount > 0 && selectedCount < matchedCount ? selectedTotals : totals;
+  const refineComparableSell = useMemo(() => {
+    const scope =
+      selectedCount > 0 && selectedCount < matchedCount
+        ? rows.filter((r) => r.matched && r.selected && r.refine_value !== null)
+        : rows.filter((r) => r.matched && r.refine_value !== null);
+    return scope.reduce((acc, r) => acc + (r.sell_total || 0), 0);
+  }, [rows, selectedCount, matchedCount]);
 
   const columns = useMemo<ColumnDef<EstimateRow, unknown>[]>(
     () =>
@@ -313,6 +406,52 @@ export function useEstimatePage() {
     );
   };
 
+  const handleCopyMultibuy = () => {
+    const scope = selectedCount > 0 ? rows.filter((r) => r.matched && r.selected) : rows.filter((r) => r.matched);
+    const text = buildMultibuyText(scope);
+    if (!text) {
+      pushToast("暂无可复制项", "请先估价并匹配到物品。", "warning");
+      return;
+    }
+    void copyToClipboard(text);
+    pushToast("已复制 Multibuy", `共 ${scope.length} 条物品`, "success");
+  };
+
+  const handleSendToPlan = async () => {
+    const targetRows = rows.filter((r) => r.matched && r.selected);
+    if (targetRows.length === 0) {
+      pushToast("未选中物品", "请先勾选要转入工业排产的蓝图或成品。", "warning");
+      return;
+    }
+    setSendingToPlan(true);
+    try {
+      const res = await apiSend<EstimateToPlanResp>("POST", "/api/estimate/to-plan", {
+        items: targetRows,
+        hub,
+      });
+      const errSuffix = res.errors && res.errors.length > 0 ? `，失败 ${res.errors.length} 条` : "";
+      pushToast(
+        res.ok ? "已转入工业排产" : "转工业排产部分失败",
+        `创建 ${res.created} 条，跳过 ${res.skipped} 条${errSuffix}`,
+        res.ok ? "success" : "warning"
+      );
+    } catch (err) {
+      pushToast("转工业排产失败", String(err), "error");
+    } finally {
+      setSendingToPlan(false);
+    }
+  };
+
+  const handleSelectHistory = async (entry: EstimateHistoryEntry) => {
+    setRawText(entry.rawText);
+    await runParse(entry.rawText);
+  };
+
+  const handleClearHistory = () => {
+    setHistory([]);
+    saveEstimateHistory([]);
+  };
+
   const { handleAskAiEstimate } = useEstimateAi({ rows, hub, discount, charName, isPlayerFacility, displayTotals });
 
   const handleTogglePasteOpen = () => setPasteOpen((v) => !v);
@@ -336,6 +475,13 @@ export function useEstimatePage() {
     setDiscount(clamped);
     if (rowsRef.current.length > 0) {
       void recalcRows(rowsRef.current, { discount: clamped, refreshPrices: false });
+    }
+  };
+
+  const handleDiscountPreset = (value: number) => {
+    setDiscount(value);
+    if (rowsRef.current.length > 0) {
+      void recalcRows(rowsRef.current, { discount: value, refreshPrices: false });
     }
   };
 
@@ -424,6 +570,7 @@ export function useEstimatePage() {
 
   return {
     loading,
+    sendingToPlan,
     pasteOpen,
     rawText,
     rows,
@@ -431,7 +578,10 @@ export function useEstimatePage() {
     totals,
     selectedTotals,
     refineFailed,
+    sourceFormat,
+    mergedGroups,
     statusMsg,
+    history,
     characters,
     hub,
     discount,
@@ -447,6 +597,7 @@ export function useEstimatePage() {
     matchedCount,
     selectedCount,
     displayTotals,
+    refineComparableSell,
     columns,
     ...hangar,
     setRawText,
@@ -463,11 +614,16 @@ export function useEstimatePage() {
     handleJumpDetail,
     handleAskAiEstimate,
     copyTotalValue,
+    handleCopyMultibuy,
+    handleSendToPlan,
+    handleSelectHistory,
+    handleClearHistory,
     handleTogglePasteOpen,
     handleClosePaste,
     handleHubChange,
     handleDiscountChange,
     handleDiscountCommit,
+    handleDiscountPreset,
     handleRefreshPrices,
     handleCharNameChange,
     handleFacilityChange,

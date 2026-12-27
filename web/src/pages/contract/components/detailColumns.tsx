@@ -1,24 +1,17 @@
 /**
- * 合同物品明细 13 列定义（对齐 contract_models.py::ITEM_COLUMNS）。
+ * 合同物品明细列定义：区分普通物品/BPO/BPC，展示成品信息、制造成本、纯制造利润与市场估值。
  */
 
 import type { Dispatch, SetStateAction } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { TFunction } from "i18next";
 import { fmtNum } from "../../../lib/api";
-import { DASH, fmtIskInt, fmtIskSigned, isValued } from "../types";
+import { RhineBadge } from "../../../components/ui/RhineControls";
+import { DASH, fmtCompactIsk, fmtCompactIskUnsigned, fmtIskInt } from "../types";
 
-/**
- * 生成合同物品明细列。
- *
- * @param checkedDetailIds 已勾选的物品 type_id 集合，决定复选框状态。
- * @param selectedContract 当前选中的合同，用于明细缺价时回退合同字段。
- * @param setCheckedDetailIds 复选框切换时更新勾选集合。
- * @param t i18next 翻译函数，用于列名与是否文案。
- */
 export function buildDetailColumns(
   checkedDetailIds: Set<number>,
-  selectedContract: Record<string, unknown> | null,
+  _selectedContract: Record<string, unknown> | null,
   setCheckedDetailIds: Dispatch<SetStateAction<Set<number>>>,
   t: TFunction
 ): ColumnDef<Record<string, unknown>, unknown>[] {
@@ -27,13 +20,16 @@ export function buildDetailColumns(
       header: t("contract.columns.zhName"),
       id: "zh_name",
       accessorFn: (r) => String(r.zh_name || r.name || DASH),
-      size: 185,
+      size: 220,
       meta: { align: "left", stretch: true },
       cell: (c) => {
         const r = c.row.original;
         const tid = Number(r.type_id ?? 0);
         const checked = checkedDetailIds.has(tid);
         const icon = String(r.icon_url || (tid ? `/api/icons/${tid}.png` : ""));
+        const isBuyerAsk = Boolean(r.is_buyer_ask || r.is_included === 0 || r.is_included === false);
+        const isInflated = Boolean(r.is_inflated);
+        const isAbyssal = Boolean(r.is_abyssal);
         return (
           <div className="flex items-center gap-1.5 min-w-0">
             {tid > 0 && (
@@ -65,76 +61,161 @@ export function buildDetailColumns(
                 }}
               />
             )}
-            <span className="truncate">{String(c.getValue() || DASH)}</span>
+            <span className={`truncate ${isBuyerAsk ? "text-[var(--accent-red)] font-semibold" : ""}`}>
+              {String(c.getValue() || DASH)}
+            </span>
+            {isBuyerAsk && <RhineBadge tone="red">买方交付</RhineBadge>}
+            {isInflated && <RhineBadge tone="red">疑似操纵</RhineBadge>}
+            {isAbyssal && <RhineBadge tone="yellow">深渊</RhineBadge>}
           </div>
         );
       },
     },
-    { header: t("contract.columns.enName"), accessorKey: "en_name", size: 150, cell: (c) => String(c.getValue() || DASH) },
-    { header: t("contract.columns.quantity"), accessorKey: "quantity", size: 70, meta: { numeric: true }, cell: (c) => String(Number(c.getValue() ?? 0)) },
-    { header: t("contract.columns.blueprintCopy"), accessorKey: "is_blueprint_copy", size: 80, meta: { align: "center" }, cell: (c) => (c.getValue() ? t("contract.common.yes") : t("contract.common.no")) },
-    { header: t("contract.columns.included"), accessorKey: "is_included", size: 60, meta: { align: "center" }, cell: (c) => (c.getValue() === 0 || c.getValue() === false ? t("contract.common.no") : t("contract.common.yes")) },
     {
-      header: "ME",
-      accessorKey: "material_efficiency",
-      size: 50,
-      meta: { align: "center" },
-      cell: (c) => (c.getValue() ? String(c.getValue()) : DASH),
-    },
-    {
-      header: "PE",
-      accessorKey: "time_efficiency",
-      size: 50,
-      meta: { align: "center" },
-      cell: (c) => (c.getValue() ? String(c.getValue()) : DASH),
-    },
-    {
-      header: t("contract.columns.remainingRuns"),
-      accessorKey: "runs",
-      size: 88,
+      header: t("contract.columns.quantity"),
+      accessorKey: "quantity",
+      size: 62,
       meta: { numeric: true },
-      cell: (c) => (c.row.original.is_blueprint_copy && c.getValue() ? fmtNum(Number(c.getValue()), 0) : DASH),
+      cell: (c) => String(Number(c.getValue() ?? 0)),
     },
-    { header: t("contract.columns.unitPrice"), accessorKey: "unit_price", size: 110, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
     {
-      header: t("contract.columns.subtotal"),
-      id: "subtotal",
-      accessorFn: (r) => r.subtotal ?? r.total_value ?? null,
-      size: 118,
+      header: "类型",
+      id: "bp_kind",
+      accessorFn: (r) => {
+        if (Number(r.is_blueprint_copy ?? 0) === 1 || r.is_blueprint_copy === true) return "BPC";
+        if (Number(r.is_blueprint ?? 0) === 1 || r.is_blueprint === true) return "BPO";
+        return "普通物品";
+      },
+      size: 74,
+      meta: { align: "center" },
+      cell: (c) => {
+        const kind = String(c.getValue() ?? "普通物品");
+        if (kind === "BPC") return <RhineBadge tone="cyan">BPC</RhineBadge>;
+        if (kind === "BPO") return <RhineBadge tone="yellow">BPO</RhineBadge>;
+        return <span className="text-[var(--text-secondary)] text-[11px]">普通物品</span>;
+      },
+    },
+    {
+      header: "ME/TE/Runs",
+      id: "bp_stats",
+      accessorFn: (r) => Number(r.runs ?? 0),
+      size: 94,
+      meta: { align: "center" },
+      cell: (c) => {
+        const r = c.row.original;
+        const me = Number(r.material_efficiency ?? 0);
+        const te = Number(r.time_efficiency ?? 0);
+        const isBpc = Number(r.is_blueprint_copy ?? 0) === 1 || r.is_blueprint_copy === true;
+        const runs = isBpc && r.runs ? ` / ${fmtNum(Number(r.runs), 0)}次` : "";
+        if (!me && !te && !runs) return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        return <span className="text-[11px] tabular-nums">{me}/{te}{runs}</span>;
+      },
+    },
+    {
+      header: "成品名称",
+      id: "product_name",
+      accessorFn: (r) => String(r.product_name ?? ""),
+      size: 160,
+      cell: (c) => {
+        const r = c.row.original;
+        const isBp =
+          Number(r.is_blueprint ?? 0) === 1 ||
+          r.is_blueprint === true ||
+          Number(r.is_blueprint_copy ?? 0) === 1 ||
+          r.is_blueprint_copy === true;
+        const pname = String(r.product_name ?? "");
+        if (!isBp || !pname) return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        const qty = Number(r.product_total_qty ?? 0);
+        return (
+          <span className="truncate text-[11px]" title={`${pname}${qty > 0 ? ` ×${qty}` : ""}`}>
+            {pname}
+            {qty > 0 && <span className="text-[var(--text-secondary)]"> ×{fmtNum(qty, 0)}</span>}
+          </span>
+        );
+      },
+    },
+    {
+      header: "成品总价",
+      id: "product_sell_total",
+      accessorFn: (r) => r.product_sell_total ?? null,
+      size: 98,
+      meta: { numeric: true },
+      cell: (c) => {
+        const v = c.getValue();
+        if (v === null || v === undefined || v === "") {
+          return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        }
+        return <span className="tabular-nums">{fmtCompactIskUnsigned(v)}</span>;
+      },
+    },
+    {
+      header: "制造成本",
+      id: "mfg_material_cost",
+      accessorFn: (r) => r.mfg_material_cost ?? null,
+      size: 98,
+      meta: { numeric: true },
+      cell: (c) => {
+        const v = c.getValue();
+        if (v === null || v === undefined || v === "") {
+          return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        }
+        return <span className="tabular-nums">{fmtCompactIskUnsigned(v)}</span>;
+      },
+    },
+    {
+      header: "纯制造利润",
+      id: "mfg_profit_sell",
+      accessorFn: (r) => r.mfg_profit_sell ?? r.bpc_mfg_profit ?? null,
+      size: 100,
+      meta: { numeric: true },
+      cell: (c) => {
+        const v = c.getValue();
+        if (v === null || v === undefined || v === "") {
+          return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        }
+        const num = Number(v);
+        if (Number.isNaN(num)) return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        return (
+          <span className={num >= 0 ? "text-[var(--accent-green)] font-semibold" : "text-[var(--accent-red)] font-semibold"}>
+            {fmtCompactIsk(num)}
+          </span>
+        );
+      },
+    },
+    {
+      header: "买单价",
+      accessorKey: "buy_unit_price",
+      size: 96,
       meta: { numeric: true },
       cell: (c) => fmtIskInt(c.getValue()),
     },
     {
-      header: t("contract.columns.contractPrice"),
-      accessorKey: "entry_cost",
-      size: 122,
+      header: "卖单价",
+      accessorKey: "sell_unit_price",
+      size: 96,
       meta: { numeric: true },
-      cell: (c) => fmtIskInt(c.getValue() ?? selectedContract?.entry_cost),
+      cell: (c) => fmtIskInt(c.getValue()),
     },
     {
-      header: t("contract.columns.marketValue"),
-      accessorKey: "market_value",
-      size: 126,
+      header: "日成交额",
+      accessorKey: "daily_isk",
+      size: 88,
       meta: { numeric: true },
       cell: (c) => {
-        const r = c.row.original;
-        return isValued(r) ? fmtIskInt(c.getValue() ?? selectedContract?.market_value) : DASH;
-      },
-    },
-    {
-      header: t("contract.columns.priceDiff"),
-      accessorKey: "price_diff",
-      size: 122,
-      meta: { numeric: true },
-      cell: (c) => {
-        const r = c.row.original;
-        const v = c.getValue() ?? selectedContract?.price_diff;
-        if (!isValued(r) || v === null || v === undefined) {
-          return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        const v = c.getValue();
+        if (v === null || v === undefined || Number(v) <= 0) {
+          return <span className="text-[var(--accent-red)] text-[11px]">冷门/无</span>;
         }
-        const num = Number(v);
-        return <span className={num > 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>{fmtIskSigned(num)}</span>;
+        return <span className="tabular-nums">{fmtCompactIskUnsigned(v)}</span>;
       },
+    },
+    {
+      header: t("contract.columns.subtotal"),
+      id: "subtotal",
+      accessorFn: (r) => r.subtotal ?? r.total_value ?? null,
+      size: 108,
+      meta: { numeric: true },
+      cell: (c) => fmtIskInt(c.getValue()),
     },
   ];
 }

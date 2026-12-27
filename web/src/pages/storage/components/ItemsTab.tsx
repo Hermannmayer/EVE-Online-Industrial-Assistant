@@ -19,6 +19,7 @@ export interface ItemsTabProps {
   hasOtherHangars: boolean;
   onOpenImport: (mode: ImportMode) => void;
   onOpenWalletImport: () => void;
+  onOpenEsiImport: () => void;
   onOpenCoverage: () => void;
   menuHandlers: ItemContextMenuHandlers;
 }
@@ -31,6 +32,7 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
   hasOtherHangars,
   onOpenImport,
   onOpenWalletImport,
+  onOpenEsiImport,
   onOpenCoverage,
   menuHandlers,
 }) => {
@@ -44,6 +46,7 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
         itemTotals={itemTotals}
         onOpenImport={onOpenImport}
         onOpenWalletImport={onOpenWalletImport}
+        onOpenEsiImport={onOpenEsiImport}
         onOpenCoverage={onOpenCoverage}
       />
 

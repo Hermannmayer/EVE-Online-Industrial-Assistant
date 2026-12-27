@@ -4,7 +4,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineBadge, RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSearchField, RhineSelect } from "../../../components/ui/RhineControls";
 import {
   BP_TECH_FILTERS,
   BP_TYPE_FILTERS,
@@ -24,14 +24,19 @@ export interface BlueprintsToolbarProps {
   bpTechFilter: string;
   bpMarketGroupId: number | null;
   bpOnlyUnused: boolean;
+  bpOnlyProfitable: boolean;
+  bpOnlyReady: boolean;
   bpSearchInput: string;
   onTypeFilterChange: (value: string) => void;
   onTechFilterChange: (value: string) => void;
   onMarketGroupChange: (value: number | null) => void;
   onOnlyUnusedChange: (value: boolean) => void;
+  onOnlyProfitableChange: (value: boolean) => void;
+  onOnlyReadyChange: (value: boolean) => void;
   onSearchInputChange: (value: string) => void;
   onPriceSettingsChange: (patch: Partial<PriceSettings>) => void;
   onOpenImport: () => void;
+  onOpenEsiImport: () => void;
   onRefresh: () => void;
   onOpenClear: () => void;
   onAutoFill: () => void;
@@ -47,14 +52,19 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
   bpTechFilter,
   bpMarketGroupId,
   bpOnlyUnused,
+  bpOnlyProfitable,
+  bpOnlyReady,
   bpSearchInput,
   onTypeFilterChange,
   onTechFilterChange,
   onMarketGroupChange,
   onOnlyUnusedChange,
+  onOnlyProfitableChange,
+  onOnlyReadyChange,
   onSearchInputChange,
   onPriceSettingsChange,
   onOpenImport,
+  onOpenEsiImport,
   onRefresh,
   onOpenClear,
   onAutoFill,
@@ -66,6 +76,9 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
       <div className="shrink-0 flex items-center gap-2 flex-wrap">
         <RhineButton variant="primary" onClick={onOpenImport}>
           {t("storage.blueprintsToolbar.import")}
+        </RhineButton>
+        <RhineButton onClick={onOpenEsiImport} title="从 ESI 同步个人或小军团蓝图">
+          从 ESI 同步
         </RhineButton>
         <RhineButton onClick={onRefresh} disabled={bpsLoading}>
           {bpsLoading
@@ -119,60 +132,82 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
 
       {/* 4 筛选器 + 搜索 + 自动填充 T2/T3 */}
       <div className="shrink-0 flex items-center gap-2 flex-wrap">
-        <label className="inline-flex items-center gap-1" style={{ fontSize: "var(--fs-base)" }}>
+        <div className="inline-flex items-center gap-1" style={{ fontSize: "var(--fs-base)" }}>
           <span className="text-[var(--text-primary)] whitespace-nowrap">
             {t("storage.blueprintsToolbar.type")}
           </span>
-          <select
+          <RhineSelect
             value={bpTypeFilter}
-            onChange={(e) => onTypeFilterChange(e.target.value)}
-            className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-          >
-            {BP_TYPE_FILTERS.map((f) => (
-              <option key={f.value} value={f.value}>
-                {t(f.labelKey)}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={onTypeFilterChange}
+            options={BP_TYPE_FILTERS.map((f) => ({
+              value: f.value,
+              label: t(f.labelKey),
+            }))}
+            ariaLabel={t("storage.blueprintsToolbar.type")}
+            className="min-w-[92px]"
+          />
+        </div>
 
-        <label className="inline-flex items-center gap-1" style={{ fontSize: "var(--fs-base)" }}>
+        <div className="inline-flex items-center gap-1" style={{ fontSize: "var(--fs-base)" }}>
           <span className="text-[var(--text-primary)] whitespace-nowrap">
             {t("storage.blueprintsToolbar.techLevel")}
           </span>
-          <select
+          <RhineSelect
             value={bpTechFilter}
-            onChange={(e) => onTechFilterChange(e.target.value)}
-            className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-          >
-            {BP_TECH_FILTERS.map((f) => (
-              <option key={f.value} value={f.value}>
-                {t(f.labelKey)}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={onTechFilterChange}
+            options={BP_TECH_FILTERS.map((f) => ({
+              value: f.value,
+              label: t(f.labelKey),
+            }))}
+            ariaLabel={t("storage.blueprintsToolbar.techLevel")}
+            className="min-w-[92px]"
+          />
+        </div>
 
-        <label
+        <div
           className="inline-flex items-center gap-1 flex-1 min-w-[160px] max-w-[260px]"
           style={{ fontSize: "var(--fs-base)" }}
         >
           <span className="text-[var(--text-primary)] whitespace-nowrap">
             {t("storage.blueprintsToolbar.marketGroup")}
           </span>
-          <select
-            value={bpMarketGroupId ?? ""}
-            onChange={(e) => onMarketGroupChange(e.target.value ? Number(e.target.value) : null)}
-            className="h-7 flex-1 min-w-0 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-          >
-            <option value="">{t("storage.blueprintType.all")}</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          <RhineSelect
+            value={bpMarketGroupId !== null ? String(bpMarketGroupId) : ""}
+            onChange={(val) => onMarketGroupChange(val ? Number(val) : null)}
+            options={[
+              { value: "", label: t("storage.blueprintType.all") },
+              ...categories.map((c) => ({ value: String(c.id), label: c.name })),
+            ]}
+            ariaLabel={t("storage.blueprintsToolbar.marketGroup")}
+            className="flex-1 min-w-0"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onOnlyProfitableChange(!bpOnlyProfitable)}
+          style={{ fontSize: "var(--fs-xs)" }}
+          className={`h-7 px-2.5 rounded-full border transition-colors cursor-pointer whitespace-nowrap ${
+            bpOnlyProfitable
+              ? "border-[var(--accent-green)] bg-[var(--accent-green)]/15 text-[var(--accent-green)] font-semibold"
+              : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          仅看盈利
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOnlyReadyChange(!bpOnlyReady)}
+          style={{ fontSize: "var(--fs-xs)" }}
+          className={`h-7 px-2.5 rounded-full border transition-colors cursor-pointer whitespace-nowrap ${
+            bpOnlyReady
+              ? "border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/15 text-[var(--accent-cyan)] font-semibold"
+              : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          可开工
+        </button>
 
         <label
           className="inline-flex items-center gap-1.5 cursor-pointer select-none px-1.5"

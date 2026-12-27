@@ -61,6 +61,9 @@ DEFAULT_MAX_TOKENS = 8192
 DEFAULT_TEMPERATURE = 0.3
 DEFAULT_TIMEOUT = 60.0
 
+VALID_EXECUTION_MODES = frozenset({"confirm", "auto"})
+VALID_COMPACT_MODES = frozenset({"extractive", "fast_model"})
+
 
 def is_loopback_url(url: str) -> bool:
     """判断 URL 是否指向本机回环（127.0.0.1 / localhost / ::1）。"""
@@ -106,6 +109,18 @@ class AiConfig:
     protocol: str = ""
     #: 由 `/models` 接口动态探测到的各模型上下文窗口映射 `{model_id: context_tokens}`
     model_context_windows: dict[str, int] = field(default_factory=dict)
+    #: 执行模式："confirm"（人工确认） | "auto"（低危自动执行）
+    execution_mode: str = "confirm"
+    #: 是否在上下文达到阈值时自动压缩历史
+    auto_compact_enabled: bool = True
+    #: 自动压缩触发阈值（占有效上下文窗口的比例，0.3 ~ 0.95）
+    auto_compact_threshold: float = 0.75
+    #: 压缩模式："extractive"（零费结构化提取） | "fast_model"（快模型摘要）
+    compact_mode: str = "extractive"
+    #: 独立弹窗是否置顶
+    popout_always_on_top: bool = False
+    #: 独立弹窗是否默认收起侧边栏
+    popout_collapse_sidebar: bool = True
 
     @property
     def effective_context_window(self) -> int:
@@ -425,6 +440,13 @@ def load_ai_config() -> AiConfig:
         log.warning("AI Base URL 不合法，已回落默认值：%s", raw_base_url)
         base_url = DEFAULT_BASE_URL
 
+    raw_exec_mode = str(section.get("execution_mode") or "confirm").strip().lower()
+    execution_mode = raw_exec_mode if raw_exec_mode in VALID_EXECUTION_MODES else "confirm"
+    raw_compact_mode = str(section.get("compact_mode") or "extractive").strip().lower()
+    compact_mode = raw_compact_mode if raw_compact_mode in VALID_COMPACT_MODES else "extractive"
+    raw_threshold = _safe_float(section.get("auto_compact_threshold", 0.75), 0.75)
+    auto_compact_threshold = min(0.95, max(0.3, raw_threshold))
+
     return AiConfig(
         base_url=base_url,
         model=str(section.get("model") or DEFAULT_MODEL),
@@ -450,6 +472,12 @@ def load_ai_config() -> AiConfig:
         }
         if isinstance(section.get("model_context_windows"), dict)
         else {},
+        execution_mode=execution_mode,
+        auto_compact_enabled=bool(section.get("auto_compact_enabled", True)),
+        auto_compact_threshold=auto_compact_threshold,
+        compact_mode=compact_mode,
+        popout_always_on_top=bool(section.get("popout_always_on_top", False)),
+        popout_collapse_sidebar=bool(section.get("popout_collapse_sidebar", True)),
     )
 
 
@@ -478,6 +506,12 @@ def save_ai_config(config: AiConfig) -> None:
             for k, v in (config.model_context_windows or {}).items()
             if str(k).strip() and int(v or 0) > 0
         },
+        "execution_mode": config.execution_mode if config.execution_mode in VALID_EXECUTION_MODES else "confirm",
+        "auto_compact_enabled": bool(config.auto_compact_enabled),
+        "auto_compact_threshold": float(min(0.95, max(0.3, float(config.auto_compact_threshold)))),
+        "compact_mode": config.compact_mode if config.compact_mode in VALID_COMPACT_MODES else "extractive",
+        "popout_always_on_top": bool(config.popout_always_on_top),
+        "popout_collapse_sidebar": bool(config.popout_collapse_sidebar),
     }
     user_settings.save_settings(data)
 

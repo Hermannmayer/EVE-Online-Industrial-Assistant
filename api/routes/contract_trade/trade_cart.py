@@ -58,7 +58,7 @@ def _serialize_cart() -> dict[str, Any]:
                 "amount_text": str(row.get("amountText") or f"{amount:,.2f}"),
                 "purchased": bool(row.get("purchased") or raw.get("purchased") or raw.get("checked")),
                 "checked": bool(row.get("checked") or raw.get("checked") or raw.get("purchased")),
-                "list_type": str(raw.get("list_type") or row.get("listType") or "procurement"),
+                "list_type": str(raw.get("list_type") or row.get("listType") or "hauling_buy"),
                 "target_price": float(raw.get("target_price") or price_a),
                 "cost_basis": float(raw.get("cost_basis") or price_a),
                 "breakeven_price": float(raw.get("breakeven_price") or price_b),
@@ -110,7 +110,7 @@ def add_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
             "pb": dst_price,
             "spread": spread,
             "v": float(payload.get("volume") or payload.get("v") or 0.0),
-            "list_type": str(payload.get("list_type") or "procurement"),
+            "list_type": str(payload.get("list_type") or "hauling_buy"),
             "target_price": float(payload.get("target_price") or src_price),
             "cost_basis": float(payload.get("cost_basis") or src_price),
             "breakeven_price": float(payload.get("breakeven_price") or dst_price),
@@ -126,6 +126,7 @@ def add_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
             target_to_hub = str(row.get("to_hub") or "")
             target_from_mode = str(row.get("from_mode") or "sell")
             target_to_mode = str(row.get("to_mode") or "buy")
+            target_lt = str(row.get("list_type") or "hauling_buy")
             groups = _cart.groups()
             matched = False
             for gi, grp in enumerate(groups):
@@ -137,6 +138,7 @@ def add_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
                         and str(raw.get("to_hub") or "") == target_to_hub
                         and str(raw.get("from_mode") or "sell") == target_from_mode
                         and str(raw.get("to_mode") or "buy") == target_to_mode
+                        and str(raw.get("list_type") or "hauling_buy") == target_lt
                     ):
                         _cart.set_qty(gi, ri, max(int(raw.get("qty") or 1), req_qty))
                         matched = True
@@ -146,6 +148,34 @@ def add_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
     if ok:
         publish_event("trade_cart_changed", {"action": "add", "type_id": int(row.get("id") or 0)})
     return {"ok": ok, "message": msg, **_serialize_cart()}
+
+
+@router.post("/trade/cart/items/batch")
+def replace_trade_cart_scope(payload: dict[str, Any]) -> dict[str, Any]:
+    """批量替换指定分区与航线下的购物车条目（一键自动拼满一船）。"""
+    _cart.load()
+    list_type = str(payload.get("list_type") or "hauling_buy")
+    src_region = str(payload.get("src_region") or payload.get("from_hub") or "Jita")
+    dst_region = str(payload.get("dst_region") or payload.get("to_hub") or src_region)
+    raw_items = payload.get("items")
+    rows = raw_items if isinstance(raw_items, list) else []
+    added = _cart.replace_scope_items(list_type, src_region, dst_region, rows)
+    publish_event("trade_cart_changed", {"action": "batch_replace", "list_type": list_type, "count": added})
+    return {"ok": True, "added_count": added, **_serialize_cart()}
+
+
+@router.delete("/trade/cart/scope")
+def clear_trade_cart_scope(
+    list_type: str = Query(...),
+    from_hub: str = Query(default=""),
+    to_hub: str = Query(default=""),
+) -> dict[str, Any]:
+    """按业务分区（及可选起终点航线/空间站）清空购物车条目。"""
+    _cart.load()
+    removed = _cart.clear_scope(list_type, from_hub=from_hub or None, to_hub=to_hub or None)
+    if removed > 0:
+        publish_event("trade_cart_changed", {"action": "clear_scope", "list_type": list_type, "removed": removed})
+    return {"ok": True, "removed_count": removed, **_serialize_cart()}
 
 
 @router.patch("/trade/cart/items")

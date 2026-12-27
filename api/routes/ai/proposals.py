@@ -11,6 +11,7 @@ from fastapi import APIRouter
 from core.container import get_container
 from core.logger import log
 from services.ai import ai_chat_store
+from services.infra import user_settings
 from services.infra.database_manager import get_db
 from services.infra.event_bus import (
     EVENT_PLANS_CHANGED,
@@ -20,14 +21,68 @@ from services.infra.event_bus import (
 
 from ._common import (
     _APPLIABLE_PROPOSAL_KINDS,
+    _AUDIT_LOG,
     _LAST_APPLIED_ACTION,
     _PLAN_UPDATE_ALLOWED_FIELDS,
+    _PLAN_VALID_STATUSES,
     _PROPOSAL_LOCK,
     _UNDO_MAX_ITEMS,
     _UNDO_STACK,
+    _append_audit_entry,
+    _load_audit_undo_state,
 )
 
 router = APIRouter()
+_load_audit_undo_state()
+
+
+def _validate_plan_update_changes(raw_changes: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """严格校验 `plan_update` 的修改字段值域，非法值返回 `(None, 中文错误)`。"""
+    cleaned: dict[str, Any] = {}
+    for key, val in raw_changes.items():
+        if key not in _PLAN_UPDATE_ALLOWED_FIELDS:
+            continue
+        if key == "me":
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not float(val).is_integer():
+                return None, "材料研究等级 me 必须是 0 到 10 的整数"
+            ival = int(val)
+            if not (0 <= ival <= 10):
+                return None, f"材料研究等级 me 超出范围（应为 0~10，收到 {ival}）"
+            cleaned[key] = ival
+        elif key == "te":
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not float(val).is_integer():
+                return None, "时间研究等级 te 必须是 0 到 20 的整数"
+            ival = int(val)
+            if not (0 <= ival <= 20):
+                return None, f"时间研究等级 te 超出范围（应为 0~20，收到 {ival}）"
+            cleaned[key] = ival
+        elif key == "runs":
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not float(val).is_integer():
+                return None, "轮数 runs 必须是大于等于 1 的整数"
+            ival = int(val)
+            if ival < 1:
+                return None, f"轮数 runs 必须 ≥ 1（收到 {ival}）"
+            cleaned[key] = ival
+        elif key == "parallels":
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not float(val).is_integer():
+                return None, "并行线数 parallels 必须是 1 到 50 的整数"
+            ival = int(val)
+            if not (1 <= ival <= 50):
+                return None, f"并行线数 parallels 超出范围（应为 1~50，收到 {ival}）"
+            cleaned[key] = ival
+        elif key == "status":
+            sval = str(val or "").strip().lower()
+            if sval not in _PLAN_VALID_STATUSES:
+                return None, f"计划状态 status 非法：{sval}（允许：{', '.join(sorted(_PLAN_VALID_STATUSES))}）"
+            cleaned[key] = sval
+        elif key == "char_name":
+            sval = str(val or "").strip()
+            if not sval:
+                return None, "角色名 char_name 不能为空字符串"
+            cleaned[key] = sval
+        else:
+            cleaned[key] = val
+    return cleaned, None
 
 
 def _push_undo_entry(entry: dict[str, Any]) -> str:
@@ -39,6 +94,15 @@ def _push_undo_entry(entry: dict[str, Any]) -> str:
             del _UNDO_STACK[:-_UNDO_MAX_ITEMS]
         _LAST_APPLIED_ACTION.clear()
         _LAST_APPLIED_ACTION.update(record)
+    _append_audit_entry(
+        {
+            "action": "apply",
+            "kind": str(entry.get("kind") or ""),
+            "ids": list(entry.get("ids") or []),
+            "note": str(entry.get("note") or ""),
+            "undo_token": token,
+        }
+    )
     return token
 
 
@@ -143,7 +207,9 @@ def _apply_proposal_core(
                 it = items[idx]
                 plan_id = int(it.get("plan_id") or 0)
                 raw_changes = it.get("changes") if isinstance(it.get("changes"), dict) else {}
-                changes = {k: v for k, v in raw_changes.items() if k in _PLAN_UPDATE_ALLOWED_FIELDS}
+                changes, err_msg = _validate_plan_update_changes(raw_changes)
+                if err_msg:
+                    return {"ok": False, "note": err_msg, "kind": kind, "error_code": "invalid_value"}
                 if plan_id <= 0 or not changes:
                     continue
                 cols = list(changes.keys())
@@ -165,6 +231,114 @@ def _apply_proposal_core(
             "note": f"已更新 {len(updated_ids)} 条生产计划",
             "target_nav": "industry",
             "undo_record": {"kind": "plan_update", "ids": updated_ids, "snapshots": snapshots},
+        }
+
+    if kind == "plan_delete":
+        target_ids = [
+            int(items[idx].get("plan_id") or 0)
+            for idx in int_indices
+            if 0 <= idx < len(items) and isinstance(items[idx], dict) and int(items[idx].get("plan_id") or 0) > 0
+        ]
+        if not target_ids:
+            return {"ok": False, "note": "没有选中要删除的生产计划", "kind": kind, "error_code": "no_selection"}
+        placeholders = ",".join("?" * len(target_ids))
+        deleted_rows: list[dict[str, Any]] = []
+        with get_db().connect("user") as conn:
+            cur = conn.execute(f"SELECT * FROM production_plans WHERE id IN ({placeholders})", tuple(target_ids))
+            col_names = [d[0] for d in (cur.description or [])]
+            for r in cur.fetchall():
+                deleted_rows.append(dict(zip(col_names, r, strict=False)))
+            if not deleted_rows:
+                return {"ok": False, "note": "未找到对应的生产计划", "kind": kind, "error_code": "not_found"}
+            conn.execute(f"DELETE FROM production_plans WHERE id IN ({placeholders})", tuple(target_ids))
+        deleted_ids = [int(r["id"]) for r in deleted_rows if r.get("id") is not None]
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_delete", "count": len(deleted_ids)})
+        return {
+            "ok": True,
+            "kind": "plan_delete",
+            "ids": deleted_ids,
+            "note": f"已删除 {len(deleted_ids)} 条生产计划",
+            "target_nav": "industry",
+            "undo_record": {"kind": "plan_delete", "ids": deleted_ids, "snapshots": deleted_rows},
+        }
+
+    if kind == "watchlist_delete":
+        deleted_rows = []
+        with get_db().connect("user") as conn:
+            for idx in int_indices:
+                if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+                    continue
+                it = items[idx]
+                wid = int(it.get("id") or 0)
+                if wid <= 0 and it.get("type_id"):
+                    r = conn.execute(
+                        "SELECT id FROM watchlist_items WHERE type_id = ? LIMIT 1",
+                        (int(it["type_id"]),),
+                    ).fetchone()
+                    if r:
+                        wid = int(r[0])
+                if wid <= 0:
+                    continue
+                cur = conn.execute("SELECT * FROM watchlist_items WHERE id = ?", (wid,))
+                col_names = [d[0] for d in (cur.description or [])]
+                row = cur.fetchone()
+                if row is None:
+                    continue
+                deleted_rows.append(dict(zip(col_names, row, strict=False)))
+                conn.execute("DELETE FROM watchlist_items WHERE id = ?", (wid,))
+        if not deleted_rows:
+            return {"ok": False, "note": "没有匹配到可移除的市场关注条目", "kind": kind, "error_code": "no_selection"}
+        deleted_ids = [int(r["id"]) for r in deleted_rows if r.get("id") is not None]
+        get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal_delete", "count": len(deleted_ids)})
+        return {
+            "ok": True,
+            "kind": "watchlist_delete",
+            "ids": deleted_ids,
+            "note": f"已移除 {len(deleted_ids)} 项市场关注",
+            "target_nav": "watchlist",
+            "undo_record": {"kind": "watchlist_delete", "ids": deleted_ids, "snapshots": deleted_rows},
+        }
+
+    if kind == "courier_systems_update":
+        settings = user_settings.load_settings()
+        list_type = "whitelist" if str(proposal.get("list_type") or "").lower() == "whitelist" else "blacklist"
+        key_name = "courier_safe_whitelist" if list_type == "whitelist" else "courier_avoid_systems"
+        prev_list = [int(x) for x in (settings.get(key_name) or []) if str(x).isdigit()]
+        cur_set = set(prev_list)
+        changed_ids: list[int] = []
+        for idx in int_indices:
+            if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+                continue
+            it = items[idx]
+            sid = int(it.get("solar_system_id") or 0)
+            if sid <= 0:
+                continue
+            action = str(it.get("action") or proposal.get("action") or "add").lower()
+            if action == "remove":
+                if sid in cur_set:
+                    cur_set.discard(sid)
+                    changed_ids.append(sid)
+            else:
+                if sid not in cur_set:
+                    cur_set.add(sid)
+                    changed_ids.append(sid)
+        if not changed_ids:
+            return {"ok": False, "note": "没有可变更的快递星系条目", "kind": kind, "error_code": "no_change"}
+        settings[key_name] = sorted(cur_set)
+        user_settings.save_settings(settings)
+        list_label = "安全白名单" if list_type == "whitelist" else "避险黑名单"
+        return {
+            "ok": True,
+            "kind": "courier_systems_update",
+            "ids": changed_ids,
+            "note": f"已更新快递{list_label}（变更 {len(changed_ids)} 个星系）",
+            "target_nav": "contract",
+            "undo_record": {
+                "kind": "courier_systems_update",
+                "ids": changed_ids,
+                "key_name": key_name,
+                "prev_list": prev_list,
+            },
         }
 
     if kind == "trade_cart_apply":
@@ -340,6 +514,43 @@ def _rollback_undo_record(record: dict[str, Any]) -> int:
                 restored += 1
         get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_undo", "count": restored})
         return restored
+    if kind == "plan_delete":
+        restored = 0
+        snaps = [s for s in (record.get("snapshots") or []) if isinstance(s, dict) and s]
+        with get_db().connect("user") as conn:
+            for snap in snaps:
+                cols = list(snap.keys())
+                placeholders = ", ".join("?" * len(cols))
+                col_sql = ", ".join(cols)
+                conn.execute(
+                    f"INSERT OR REPLACE INTO production_plans ({col_sql}) VALUES ({placeholders})",
+                    [snap[c] for c in cols],
+                )
+                restored += 1
+        get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_undo", "count": restored})
+        return restored
+    if kind == "watchlist_delete":
+        restored = 0
+        snaps = [s for s in (record.get("snapshots") or []) if isinstance(s, dict) and s]
+        with get_db().connect("user") as conn:
+            for snap in snaps:
+                cols = list(snap.keys())
+                placeholders = ", ".join("?" * len(cols))
+                col_sql = ", ".join(cols)
+                conn.execute(
+                    f"INSERT OR REPLACE INTO watchlist_items ({col_sql}) VALUES ({placeholders})",
+                    [snap[c] for c in cols],
+                )
+                restored += 1
+        get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal_undo", "count": restored})
+        return restored
+    if kind == "courier_systems_update":
+        key_name = str(record.get("key_name") or "courier_avoid_systems")
+        prev_list = [int(x) for x in (record.get("prev_list") or []) if str(x).isdigit()]
+        settings = user_settings.load_settings()
+        settings[key_name] = prev_list
+        user_settings.save_settings(settings)
+        return len(record.get("ids") or [])
     if kind == "trade_cart_apply":
         cart = TradeCartService()
         cart.load()
@@ -403,6 +614,7 @@ def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
         ai_chat_store.mark_proposal_applied(pid)
     undo_record = dict(res.pop("undo_record", None) or {"kind": kind, "ids": list(res.get("ids") or [])})
     undo_record["pid"] = pid
+    undo_record["note"] = res.get("note") or ""
     undo_token = _push_undo_entry(undo_record)
     return {
         "ok": True,
@@ -466,6 +678,15 @@ def undo_ai_proposal(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             _LAST_APPLIED_ACTION.update(_UNDO_STACK[-1])
         else:
             _LAST_APPLIED_ACTION.clear()
+    _append_audit_entry(
+        {
+            "action": "undo",
+            "kind": kind,
+            "ids": ids,
+            "removed": removed,
+            "undo_token": token,
+        }
+    )
     msg = f"已撤销刚刚写入的 {removed} 条记录"
     return {
         "ok": True,
@@ -487,3 +708,11 @@ def proposal_multibuy(payload: dict[str, Any]) -> dict[str, Any]:
     source = payload.get("proposal") or payload.get("items") or payload
     text = format_purchase_multibuy(source)
     return {"ok": True, "text": text}
+
+
+@router.get("/audit")
+def list_ai_audit() -> dict[str, Any]:
+    """返回最近 30 条 AI 提案操作与撤销审计记录。"""
+    with _PROPOSAL_LOCK:
+        items = list(reversed(_AUDIT_LOG))
+    return {"items": items}

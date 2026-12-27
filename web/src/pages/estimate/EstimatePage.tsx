@@ -31,7 +31,10 @@ export const EstimatePage: React.FC = () => {
         selectedCount={page.selectedCount}
         unmatchedCount={page.unmatched.length}
         refineFailed={page.refineFailed}
+        sourceFormat={page.sourceFormat}
+        mergedGroups={page.mergedGroups}
         statusMsg={page.statusMsg}
+        history={page.history}
         onPasteFromClipboard={page.handlePasteFromClipboard}
         onClearAll={page.clearAll}
         onTogglePaste={page.handleTogglePasteOpen}
@@ -41,11 +44,13 @@ export const EstimatePage: React.FC = () => {
         onHubChange={page.handleHubChange}
         onDiscountChange={page.handleDiscountChange}
         onDiscountCommit={page.handleDiscountCommit}
-        onRefreshPrices={page.handleRefreshPrices}
+        onDiscountPreset={page.handleDiscountPreset}
         onAskAi={page.handleAskAiEstimate}
         onCharNameChange={page.handleCharNameChange}
         onFacilityChange={page.handleFacilityChange}
         onToggleSelectAll={page.handleToggleSelectAll}
+        onSelectHistory={page.handleSelectHistory}
+        onClearHistory={page.handleClearHistory}
       />
 
       <EstimateTableCard
@@ -69,10 +74,14 @@ export const EstimatePage: React.FC = () => {
         matchedCount={page.matchedCount}
         selectedCount={page.selectedCount}
         displayTotals={page.displayTotals}
+        refineComparableSell={page.refineComparableSell}
         hangars={page.hangars}
         targetHangarId={page.targetHangarId}
+        sendingToPlan={page.sendingToPlan}
         onTargetHangarChange={page.handleTargetHangarChange}
         onCopyTotal={page.copyTotalValue}
+        onCopyMultibuy={page.handleCopyMultibuy}
+        onSendToPlan={page.handleSendToPlan}
         onOpenHangarModal={page.handleOpenHangarModal}
       />
 

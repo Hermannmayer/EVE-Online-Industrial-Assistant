@@ -24,12 +24,27 @@ __all__ = [
 
 CART_VERSION = 2
 MODE_LABELS = {"buy": "买单", "sell": "卖单"}
-VALID_LIST_TYPES = frozenset({"procurement", "buy_order", "sell_order"})
+VALID_LIST_TYPES = frozenset({"hauling_buy", "hauling_order", "station_buy", "station_sell"})
+
+_LEGACY_LIST_TYPE_MAP = {
+    "procurement": "hauling_buy",
+    "buy_order": "station_buy",
+    "sell_order": "station_sell",
+}
+
+LIST_TYPE_LABELS = {
+    "hauling_buy": "跑商·直买扫货",
+    "hauling_order": "跑商·挂单蹲收",
+    "station_buy": "蹲站·挂买单",
+    "station_sell": "蹲站·挂卖单",
+}
 
 
 def _read_list_type(value: Any) -> str:
     s = _read_text(value).strip().lower()
-    return s if s in VALID_LIST_TYPES else "procurement"
+    if s in VALID_LIST_TYPES:
+        return s
+    return _LEGACY_LIST_TYPE_MAP.get(s, "hauling_buy")
 
 
 def _normalize_cart_item(item: dict[str, Any]) -> dict[str, Any]:
@@ -59,12 +74,20 @@ def _read_float(value: Any) -> float:
 
 
 def group_key_of(item: dict) -> str:
-    """生成贸易方向分组键。"""
-    return "|".join(_read_text(item.get(k)) for k in ("from_hub", "from_mode", "to_hub", "to_mode"))
+    """生成贸易方向分组键（按业务分区 `list_type` + 起终点 + 挂单模式彻底隔离）。"""
+    return "|".join(
+        [
+            _read_list_type(item.get("list_type")),
+            *(_read_text(item.get(k)) for k in ("from_hub", "from_mode", "to_hub", "to_mode")),
+        ]
+    )
 
 
 def group_label_of(item: dict) -> str:
-    """生成贸易方向分组标题，如 `Jita(卖单) → Amarr(买单)`。"""
+    """生成贸易方向分组标题，如 `Jita(卖单) → Amarr(买单)` 或 `Jita 蹲站`。"""
+    lt = _read_list_type(item.get("list_type"))
+    if lt in ("station_buy", "station_sell"):
+        return f"{_read_text(item.get('from_hub'))} · {LIST_TYPE_LABELS[lt]}"
     from_modes = {"buy": text("买单", "Buy"), "sell": text("卖单", "Sell")}
     return (
         f"{_read_text(item.get('from_hub'))}({from_modes.get(_read_text(item.get('from_mode')), '')})"
@@ -352,3 +375,92 @@ class TradeCartService:
             self.rebuild()
             self.save()
         return removed
+
+    def clear_scope(
+        self,
+        list_type: str,
+        *,
+        from_hub: str | None = None,
+        to_hub: str | None = None,
+    ) -> int:
+        """按业务分区（及可选起终点航线/空间站）清空购物车条目，返回删除数量。"""
+        target_lt = _read_list_type(list_type)
+        fh = (from_hub or "").strip()
+        th = (to_hub or "").strip()
+        before = len(self._items)
+        kept: list[dict] = []
+        for it in self._items:
+            same_lt = _read_list_type(it.get("list_type")) == target_lt
+            same_fh = (not fh) or (_read_text(it.get("from_hub")) == fh)
+            same_th = (not th) or (_read_text(it.get("to_hub")) == th)
+            if same_lt and same_fh and same_th:
+                continue
+            kept.append(it)
+        self._items = kept
+        removed = before - len(self._items)
+        if removed > 0:
+            self.rebuild()
+            self.save()
+        return removed
+
+    def replace_scope_items(
+        self,
+        list_type: str,
+        from_hub: str,
+        to_hub: str,
+        rows: list[dict[str, Any]],
+    ) -> int:
+        """原子替换指定分区与航线下的购物车条目（用于一键自动拼满一船）。"""
+        target_lt = _read_list_type(list_type)
+        fh = from_hub.strip()
+        th = to_hub.strip()
+        self._items = [
+            it
+            for it in self._items
+            if not (
+                _read_list_type(it.get("list_type")) == target_lt
+                and _read_text(it.get("from_hub")) == fh
+                and _read_text(it.get("to_hub")) == th
+            )
+        ]
+        added = 0
+        now_iso = datetime.now().isoformat(timespec="seconds")
+        for row in rows:
+            type_id = int(row.get("type_id") or row.get("id") or 0)
+            if type_id <= 0:
+                continue
+            src_price = _read_float(row.get("buy_price", row.get("price_a", row.get("pa", 0.0))))
+            dst_price = _read_float(row.get("sell_price", row.get("price_b", row.get("pb", 0.0))))
+            spread = _read_float(row.get("spread", dst_price - src_price))
+            qty = max(1, int(row.get("qty") or 1))
+            self._items.append(
+                _normalize_cart_item(
+                    {
+                        "type_id": type_id,
+                        "zh": _read_text(row.get("name") or row.get("zh") or row.get("z")),
+                        "en": _read_text(row.get("en_name") or row.get("en") or row.get("e")),
+                        "from_hub": fh,
+                        "from_mode": _read_text(row.get("from_mode")) or "sell",
+                        "to_hub": th,
+                        "to_mode": _read_text(row.get("to_mode")) or "buy",
+                        "price_a": src_price,
+                        "price_b": dst_price,
+                        "spread": spread,
+                        "volume": _read_float(row.get("volume", row.get("v", 0.0))),
+                        "qty": qty,
+                        "purchased": False,
+                        "checked": False,
+                        "list_type": target_lt,
+                        "target_price": _read_float(row.get("target_price")) or src_price,
+                        "cost_basis": _read_float(row.get("cost_basis")) or src_price,
+                        "breakeven_price": _read_float(row.get("breakeven_price")) or dst_price,
+                        "jumps": max(0, int(row.get("jumps") or 0)),
+                        "net_profit": _read_float(row.get("net_profit")) if "net_profit" in row else spread,
+                        "added_at": now_iso,
+                    }
+                )
+            )
+            added += 1
+        self.rebuild()
+        self.save()
+        return added

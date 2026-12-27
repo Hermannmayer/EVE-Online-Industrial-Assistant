@@ -235,7 +235,7 @@ export const LauncherWindow: React.FC = () => {
   });
 
   return (
-    <div className="flex flex-col w-screen h-screen bg-[var(--bg-dark)] text-[var(--text-primary)] p-1.5 gap-1.5 min-h-0">
+    <div className="flex flex-col w-full h-full bg-[var(--bg-dark)] text-[var(--text-primary)] p-1.5 gap-1.5 min-h-0">
       <LauncherToolbar
         categoryFilter={categoryFilter}
         setCategoryFilter={setCategoryFilter}

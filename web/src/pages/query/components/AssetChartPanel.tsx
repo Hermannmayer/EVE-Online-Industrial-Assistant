@@ -1,11 +1,12 @@
-/** 看板中栏，展示资产汇总、资产折线图、图例筛选与时间跨度。 */
+/** 看板中栏，展示资产构成占比条、资产汇总、资产折线图、图例筛选与时间跨度。 */
 
-import React from "react";
+import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { EChartsOption } from "echarts";
-import { RhineButton, RhineCard } from "../../../components/ui/RhineControls";
+import { RhineCard } from "../../../components/ui/RhineControls";
 import { RhineEChart } from "../../../components/chart/RhineEChart";
-import { tokenToCssColor } from "../format";
+import type { NavKey } from "../../../theme/tokens";
+import { fmtExact, tokenToCssColor } from "../format";
 import type { DashboardRangeKey, DashboardResp } from "../types";
 
 export interface AssetChartPanelProps {
@@ -13,9 +14,10 @@ export interface AssetChartPanelProps {
   rangeKey: DashboardRangeKey;
   hiddenSeries: Record<string, boolean>;
   assetChartOption: EChartsOption;
-  onRefresh: () => void;
+  onRefresh?: () => void;
   onRangeChange: (key: DashboardRangeKey) => void;
   onToggleSeries: (key: string) => void;
+  setNav?: (nav: NavKey) => void;
 }
 
 export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
@@ -23,13 +25,43 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
   rangeKey,
   hiddenSeries,
   assetChartOption,
-  onRefresh,
   onRangeChange,
   onToggleSeries,
+  setNav,
 }) => {
   const { t } = useTranslation();
   const summaryRows = dashboard?.asset_summary ?? [];
   const seriesMeta = dashboard?.asset_series_meta ?? [];
+
+  const segments = useMemo(() => {
+    const walletRow = summaryRows.find((r) => r.key === "wallet");
+    const inventoryRow = summaryRows.find((r) => r.key === "inventory");
+    const walletVal = Math.max(0, Number(walletRow?.latest ?? dashboard?.wallet_balance ?? 0) || 0);
+    const sellVal = (dashboard?.sell_orders ?? []).reduce(
+      (acc, r) => acc + Math.max(0, (r.price || 0) * (r.volume_remain || 0)),
+      0
+    );
+    const buyVal = (dashboard?.buy_orders ?? []).reduce(
+      (acc, r) => acc + Math.max(0, (r.price || 0) * (r.volume_remain || 0)),
+      0
+    );
+    const inventoryVal = Math.max(0, Number(inventoryRow?.latest ?? 0) || 0);
+
+    const items = [
+      { key: "wallet", label: "钱包", value: walletVal, color: "var(--accent-yellow)" },
+      { key: "sell", label: "卖单", value: sellVal, color: "var(--accent-red)" },
+      { key: "buy", label: "买单", value: buyVal, color: "var(--accent-green)" },
+      { key: "inventory", label: "机库库存", value: inventoryVal, color: "var(--accent-orange)" },
+    ];
+    const total = items.reduce((acc, s) => acc + s.value, 0);
+    return {
+      total,
+      items: items.map((s) => ({
+        ...s,
+        pct: total > 0 ? (s.value / total) * 100 : 0,
+      })),
+    };
+  }, [dashboard, summaryRows]);
 
   return (
     <RhineCard title={t("query.asset.title")} className="h-full mx-1">
@@ -41,10 +73,71 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
               ? t("query.asset.baseline", { date: dashboard.asset_baseline_date })
               : ""}
           </span>
-          <RhineButton size="compact" onClick={onRefresh} title={t("query.common.refresh")}>
-            {t("query.common.refresh")}
-          </RhineButton>
         </div>
+
+        {segments.total > 0 && (
+          <div className="shrink-0 space-y-1">
+            <div className="h-[10px] w-full rounded-[2px] overflow-hidden bg-[var(--bg-hover)]/50 flex gap-[1px]">
+              {segments.items.map((seg) => {
+                if (seg.value <= 0) return null;
+                const isInventory = seg.key === "inventory";
+                const tip = `${seg.label}：${fmtExact(seg.value)} ISK（${seg.pct.toFixed(1)}%）${
+                  isInventory && setNav ? " · 点击前往仓库管理" : ""
+                }`;
+                return (
+                  <div
+                    key={seg.key}
+                    title={tip}
+                    onClick={isInventory && setNav ? () => setNav("storage") : undefined}
+                    style={{
+                      width: `${seg.pct}%`,
+                      background: seg.color,
+                    }}
+                    className={`h-full transition-opacity hover:opacity-85 ${
+                      isInventory && setNav ? "cursor-pointer" : ""
+                    }`}
+                  />
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-[var(--text-secondary)] tabular-nums">
+              {segments.items.map((seg) => {
+                const isInventory = seg.key === "inventory";
+                const tip = `${seg.label}：${fmtExact(seg.value)} ISK（${seg.pct.toFixed(1)}%）${
+                  isInventory && setNav ? " · 点击前往仓库管理" : ""
+                }`;
+                if (isInventory && setNav) {
+                  return (
+                    <button
+                      key={seg.key}
+                      type="button"
+                      onClick={() => setNav("storage")}
+                      title={tip}
+                      className="inline-flex items-center gap-1 cursor-pointer hover:text-[var(--text-bright)] hover:underline"
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ background: seg.color }}
+                      />
+                      <span>{seg.label}</span>
+                      <span>{seg.pct.toFixed(1)}%</span>
+                    </button>
+                  );
+                }
+                return (
+                  <span key={seg.key} title={tip} className="inline-flex items-center gap-1">
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ background: seg.color }}
+                    />
+                    <span>{seg.label}</span>
+                    <span>{seg.pct.toFixed(1)}%</span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="shrink-0 space-y-0.5 max-h-[145px] overflow-auto">
           {summaryRows.map((row) => (

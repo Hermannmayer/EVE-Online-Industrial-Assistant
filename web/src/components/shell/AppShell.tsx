@@ -12,12 +12,14 @@ import { RhineBackground } from "./RhineBackground";
 import { RhineToastOverlay, RhineTransitionOverlay } from "./RhineOverlays";
 import { RhineConfirmHost } from "../ui/RhineConfirmHost";
 import { SettingsDialog } from "../dialogs/SettingsDialog";
+import { SyncConfigDialog } from "../dialogs/settings/SyncConfigDialog";
 import { CharSettingsDialog, HangarSettingsDialog } from "../dialogs/ConfigDialogs";
 import { InitWizardDialog } from "../dialogs/ExtendedDialogs";
 import { AppShellTitleBar } from "./AppShellTitleBar";
 import { AppShellToolbar } from "./AppShellToolbar";
 import { AppShellSidebar } from "./AppShellSidebar";
 import { AppShellStatusBar } from "./AppShellStatusBar";
+import { UpdateBanner } from "./UpdateBanner";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -36,8 +38,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
   const aiConfigured = useShellStore((s) => s.aiConfigured);
   const pinnedOnTop = useShellStore((s) => s.pinnedOnTop);
   const autoUpdateEnabled = useShellStore((s) => s.autoUpdateEnabled);
-  const autoUpdateInterval = useShellStore((s) => s.autoUpdateInterval);
-  const updateRegions = useShellStore((s) => s.updateRegions);
   const priceFreshness = useShellStore((s) => s.priceFreshness);
   const syncDomains = useShellStore((s) => s.syncDomains);
   const statusText = useShellStore((s) => s.statusText);
@@ -52,9 +52,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
   const setAiOpen = useShellStore((s) => s.setAiOpen);
   const setAiWidth = useShellStore((s) => s.setAiWidth);
   const setPinnedOnTop = useShellStore((s) => s.setPinnedOnTop);
-  const toggleAutoUpdate = useShellStore((s) => s.toggleAutoUpdate);
-  const toggleRegion = useShellStore((s) => s.toggleRegion);
-  const setRhineOption = useShellStore((s) => s.setRhineOption);
   const setSyncDomains = useShellStore((s) => s.setSyncDomains);
   const hydrate = useShellStore((s) => s.hydrate);
   const openDialog = useShellStore((s) => s.openDialog);
@@ -108,8 +105,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
   };
   const isDesktop = useIsDesktop();
   const navWidth = navCollapsed ? 56 : 160;
-  const maxAiWidth = Math.max(300, Math.min(bodyWidth * 0.48, bodyWidth - navWidth - 480));
-  const effectiveAiWidth = Math.round(Math.min(Math.max(300, aiWidth), maxAiWidth));
+  const maxAiWidth = Math.max(340, Math.min(Math.round(bodyWidth * 0.7), bodyWidth - navWidth - 360));
+  const effectiveAiWidth = Math.round(Math.min(Math.max(340, aiWidth), maxAiWidth));
 
   const refreshSyncStatus = () => {
     void apiGet<typeof syncDomains>("/api/system/data-sync/status")
@@ -201,7 +198,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     const onMove = (ev: MouseEvent) => {
       if (!draggingAi.current) return;
       const delta = startX - ev.clientX;
-      setAiWidth(Math.min(640, Math.min(maxAiWidth, Math.max(300, startW + delta))));
+      setAiWidth(Math.min(maxAiWidth, Math.max(340, startW + delta)));
     };
     const onUp = () => {
       draggingAi.current = false;
@@ -248,6 +245,37 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     }
   };
 
+  const handleToggleAutoUpdate = () => {
+    const next = !useShellStore.getState().autoUpdateEnabled;
+    useShellStore.setState({ autoUpdateEnabled: next });
+    void apiGet<{ config: { auto_sync_enabled: boolean; domains: Record<string, unknown> } }>(
+      "/api/system/data-sync/config"
+    )
+      .then((res) => {
+        const nextCfg = {
+          ...(res?.config ?? { domains: {} }),
+          auto_sync_enabled: next,
+        };
+        return apiSend<{ ok: boolean; statuses?: typeof syncDomains }>(
+          "PUT",
+          "/api/system/data-sync/config",
+          nextCfg
+        );
+      })
+      .then((res) => {
+        if (Array.isArray(res?.statuses)) setSyncDomains(res.statuses);
+        else refreshSyncStatus();
+      })
+      .catch(() => {
+        void apiSend("PATCH", "/api/system/settings", { auto_update_enabled: next });
+      });
+    pushToast(
+      t("store.autoUpdateTitle"),
+      next ? "已开启自动巡检同步" : "已暂停自动巡检同步",
+      "info"
+    );
+  };
+
   const freshnessColor =
     priceFreshness.color === "green"
       ? "var(--accent-green)"
@@ -256,11 +284,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       : priceFreshness.color === "gray"
       ? "var(--text-secondary)"
       : "var(--accent-red)";
-
-  const autoUpdateText =
-    autoUpdateEnabled && autoUpdateInterval > 0
-      ? t("common.shell.autoUpdateEvery", { count: autoUpdateInterval })
-      : t("common.shell.autoUpdateOff");
 
   const logoSrc = themeId === "rhine-lab-light" ? "/assets/logo_light.png" : "/assets/logo_dark.png";
   const isPlate = rhine.logo_style === "plate";
@@ -286,8 +309,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     else window.close();
   };
 
-  const toggleLogoStyle = () => {
-    setRhineOption("logo_style", isPlate ? "cell" : "plate");
+  const handleLogoClick = () => {
+    setNav("query");
+    window.dispatchEvent(new CustomEvent("eve:go-dashboard"));
   };
 
   const toggleSyncMenu = () => {
@@ -327,14 +351,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
         activeSyncJob={activeSyncJob}
         freshnessColor={freshnessColor}
         priceFreshness={priceFreshness}
-        updateRegions={updateRegions}
         syncDomains={syncDomains}
         autoUpdateEnabled={autoUpdateEnabled}
-        autoUpdateText={autoUpdateText}
         onCancelSync={cancelActiveSync}
         onRunSync={runSync}
-        onToggleRegion={toggleRegion}
-        onToggleAutoUpdate={toggleAutoUpdate}
+        onToggleAutoUpdate={handleToggleAutoUpdate}
+        onOpenSyncConfig={() => {
+          setSyncMenuOpen(false);
+          openDialog("sync-config");
+        }}
       />
 
       {/* 3. 主体区：左侧导航 + 中间内容区 + 右侧 AI 停靠栏 */}
@@ -349,7 +374,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
           activeNav={activeNav}
           aiAlertBadge={aiAlertBadge}
           onLogoHoverChange={setLogoHovered}
-          onToggleLogoStyle={toggleLogoStyle}
+          onLogoClick={handleLogoClick}
           onSelectNav={setNav}
           onToggleNavCollapsed={toggleNavCollapsed}
           onOpenHangar={() => openDialog("hangar-settings")}
@@ -360,18 +385,25 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
         {/* 中间内容区 */}
         <main className="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[var(--bg-dark)]">
           <RhineBackground />
-          <div className="relative z-10 w-full h-full min-h-0 overflow-hidden">{children}</div>
+          <div className="relative z-10 w-full h-full min-h-0 flex flex-col overflow-hidden">
+            <UpdateBanner />
+            <div className="flex-1 min-h-0 overflow-hidden">{children}</div>
+          </div>
           <RhineTransitionOverlay />
           <RhineToastOverlay />
         </main>
 
-        {/* 右侧停靠 AI 助手边栏（保底内容区 480px） */}
+        {/* 右侧停靠 AI 助手边栏（可见拖拽条，宽度 340px~70%，双击重置为 420px） */}
         {aiOpen && (
           <>
             <div
               onMouseDown={startAiResize}
-              className="w-[5px] -ml-[2px] z-20 shrink-0 cursor-col-resize bg-transparent hover:bg-[var(--primary)]/50 transition-colors"
-            />
+              onDoubleClick={() => setAiWidth(420)}
+              title="拖拽调整 AI 侧栏宽度（双击重置为 420px）"
+              className="group w-[8px] -ml-[4px] z-20 shrink-0 cursor-col-resize flex items-center justify-center bg-transparent hover:bg-[var(--primary)]/15 transition-colors select-none"
+            >
+              <span className="w-[2px] h-10 rounded-full bg-[var(--border)] group-hover:bg-[var(--primary)] group-hover:h-16 transition-all" />
+            </div>
             <aside
               style={{ width: effectiveAiWidth }}
               className="shrink-0 h-full border-l border-[var(--border)] bg-[var(--bg-surface)] flex flex-col min-h-0"
@@ -387,6 +419,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
 
       {/* 全局弹窗 */}
       <SettingsDialog />
+      <SyncConfigDialog
+        onSaved={() => {
+          refreshSyncStatus();
+          void hydrate();
+        }}
+      />
       <CharSettingsDialog />
       <HangarSettingsDialog />
       <RhineConfirmHost />

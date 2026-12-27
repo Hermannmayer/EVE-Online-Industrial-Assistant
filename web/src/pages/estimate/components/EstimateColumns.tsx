@@ -2,7 +2,7 @@
 
 import type { ColumnDef } from "@tanstack/react-table";
 import type { TFunction } from "i18next";
-import { fmtExact, fmtInt } from "../format";
+import { fmtExact, fmtInt, fmtShortIsk } from "../format";
 import type { EstimateRow } from "../types";
 import { EstimateIconCell } from "./EstimateIconCell";
 
@@ -61,7 +61,22 @@ export function buildEstimateColumns({
           const parts = [row.name];
           if (row.en_name && row.en_name !== row.name) parts.push(row.en_name);
           if (row.type_id) parts.push(`#${row.type_id}`);
-          if (row.me || row.te) parts.push(`ME${row.me}/TE${row.te}`);
+          if (row.is_blueprint) {
+            parts.push(row.is_bpc ? "BPC" : "BPO");
+            parts.push(`ME${row.me}/TE${row.te}`);
+            if (row.runs && row.runs > 0) parts.push(`${row.runs} 流程`);
+            if (row.mfg_cost !== null && row.mfg_cost !== undefined) {
+              parts.push(`造价 ${fmtExact(row.mfg_cost)}`);
+            }
+            if (row.mfg_profit !== null && row.mfg_profit !== undefined) {
+              parts.push(`造利 ${row.mfg_profit >= 0 ? "+" : ""}${fmtExact(row.mfg_profit)}`);
+            }
+          } else if (row.me || row.te) {
+            parts.push(`ME${row.me}/TE${row.te}`);
+          }
+          if (row.merged_count && row.merged_count > 1) {
+            parts.push(`已合并 ${row.merged_count} 堆`);
+          }
           if (row.custom_price !== null) {
             parts.push(t("estimate.columns.tooltipCustomPrice", { price: fmtExact(row.custom_price) }));
           }
@@ -70,8 +85,11 @@ export function buildEstimateColumns({
       },
       cell: (c) => {
         const row = c.row.original;
+        const bpProfit = row.is_blueprint && row.mfg_profit !== null && row.mfg_profit !== undefined
+          ? row.mfg_profit
+          : null;
         return (
-          <div className={`flex items-center gap-1.5 min-w-0 ${!row.selected && row.matched ? "opacity-55" : ""}`}>
+          <div className={`flex items-center gap-1 min-w-0 ${!row.selected && row.matched ? "opacity-55" : ""}`}>
             <span
               className={`truncate ${
                 !row.matched
@@ -88,9 +106,30 @@ export function buildEstimateColumns({
                 {t("estimate.columns.labelUnmatched")}
               </span>
             )}
-            {(row.me > 0 || row.te > 0) && (
+            {row.merged_count && row.merged_count > 1 && (
+              <span className="shrink-0 px-1 py-0 text-[10px] rounded-[2px] border border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface-light)] tabular-nums">
+                合并{row.merged_count}堆
+              </span>
+            )}
+            {row.is_blueprint ? (
+              <span className="shrink-0 px-1 py-0 text-[10px] rounded-[2px] border border-[var(--accent-cyan)]/50 text-[var(--accent-cyan)] bg-[var(--accent-cyan)]/10 tabular-nums">
+                {row.is_bpc ? "BPC" : "BPO"} · ME{row.me}/TE{row.te}
+                {row.runs && row.runs > 0 ? ` · ${row.runs}次` : ""}
+              </span>
+            ) : (row.me > 0 || row.te > 0) ? (
               <span className="shrink-0 px-1 py-0 text-[10px] rounded-[2px] border border-[var(--accent-cyan)]/50 text-[var(--accent-cyan)] bg-[var(--accent-cyan)]/10 tabular-nums">
                 {row.me}/{row.te}
+              </span>
+            ) : null}
+            {bpProfit !== null && (
+              <span
+                className={`shrink-0 px-1 py-0 text-[10px] rounded-[2px] border tabular-nums ${
+                  bpProfit >= 0
+                    ? "border-[var(--accent-green)]/50 text-[var(--accent-green)] bg-[var(--accent-green)]/10"
+                    : "border-[var(--accent-red)]/50 text-[var(--accent-red)] bg-[var(--accent-red)]/10"
+                }`}
+              >
+                造利 {bpProfit >= 0 ? "+" : ""}{fmtShortIsk(bpProfit)}
               </span>
             )}
             {row.custom_price !== null && (
@@ -214,7 +253,7 @@ export function buildEstimateColumns({
       id: "refine_value",
       header: t("estimate.columns.refineValue"),
       accessorKey: "refine_value",
-      size: 120,
+      size: 168,
       meta: {
         align: "right",
         numeric: true,
@@ -234,6 +273,8 @@ export function buildEstimateColumns({
           if (row.is_ore && row.ore_skill_name) {
             bits.push(t("estimate.columns.tooltipOreSkill", { skill: row.ore_skill_name }));
           }
+          const delta = row.refine_value - row.sell_total;
+          bits.push(delta > 0 ? `精炼多赚 +${fmtExact(delta)}` : `直卖划算 (${fmtExact(delta)})`);
           return bits.join(" · ");
         },
       },
@@ -242,7 +283,26 @@ export function buildEstimateColumns({
         if (!row.matched || row.refine_value === null) {
           return <span className="text-[var(--text-secondary)]">—</span>;
         }
-        return <span className="tabular-nums text-[var(--text-primary)]">{fmtExact(row.refine_value)}</span>;
+        const delta = row.refine_value - row.sell_total;
+        const refineBetter = delta > 0 && row.sell_total > 0;
+        return (
+          <div className="inline-flex items-center justify-end gap-1 w-full tabular-nums">
+            <span className={refineBetter ? "text-[var(--accent-green)] font-medium" : "text-[var(--text-primary)]"}>
+              {fmtExact(row.refine_value)}
+            </span>
+            {row.sell_total > 0 && (
+              <span
+                className={`shrink-0 px-1 py-0 text-[9px] leading-tight rounded-[2px] border ${
+                  refineBetter
+                    ? "border-[var(--accent-green)]/50 text-[var(--accent-green)] bg-[var(--accent-green)]/10"
+                    : "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface-light)]"
+                }`}
+              >
+                {refineBetter ? `+${fmtShortIsk(delta)}` : "直卖"}
+              </span>
+            )}
+          </div>
+        );
       },
     },
   ];

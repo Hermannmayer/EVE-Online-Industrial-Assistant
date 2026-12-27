@@ -4,9 +4,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { closeToolWindow, copyToClipboard, formatBlueprintGameName, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../lib/desktop";
+import { closeToolWindow, copyToClipboard, formatBlueprintGameName } from "../../lib/desktop";
 import { RhineIcon } from "../../components/ui/RhineIcon";
-import { RhineButton, WindowPinButton } from "../../components/ui/RhineControls";
+import { RhineButton } from "../../components/ui/RhineControls";
 
 export interface CopyFeedback {
   copyNotice: string;
@@ -84,7 +84,6 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
   toolKey,
   title,
   subtitle,
-  defaultOnTop = false,
   headerActions,
   onRefresh,
   statusText,
@@ -93,26 +92,10 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
   children,
 }) => {
   const { t } = useTranslation();
-  const [onTop, setOnTop] = useState(defaultOnTop);
 
   useEffect(() => {
-    setOnTop(defaultOnTop);
-  }, [defaultOnTop]);
-
-  useEffect(() => {
-    let active = true;
-    const syncOnTop = () => {
-      void getToolOnTop(toolKey).then((val) => {
-        if (active && typeof val === "boolean") setOnTop(val);
-      });
-    };
-    syncOnTop();
-    const unsub = subscribeDesktopReady(syncOnTop);
-    return () => {
-      active = false;
-      unsub();
-    };
-  }, [toolKey]);
+    if (title) document.title = title;
+  }, [title]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -132,52 +115,30 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toolKey]);
 
-  const handleToggleOnTop = async () => {
-    const next = !onTop;
-    setOnTop(next);
-    let ok = false;
-    try {
-      ok = await setToolOnTop(toolKey, next);
-    } catch {
-      ok = false;
-    }
-    if (!ok) {
-      setOnTop(!next);
-    }
-  };
+  const showToolbar = Boolean(subtitle || headerActions || onRefresh);
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)] select-none">
-      {/* 顶栏 36px */}
-      <header className="desktop-drag-region h-9 shrink-0 flex items-center justify-between gap-2 px-3 bg-[var(--bg-surface)] border-b border-[var(--border)]">
-        <div className="flex items-center gap-2 min-w-0">
-          <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
-          <h1 className="text-[13px] font-semibold text-[var(--text-bright)] truncate">{title}</h1>
-          {subtitle && (
-            <span className="text-[11px] text-[var(--text-secondary)] truncate">{subtitle}</span>
-          )}
+    <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)] select-none">
+      {/* 紧凑工具行（外层无边框标题栏与置顶按钮由 ChildWindowFrame 统一提供） */}
+      {showToolbar && (
+        <div className="h-8 shrink-0 flex items-center justify-between gap-2 px-3 bg-[var(--bg-surface)]/70 border-b border-[var(--border)]">
+          <span className="text-[11px] text-[var(--text-secondary)] truncate">{subtitle || ""}</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {headerActions}
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                title={t("windows.shell.refreshTitle")}
+                className="inline-flex items-center gap-1 h-6 px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)]/50 cursor-pointer"
+              >
+                <RhineIcon name="arrows-clockwise" size={12} />
+                <span>{t("windows.shell.refresh")}</span>
+              </button>
+            )}
+          </div>
         </div>
-        <div className="no-drag flex items-center gap-1.5 shrink-0">
-          {headerActions}
-          {onRefresh && (
-            <button
-              type="button"
-              onClick={onRefresh}
-              title={t("windows.shell.refreshTitle")}
-              className="inline-flex items-center gap-1 h-6 px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)]/50 cursor-pointer"
-            >
-              <RhineIcon name="arrows-clockwise" size={12} />
-              <span>{t("windows.shell.refresh")}</span>
-            </button>
-          )}
-          <WindowPinButton
-            compact
-            pinned={onTop}
-            onToggle={() => void handleToggleOnTop()}
-            title={onTop ? t("windows.shell.unpin") : t("windows.shell.pin")}
-          />
-        </div>
-      </header>
+      )}
 
       {/* 内容区 */}
       <main className="flex-1 min-h-0 overflow-hidden flex flex-col">{children}</main>

@@ -28,15 +28,6 @@ export function useContractActions(data: ContractData): ContractActions {
     detailItems,
     priceType,
     setStatusText,
-    setSearch,
-    setIssuer,
-    setPriceMin,
-    setPriceMax,
-    setMinHoursLeft,
-    setBlueprintOnly,
-    setHideExpired,
-    setJumpMode,
-    setMinSecurity,
   } = data;
   const pushToast = useShellStore((s) => s.pushToast);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
@@ -139,15 +130,30 @@ export function useContractActions(data: ContractData): ContractActions {
   };
 
   const resetFilters = () => {
-    setSearch("");
-    setIssuer("");
-    setPriceMin("");
-    setPriceMax("");
-    setMinHoursLeft("");
-    setBlueprintOnly(false);
-    setHideExpired(true);
-    setJumpMode("none");
-    setMinSecurity(0.45);
+    data.setSearch("");
+    data.setIssuer("");
+    data.setPriceMin("");
+    data.setPriceMax("");
+    data.setMinHoursLeft("");
+    data.setBlueprintOnly(false);
+    data.setHideExpired(true);
+    data.setJumpMode("none");
+    data.setMinSecurity(0.45);
+    data.setArbitrageOnly(false);
+    data.setProfitMode("all");
+    data.setComposition("all");
+    data.setBpMode("all");
+    data.setCategoryId(null);
+    data.setSubCategoryId(null);
+    data.setTechLevels([]);
+    data.setActivePreset(null);
+    data.setFilterScam(true);
+    data.setMinProfit("");
+    data.setMinRoiPct("");
+    data.setMinDailyIsk("5000000");
+    data.setMaxDeviationPct("50");
+    data.setSortBy("instant_profit");
+    data.setSortDir("desc");
   };
 
   return {

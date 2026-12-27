@@ -1,12 +1,20 @@
 """机库管理数据层 — 机库 CRUD、默认机库解析、工业配置与删除前引用改指。"""
 
 import json
+import os
+import threading
 
 from core.container import get_container
 from core.logger import log
+from core.paths import data_dir
 from services.infra.database_manager import DatabaseManager
+from services.infra.json_store import read_json_strict, write_json
 
 DEFAULT_HANGARS = ["矿仓", "组件仓", "产品仓", "通用仓库"]
+
+HANGAR_CONFIG_PATH = os.path.join(data_dir(), "hangar_config.json")
+_ESI_BINDING_LOCK = threading.RLock()
+_VALID_ESI_BINDING_MODES = ("manual", "personal", "corp")
 
 _DEFAULT_HANGAR_SETTING_KEYS: dict[str, str] = {
     "default_research_hangar_id": "默认科研机库",
@@ -254,4 +262,86 @@ def delete_hangar(hangar_id: int, *, repoint_to: int | None = None, _db: Databas
                 log.debug("清理机库悬空引用跳过", exc_info=True)
         c.execute("DELETE FROM inventory_items WHERE hangar_id = ?", (hangar_id,))
         c.execute("DELETE FROM hangars WHERE id = ?", (hangar_id,))
-        return c.rowcount > 0
+        deleted = c.rowcount > 0
+    if deleted:
+        delete_hangar_esi_binding(hangar_id)
+    return deleted
+
+
+def normalize_esi_binding(raw: object) -> dict:
+    """规范化机库 ESI 绑定对象，保证 `mode` 合法且只保留约定字段。"""
+    if not isinstance(raw, dict):
+        return {"mode": "manual"}
+    mode = str(raw.get("mode") or "manual").strip().lower()
+    if mode not in _VALID_ESI_BINDING_MODES:
+        mode = "manual"
+    if mode == "manual":
+        return {"mode": "manual"}
+    binding: dict = {"mode": mode}
+    for key in ("char_id", "location_id"):
+        val = raw.get(key)
+        if val not in (None, "", 0):
+            try:
+                binding[key] = int(val)
+            except (TypeError, ValueError):
+                pass
+    for key in ("char_name", "location_name", "division", "division_label"):
+        val = raw.get(key)
+        if val is not None:
+            text = str(val).strip()
+            if text:
+                binding[key] = text
+    return binding
+
+
+def get_all_hangar_esi_bindings() -> dict[str, dict]:
+    """从 `hangar_config.json` 读取全部机库的 ESI 绑定映射（key 为机库 ID 字符串）。"""
+    with _ESI_BINDING_LOCK:
+        data, failed = read_json_strict(HANGAR_CONFIG_PATH)
+        if failed or not isinstance(data, dict):
+            return {}
+        raw_bindings = data.get("esi_bindings")
+        if not isinstance(raw_bindings, dict):
+            return {}
+        return {str(k): normalize_esi_binding(v) for k, v in raw_bindings.items()}
+
+
+def get_hangar_esi_binding(hangar_id: int | None) -> dict:
+    """读取指定机库的 ESI 绑定配置；未配置时默认返回 `{\"mode\": \"manual\"}`。"""
+    if not hangar_id:
+        return {"mode": "manual"}
+    return get_all_hangar_esi_bindings().get(str(int(hangar_id)), {"mode": "manual"})
+
+
+def save_hangar_esi_binding(hangar_id: int, binding: object) -> dict:
+    """将指定机库的 ESI 绑定持久化写入 `hangar_config.json`（不改 `user.db` schema）。"""
+    normalized = normalize_esi_binding(binding)
+    key = str(int(hangar_id))
+    with _ESI_BINDING_LOCK:
+        data, failed = read_json_strict(HANGAR_CONFIG_PATH)
+        merged = dict(data) if (not failed and isinstance(data, dict)) else {}
+        bindings = dict(merged.get("esi_bindings") or {}) if isinstance(merged.get("esi_bindings"), dict) else {}
+        if normalized["mode"] == "manual":
+            bindings.pop(key, None)
+        else:
+            bindings[key] = normalized
+        merged["esi_bindings"] = bindings
+        write_json(HANGAR_CONFIG_PATH, merged, indent=2, fsync=True)
+    return normalized
+
+
+def delete_hangar_esi_binding(hangar_id: int) -> None:
+    """删除指定机库在 `hangar_config.json` 中的 ESI 绑定记录。"""
+    key = str(int(hangar_id))
+    with _ESI_BINDING_LOCK:
+        data, failed = read_json_strict(HANGAR_CONFIG_PATH)
+        if failed or not isinstance(data, dict):
+            return
+        bindings = data.get("esi_bindings")
+        if not isinstance(bindings, dict) or key not in bindings:
+            return
+        next_bindings = dict(bindings)
+        next_bindings.pop(key, None)
+        data = dict(data)
+        data["esi_bindings"] = next_bindings
+        write_json(HANGAR_CONFIG_PATH, data, indent=2, fsync=True)

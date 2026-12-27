@@ -1,10 +1,70 @@
 /**
- * 合同市场页共享类型、常量与纯格式化函数。
+ * 合同市场页共享类型、常量、预设筛选与纯格式化函数。
  */
 
 import type { TFunction } from "i18next";
 
-export type ContractTabKey = "auction" | "item_exchange" | "courier" | "public_courier";
+export type ContractTabKey = "item_exchange" | "auction" | "public_courier" | "my_contracts";
+export type BlueprintMode = "all" | "any" | "bpo" | "bpc";
+export type ProfitMode = "all" | "any" | "instant" | "retail" | "mfg";
+export type CompositionMode = "all" | "items_only" | "blueprints_only" | "mixed";
+export type SyncSource = "auto" | "everef" | "esi";
+
+export interface SavedRegion {
+  region_id: number;
+  name: string;
+  en_name?: string;
+  isDefault?: boolean;
+}
+
+export interface CategoryChildNode {
+  id: number;
+  name: string;
+}
+
+export interface CategoryNode {
+  id: number;
+  name: string;
+  children: CategoryChildNode[];
+}
+
+export interface TechLevelOption {
+  value: string;
+  label: string;
+}
+
+export interface PresetFilterDef {
+  id: "instant_arb" | "retail_arb" | "bp_mfg" | "expiring_auction";
+  label: string;
+  description: string;
+  tab: Exclude<ContractTabKey, "public_courier" | "my_contracts">;
+  profitMode: ProfitMode;
+  composition: CompositionMode;
+  bpMode: BlueprintMode;
+  sortBy: string;
+  sortDir: "asc" | "desc";
+  minProfit?: string;
+  minRoiPct?: string;
+  filterScam?: boolean;
+}
+
+export interface TaxProfileInfo {
+  char_name: string;
+  sales_tax_rate: number;
+  broker_fee_rate: number;
+  standings_source?: string;
+  source?: string;
+}
+
+export interface AuctionBidResult {
+  ok: boolean;
+  contract_id: number;
+  bid_count: number;
+  highest_bid: number | null;
+  latest_date_bid?: string;
+  error?: string;
+  cached?: boolean;
+}
 
 export interface RegionSuggestItem {
   region_id: number;
@@ -28,6 +88,7 @@ export interface ContractCounts {
   item_exchange: number;
   courier: number;
   public_courier?: number;
+  my_contracts?: number;
 }
 
 export const HUB_REGION_IDS: Record<string, number> = {
@@ -37,6 +98,76 @@ export const HUB_REGION_IDS: Record<string, number> = {
   Rens: 10000030,
   Hek: 10000042,
 };
+
+export const DEFAULT_SAVED_REGIONS: SavedRegion[] = [
+  { region_id: 10000002, name: "伏尔戈", en_name: "Jita", isDefault: true },
+  { region_id: 10000043, name: "域外", en_name: "Amarr", isDefault: true },
+  { region_id: 10000032, name: "西玛尔", en_name: "Dodixie", isDefault: true },
+  { region_id: 10000030, name: "海姆达尔", en_name: "Rens", isDefault: true },
+  { region_id: 10000042, name: "美特伯里斯", en_name: "Hek", isDefault: true },
+];
+
+export const DEFAULT_TECH_LEVELS: TechLevelOption[] = [
+  { value: "t1", label: "T1" },
+  { value: "t2", label: "T2" },
+  { value: "t3", label: "T3" },
+  { value: "faction", label: "势力" },
+  { value: "deadspace", label: "死亡" },
+  { value: "officer", label: "官员" },
+];
+
+export const PRESET_FILTERS: PresetFilterDef[] = [
+  {
+    id: "instant_arb",
+    label: "即卖秒赚",
+    description: "物品交换页，按即卖净利降序",
+    tab: "item_exchange",
+    profitMode: "instant",
+    composition: "all",
+    bpMode: "all",
+    sortBy: "instant_profit",
+    sortDir: "desc",
+    minProfit: "10000000",
+    filterScam: true,
+  },
+  {
+    id: "retail_arb",
+    label: "挂单套利",
+    description: "物品交换页，按挂卖净利降序",
+    tab: "item_exchange",
+    profitMode: "retail",
+    composition: "items_only",
+    bpMode: "all",
+    sortBy: "retail_profit",
+    sortDir: "desc",
+    minProfit: "10000000",
+    filterScam: true,
+  },
+  {
+    id: "bp_mfg",
+    label: "蓝图制造赚",
+    description: "蓝图/混杂合同，按综合制造净利降序",
+    tab: "item_exchange",
+    profitMode: "mfg",
+    composition: "all",
+    bpMode: "any",
+    sortBy: "mfg_profit",
+    sortDir: "desc",
+    filterScam: true,
+  },
+  {
+    id: "expiring_auction",
+    label: "临期拍卖捡漏",
+    description: "拍卖页，按剩余时间升序",
+    tab: "auction",
+    profitMode: "any",
+    composition: "all",
+    bpMode: "all",
+    sortBy: "remaining_seconds",
+    sortDir: "asc",
+    filterScam: true,
+  },
+];
 
 export const DASH = "—";
 export const UNVALUED_STATUSES = new Set(["no_items", "no_price"]);
@@ -57,12 +188,52 @@ export const JUMP_STATUS_KEYS: Record<string, string | undefined> = {
   ok: "",
 };
 
-export const TAB_DEFS: { key: ContractTabKey; labelKey: string }[] = [
-  { key: "auction", labelKey: "contract.tabs.auction" },
+export const TAB_DEFS: { key: ContractTabKey; labelKey: string; label?: string }[] = [
   { key: "item_exchange", labelKey: "contract.tabs.itemExchange" },
-  { key: "courier", labelKey: "contract.tabs.courier" },
+  { key: "auction", labelKey: "contract.tabs.auction" },
   { key: "public_courier", labelKey: "contract.tabs.publicCourier" },
+  { key: "my_contracts", labelKey: "", label: "我的合同" },
 ];
+
+export const RISK_FLAG_LABELS: Record<string, { zh: string; tone: "red" | "yellow" | "cyan" }> = {
+  buyer_gives_items: { zh: "买方需交付物品", tone: "red" },
+  low_liquidity_inflated: { zh: "疑似操纵/冷门", tone: "red" },
+  has_abyssal: { zh: "含深渊装", tone: "yellow" },
+  partial_price: { zh: "部分缺价", tone: "yellow" },
+  no_price: { zh: "无市价", tone: "yellow" },
+  no_items: { zh: "未补齐物品", tone: "cyan" },
+  unverified_bid: { zh: "出价待核验", tone: "cyan" },
+};
+
+export const COMPOSITION_LABELS: Record<string, { zh: string; tone: "neutral" | "cyan" | "yellow" }> = {
+  items_only: { zh: "纯物品", tone: "neutral" },
+  blueprints_only: { zh: "纯蓝图", tone: "cyan" },
+  mixed: { zh: "混杂", tone: "yellow" },
+};
+
+export function fmtCompactIsk(val: unknown): string {
+  if (val === null || val === undefined || val === "") return DASH;
+  const n = Number(val);
+  if (Number.isNaN(n)) return DASH;
+  const abs = Math.abs(n);
+  const sign = n >= 0 ? "+" : "-";
+  if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(0)}K`;
+  return `${sign}${abs.toFixed(0)}`;
+}
+
+export function fmtCompactIskUnsigned(val: unknown): string {
+  if (val === null || val === undefined || val === "") return DASH;
+  const n = Number(val);
+  if (Number.isNaN(n)) return DASH;
+  const abs = Math.abs(n);
+  const sign = n < 0 ? "-" : "";
+  if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(0)}K`;
+  return `${sign}${abs.toFixed(0)}`;
+}
 
 export function isValued(row: Record<string, unknown>): boolean {
   return !UNVALUED_STATUSES.has(String(row.status ?? ""));
@@ -70,7 +241,7 @@ export function isValued(row: Record<string, unknown>): boolean {
 
 export function fmtIskInt(val: unknown): string {
   const n = Number(val);
-  if (!val || Number.isNaN(n)) return DASH;
+  if (val === null || val === undefined || val === "" || Number.isNaN(n)) return DASH;
   return n.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
 }
 

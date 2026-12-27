@@ -19,6 +19,10 @@ export interface IndustryPageHeaderProps {
   onOpenCoverage: () => void;
   onOpenOutputsSummary: () => void;
   onOpenCharUsage: () => void;
+  esiReconcileOpen?: boolean;
+  onToggleEsiReconcile?: () => void;
+  esiDiffCount?: number;
+  esiReadyCount?: number;
   openStrategyDialog: () => void;
   minBuyNetPct: number;
   minBuyNetIsk: number;
@@ -44,6 +48,10 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
   onOpenCoverage,
   onOpenOutputsSummary,
   onOpenCharUsage,
+  esiReconcileOpen,
+  onToggleEsiReconcile,
+  esiDiffCount = 0,
+  esiReadyCount = 0,
   openStrategyDialog,
   minBuyNetPct,
   minBuyNetIsk,
@@ -184,6 +192,27 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
                 })
               : t("industry.header.slots", { planned: slotSummary.planned, total: slotSummary.total })}
           </RhineButton>
+          {onToggleEsiReconcile && (
+            <RhineButton
+              size="compact"
+              variant={esiReconcileOpen ? "primary" : "default"}
+              onClick={onToggleEsiReconcile}
+              title="查看个人与军团 ESI 实盘产线并与本地计划进行双轨对账"
+              className={
+                !esiReconcileOpen && esiDiffCount > 0
+                  ? "border-[var(--accent-red)]/60 text-[var(--accent-red)] bg-[var(--accent-red)]/10"
+                  : !esiReconcileOpen && esiReadyCount > 0
+                  ? "border-[var(--accent-orange)]/60 text-[var(--accent-orange)] bg-[var(--accent-orange)]/10"
+                  : ""
+              }
+            >
+              {esiDiffCount > 0
+                ? `ESI 实盘产线（差异 ${esiDiffCount}）`
+                : esiReadyCount > 0
+                ? `ESI 实盘产线（可交付 ${esiReadyCount}）`
+                : "ESI 实盘产线（个人+军团）"}
+            </RhineButton>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">

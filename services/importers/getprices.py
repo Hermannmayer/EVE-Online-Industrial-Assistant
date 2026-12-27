@@ -89,10 +89,9 @@ GLOBAL_PRICE_DDL = """
 #: 加进来既浪费行数、又会被当成退路数据源污染指数（见 `_load_global_observations`）。
 GLOBAL_PRICE_TYPE_IDS: tuple[int, ...] = (PLEX_TYPE_ID,)
 
-#: `price_history` 里每个 `(type_id, region_id)` 最多保留的天数。
-#: 「可制造物品」窗口的日订单量/日成交量只聚合最近 7 条记录，不裁剪会让 market.db
-#: 多出约 220 万行（5554 个 type × 约 400 天 × 每区域一行）。
-HISTORY_KEEP_DAYS = 180
+#: `price_history` 里每个 `(type_id, region_id)` 在 SQLite 热库中最多保留的天数。
+#: 全量 365 天历史保留在 `database/price_history_parquet/`，SQLite 仅保留 35 天热窗口。
+HISTORY_KEEP_DAYS = 35
 
 #: 市场历史的分批大小（照 `services/importers/getitems.py` 的 ESI 补拉骨架）
 _HISTORY_BATCH = 100
@@ -427,8 +426,8 @@ async def save_snapshot(all_regions: dict[int, dict[int, dict]]):
         """,
             records,
         )
-        # 保留最近 90 天，避免快照无限增长
-        await db.execute("DELETE FROM market_volume_snapshots WHERE date < date('now', '-90 days')")
+        # 保留最近 30 天，避免快照无限增长
+        await db.execute("DELETE FROM market_volume_snapshots WHERE date < date('now', '-30 days')")
         await db.commit()
     log.info(f"  快照已保存: {len(records)} 条（{len(all_regions)} 个区域）")
 
@@ -458,6 +457,7 @@ async def save_prices(
 
         records = []
         for region_id in succeeded:
+            # 清理该区域所有旧 fetch_time 快照，确保每个 (region_id, type_id) 只留最新 1 份
             await db.execute("DELETE FROM market_prices WHERE region_id = ?", (region_id,))
             items = order_prices[region_id]
             merged = dict(baseline)

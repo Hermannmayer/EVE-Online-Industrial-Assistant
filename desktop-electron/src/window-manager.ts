@@ -2,6 +2,14 @@ import { BrowserWindow, screen, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 
+interface SavedToolWindowState {
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+  onTop?: boolean;
+}
+
 interface SavedState {
   width: number;
   height: number;
@@ -9,6 +17,7 @@ interface SavedState {
   y?: number;
   maximized?: boolean;
   onTop?: boolean;
+  toolWindows?: Record<string, SavedToolWindowState>;
 }
 
 interface ToolEntry {
@@ -23,6 +32,7 @@ export interface WindowManagerOptions {
   token: string;
   preload: string;
   stateFile: string;
+  icon?: string;
 }
 
 export class WindowManager {
@@ -120,6 +130,7 @@ export class WindowManager {
       resizable: true,
       show: false,
       backgroundColor: "#0d1015",
+      ...(this.options.icon ? { icon: this.options.icon } : {}),
       webPreferences: this.prefs(),
     });
     win.once("ready-to-show", () => win.show());
@@ -199,21 +210,52 @@ export class WindowManager {
       existing.window.focus();
       return { ok: true, reused: true, key, on_top: existing.onTop };
     }
+    const savedTool = this.state.toolWindows?.[key];
+    const reqWidth = Math.max(340, Number(savedTool?.width ?? width) || 760);
+    const reqHeight = Math.max(260, Number(savedTool?.height ?? height) || 620);
+    const work = screen.getPrimaryDisplay().workArea;
+    const initWidth = Math.min(reqWidth, work.width);
+    const initHeight = Math.min(reqHeight, work.height);
+    const initOnTop = typeof savedTool?.onTop === "boolean" ? savedTool.onTop : Boolean(onTop);
+    const posOpts: Partial<Electron.BrowserWindowConstructorOptions> = {};
+    if (savedTool && Number.isFinite(savedTool.x) && Number.isFinite(savedTool.y)) {
+      const display = screen.getDisplayNearestPoint({ x: savedTool.x!, y: savedTool.y! });
+      const area = display.workArea;
+      posOpts.x = Math.round(Math.min(Math.max(savedTool.x!, area.x), area.x + area.width - initWidth));
+      posOpts.y = Math.round(Math.min(Math.max(savedTool.y!, area.y), area.y + area.height - initHeight));
+    }
     const win = new BrowserWindow({
-      width: Math.max(340, Number(width) || 760),
-      height: Math.max(260, Number(height) || 620),
+      ...posOpts,
+      width: initWidth,
+      height: initHeight,
       minWidth: 340,
       minHeight: 260,
       title,
+      frame: false,
+      autoHideMenuBar: true,
       resizable: true,
       show: false,
-      alwaysOnTop: Boolean(onTop),
+      alwaysOnTop: initOnTop,
       backgroundColor: "#0d1015",
+      ...(this.options.icon ? { icon: this.options.icon } : {}),
       webPreferences: this.prefs(),
     });
-    const entry: ToolEntry = { window: win, url, onTop: Boolean(onTop) };
+    win.setMenuBarVisibility(false);
+    const entry: ToolEntry = { window: win, url, onTop: initOnTop };
     this.tools.set(key, entry);
+    const saveToolBounds = () => {
+      if (win.isDestroyed()) return;
+      const bounds = win.getBounds();
+      this.state.toolWindows = {
+        ...(this.state.toolWindows ?? {}),
+        [key]: { ...bounds, onTop: win.isAlwaysOnTop() },
+      };
+      this.saveState();
+    };
     win.once("ready-to-show", () => win.show());
+    win.on("resize", saveToolBounds);
+    win.on("move", saveToolBounds);
+    win.on("close", saveToolBounds);
     win.on("closed", () => {
       if (this.tools.get(key)?.window === win) this.tools.delete(key);
     });
@@ -223,8 +265,69 @@ export class WindowManager {
       return { action: "deny" };
     });
     void win.loadURL(url);
-    if (onTop) win.setAlwaysOnTop(true);
-    return { ok: true, reused: false, key, on_top: Boolean(onTop) };
+    if (initOnTop) win.setAlwaysOnTop(true);
+    return { ok: true, reused: false, key, on_top: initOnTop };
+  }
+
+  /** 按发起 IPC 的窗口实例最小化（主窗口或独立工具窗通用）。 */
+  minimizeWindow(win: BrowserWindow | null): { ok: boolean } {
+    if (!win || win.isDestroyed()) return { ok: false };
+    win.minimize();
+    return { ok: true };
+  }
+
+  /** 按发起 IPC 的窗口实例切换最大化/还原。 */
+  toggleMaximizeWindow(win: BrowserWindow | null): { ok: boolean; maximized: boolean } {
+    if (!win || win.isDestroyed()) return { ok: false, maximized: false };
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+    return { ok: true, maximized: win.isMaximized() };
+  }
+
+  /** 查询指定窗口实例的最大化、置顶状态与标题。 */
+  getWindowState(win: BrowserWindow | null): { ok: boolean; maximized: boolean; on_top: boolean; title: string } {
+    if (!win || win.isDestroyed()) return { ok: false, maximized: false, on_top: false, title: "" };
+    return {
+      ok: true,
+      maximized: win.isMaximized(),
+      on_top: win.isAlwaysOnTop(),
+      title: win.getTitle(),
+    };
+  }
+
+  /** 设置指定窗口实例置顶状态，并同步更新内部记录。 */
+  setWindowOnTop(win: BrowserWindow | null, onTop: boolean): { ok: boolean; on_top: boolean } {
+    if (!win || win.isDestroyed()) return { ok: false, on_top: false };
+    win.setAlwaysOnTop(Boolean(onTop));
+    if (win === this.main) {
+      this.saveState();
+    } else {
+      for (const [k, entry] of this.tools.entries()) {
+        if (entry.window === win) {
+          entry.onTop = Boolean(onTop);
+          this.state.toolWindows = {
+            ...(this.state.toolWindows ?? {}),
+            [k]: { ...(this.state.toolWindows?.[k] ?? win.getBounds()), onTop: entry.onTop },
+          };
+          this.saveState();
+        }
+      }
+    }
+    return { ok: true, on_top: win.isAlwaysOnTop() };
+  }
+
+  /** 关闭指定窗口：主窗口走退出回调，工具窗直接销毁并从 map 清理。 */
+  closeWindow(win: BrowserWindow | null, quitMain: () => void): { ok: boolean } {
+    if (!win || win.isDestroyed()) return { ok: false };
+    if (win === this.main) {
+      quitMain();
+      return { ok: true };
+    }
+    for (const [k, entry] of this.tools.entries()) {
+      if (entry.window === win) this.tools.delete(k);
+    }
+    win.close();
+    return { ok: true };
   }
 
   setToolOnTop(key: string, onTop: boolean): object {

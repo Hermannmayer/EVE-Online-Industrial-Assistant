@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { CompareItemsDialog } from "../../components/dialogs/AdvancedDialogs";
 import { MarketAdviceDialog } from "../../components/dialogs/ExtendedDialogs";
 import { ItemSearchDialog, OrderChangeDialog } from "../../components/dialogs/QueryDialogs";
+import { useShellStore } from "../../stores/useShellStore";
 import { AllItemsBrowser } from "./components/AllItemsBrowser";
 import { DashboardView } from "./components/DashboardView";
 import { DetailView } from "./components/DetailView";
@@ -15,6 +16,7 @@ export { AllItemsBrowser };
 
 export const QueryPage: React.FC = () => {
   const { t } = useTranslation();
+  const setNav = useShellStore((s) => s.setNav);
   const query = useQueryPage();
   const { showAllItems, selectedId, detail, statusText, busy } = query;
 
@@ -71,6 +73,7 @@ export const QueryPage: React.FC = () => {
             showHistoryChart={query.showHistoryChart}
             onToggleHistoryChart={query.handleToggleHistoryChart}
             onBackToBoard={query.handleBackToBoard}
+            onOpenMarketInGame={query.handleOpenMarketInGame}
             dashboard={query.dashboard}
             historyChartOption={query.historyChartOption}
             refine={{
@@ -103,7 +106,8 @@ export const QueryPage: React.FC = () => {
           />
         ) : (
           <DashboardView
-            occupancy={{ dashboard: query.dashboard }}
+            setNav={setNav}
+            occupancy={{ dashboard: query.dashboard, setNav }}
             assetChart={{
               dashboard: query.dashboard,
               rangeKey: query.rangeKey,
@@ -112,10 +116,10 @@ export const QueryPage: React.FC = () => {
               onRefresh: query.handleRefreshDashboard,
               onRangeChange: query.handleRangeChange,
               onToggleSeries: query.handleToggleSeries,
+              setNav,
             }}
             openOrders={{
               dashboard: query.dashboard,
-              isSyncBusy: query.isSyncBusy,
               esiSyncBusy: query.esiSyncBusy,
               orderStatusMsg: query.orderStatusMsg,
               walletInput: query.walletInput,
@@ -124,10 +128,15 @@ export const QueryPage: React.FC = () => {
               onRecordWallet: query.handleRecordWallet,
               onToggleCorpWallet: query.handleToggleCorpWallet,
               onSyncEsi: query.handleSyncEsi,
-              onRefreshPrices: query.handleRefreshPrices,
               onReadOrders: query.handleOpenOrderChange,
               onPasteWalletJournal: query.handlePasteWalletJournal,
               onDiagnoseOrders: query.handleDiagnoseOrders,
+              onSelectItem: (typeId, name) =>
+                query.selectItem({
+                  type_id: typeId,
+                  zh_name: name || "",
+                  en_name: "",
+                }),
             }}
           />
         )}

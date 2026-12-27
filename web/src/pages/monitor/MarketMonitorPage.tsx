@@ -41,10 +41,9 @@ export const MarketMonitorPage: React.FC = () => {
   const askAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
   const eventVersion = useShellStore((s) => s.eventVersion);
-  const aiAlertBadge = useShellStore((s) => s.aiAlertBadge);
+  const setAiAlertBadge = useShellStore((s) => s.setAiAlertBadge);
 
   const [activeTab, setActiveTab] = useState<MonitorTab>("chains");
-  const [alertSummary, setAlertSummary] = useState<{ count: number; summary: string }>({ count: 0, summary: "" });
   const [guideVisible, setGuideVisible] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("eve_pulse_guide_dismissed") !== "1";
@@ -99,21 +98,8 @@ export const MarketMonitorPage: React.FC = () => {
   }, [refreshTick, sseVersion]);
 
   useEffect(() => {
-    let cancelled = false;
-    void apiGet<{ count?: number; summary?: string }>(`/api/pulse/ai-brief/alerts?region_id=${regionId || 10000002}`)
-      .then((res) => {
-        if (!cancelled) {
-          setAlertSummary({
-            count: Number(res?.count ?? 0),
-            summary: String(res?.summary ?? ""),
-          });
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [regionId, refreshTick, sseVersion]);
+    setAiAlertBadge(0);
+  }, [setAiAlertBadge]);
 
   const loadOverview = useCallback(
     async (opts?: { chain?: string; query?: string }) => {
@@ -300,14 +286,6 @@ export const MarketMonitorPage: React.FC = () => {
               onClick={() => setActiveTab(tab.key)}
             >
               <span>{t(tab.labelKey)}</span>
-              {tab.key === "chains" && aiAlertBadge > 0 && (
-                <span
-                  className="ml-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--accent-red)] text-white font-bold tabular-nums"
-                  style={{ fontSize: "calc(10px * var(--font-scale, 1))", lineHeight: 1 }}
-                >
-                  {aiAlertBadge > 99 ? "99+" : aiAlertBadge}
-                </span>
-              )}
             </RhineButton>
           ))}
         </div>
@@ -413,17 +391,15 @@ export const MarketMonitorPage: React.FC = () => {
                     padding: "5px 10px",
                     borderRadius: 2,
                     border: "1px solid var(--border)",
-                    background: alertSummary.count > 0 ? "color-mix(in srgb, var(--accent-yellow) 10%, var(--bg-surface))" : "var(--bg-surface)",
+                    background: "var(--bg-surface)",
                     fontSize: "var(--fs-sm)",
                   }}
                 >
-                  <span style={{ color: alertSummary.count > 0 ? "var(--accent-yellow)" : "var(--accent-green)", fontWeight: 600 }}>
-                    {alertSummary.count > 0
-                      ? t("monitor.page.moversRadarCount", { count: alertSummary.count })
-                      : t("monitor.page.moversRadarCalm")}
+                  <span style={{ color: "var(--accent-green)", fontWeight: 600 }}>
+                    {t("monitor.page.moversRadarCalm")}
                   </span>
                   <span style={{ color: "var(--text-secondary)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {alertSummary.summary || t("monitor.page.radarHint")}
+                    {t("monitor.page.radarHint")}
                   </span>
                   <RhineButton
                     size="compact"

@@ -1,4 +1,4 @@
-"""后台调度器：复刻桌面壳的价格时效广播、自动备份与每日数据库维护。"""
+"""后台调度器：统一多域自动同步调度、价格时效广播、自动备份与每日数据库维护。"""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ from services.infra.database_manager import get_db
 from services.infra.user_settings import load_settings
 
 _BJ_TZ = timezone(timedelta(hours=8))
+_DOMAIN_TRIGGER_COOLDOWN_SEC = 180.0
+_STARTUP_CHECK_DELAY_SEC = 10.0
 
 
 def get_price_freshness() -> dict[str, Any]:
@@ -66,7 +68,7 @@ class BackgroundScheduler:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
-        self._last_sync_at = 0.0
+        self._last_domain_trigger: dict[str, float] = {}
 
     def start(self) -> None:
         """启动后台调度线程（幂等）。"""
@@ -97,58 +99,64 @@ class BackgroundScheduler:
         except Exception:
             log.debug("后台每日数据库维护执行失败", exc_info=True)
 
-    def _check_auto_price_update(self) -> None:
-        settings = load_settings()
-        if not settings.get("auto_update_enabled", True):
+    def _check_auto_domain_updates(self) -> None:
+        from services.esi import data_sync_service
+
+        cfg = data_sync_service.get_sync_config()
+        if not cfg.get("auto_sync_enabled", True):
             return
-        interval_min = int(settings.get("update_interval", 30) or 0)
-        if interval_min <= 0:
+
+        now = time.time()
+        statuses = data_sync_service.get_sync_status()
+        due_domains: list[str] = []
+        for item in statuses:
+            key = str(item.get("key") or "")
+            if not key or not item.get("autoEnabled") or item.get("isFresh"):
+                continue
+            last_trig = self._last_domain_trigger.get(key, 0.0)
+            if now - last_trig >= _DOMAIN_TRIGGER_COOLDOWN_SEC:
+                due_domains.append(key)
+
+        if not due_domains:
             return
-        if time.time() - self._last_sync_at < interval_min * 60:
-            return
-        fresh = get_price_freshness()
-        mins_ago = fresh["minutes_ago"]
-        if mins_ago is not None and mins_ago < interval_min:
-            return
-        self._last_sync_at = time.time()
-        regions_raw = settings.get("update_regions")
-        regions = [str(r) for r in regions_raw if r] if isinstance(regions_raw, list) and regions_raw else ["Jita"]
+
+        for key in due_domains:
+            self._last_domain_trigger[key] = now
 
         def _job(token: Any, report: Any) -> dict[str, Any]:
-            report(0, 1, f"正在自动同步行情价格（{', '.join(regions)}）...")
-            from services.esi.data_sync_service import (
-                _emit_sync_event,
-                _record_sync_meta,
-                bump_cache_generation,
-            )
-            from services.importers import getprices
+            report(0, 1, f"正在自动同步过期数据域（{', '.join(due_domains)}）...")
 
-            def _pct_cb(_pct: int, msg: str) -> None:
+            def _msg_cb(msg: str) -> None:
                 if msg:
                     report(0, 1, str(msg))
 
-            res = getprices.run_price_update(
-                regions=regions,
-                progress_cb=_pct_cb,
-                should_stop=lambda: token.cancelled,
+            res = data_sync_service.run_data_sync(
+                due_domains,
+                force=False,
+                progress_cb=_msg_cb,
+                should_stop=lambda: bool(token.cancelled),
             )
-            if isinstance(res, dict) and res.get("cancelled"):
-                return {"ok": False, "cancelled": True, "regions": regions}
-            summary = f"实时市场价格已更新（{', '.join(regions)}）"
-            _record_sync_meta("prices", "ok", summary)
-            gen = bump_cache_generation(_emit=False)
-            try:
-                from services.market.market_chain_service import clear_market_chain_caches
+            outcomes = res.get("outcomes") if isinstance(res, dict) else {}
+            if isinstance(outcomes, dict):
+                prices_out = outcomes.get("prices")
+                if isinstance(prices_out, dict) and prices_out.get("status") == "ok":
+                    publish_event("prices_updated", {"auto": True, "domains": due_domains})
+                    publish_event("price_freshness", get_price_freshness())
+                contracts_out = outcomes.get("contracts")
+                if isinstance(contracts_out, dict) and contracts_out.get("status") == "ok":
+                    publish_event("contracts_updated", {"auto": True, "domains": due_domains})
+                    publish_event("courier_contracts_updated", {"auto": True, "domains": due_domains})
 
-                clear_market_chain_caches()
-            except Exception:
-                log.debug("清理 market_chain 缓存失败", exc_info=True)
-            _emit_sync_event(["prices"], gen)
-            publish_event("prices_updated", {"regions": regions, "auto": True})
-            publish_event("price_freshness", get_price_freshness())
-            return {"ok": True, "regions": regions, "summary": summary}
+            publish_event("data_sync_status", {"domains": data_sync_service.get_sync_status()})
+            report(1, 1, f"自动同步完成（{', '.join(due_domains)}）")
+            return {"ok": True, "domains": due_domains, "result": res}
 
-        get_job_manager().submit("data_sync", "自动更新市场行情", _job, dedup_key="data_sync:prices")
+        get_job_manager().submit(
+            "data_sync",
+            f"自动同步数据（{len(due_domains)} 项）",
+            _job,
+            dedup_key="data_sync:auto",
+        )
 
     def _loop(self) -> None:
         started_at = time.monotonic()
@@ -157,9 +165,8 @@ class BackgroundScheduler:
         while not self._stop.is_set():
             try:
                 publish_event("price_freshness", get_price_freshness())
-                # 启动后至少等待 30s 再做首次自动行情检查，避免与前端冷启动争抢 I/O
-                if time.monotonic() - started_at >= 30.0:
-                    self._check_auto_price_update()
+                if time.monotonic() - started_at >= _STARTUP_CHECK_DELAY_SEC:
+                    self._check_auto_domain_updates()
             except Exception:
                 log.debug("后台调度循环执行异常", exc_info=True)
             finally:

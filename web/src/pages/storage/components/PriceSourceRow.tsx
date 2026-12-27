@@ -2,8 +2,9 @@
  * 价格来源行：交易枢纽、价格类型与价格调整倍率的受控输入。
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { RhineSelect } from "../../../components/ui/RhineControls";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { PRICE_TYPE_OPTIONS, type PriceSettings } from "../types";
 
@@ -47,6 +48,35 @@ export const PriceSourceRow: React.FC<PriceSourceRowProps> = ({
     }
   };
 
+  const hubOptions = useMemo(
+    () =>
+      TRADE_HUBS.map((h) => ({
+        value: h.name,
+        label: t(`storage.hubs.${h.name}`, { defaultValue: h.label }),
+      })),
+    [t]
+  );
+
+  const priceTypeOptions = useMemo(() => {
+    const opts: Array<{ value: string; label: string }> = [];
+    if (typeKey === "mat_price_type") {
+      opts.push({ value: "tiered", label: t("storage.priceType.tiered") });
+    }
+    for (const pt of PRICE_TYPE_OPTIONS) {
+      opts.push({
+        value: pt.value,
+        label:
+          typeKey === "mat_price_type" && pt.value === "sell"
+            ? t("storage.priceType.sellSweep")
+            : t(pt.labelKey),
+      });
+    }
+    if (priceType === "avg") {
+      opts.push({ value: "avg", label: t("storage.priceType.avg") });
+    }
+    return opts;
+  }, [typeKey, priceType, t]);
+
   return (
     <div className="inline-flex items-center gap-1.5">
       <span
@@ -55,36 +85,20 @@ export const PriceSourceRow: React.FC<PriceSourceRowProps> = ({
       >
         {label}
       </span>
-      <select
+      <RhineSelect
         value={hub}
-        onChange={(e) => onChange({ [hubKey]: e.target.value })}
-        style={{ fontSize: "var(--fs-base)" }}
-        className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-      >
-        {TRADE_HUBS.map((h) => (
-          <option key={h.name} value={h.name}>
-            {t(`storage.hubs.${h.name}`, { defaultValue: h.label })}
-          </option>
-        ))}
-      </select>
-      <select
+        onChange={(val) => onChange({ [hubKey]: val })}
+        options={hubOptions}
+        ariaLabel={`${label} 枢纽`}
+        className="min-w-[96px]"
+      />
+      <RhineSelect
         value={priceType}
-        onChange={(e) => onChange({ [typeKey]: e.target.value as "sell" | "buy" | "avg" | "tiered" })}
-        style={{ fontSize: "var(--fs-base)" }}
-        className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-      >
-        {typeKey === "mat_price_type" && (
-          <option value="tiered">{t("storage.priceType.tiered")}</option>
-        )}
-        {PRICE_TYPE_OPTIONS.map((pt) => (
-          <option key={pt.value} value={pt.value}>
-            {typeKey === "mat_price_type" && pt.value === "sell"
-              ? t("storage.priceType.sellSweep")
-              : t(pt.labelKey)}
-          </option>
-        ))}
-        {priceType === "avg" && <option value="avg">{t("storage.priceType.avg")}</option>}
-      </select>
+        onChange={(val) => onChange({ [typeKey]: val as "sell" | "buy" | "avg" | "tiered" })}
+        options={priceTypeOptions}
+        ariaLabel={`${label} 价格类型`}
+        className="min-w-[96px]"
+      />
       <input
         type="number"
         min={0.1}

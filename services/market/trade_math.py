@@ -211,6 +211,147 @@ def calc_fill_bias(
     return round(bias, 4), "balanced" if 0.25 <= bias <= 0.75 else "illiquid"
 
 
+def calc_fill_ease(
+    fill_bias: float,
+    avg_daily_orders: float,
+    avg_daily_isk: float = 0.0,
+    min_daily_isk: float = 10_000_000.0,
+) -> tuple[str, str]:
+    """根据成交价位置百分位与日均订单数，客观诊断买单收货难易与卖单出货难易。
+
+    返回 `(buy_fill_ease, sell_fill_ease)`，取值均为 `fast` / `medium` / `slow`。
+    - `fill_bias` 靠近 0 表示成交多发生于买一附近（砸买单多 → 好收、难卖）；
+    - `fill_bias` 靠近 1 表示成交多发生于卖一附近（吃卖单多 → 好卖、难收）。
+    """
+    if avg_daily_isk < min_daily_isk or avg_daily_orders < 3:
+        return "slow", "slow"
+
+    if avg_daily_orders >= 10 and fill_bias <= 0.65:
+        buy_ease = "fast"
+    elif avg_daily_orders >= 4 and fill_bias <= 0.80:
+        buy_ease = "medium"
+    else:
+        buy_ease = "slow"
+
+    if avg_daily_orders >= 10 and fill_bias >= 0.35:
+        sell_ease = "fast"
+    elif avg_daily_orders >= 4 and fill_bias >= 0.20:
+        sell_ease = "medium"
+    else:
+        sell_ease = "slow"
+
+    return buy_ease, sell_ease
+
+
+def calc_price_deviation_pct(current_price: float, avg_7d_price: float) -> float:
+    """计算当前报价相对近 7 日历史成交均价的偏离百分比（正值代表偏高/可能虚高操纵）。"""
+    if avg_7d_price <= 0 or current_price <= 0:
+        return 0.0
+    return round((current_price - avg_7d_price) / avg_7d_price * 100.0, 2)
+
+
+_OFFICER_KEYWORDS = (
+    "tobias'",
+    "cormack's",
+    "estamel's",
+    "chelm's",
+    "draclira's",
+    "ahremen's",
+    "tuvan's",
+    "vepas'",
+    "brynn's",
+    "setele's",
+    "kaikka's",
+    "thon's",
+    "hakim's",
+    "mizuro's",
+    "gotan's",
+    "brokara's",
+    "raysere's",
+    "selynne's",
+    "unit ",
+    "官员",
+)
+
+_DEADSPACE_KEYWORDS = (
+    "a-type",
+    "b-type",
+    "c-type",
+    "x-type",
+    "pithum ",
+    "pith ",
+    "gistum ",
+    "gist ",
+    "gistii ",
+    "corelum ",
+    "core ",
+    "coreli ",
+    "corpus ",
+    "corpum ",
+    "corpii ",
+    "centus ",
+    "centum ",
+    "centii ",
+)
+
+_FACTION_KEYWORDS = (
+    "caldari navy",
+    "federation navy",
+    "imperial navy",
+    "republic fleet",
+    "dread guristas",
+    "dark blood",
+    "domination",
+    "shadow serpentis",
+    "true sansha",
+    "sisters ",
+    "khanid ",
+    "ammatar ",
+    "mordu's",
+    "syndicate ",
+)
+
+_STORYLINE_KEYWORDS = (
+    "storyline",
+    "'integrated'",
+    "'augmented'",
+    "'arbalest'",
+    "'malkuth'",
+    "'liminal'",
+    "故事线",
+)
+
+
+def infer_meta_group_id(meta_group_id: int | None, en_name: str, zh_name: str = "") -> int:
+    """在 `reference.db.item.meta_group_id` 为空时按欧服标准命名兜底识别分级 ID。"""
+    if meta_group_id is not None and meta_group_id > 0:
+        return int(meta_group_id)
+    en_l = (en_name or "").strip().lower()
+    zh_l = (zh_name or "").strip().lower()
+    if any(k in en_l for k in _OFFICER_KEYWORDS) or ("官员" in zh_l):
+        return 5
+    if any(k in en_l for k in _DEADSPACE_KEYWORDS):
+        return 6
+    if any(k in en_l for k in _FACTION_KEYWORDS):
+        return 4
+    if any(k in en_l for k in _STORYLINE_KEYWORDS) or ("故事线" in zh_l):
+        return 3
+    if (
+        en_l.endswith(" iii")
+        or zh_l.endswith(" iii")
+        or "strategic cruiser" in en_l
+        or "tactical destroyer" in en_l
+        or "subsystem" in en_l
+        or "战略巡洋舰" in zh_l
+        or "战术驱逐舰" in zh_l
+        or "子系统" in zh_l
+    ):
+        return 14
+    if en_l.endswith(" ii") or zh_l.endswith(" ii"):
+        return 2
+    return 1
+
+
 def satellite_hub_for_region(region_id: int) -> dict[str, Any] | None:
     """若该星域存在 1 跳卫星星城收单白名单则返回配置，否则返回 None。"""
     return SATELLITE_BUY_HUBS.get(int(region_id))

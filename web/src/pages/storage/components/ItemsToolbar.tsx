@@ -13,6 +13,7 @@ export interface ItemsToolbarProps {
   itemTotals: InventoryTotals;
   onOpenImport: (mode: ImportMode) => void;
   onOpenWalletImport: () => void;
+  onOpenEsiImport: () => void;
   onOpenCoverage: () => void;
 }
 
@@ -21,6 +22,7 @@ export const ItemsToolbar: React.FC<ItemsToolbarProps> = ({
   itemTotals,
   onOpenImport,
   onOpenWalletImport,
+  onOpenEsiImport,
   onOpenCoverage,
 }) => {
   const { t } = useTranslation();
@@ -42,6 +44,9 @@ export const ItemsToolbar: React.FC<ItemsToolbarProps> = ({
           title={t("storage.itemsToolbar.walletTip")}
         >
           {t("storage.itemsToolbar.wallet")}
+        </RhineButton>
+        <RhineButton onClick={onOpenEsiImport} title="从 ESI 同步个人或小军团资产">
+          从 ESI 同步
         </RhineButton>
         <RhineButton onClick={onOpenCoverage}>
           {t("storage.itemsToolbar.coverage")}

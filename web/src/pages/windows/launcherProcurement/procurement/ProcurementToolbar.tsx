@@ -4,7 +4,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton, WindowPinButton } from "../../../../components/ui/RhineControls";
+import { RhineButton } from "../../../../components/ui/RhineControls";
 import { dispatchAskAiFromToolWindow } from "../../../../lib/desktop";
 import { fmtNum } from "../../../../lib/api";
 import type { HangarOption } from "../types";
@@ -34,8 +34,6 @@ export const ProcurementToolbar: React.FC<ProcurementToolbarProps> = ({
   setPriceType,
   hub,
   setHub,
-  onTop,
-  toggleOnTop,
   loadData,
   copyAll,
   hangars,
@@ -77,7 +75,6 @@ export const ProcurementToolbar: React.FC<ProcurementToolbarProps> = ({
           ))}
         </select>
         <div className="flex-1" />
-        <WindowPinButton pinned={onTop} onToggle={() => void toggleOnTop()} />
       </div>
 
       {/* 工具栏第二行（Flow 自动折行） */}

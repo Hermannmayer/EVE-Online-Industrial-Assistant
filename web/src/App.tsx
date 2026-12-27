@@ -3,25 +3,29 @@
  * 注意：SplashScreen 仅在 MainWorkspace 中渲染，绝不在独立小工具窗（/window/*）内播放！
  */
 
-import React, { Suspense, lazy, useEffect } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import i18n from "./i18n";
 import { apiEventSourceUrl, apiGet } from "./lib/api";
+import { openToolWindow } from "./lib/desktop";
+import { subscribeAiBridge } from "./lib/aiBridge";
 import { useShellStore, type JobSnapshot, type PriceFreshness } from "./stores/useShellStore";
+import type { NavKey } from "./theme/tokens";
 import { AppShell } from "./components/shell/AppShell";
+import { ChildWindowTitleBar } from "./components/shell/ChildWindowTitleBar";
 import { RhineToastOverlay } from "./components/shell/RhineOverlays";
 import { RhineConfirmHost } from "./components/ui/RhineConfirmHost";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 
 const SplashScreen = lazy(() => import("./components/shell/SplashScreen").then((m) => ({ default: m.SplashScreen })));
 const AiChatOverlay = lazy(() => import("./components/ai/AiChatOverlay").then((m) => ({ default: m.AiChatOverlay })));
+const AiAssistantWindow = lazy(() => import("./pages/windows/AiAssistantWindow").then((m) => ({ default: m.AiAssistantWindow })));
 const QueryPage = lazy(() => import("./pages/query/QueryPage").then((m) => ({ default: m.QueryPage })));
 const AllItemsBrowser = lazy(() => import("./pages/query/QueryPage").then((m) => ({ default: m.AllItemsBrowser })));
 const InitWizardWindow = lazy(() => import("./components/dialogs/ExtendedDialogs").then((m) => ({ default: m.InitWizardWindow })));
 const EstimatePage = lazy(() => import("./pages/estimate/EstimatePage").then((m) => ({ default: m.EstimatePage })));
 const IndustryPage = lazy(() => import("./pages/industry/IndustryPage").then((m) => ({ default: m.IndustryPage })));
-const StationTradingPage = lazy(() => import("./pages/stationTrading/StationTradingPage").then((m) => ({ default: m.StationTradingPage })));
-const TradePage = lazy(() => import("./pages/trade/TradePage").then((m) => ({ default: m.TradePage })));
+const MarketTradeHubPage = lazy(() => import("./pages/trade/MarketTradeHubPage").then((m) => ({ default: m.MarketTradeHubPage })));
 const ContractPage = lazy(() => import("./pages/contract/ContractPage").then((m) => ({ default: m.ContractPage })));
 const MarketMonitorPage = lazy(() => import("./pages/monitor/MarketMonitorPage").then((m) => ({ default: m.MarketMonitorPage })));
 const StoragePage = lazy(() => import("./pages/storage/StoragePage").then((m) => ({ default: m.StoragePage })));
@@ -42,8 +46,57 @@ const ResearchCostWindow = lazy(() => import("./pages/windows/ViewerWindows").th
 
 const RouteFallback: React.FC = () => <div className="w-full h-full bg-[var(--bg-dark)]" />;
 
+const VALID_NAV_KEYS = new Set<NavKey>(["query", "estimate", "industry", "trade", "watchlist", "contract", "storage"]);
+
 const MainWorkspace: React.FC = () => {
   const activeNav = useShellStore((s) => s.activeNav);
+  const aiWidth = useShellStore((s) => s.aiWidth);
+  const setAiWidth = useShellStore((s) => s.setAiWidth);
+  const setAiOpen = useShellStore((s) => s.setAiOpen);
+  const setNav = useShellStore((s) => s.setNav);
+  const setAiPendingFilter = useShellStore((s) => s.setAiPendingFilter);
+  const [mountedNavs, setMountedNavs] = useState<Set<NavKey>>(() => new Set([activeNav]));
+
+  useEffect(() => {
+    setMountedNavs((prev) => {
+      if (prev.has(activeNav)) return prev;
+      const next = new Set(prev);
+      next.add(activeNav);
+      return next;
+    });
+  }, [activeNav]);
+
+  useEffect(() => {
+    return subscribeAiBridge((msg) => {
+      if (msg.type === "ai_popout_opened") {
+        setAiOpen(false);
+      } else if (msg.type === "ai_popout_closed") {
+        setAiOpen(true);
+      } else if (msg.type === "ai_ui_action") {
+        const navRaw = String(msg.nav || "").trim() as NavKey;
+        if (VALID_NAV_KEYS.has(navRaw)) {
+          setNav(navRaw);
+          if (msg.filters || msg.entity) {
+            setAiPendingFilter({ nav: navRaw, filters: msg.filters, entity: msg.entity, ts: msg.ts });
+          }
+        }
+      }
+    });
+  }, [setAiOpen, setNav, setAiPendingFilter]);
+
+  const handleToggleWidthPreset = () => {
+    const half = Math.round(window.innerWidth * 0.5);
+    if (aiWidth < 520) setAiWidth(Math.min(680, half));
+    else if (aiWidth < Math.max(760, half - 40)) setAiWidth(half);
+    else setAiWidth(420);
+  };
+
+  const handlePopoutAi = () => {
+    setAiOpen(false);
+    void openToolWindow("ai-assistant", "/window/ai", "AI 助手", 920, 720, false);
+  };
+
+  const panelClass = (key: NavKey) => (activeNav === key ? "w-full h-full min-h-0" : "hidden");
 
   return (
     <>
@@ -53,20 +106,47 @@ const MainWorkspace: React.FC = () => {
       <AppShell
         aiOverlay={
           <Suspense fallback={null}>
-            <AiChatOverlay />
+            <AiChatOverlay onToggleWidthPreset={handleToggleWidthPreset} onPopout={handlePopoutAi} />
           </Suspense>
         }
       >
         <ErrorBoundary>
           <Suspense fallback={<RouteFallback />}>
-            {activeNav === "query" && <QueryPage />}
-            {activeNav === "estimate" && <EstimatePage />}
-            {activeNav === "industry" && <IndustryPage />}
-            {activeNav === "stationTrading" && <StationTradingPage />}
-            {activeNav === "trade" && <TradePage />}
-            {activeNav === "watchlist" && <MarketMonitorPage />}
-            {activeNav === "contract" && <ContractPage />}
-            {activeNav === "storage" && <StoragePage />}
+            {mountedNavs.has("query") && (
+              <div className={panelClass("query")}>
+                <QueryPage />
+              </div>
+            )}
+            {mountedNavs.has("estimate") && (
+              <div className={panelClass("estimate")}>
+                <EstimatePage />
+              </div>
+            )}
+            {mountedNavs.has("industry") && (
+              <div className={panelClass("industry")}>
+                <IndustryPage />
+              </div>
+            )}
+            {mountedNavs.has("trade") && (
+              <div className={panelClass("trade")}>
+                <MarketTradeHubPage active={activeNav === "trade"} />
+              </div>
+            )}
+            {mountedNavs.has("watchlist") && (
+              <div className={panelClass("watchlist")}>
+                <MarketMonitorPage />
+              </div>
+            )}
+            {mountedNavs.has("contract") && (
+              <div className={panelClass("contract")}>
+                <ContractPage />
+              </div>
+            )}
+            {mountedNavs.has("storage") && (
+              <div className={panelClass("storage")}>
+                <StoragePage />
+              </div>
+            )}
           </Suspense>
         </ErrorBoundary>
       </AppShell>
@@ -74,15 +154,25 @@ const MainWorkspace: React.FC = () => {
   );
 };
 
-const ChildWindowFrame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="relative w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)]">
-    <ErrorBoundary>
-      <Suspense fallback={<RouteFallback />}>{children}</Suspense>
-    </ErrorBoundary>
-    <RhineToastOverlay offsetTop={44} avoidAiDock={false} />
-    <RhineConfirmHost />
-  </div>
-);
+const ChildWindowFrame: React.FC<{ title?: string; children: React.ReactNode }> = ({ title, children }) => {
+  const [maximized, setMaximized] = useState(false);
+  return (
+    <div
+      className={`relative flex flex-col w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)] ${
+        maximized ? "" : "border border-[var(--border)]"
+      }`}
+    >
+      <ChildWindowTitleBar title={title} onMaximizedChange={setMaximized} />
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <ErrorBoundary>
+          <Suspense fallback={<RouteFallback />}>{children}</Suspense>
+        </ErrorBoundary>
+        <RhineToastOverlay offsetTop={12} avoidAiDock={false} />
+        <RhineConfirmHost />
+      </div>
+    </div>
+  );
+};
 
 export default function App() {
   const hydrate = useShellStore((s) => s.hydrate);
@@ -245,7 +335,7 @@ export default function App() {
         <Route
           path="/window/launcher"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="产线启动器">
               <LauncherWindow />
             </ChildWindowFrame>
           }
@@ -253,7 +343,7 @@ export default function App() {
         <Route
           path="/window/procurement"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="采购小助手">
               <ProcurementWindow />
             </ChildWindowFrame>
           }
@@ -261,7 +351,7 @@ export default function App() {
         <Route
           path="/window/trade-cart"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="交易购物车">
               <TradeCartWindow />
             </ChildWindowFrame>
           }
@@ -269,7 +359,7 @@ export default function App() {
         <Route
           path="/window/manufacturable"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="可制造物品">
               <ManufacturableWindow />
             </ChildWindowFrame>
           }
@@ -277,7 +367,7 @@ export default function App() {
         <Route
           path="/window/all-items"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="全物品浏览">
               <AllItemsBrowser standalone />
             </ChildWindowFrame>
           }
@@ -285,7 +375,7 @@ export default function App() {
         <Route
           path="/window/plan-materials"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="计划材料">
               <PlanMaterialsWindow />
             </ChildWindowFrame>
           }
@@ -293,7 +383,7 @@ export default function App() {
         <Route
           path="/window/market-advice"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="市场建议">
               <MarketAdviceWindow />
             </ChildWindowFrame>
           }
@@ -301,7 +391,7 @@ export default function App() {
         <Route
           path="/window/compare"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="物品对比">
               <CompareItemsWindow />
             </ChildWindowFrame>
           }
@@ -309,7 +399,7 @@ export default function App() {
         <Route
           path="/window/cost-breakdown"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="成本拆解">
               <CostBreakdownWindow />
             </ChildWindowFrame>
           }
@@ -317,7 +407,7 @@ export default function App() {
         <Route
           path="/window/research-cost"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="研发成本">
               <ResearchCostWindow />
             </ChildWindowFrame>
           }
@@ -325,7 +415,7 @@ export default function App() {
         <Route
           path="/window/summary/materials"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="材料汇总">
               <MaterialsSummaryWindow />
             </ChildWindowFrame>
           }
@@ -333,7 +423,7 @@ export default function App() {
         <Route
           path="/window/summary/outputs"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="产出汇总">
               <OutputsSummaryWindow />
             </ChildWindowFrame>
           }
@@ -341,7 +431,7 @@ export default function App() {
         <Route
           path="/window/summary/blueprints"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="蓝图汇总">
               <BlueprintsSummaryWindow />
             </ChildWindowFrame>
           }
@@ -349,7 +439,7 @@ export default function App() {
         <Route
           path="/window/char-usage"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="人物占用">
               <CharUsageWindow />
             </ChildWindowFrame>
           }
@@ -357,15 +447,23 @@ export default function App() {
         <Route
           path="/window/material-coverage"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="材料覆盖率">
               <MaterialCoverageWindow />
+            </ChildWindowFrame>
+          }
+        />
+        <Route
+          path="/window/ai"
+          element={
+            <ChildWindowFrame title="AI 助手">
+              <AiAssistantWindow />
             </ChildWindowFrame>
           }
         />
         <Route
           path="/window/init-wizard"
           element={
-            <ChildWindowFrame>
+            <ChildWindowFrame title="初始化向导">
               <InitWizardWindow />
             </ChildWindowFrame>
           }

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
 from api.events import publish_event
 from api.jobs import get_job_manager
@@ -18,17 +18,66 @@ from .common import _format_sync_domain, _invalidate_scoring_caches
 router = APIRouter()
 
 
+def _format_status_row(item: dict[str, Any]) -> dict[str, Any]:
+    row = _format_sync_domain(item)
+    row["ttlSeconds"] = item.get("ttlSeconds", 0)
+    row["autoEnabled"] = bool(item.get("autoEnabled", False))
+    row["nextDueSeconds"] = item.get("nextDueSeconds", 0)
+    row["options"] = item.get("options") if isinstance(item.get("options"), dict) else {}
+    row["description"] = item.get("description", "")
+    row["lastSyncTs"] = item.get("lastSyncTs", 0.0)
+    return row
+
+
 @router.get("/data-sync/status")
 def sync_status() -> list[dict[str, Any]]:
-    """返回全部数据同步域鲜度信息。"""
-    return [_format_sync_domain(item) for item in data_sync_service.get_sync_status()]
+    """返回全部数据同步域鲜度信息与策略状态。"""
+    return [_format_status_row(item) for item in data_sync_service.get_sync_status()]
+
+
+@router.get("/data-sync/config")
+def get_sync_config() -> dict[str, Any]:
+    """读取统一数据同步策略配置与默认值。"""
+    return {
+        "config": data_sync_service.get_sync_config(),
+        "defaults": data_sync_service.default_sync_config(),
+    }
+
+
+@router.put("/data-sync/config")
+def update_sync_config(patch: Annotated[dict[str, Any], Body()] | None = None) -> dict[str, Any]:
+    """保存统一数据同步策略配置并返回最新状态列表。"""
+    cfg = data_sync_service.save_sync_config(patch or {})
+    statuses = [_format_status_row(r) for r in data_sync_service.get_sync_status()]
+    publish_event("data_sync_status", {"domains": statuses})
+    return {"ok": True, "config": cfg, "statuses": statuses}
+
+
+@router.post("/data-sync/config/reset")
+def reset_sync_config() -> dict[str, Any]:
+    """将统一数据同步策略配置重置为默认值并返回最新状态列表。"""
+    cfg = data_sync_service.reset_sync_config()
+    statuses = [_format_status_row(r) for r in data_sync_service.get_sync_status()]
+    publish_event("data_sync_status", {"domains": statuses})
+    return {"ok": True, "config": cfg, "statuses": statuses}
 
 
 @router.post("/data-sync/{domain}")
 def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
     """提交指定数据域的后台同步任务并返回任务 ID（同域单飞去重）。"""
     norm = domain.strip()
-    dedup_domain = "smart" if norm in ("smart", "all", "init", "") else norm
+    if norm == "stale":
+        dedup_domain = "stale"
+        target_domains: list[str] | None = None
+        effective_force = False
+    elif norm in ("smart", "all", "init", ""):
+        dedup_domain = "smart"
+        target_domains = None
+        effective_force = force
+    else:
+        dedup_domain = norm
+        target_domains = [norm]
+        effective_force = force
     dedup_key = f"data_sync:{dedup_domain}"
 
     def _run(token: Any, report: Any) -> dict[str, Any]:
@@ -41,20 +90,12 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
             if msg:
                 report(0, 1, str(msg))
 
-        if dedup_domain == "smart":
-            res = data_sync_service.run_data_sync(
-                None,
-                force=force,
-                progress_cb=_msg_cb,
-                should_stop=should_stop,
-            )
-        else:
-            res = data_sync_service.run_data_sync(
-                [dedup_domain],
-                force=force,
-                progress_cb=_msg_cb,
-                should_stop=should_stop,
-            )
+        res = data_sync_service.run_data_sync(
+            target_domains,
+            force=effective_force,
+            progress_cb=_msg_cb,
+            should_stop=should_stop,
+        )
 
         outcomes = res.get("outcomes") if isinstance(res, dict) else None
         if isinstance(outcomes, dict):
@@ -67,11 +108,20 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
                 raise RuntimeError(t("；", "; ").join(err_items))
 
         prices_outcome = outcomes.get("prices") if isinstance(outcomes, dict) else None
-        prices_ok = isinstance(prices_outcome, dict) and prices_outcome.get("status") == "ok"
-        if prices_ok:
+        if isinstance(prices_outcome, dict) and prices_outcome.get("status") == "ok":
             _invalidate_scoring_caches()
-            get_event_bus().publish(EVENT_PRICES_UPDATED, {"domain": domain, "force": force})
+            get_event_bus().publish(EVENT_PRICES_UPDATED, {"domain": domain, "force": effective_force})
             publish_event("price_freshness", get_price_freshness())
+
+        contracts_outcome = outcomes.get("contracts") if isinstance(outcomes, dict) else None
+        if isinstance(contracts_outcome, dict) and contracts_outcome.get("status") == "ok":
+            publish_event("contracts_updated", {"domain": domain, "force": effective_force})
+            publish_event("courier_contracts_updated", {"domain": domain, "force": effective_force})
+
+        publish_event(
+            "data_sync_status",
+            {"domains": [_format_status_row(r) for r in data_sync_service.get_sync_status()]},
+        )
         report(1, 1, t(f"数据同步完成: {domain}", f"Data sync complete: {domain}"))
         return {"ok": True, "domain": domain, "result": res}
 

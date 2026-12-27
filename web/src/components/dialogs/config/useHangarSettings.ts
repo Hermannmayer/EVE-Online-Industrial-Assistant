@@ -8,11 +8,27 @@ import { useShellStore } from "../../../stores/useShellStore";
 import { apiGet, apiSend } from "../../../lib/api";
 import {
   FACILITY_OPTIONS,
+  parseEsiBinding,
   parseRigIds,
   type HangarDraft,
+  type HangarEsiBinding,
   type HangarRow,
   type RigCatalogItem,
 } from "./hangarSchema";
+
+export interface EsiPreviewGroupLite {
+  key: string;
+  label: string;
+  location_id?: number | null;
+  location_name?: string;
+  division?: string;
+  count: number;
+}
+
+export interface EsiCharOption {
+  character_id: number;
+  character_name: string;
+}
 
 export function useHangarSettings() {
   const { t, i18n } = useTranslation();
@@ -55,6 +71,12 @@ export function useHangarSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  // ESI 绑定预览与角色列表
+  const [esiChars, setEsiChars] = useState<EsiCharOption[]>([]);
+  const [esiPreviewLoading, setEsiPreviewLoading] = useState(false);
+  const [esiPreviewError, setEsiPreviewError] = useState("");
+  const [esiPreviewGroups, setEsiPreviewGroups] = useState<EsiPreviewGroupLite[]>([]);
+
   const loadHangars = useCallback(async (keepSelectedId?: number | null) => {
     try {
       const res = await apiGet<{
@@ -75,6 +97,7 @@ export function useHangarSettings() {
           tax_follow_default: taxRaw === null || taxRaw === undefined,
           tax_value: taxRaw === null || taxRaw === undefined ? 0.25 : Number(taxRaw),
           rigs: parseRigIds(h.rigs),
+          esi_binding: parseEsiBinding(h.esi_binding),
         };
       }
       setDrafts(nextDrafts);
@@ -102,7 +125,16 @@ export function useHangarSettings() {
     setInlineMode(null);
     setDeleteTarget(null);
     setError("");
+    setEsiPreviewError("");
+    setEsiPreviewGroups([]);
     void loadHangars();
+    void apiGet<{ accounts?: EsiCharOption[] }>("/api/esi/status")
+      .then((res) => {
+        setEsiChars(Array.isArray(res.accounts) ? res.accounts : []);
+      })
+      .catch(() => {
+        setEsiChars([]);
+      });
   }, [open, loadHangars]);
 
   const currentDraft = selectedId !== null ? drafts[selectedId] || null : null;
@@ -135,6 +167,53 @@ export function useHangarSettings() {
       next.add(id);
       return next;
     });
+  };
+
+  const patchEsiBinding = (id: number, partial: Partial<HangarEsiBinding>) => {
+    const cur = drafts[id];
+    if (!cur) return;
+    patchDraft(id, {
+      esi_binding: {
+        ...cur.esi_binding,
+        ...partial,
+      },
+    });
+  };
+
+  const fetchEsiPreview = async (hangarId: number) => {
+    const cur = drafts[hangarId];
+    if (!cur || cur.esi_binding.mode === "manual") return;
+    setEsiPreviewLoading(true);
+    setEsiPreviewError("");
+    try {
+      const params = new URLSearchParams();
+      params.set("scope", cur.esi_binding.mode);
+      params.set("kind", "items");
+      if (cur.esi_binding.char_id) params.set("char_id", String(cur.esi_binding.char_id));
+      const res = await apiGet<{
+        ok?: boolean;
+        groups?: EsiPreviewGroupLite[];
+        error?: string;
+        message?: string;
+      }>(`/api/inventory/esi/preview?${params.toString()}`);
+      if (res.ok === false) {
+        setEsiPreviewGroups([]);
+        setEsiPreviewError(res.error || res.message || "拉取 ESI 空间站与分部列表失败");
+        return;
+      }
+      const groups = Array.isArray(res.groups) ? res.groups : [];
+      setEsiPreviewGroups(groups);
+      if (groups.length === 0) {
+        setEsiPreviewError("未找到可用的空间站或军团机库分部数据");
+      } else {
+        pushToast("已拉取 ESI 列表", `共获取 ${groups.length} 个分组`, "success");
+      }
+    } catch (err) {
+      setEsiPreviewGroups([]);
+      setEsiPreviewError(String(err));
+    } finally {
+      setEsiPreviewLoading(false);
+    }
   };
 
   const toggleRig = (hangarId: number, item: RigCatalogItem, checked: boolean, catalog: RigCatalogItem[]) => {
@@ -273,6 +352,7 @@ export function useHangarSettings() {
           facility_type: d.facility_type,
           facility_tax: d.tax_follow_default ? null : d.tax_value,
           rigs: d.facility_type === "npc" ? [] : d.rigs,
+          esi_binding: d.esi_binding.mode === "manual" ? { mode: "manual" } : d.esi_binding,
         });
       }
       if (defaultsDirty) {
@@ -327,6 +407,14 @@ export function useHangarSettings() {
     rigGroups,
     summaryText,
     patchDraft,
+    patchEsiBinding,
+    esiChars,
+    esiPreviewLoading,
+    esiPreviewError,
+    setEsiPreviewError,
+    esiPreviewGroups,
+    setEsiPreviewGroups,
+    fetchEsiPreview,
     toggleRig,
     handleInlineSubmit,
     requestDelete,

@@ -4,7 +4,7 @@
 
 import { useTranslation } from "react-i18next";
 import { copyToClipboard, formatBlueprintGameName } from "../../../lib/desktop";
-import { fmtNum } from "../../../lib/api";
+import { apiSend, fmtNum } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import type {
   BlueprintContextMenuHandlers,
@@ -43,17 +43,45 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
     void copyToClipboard(rows.map((r) => String(r.type_id)).join("\n"));
   };
 
+  const handleCopyItemMultibuy = (rows: InventoryItemRow[]) => {
+    const text = rows
+      .map((r) => `${itemDisplayName(r)}\t${Math.max(1, Math.round(Number(r.quantity || 1)))}`)
+      .join("\n");
+    void copyToClipboard(text);
+    pushToast("已复制 Multibuy", `共 ${rows.length} 种物品（名\\t量）`, "success");
+  };
+
+  const handleSendItemsToEstimate = (rows: InventoryItemRow[]) => {
+    const text = rows
+      .map((r) => `${itemDisplayName(r)}\t${Math.max(1, Math.round(Number(r.quantity || 1)))}`)
+      .join("\n");
+    if (!text) return;
+    window.sessionStorage.setItem("eve_pending_estimate_text", text);
+    setNav("estimate");
+  };
+
   const handleViewItemDetails = (row: InventoryItemRow) => {
-    void copyToClipboard(String(row.type_id));
+    window.sessionStorage.setItem("eve_pending_query_type_id", String(row.type_id));
     setNav("query");
-    pushToast(
-      t("storage.toasts.copiedTypeId"),
-      t("storage.toasts.viewDetailsMsg", {
-        name: itemDisplayName(row),
-        id: row.type_id,
-      }),
-      "info"
-    );
+  };
+
+  const handleOpenMarketInGame = (row: InventoryItemRow) => {
+    const name = itemDisplayName(row);
+    void apiSend<{ ok?: boolean; message?: string; error?: string }>(
+      "POST",
+      "/api/query/open-market-in-game",
+      { type_id: row.type_id }
+    )
+      .then((res) => {
+        pushToast(
+          res.ok === false ? "游戏内打开市场失败" : "已发送打开市场指令",
+          res.message || res.error || `${name} (#${row.type_id})`,
+          res.ok === false ? "warning" : "success"
+        );
+      })
+      .catch((err) => {
+        pushToast("游戏内打开市场失败", String(err), "error");
+      });
   };
 
   const handleAskAiAboutItem = (row: InventoryItemRow) => {
@@ -90,6 +118,19 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
     void copyToClipboard(rows.map((r) => String(r.blueprint_type_id)).join("\n"));
   };
 
+  const handleSendBlueprintsToEstimate = (rows: BlueprintRow[]) => {
+    const text = rows
+      .map((r) => {
+        const name = r.product_name || bpDisplayName(r);
+        const qty = Math.max(1, Math.round(Number(r.product_quantity || 1)));
+        return `${name}\t${qty}`;
+      })
+      .join("\n");
+    if (!text) return;
+    window.sessionStorage.setItem("eve_pending_estimate_text", text);
+    setNav("estimate");
+  };
+
   return {
     itemMenuHandlers: {
       onEditQty: handleEditQty,
@@ -99,7 +140,10 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
       onPickFromOther: () => actions.setPickSourceSelectOpen(true),
       onCopyNames: handleCopyItemNames,
       onCopyTypeIds: handleCopyItemTypeIds,
+      onCopyMultibuy: handleCopyItemMultibuy,
+      onSendToEstimate: handleSendItemsToEstimate,
       onViewDetails: handleViewItemDetails,
+      onOpenMarketInGame: handleOpenMarketInGame,
       onAddWatchlist: actions.handleAddWatchlist,
       onAskAi: handleAskAiAboutItem,
     },
@@ -107,6 +151,7 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
       onResearch: actions.setResearchTarget,
       onCopyNames: handleCopyBlueprintNames,
       onCopyTypeIds: handleCopyBlueprintTypeIds,
+      onSendToEstimate: handleSendBlueprintsToEstimate,
       onDelete: actions.handleDeleteBlueprints,
       onEdit: actions.openBpEdit,
       onAutoFillCost: actions.handleAutoFillCost,

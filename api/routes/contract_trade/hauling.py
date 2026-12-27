@@ -15,12 +15,35 @@ from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.market import logistics
 from services.market.system_kills_service import get_system_kill_map
-from services.market.trade_math import calc_unit_net_profit
+from services.market.trade_math import (
+    calc_fill_bias,
+    calc_fill_ease,
+    calc_price_deviation_pct,
+    calc_unit_net_profit,
+    infer_meta_group_id,
+)
 
 from .schemas import _icon_url, _resolve_hub_region_id
-from .station_trading import _parse_int_list, fetch_region_type_orders_cached, get_region_7d_history_cached
+from .station_trading import (
+    _parse_int_list,
+    fetch_region_type_orders_cached,
+    get_region_7d_history_cached,
+    has_db_meta_groups,
+)
 
 router = APIRouter()
+
+_HAULING_CACHE_TTL_S = 120.0
+_HAULING_CACHE_MAX = 64
+_HAULING_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any], list[dict[str, Any]]]] = {}
+
+
+def _put_hauling_cache(key: tuple[Any, ...], meta: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    if len(_HAULING_CACHE) >= _HAULING_CACHE_MAX:
+        oldest_key = min(_HAULING_CACHE.items(), key=lambda kv: kv[1][0])[0]
+        _HAULING_CACHE.pop(oldest_key, None)
+    _HAULING_CACHE[key] = (time.monotonic(), meta, rows)
+
 
 _HUB_SYS_BY_REGION: dict[int, int] = {
     10000002: TRADE_HUB_SYSTEM_IDS["Jita"],
@@ -39,12 +62,20 @@ _STRATEGY_SIDES: dict[str, tuple[str, str, bool, bool]] = {
 
 _SORT_KEYS = frozenset(
     {
+        "turnover_score",
         "isk_per_jump",
         "trip_net_profit",
         "isk_per_m3_jump",
         "net_margin_pct",
         "unit_net_profit",
+        "src_price",
+        "dst_price",
+        "suggested_qty",
+        "cargo_m3",
+        "total_cost_isk",
         "est_days_to_sell",
+        "dst_daily_orders",
+        "dst_backlog_days",
     }
 )
 
@@ -57,28 +88,97 @@ async def scan_hauling(
     ship_capacity_m3: float = Query(default=62500.0, gt=0.0),
     max_collateral_isk: float = Query(default=1_500_000_000.0, gt=0.0),
     budget_isk: float = Query(default=1_000_000_000.0, gt=0.0),
+    max_single_item_budget_pct: float = Query(default=25.0, gt=0.0, le=100.0),
     target_sell_days: float = Query(default=3.0, gt=0.0, le=30.0),
+    max_sell_days: float = Query(default=7.0, ge=0.0, le=365.0),
     courier_isk_per_m3: float = Query(default=0.0, ge=0.0),
+    courier_isk_per_jump: float = Query(default=0.0, ge=0.0),
     courier_collateral_pct: float = Query(default=0.0, ge=0.0, le=10.0),
     avoid_lowsec: bool = True,
     avoid_gank_systems: bool = True,
+    filter_anomalies: bool = True,
+    max_price_deviation_pct: float = Query(default=35.0, ge=5.0, le=500.0),
     character_id: int | None = None,
+    char_name: str | None = None,
     meta_groups: str = "",
     group_ids: str = "",
-    min_daily_isk: float = Query(default=0.0, ge=0.0),
+    min_daily_isk: float = Query(default=10_000_000.0, ge=0.0),
+    min_dst_daily_orders: float = Query(default=3.0, ge=0.0),
+    min_dst_daily_vol: float = Query(default=0.0, ge=0.0),
+    max_backlog_days: float = Query(default=0.0, ge=0.0),
+    min_trip_profit: float = Query(default=0.0, ge=0.0),
+    max_unit_volume: float = Query(default=0.0, ge=0.0),
     min_net_margin_pct: float = 0.0,
     q: str = "",
-    sort_by: str = "isk_per_jump",
+    sort_by: str = "turnover_score",
+    sort_dir: str = "desc",
     limit: int = Query(default=500, ge=1, le=5000),
 ) -> dict[str, Any]:
     """跨区跑商全品类扫描（绝不估算耗时，仅输出精确 jumps / ISK/跳 / ISK/(m³·跳)）。"""
     t0 = time.perf_counter()
+    from services.esi.data_sync_service import get_cache_generation
+
     src_id = _resolve_hub_region_id(src_region)
     dst_id = _resolve_hub_region_id(dst_region)
     strat = strategy if strategy in _STRATEGY_SIDES else "hub_seeding"
     src_col, dst_col, src_maker, dst_maker = _STRATEGY_SIDES[strat]
     src_vol_col = "sell_volume" if src_col == "sell_price" else "buy_volume"
     dst_vol_col = "sell_volume" if dst_col == "sell_price" else "buy_volume"
+
+    profile = await resolve_character_trade_profile(character_id=character_id, char_name=char_name, region_id=dst_id)
+    sales_tax = float(profile["sales_tax_rate"])
+    broker = float(profile["npc_broker_rate"])
+    buy_broker = broker if src_maker else 0.0
+    sell_broker = broker if dst_maker else 0.0
+
+    meta_filter = _parse_int_list(meta_groups)
+    grp_filter = _parse_int_list(group_ids)
+    kw = q.strip().lower()
+    sk = sort_by if sort_by in _SORT_KEYS else "turnover_score"
+    reverse = str(sort_dir).lower() != "asc"
+
+    cache_key = (
+        get_cache_generation(),
+        src_id,
+        dst_id,
+        strat,
+        round(sales_tax, 6),
+        round(buy_broker, 6),
+        round(sell_broker, 6),
+        float(ship_capacity_m3),
+        float(max_collateral_isk),
+        float(budget_isk),
+        float(max_single_item_budget_pct),
+        float(target_sell_days),
+        float(max_sell_days),
+        float(courier_isk_per_m3),
+        float(courier_isk_per_jump),
+        float(courier_collateral_pct),
+        bool(avoid_lowsec),
+        bool(avoid_gank_systems),
+        bool(filter_anomalies),
+        float(max_price_deviation_pct),
+        float(min_daily_isk),
+        float(min_dst_daily_orders),
+        float(min_dst_daily_vol),
+        float(max_backlog_days),
+        float(min_trip_profit),
+        float(max_unit_volume),
+        float(min_net_margin_pct),
+        tuple(meta_filter),
+        tuple(grp_filter),
+        kw,
+    )
+    cached_hit = _HAULING_CACHE.get(cache_key)
+    if cached_hit and (time.monotonic() - cached_hit[0]) < _HAULING_CACHE_TTL_S:
+        sorted_rows = sorted(cached_hit[2], key=lambda x: float(x.get(sk) or 0.0), reverse=reverse)
+        return {
+            **cached_hit[1],
+            "profile": profile,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "cached": True,
+            "items": sorted_rows[:limit],
+        }
 
     src_sys = _HUB_SYS_BY_REGION.get(src_id, TRADE_HUB_SYSTEM_IDS["Jita"])
     dst_sys = _HUB_SYS_BY_REGION.get(dst_id, TRADE_HUB_SYSTEM_IDS["Amarr"])
@@ -92,15 +192,9 @@ async def scan_hauling(
     )
     jumps = int(route["jumps"]) if route["jumps"] is not None else 0
 
-    profile = await resolve_character_trade_profile(character_id=character_id, region_id=dst_id)
-    sales_tax = float(profile["sales_tax_rate"])
-    broker = float(profile["npc_broker_rate"])
-    buy_broker = broker if src_maker else 0.0
-    sell_broker = broker if dst_maker else 0.0
-
     history_map = get_region_7d_history_cached(dst_id)
-    meta_filter = _parse_int_list(meta_groups)
-    grp_filter = _parse_int_list(group_ids)
+    use_sql_meta = bool(meta_filter and has_db_meta_groups())
+    meta_filter_set = set(meta_filter)
 
     cte = ""
     join_grp = ""
@@ -121,12 +215,11 @@ async def scan_hauling(
         f"COALESCE(b.{dst_col}, 0) > 0",
         "COALESCE(i.volume, 0) > 0",
     ]
-    if meta_filter:
+    if use_sql_meta:
         ph = ",".join("?" for _ in meta_filter)
         where.append(f"i.meta_group_id IN ({ph})")
         params.extend(meta_filter)
 
-    kw = q.strip().lower()
     if kw:
         if kw.isdigit():
             where.append(
@@ -152,36 +245,96 @@ async def scan_hauling(
         raw_rows = conn.execute(sql, params).fetchall()
 
     cap_isk = min(budget_isk, max_collateral_isk)
+    single_cap_isk = max(1.0, cap_isk * (max_single_item_budget_pct / 100.0))
     col_rate = courier_collateral_pct / 100.0
+    is_instant = strat == "instant_flip"
     lang = name_resolver.current_item_language()
     items: list[dict[str, Any]] = []
 
-    # 粗筛避免对无价差行调用冗余计算
     for r in raw_rows:
         src_p = float(r[5] or 0.0)
         dst_p = float(r[6] or 0.0)
         if dst_p <= src_p:
             continue
+        zh = str(r[1] or "")
+        en = str(r[2] or "")
+        raw_meta_id = int(r[3]) if r[3] is not None else None
+        if meta_filter_set and not use_sql_meta:
+            if infer_meta_group_id(raw_meta_id, en, zh) not in meta_filter_set:
+                continue
+        meta_id = raw_meta_id if raw_meta_id is not None else infer_meta_group_id(None, en, zh)
         tid = int(r[0])
         h_info = history_map.get(tid)
         if h_info:
-            h_avg, _h_high, _h_low, total_vol, _total_orders, h_days = h_info
+            h_avg, h_high, h_low, total_vol, total_orders, h_days = h_info
             days_cnt = max(1, h_days)
             dst_daily_vol = total_vol / days_cnt
-            dst_daily_isk = dst_daily_vol * (h_avg if h_avg > 0 else dst_p)
+            dst_daily_orders = total_orders / days_cnt
+            dst_7d_avg = h_avg if h_avg > 0 else dst_p
+            dst_daily_isk = dst_daily_vol * dst_7d_avg
+            dst_fill_bias, _ = calc_fill_bias(
+                dst_7d_avg,
+                h_high if h_high > 0 else dst_p,
+                h_low if h_low > 0 else src_p,
+                avg_daily_isk=dst_daily_isk,
+                avg_daily_orders=dst_daily_orders,
+                min_daily_isk=min_daily_isk,
+            )
+            _, dst_fill_ease = calc_fill_ease(
+                dst_fill_bias,
+                dst_daily_orders,
+                avg_daily_isk=dst_daily_isk,
+                min_daily_isk=min_daily_isk,
+            )
         else:
             dst_daily_vol = 0.0
+            dst_daily_orders = 0.0
+            dst_7d_avg = 0.0
             dst_daily_isk = 0.0
-        if min_daily_isk > 0 and dst_daily_isk < min_daily_isk:
-            continue
-        zh = str(r[1] or "")
-        en = str(r[2] or "")
-        meta_id = int(r[3]) if r[3] is not None else None
+            dst_fill_bias = 0.5
+            dst_fill_ease = "slow"
+
+        if not is_instant:
+            if min_daily_isk > 0 and dst_daily_isk < min_daily_isk:
+                continue
+            if min_dst_daily_orders > 0 and dst_daily_orders < min_dst_daily_orders:
+                continue
+            if min_dst_daily_vol > 0 and dst_daily_vol < min_dst_daily_vol:
+                continue
+
         unit_vol = float(r[4] or 0.0)
+        if unit_vol > ship_capacity_m3:
+            continue
+        if max_unit_volume > 0 and unit_vol > max_unit_volume:
+            continue
         src_avail = max(0, int(r[7] or 0))
         dst_avail = max(0, int(r[8] or 0))
 
-        freight_unit = unit_vol * courier_isk_per_m3 + src_p * col_rate
+        if is_instant and dst_avail <= 0:
+            continue
+
+        # 价格偏离度：检测扫空卖单挂天价的操纵钓鱼单
+        price_dev_pct = calc_price_deviation_pct(dst_p, dst_7d_avg) if dst_7d_avg > 0 else 0.0
+        avg_profit_check = (
+            calc_unit_net_profit(
+                src_p,
+                dst_7d_avg,
+                sales_tax=sales_tax,
+                buy_broker_rate=buy_broker,
+                sell_broker_rate=sell_broker,
+            )
+            if (not is_instant and dst_7d_avg > 0)
+            else 1.0
+        )
+        is_price_spike = (not is_instant) and (
+            price_dev_pct > max_price_deviation_pct or (dst_7d_avg > 0 and avg_profit_check <= 0)
+        )
+        if filter_anomalies and is_price_spike:
+            continue
+
+        # 运费折算：支持每 m³ 运费、每跳固定运费按舱容摊销及抵押费率
+        per_m3_from_jump = (courier_isk_per_jump * max(1, jumps)) / max(1.0, ship_capacity_m3)
+        freight_unit = unit_vol * (courier_isk_per_m3 + per_m3_from_jump) + src_p * col_rate
         unit_profit = calc_unit_net_profit(
             src_p,
             dst_p,
@@ -197,16 +350,44 @@ async def scan_hauling(
             continue
 
         cap_vol_qty = math.floor(ship_capacity_m3 / unit_vol) if unit_vol > 0 else 1
-        cap_isk_qty = math.floor(cap_isk / src_p) if src_p > 0 else 1
-        demand_qty = math.floor(dst_daily_vol * 0.25 * target_sell_days) if dst_daily_vol > 0 else 1
+        cap_isk_qty = math.floor(single_cap_isk / src_p) if src_p > 0 else 1
         avail_cap = src_avail if (not src_maker and src_avail > 0) else max(1, cap_isk_qty)
-        suggested_qty = max(1, min(max(1, demand_qty), avail_cap, max(1, cap_vol_qty), max(1, cap_isk_qty)))
+
+        if is_instant:
+            suggested_qty = max(1, min(dst_avail, avail_cap, max(1, cap_vol_qty), max(1, cap_isk_qty)))
+            est_days = 0.0
+            dst_backlog_days = 0.0
+        else:
+            demand_qty = math.floor(dst_daily_vol * 0.25 * target_sell_days) if dst_daily_vol > 0 else 1
+            suggested_qty = max(1, min(max(1, demand_qty), avail_cap, max(1, cap_vol_qty), max(1, cap_isk_qty)))
+            est_days = round(suggested_qty / max(0.1, dst_daily_vol * 0.25), 1) if dst_daily_vol > 0 else 99.0
+            if max_sell_days > 0 and est_days > max_sell_days:
+                continue
+            dst_backlog_days = round(dst_avail / max(0.1, dst_daily_vol), 1) if dst_daily_vol > 0 else 99.0
+            if max_backlog_days > 0 and dst_backlog_days > max_backlog_days:
+                continue
 
         trip_net_profit = suggested_qty * unit_profit
+        if min_trip_profit > 0 and trip_net_profit < min_trip_profit:
+            continue
         cargo_m3 = suggested_qty * unit_vol
         isk_per_jump = trip_net_profit / max(1, jumps)
         isk_per_m3_jump = unit_profit / max(0.01, unit_vol * max(1, jumps))
-        est_days = round(suggested_qty / max(0.1, dst_daily_vol * 0.25), 1) if dst_daily_vol > 0 else 99.0
+
+        # 实战周转推荐分：兼顾单趟净利、日均成交热度与清仓速度
+        if is_instant:
+            turnover_score = trip_net_profit * 1.5
+        else:
+            velocity_mult = min(3.0, math.sqrt(max(1.0, dst_daily_orders)) / max(1.0, est_days + 0.5))
+            turnover_score = trip_net_profit * velocity_mult
+
+        risk_flags: list[str] = []
+        if is_price_spike:
+            risk_flags.append("price_spike")
+        if not is_instant and dst_backlog_days > 30.0:
+            risk_flags.append("high_backlog")
+        if dst_avail <= 0 or (not src_maker and src_avail < suggested_qty):
+            risk_flags.append("thin_book")
 
         items.append(
             {
@@ -219,9 +400,15 @@ async def scan_hauling(
                 "unit_volume": unit_vol,
                 "src_price": src_p,
                 "dst_price": dst_p,
+                "dst_7d_avg": round(dst_7d_avg, 2),
+                "price_deviation_pct": price_dev_pct,
                 "src_avail_vol": src_avail,
                 "dst_avail_vol": dst_avail,
                 "dst_daily_vol": round(dst_daily_vol, 1),
+                "dst_daily_orders": round(dst_daily_orders, 1),
+                "dst_daily_isk": round(dst_daily_isk, 0),
+                "dst_backlog_days": dst_backlog_days,
+                "dst_fill_ease": "fast" if is_instant else dst_fill_ease,
                 "unit_net_profit": round(unit_profit, 2),
                 "net_margin_pct": round(net_margin, 2),
                 "suggested_qty": suggested_qty,
@@ -232,16 +419,12 @@ async def scan_hauling(
                 "isk_per_jump": round(isk_per_jump, 0),
                 "isk_per_m3_jump": round(isk_per_m3_jump, 2),
                 "est_days_to_sell": est_days,
+                "turnover_score": round(turnover_score, 0),
+                "risk_flags": risk_flags,
             }
         )
 
-    sk = sort_by if sort_by in _SORT_KEYS else "isk_per_jump"
-    if sk == "est_days_to_sell":
-        items.sort(key=lambda x: float(x.get(sk) or 999.0))
-    else:
-        items.sort(key=lambda x: float(x.get(sk) or 0.0), reverse=True)
-
-    return {
+    meta_resp = {
         "src_region": src_region,
         "dst_region": dst_region,
         "src_region_id": src_id,
@@ -249,10 +432,18 @@ async def scan_hauling(
         "strategy": strat,
         "jumps": jumps,
         "high_risk_systems": route["high_risk_systems"],
-        "profile": profile,
+        "dst_history_coverage": len(history_map),
         "total_matched": len(items),
+    }
+    _put_hauling_cache(cache_key, meta_resp, items)
+
+    sorted_rows = sorted(items, key=lambda x: float(x.get(sk) or 0.0), reverse=reverse)
+    return {
+        **meta_resp,
+        "profile": profile,
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-        "items": items[:limit],
+        "cached": False,
+        "items": sorted_rows[:limit],
     }
 
 
@@ -268,12 +459,14 @@ async def verify_hauling_depth(payload: dict[str, Any]) -> dict[str, Any]:
     target_qty = max(1, int(payload.get("target_qty") or 1))
     type_ids = [int(x) for x in (payload.get("type_ids") or []) if int(x) > 0][:20]
     character_id = payload.get("character_id")
+    char_name = str(payload.get("char_name") or "").strip() or None
 
     src_sys = _HUB_SYS_BY_REGION.get(src_id, TRADE_HUB_SYSTEM_IDS["Jita"])
     dst_sys = _HUB_SYS_BY_REGION.get(dst_id, TRADE_HUB_SYSTEM_IDS["Amarr"])
     jumps = logistics.compute_jumps(src_sys, dst_sys, mode="highsec") or 0
     profile = await resolve_character_trade_profile(
         character_id=int(character_id) if character_id else None,
+        char_name=char_name,
         region_id=dst_id,
     )
     sales_tax = float(profile["sales_tax_rate"])

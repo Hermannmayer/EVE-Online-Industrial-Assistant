@@ -112,12 +112,22 @@ async def init_db():
                 fetched_at TEXT NOT NULL
             )
         """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS contract_bids (
+                contract_id INTEGER NOT NULL,
+                bid_id INTEGER NOT NULL,
+                amount REAL NOT NULL DEFAULT 0,
+                date_bid TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (contract_id, bid_id)
+            )
+        """)
         # 索引
         await db.execute("CREATE INDEX IF NOT EXISTS idx_contracts_region ON public_contracts(region_id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_contracts_type ON public_contracts(type)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_contracts_expired ON public_contracts(date_expired)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_contracts_fetched ON public_contracts(items_fetched_at)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_items_type ON contract_items(type_id)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_contract_bids_cid ON contract_bids(contract_id)")
         await db.commit()
     log.info("  合同数据库表已就绪")
 
@@ -183,7 +193,7 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
         return all_contracts, complete
 
     # 并发拉取剩余页面
-    sem = asyncio.Semaphore(10)
+    sem = asyncio.Semaphore(20)
 
     async def get_page(p: int):
         nonlocal complete
@@ -231,7 +241,7 @@ async def _fetch_contract_items_detailed(session, contract_ids: list[int]) -> tu
         (items, failed_ids)：failed_ids 为拉取失败的 contract_id。
     """
     is_api_client = hasattr(session, "fetch_raw")
-    sem = asyncio.Semaphore(10)
+    sem = asyncio.Semaphore(20)
     result: dict[int, list[dict]] = {}
     failed_ids: set[int] = set()
 
@@ -544,11 +554,129 @@ def list_contracts_needing_items(
         return [cid for cid, _ in sorted(prices.items(), key=lambda kv: kv[1], reverse=True)[:limit]]
 
 
+def list_contracts_needing_items_prioritized(
+    region_id: int,
+    contract_type: str,
+    limit: int = 500,
+) -> list[int]:
+    """按套利价值优先级返回待补齐物品的合同 ID 列表。
+
+    - `auction`：临期未过期优先（`date_expired ASC`），其次按当前价/一口价降序；
+    - `item_exchange`：未过期且价格在 `1M ~ 50B` 的近期合同优先，其次补齐其余合同。
+    """
+    if contract_type not in _TYPES_WITH_ITEMS:
+        return []
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with sqlite3.connect(_db_path(), timeout=30) as conn:
+        conn.execute("PRAGMA busy_timeout=30000")
+        if contract_type == "auction":
+            rows = conn.execute(
+                """
+                SELECT contract_id FROM public_contracts
+                WHERE region_id = ? AND type = 'auction'
+                  AND items_fetched_at IS NULL AND date_expired > ?
+                ORDER BY date_expired ASC, COALESCE(NULLIF(buyout, 0), price) DESC
+                LIMIT ?
+                """,
+                (region_id, now_iso, limit),
+            ).fetchall()
+            return [int(r[0]) for r in rows]
+
+        rows = conn.execute(
+            """
+            SELECT contract_id FROM public_contracts
+            WHERE region_id = ? AND type = 'item_exchange'
+              AND items_fetched_at IS NULL AND date_expired > ?
+            ORDER BY
+              CASE WHEN COALESCE(NULLIF(buyout, 0), price) BETWEEN 1000000 AND 50000000000 THEN 0 ELSE 1 END ASC,
+              date_issued DESC,
+              COALESCE(NULLIF(buyout, 0), price) DESC
+            LIMIT ?
+            """,
+            (region_id, now_iso, limit),
+        ).fetchall()
+        return [int(r[0]) for r in rows]
+
+
+async def _fetch_auction_bids_async(contract_id: int) -> dict[str, object]:
+    """调用 ESI `/contracts/public/bids/{contract_id}/` 读取拍卖最新出价列表。"""
+    cid = int(contract_id)
+    url = f"{ESI_BASE_URL}/contracts/public/bids/{cid}/"
+    try:
+        async with APIClient(timeout=20) as session:
+            data = await session.get(url)
+    except Exception as exc:
+        log.warning("拉取拍卖合同 #%d 出价失败: %s", cid, exc)
+        return {
+            "ok": False,
+            "contract_id": cid,
+            "bid_count": 0,
+            "highest_bid": None,
+            "latest_date_bid": "",
+            "bids": [],
+            "error": str(exc),
+        }
+
+    bids_raw = data if isinstance(data, list) else []
+    bids: list[dict[str, object]] = []
+    highest: float | None = None
+    latest_date = ""
+    for row in bids_raw:
+        if not isinstance(row, dict):
+            continue
+        amt = float(row.get("amount") or 0.0)
+        date_bid = str(row.get("date_bid") or "")
+        bids.append(
+            {
+                "bid_id": int(row.get("bid_id") or 0),
+                "amount": amt,
+                "date_bid": date_bid,
+            }
+        )
+        if highest is None or amt > highest:
+            highest = amt
+        if date_bid > latest_date:
+            latest_date = date_bid
+    bids.sort(key=lambda x: float(x["amount"]) if isinstance(x["amount"], (int, float)) else 0.0, reverse=True)
+    return {
+        "ok": True,
+        "contract_id": cid,
+        "bid_count": len(bids),
+        "highest_bid": highest,
+        "latest_date_bid": latest_date,
+        "bids": bids[:20],
+    }
+
+
+def fetch_auction_bids(contract_id: int) -> dict[str, object]:
+    """同步入口：读取单份拍卖合同的 ESI 最新实盘出价。"""
+    return asyncio.run(_fetch_auction_bids_async(contract_id))
+
+
+async def _fetch_single_contract_items_async(contract_id: int) -> list[dict]:
+    """实时拉取单份公开合同的物品列表，成功时立即落库并返回列表，失败返回空列表且不写 fetched 标记。"""
+    cid = int(contract_id)
+    url = f"{ESI_BASE_URL}/contracts/public/items/{cid}/"
+    try:
+        async with APIClient(timeout=15) as session:
+            data = await session.fetch_raw(url)
+    except Exception as exc:  # 外部 HTTP：单条实时补齐失败返回空列表
+        log.warning("实时拉取合同 #%d 物品失败: %s", cid, exc)
+        return []
+    if not isinstance(data, list):
+        return []
+    await save_items_batch({cid: data}, datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"))
+    return data
+
+
+def fetch_single_contract_items(contract_id: int) -> list[dict]:
+    """同步入口：实时拉取单份公开合同的物品详情并落库。"""
+    return asyncio.run(_fetch_single_contract_items_async(contract_id))
+
+
 #: 回写批大小 —— **它同时是停止延迟**：`should_stop` 只在每批之间检查一次，
-#: 一批要跑完才会看下一眼。批 50 时一批约 5 秒，而正常收尾只等 3 秒；
-#: 等不到就会让工作线程继续留在后台。降到 10：一批约 1 秒，停得下来；
-#: 请求总数不变（内层本来就是 10 并发）。
-_ITEMS_WRITE_BATCH = 10
+#: 一批要跑完才会看下一眼。
+_ITEMS_WRITE_BATCH = 30
 
 
 async def _fill_items_async(

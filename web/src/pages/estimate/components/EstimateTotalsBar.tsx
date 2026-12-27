@@ -1,9 +1,9 @@
-/** 估价页底部总计栏：体积/精炼/卖买均价汇总、复制合计、目标机库选择与入库入口。 */
+/** 估价页底部总计栏：体积/精炼差价/卖买均价汇总、复制合计/Multibuy、目标机库入库与转工业排产。 */
 
-import React from "react";
+import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton } from "../../../components/ui/RhineControls";
-import { fmtExact } from "../format";
+import { RhineBadge, RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
+import { fmtExact, fmtShortIsk } from "../format";
 import type { EstimateTotals, HangarOption } from "../types";
 
 export interface EstimateTotalsBarProps {
@@ -11,10 +11,14 @@ export interface EstimateTotalsBarProps {
   matchedCount: number;
   selectedCount: number;
   displayTotals: EstimateTotals;
+  refineComparableSell: number;
   hangars: HangarOption[];
   targetHangarId: number;
+  sendingToPlan: boolean;
   onTargetHangarChange: (hangarId: number) => void;
   onCopyTotal: (mode: "sell" | "buy") => void;
+  onCopyMultibuy: () => void;
+  onSendToPlan: () => Promise<void>;
   onOpenHangarModal: () => void;
 }
 
@@ -23,16 +27,28 @@ export function EstimateTotalsBar({
   matchedCount,
   selectedCount,
   displayTotals,
+  refineComparableSell,
   hangars,
   targetHangarId,
+  sendingToPlan,
   onTargetHangarChange,
   onCopyTotal,
+  onCopyMultibuy,
+  onSendToPlan,
   onOpenHangarModal,
 }: EstimateTotalsBarProps) {
   const { t } = useTranslation();
+
+  const hangarOptions = useMemo(
+    () => hangars.map((h) => ({ value: String(h.id), label: h.name })),
+    [hangars]
+  );
+
+  const refineDelta = displayTotals.refine > 0 ? displayTotals.refine - refineComparableSell : 0;
+
   return (
     <div className="shrink-0 px-3 py-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] flex items-center justify-between gap-4 flex-wrap rhine-frame">
-      <div className="flex flex-col gap-0.5 min-w-[140px]">
+      <div className="flex flex-col gap-0.5 min-w-[160px]">
         <span className="text-[11px] text-[var(--text-secondary)]">
           {t("estimate.totals.volumeBeforeRefine")}
           {selectedCount > 0 && selectedCount < matchedCount
@@ -43,10 +59,19 @@ export function EstimateTotalsBar({
           {rowsCount > 0 ? `${fmtExact(displayTotals.volume)} m³` : "—"}
         </span>
         {displayTotals.refine > 0 && (
-          <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-            {t("estimate.totals.refineTotal")}
-            <b className="text-[var(--primary)]">{fmtExact(displayTotals.refine)}</b>
-          </span>
+          <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-[var(--text-secondary)] tabular-nums">
+            <span>
+              {t("estimate.totals.refineTotal")}
+              <b className="text-[var(--primary)]">{fmtExact(displayTotals.refine)}</b>
+            </span>
+            {refineComparableSell > 0 && (
+              <RhineBadge tone={refineDelta > 0 ? "green" : "cyan"}>
+                {refineDelta > 0
+                  ? `精炼多赚 +${fmtShortIsk(refineDelta)}`
+                  : "直卖划算"}
+              </RhineBadge>
+            )}
+          </div>
         )}
       </div>
 
@@ -65,43 +90,54 @@ export function EstimateTotalsBar({
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 items-center">
+      <div className="grid grid-cols-3 gap-x-2 gap-y-1.5 items-center">
         <RhineButton
-          className="w-[128px]"
+          className="w-[116px]"
           disabled={rowsCount === 0}
           onClick={() => onCopyTotal("sell")}
         >
           {t("estimate.totals.copySell")}
         </RhineButton>
         <RhineButton
-          className="w-[128px]"
+          className="w-[116px]"
           disabled={rowsCount === 0}
           onClick={() => onCopyTotal("buy")}
         >
           {t("estimate.totals.copyBuy")}
         </RhineButton>
+        <RhineButton
+          className="w-[120px]"
+          disabled={matchedCount === 0}
+          onClick={onCopyMultibuy}
+        >
+          复制 Multibuy
+        </RhineButton>
 
-        <div className="w-[128px] flex items-center gap-1 min-w-0">
+        <div className="w-[116px] flex items-center gap-1 min-w-0">
           <span className="text-[11px] text-[var(--text-secondary)] shrink-0">{t("estimate.totals.hangar")}</span>
-          <select
-            value={targetHangarId}
-            onChange={(e) => onTargetHangarChange(Number(e.target.value))}
-            className="flex-1 min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-          >
-            {hangars.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
-              </option>
-            ))}
-          </select>
+          <RhineSelect
+            size="compact"
+            ariaLabel={t("estimate.totals.hangar")}
+            value={String(targetHangarId)}
+            onChange={(val) => onTargetHangarChange(Number(val))}
+            options={hangarOptions}
+            className="flex-1 min-w-0"
+          />
         </div>
         <RhineButton
-          className="w-[128px]"
+          className="w-[116px]"
           variant="primary"
           disabled={selectedCount === 0}
           onClick={onOpenHangarModal}
         >
           {t("estimate.totals.addToHangar")}
+        </RhineButton>
+        <RhineButton
+          className="w-[120px]"
+          disabled={sendingToPlan || selectedCount === 0}
+          onClick={() => void onSendToPlan()}
+        >
+          {sendingToPlan ? "转排产中..." : "转工业排产"}
         </RhineButton>
       </div>
     </div>

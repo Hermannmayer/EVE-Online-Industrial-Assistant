@@ -1,13 +1,25 @@
 /**
- * AI 助手的流式问答：发送、SSE 事件处理、中止与待处理提示消费。
+ * AI 助手的后台并行流式问答：按会话维护 SSE 连接、中止句柄、工具步骤、跨窗 UI 遥控与结构化错误。
  */
 import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch, apiSend } from "../../../lib/api";
+import { publishAiBridge } from "../../../lib/aiBridge";
+import type { useShellStore } from "../../../stores/useShellStore";
 import type { NavKey } from "../../../theme/tokens";
 import { normalizeNav, routeForTool } from "./helpers";
 import type { AiChatState } from "./useAiChatState";
-import type { AiContextPill, AiProposal, EvidenceChip, ToolStep, UsageResp } from "./types";
+import type {
+  AiContextPill,
+  AiProposal,
+  ChatErrorInfo,
+  EvidenceChip,
+  ExecutedAction,
+  ToolStep,
+  UsageResp,
+} from "./types";
+
+type ShellState = ReturnType<typeof useShellStore.getState>;
 
 interface UseAiChatStreamParams {
   state: AiChatState;
@@ -16,6 +28,28 @@ interface UseAiChatStreamParams {
   clearContextPills?: () => void;
   pendingPrompt: string | null;
   consumePendingAiPrompt: () => string | null;
+  setNav: ShellState["setNav"];
+  pushToast: ShellState["pushToast"];
+}
+
+function formatDoneMeta(raw: unknown): string | Record<string, unknown> {
+  if (typeof raw === "string") return raw;
+  if (raw && typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    const parts: string[] = [];
+    if (obj.mode) parts.push(String(obj.mode));
+    if (typeof obj.tool_steps_count === "number" && obj.tool_steps_count > 0) {
+      parts.push(`${obj.tool_steps_count} tools`);
+    }
+    const promptTokens = Number(obj.prompt_tokens ?? 0);
+    const completionTokens = Number(obj.completion_tokens ?? 0);
+    if (promptTokens > 0 || completionTokens > 0) {
+      parts.push(`${promptTokens + completionTokens} tok`);
+    }
+    if (parts.length > 0) return parts.join(" · ");
+    return obj;
+  }
+  return String(raw ?? "");
 }
 
 export function useAiChatStream({
@@ -25,73 +59,98 @@ export function useAiChatStream({
   clearContextPills,
   pendingPrompt,
   consumePendingAiPrompt,
+  setNav,
+  pushToast,
 }: UseAiChatStreamParams) {
   const { t } = useTranslation();
   const {
     activeSessionId,
+    activeSessionIdRef,
     setActiveSessionId,
-    running,
-    setRunning,
+    runningBySession,
+    setSessionRunning,
+    updateSessionMessages,
+    migrateSessionKey,
+    markUnreadDone,
+    clearUnreadDone,
+    executionMode,
     setInput,
     setPastedImage,
     setStatusText,
-    setMessages,
     setUsage,
-    abortRef,
-    activeReqIdRef,
+    abortMapRef,
+    reqIdMapRef,
     autoFollowRef,
     loadSessions,
     loadUsage,
     upsertProposal,
   } = state;
 
-  const stopStream = () => {
-    const reqId = activeReqIdRef.current;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    activeReqIdRef.current = "";
-    setRunning(false);
-    setStatusText(t("common.ai.stream.stopped"));
-    if (reqId) {
-      void apiSend("POST", "/api/ai/chat/cancel", { request_id: reqId }).catch(() => {});
-    }
-  };
+  const stopStream = useCallback(
+    (targetSid?: string) => {
+      const sid = targetSid ?? activeSessionIdRef.current;
+      const reqId = reqIdMapRef.current[sid];
+      const ctrl = abortMapRef.current[sid];
+      if (ctrl) {
+        ctrl.abort();
+        delete abortMapRef.current[sid];
+      }
+      delete reqIdMapRef.current[sid];
+      setSessionRunning(sid, false);
+      if (sid === activeSessionIdRef.current) {
+        setStatusText(t("common.ai.stream.stopped"));
+      }
+      if (reqId) {
+        void apiSend("POST", "/api/ai/chat/cancel", { request_id: reqId }).catch(() => {});
+      }
+    },
+    [abortMapRef, activeSessionIdRef, reqIdMapRef, setSessionRunning, setStatusText, t]
+  );
 
   const sendPrompt = useCallback(
     async (rawText: string, imgDataUrl: string | null = null, options?: { regenerate?: boolean }) => {
       const text = rawText.trim();
       const regenerate = Boolean(options?.regenerate);
-      if ((!text && !regenerate) || running) return;
+      const startSid = activeSessionIdRef.current || "";
+      if ((!text && !imgDataUrl && !regenerate) || Boolean(runningBySession[startSid])) return;
 
+      let streamKey = startSid;
       const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      activeReqIdRef.current = reqId;
+      reqIdMapRef.current[streamKey] = reqId;
       if (!regenerate) {
         setInput("");
         setPastedImage(null);
       }
-      setRunning(true);
+      clearUnreadDone(streamKey);
+      setSessionRunning(streamKey, true);
       setStatusText(
         regenerate ? t("common.ai.stream.regenerating") : t("common.ai.stream.thinking")
       );
       autoFollowRef.current = true;
 
       const controller = new AbortController();
-      abortRef.current = controller;
+      abortMapRef.current[streamKey] = controller;
 
       const pillsSnapshot = [...contextPills];
       if (!regenerate) {
-        setMessages((prev) => [
+        updateSessionMessages(streamKey, (prev) => [
           ...prev,
           { role: "user", content: text, image: imgDataUrl },
-          { role: "assistant", content: "", toolSteps: [], evidence: [] },
+          { role: "assistant", content: "", toolSteps: [], evidence: [], executedActions: [] },
         ]);
       } else {
-        setMessages((prev) => {
+        updateSessionMessages(streamKey, (prev) => {
           const next = [...prev];
           if (next.length > 0 && next[next.length - 1].role === "assistant") {
-            next[next.length - 1] = { role: "assistant", content: "", toolSteps: [], evidence: [] };
+            next[next.length - 1] = {
+              role: "assistant",
+              content: "",
+              toolSteps: [],
+              evidence: [],
+              executedActions: [],
+            };
           } else {
-            next.push({ role: "assistant", content: "", toolSteps: [], evidence: [] });
+            next.push({ role: "assistant", content: "", toolSteps: [], evidence: [], executedActions: [] });
           }
           return next;
         });
@@ -104,9 +163,10 @@ export function useAiChatStream({
           signal: controller.signal,
           body: JSON.stringify({
             request_id: reqId,
-            session_id: activeSessionId || undefined,
+            session_id: startSid || undefined,
             message: text,
             regenerate,
+            execution_mode: executionMode,
             context: { page: activeNav },
             context_pills: pillsSnapshot.length > 0 ? pillsSnapshot : undefined,
             image_data_url: imgDataUrl || undefined,
@@ -122,20 +182,23 @@ export function useAiChatStream({
         const reader = resp.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
-        let latestSid = activeSessionId;
 
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
-          const parts = buffer.split("\n\n");
+          const parts = buffer.split(/\r?\n\r?\n/);
           buffer = parts.pop() || "";
 
           for (const block of parts) {
-            const line = block.split("\n").find((l) => l.startsWith("data:"));
-            if (!line) continue;
-            const jsonText = line.slice(5).trim();
+            const dataLines = block
+              .split(/\r?\n/)
+              .filter((l) => !l.startsWith(":") && l.startsWith("data:"))
+              .map((l) => l.slice(5).trim());
+            if (dataLines.length === 0) continue;
+            const jsonText = dataLines.join("\n").trim();
             if (!jsonText) continue;
+
             let ev: Record<string, unknown>;
             try {
               ev = JSON.parse(jsonText) as Record<string, unknown>;
@@ -144,28 +207,92 @@ export function useAiChatStream({
             }
             const evType = String(ev.type || "");
             if (evType === "session" && ev.session_id) {
-              latestSid = String(ev.session_id);
-              setActiveSessionId(latestSid);
+              const newSid = String(ev.session_id);
+              if (newSid !== streamKey) {
+                const wasViewing = activeSessionIdRef.current === streamKey;
+                migrateSessionKey(streamKey, newSid);
+                streamKey = newSid;
+                if (wasViewing) {
+                  setActiveSessionId(newSid);
+                }
+              }
             } else if (evType === "tool_step") {
+              const stepCallId = ev.call_id ? String(ev.call_id) : undefined;
               const stepName = String(ev.name || ev.tool || "");
               const rawStatus = String(ev.status || "running");
               const step: ToolStep = {
+                call_id: stepCallId,
                 name: stepName,
                 status: rawStatus === "running" ? "running" : rawStatus === "error" ? "error" : "done",
                 summary: ev.summary ? String(ev.summary) : undefined,
                 duration_ms: Number(ev.duration_ms ?? 0) || 0,
               };
-              setMessages((prev) => {
+              updateSessionMessages(streamKey, (prev) => {
                 const next = [...prev];
                 const last = next[next.length - 1];
                 if (!last || last.role !== "assistant") return prev;
                 const steps = [...(last.toolSteps || [])];
-                const idx = steps.findIndex((s) => s.name === step.name);
-                if (idx >= 0) steps[idx] = step;
+                const idx = step.call_id
+                  ? steps.findIndex((s) => s.call_id === step.call_id)
+                  : steps.findIndex((s) => !s.call_id && s.name === step.name);
+                if (idx >= 0) steps[idx] = { ...steps[idx], ...step };
                 else steps.push(step);
                 next[next.length - 1] = { ...last, toolSteps: steps };
                 return next;
               });
+            } else if (evType === "ui_action") {
+              const action = ev.action === "select_entity" ? "select_entity" : "navigate";
+              const navStr = ev.nav ? String(ev.nav) : undefined;
+              if (action === "navigate" && navStr) {
+                setNav(normalizeNav(navStr));
+              }
+              publishAiBridge({
+                type: "ai_ui_action",
+                action,
+                nav: navStr,
+                filters:
+                  ev.filters && typeof ev.filters === "object"
+                    ? (ev.filters as Record<string, unknown>)
+                    : undefined,
+                entity:
+                  ev.entity && typeof ev.entity === "object"
+                    ? (ev.entity as Record<string, unknown>)
+                    : undefined,
+                ts: Date.now(),
+              });
+            } else if (evType === "action_executed") {
+              const act: ExecutedAction = {
+                kind: String(ev.kind || ""),
+                note: ev.note ? String(ev.note) : undefined,
+                ids: Array.isArray(ev.ids) ? (ev.ids as Array<number | string>) : undefined,
+                undo_token: ev.undo_token ? String(ev.undo_token) : undefined,
+                target_nav: ev.target_nav ? String(ev.target_nav) : undefined,
+              };
+              updateSessionMessages(streamKey, (prev) => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (!last || last.role !== "assistant") return prev;
+                next[next.length - 1] = {
+                  ...last,
+                  executedActions: [...(last.executedActions || []), act],
+                };
+                return next;
+              });
+            } else if (evType === "context_compacted") {
+              const before = Number(ev.before_tokens ?? 0);
+              const after = Number(ev.after_tokens ?? 0);
+              const summary = ev.summary ? String(ev.summary) : undefined;
+              const toastMsg =
+                summary ||
+                (before > 0
+                  ? `${Math.round(before / 1000)}K → ${Math.round(after / 1000)}K`
+                  : t("common.ai.compaction.doneMessage"));
+              pushToast(t("common.ai.compaction.title"), toastMsg, "info");
+              setUsage((prev) => ({
+                ...(prev || {}),
+                context_tokens: after > 0 ? after : prev?.context_tokens,
+                context_compacted: true,
+              }));
             } else if (evType === "proposal" && ev.proposal && typeof ev.proposal === "object") {
               upsertProposal(ev.proposal as AiProposal);
             } else if (
@@ -188,7 +315,7 @@ export function useAiChatStream({
                   };
                 })
                 .filter((x) => x.label);
-              setMessages((prev) => {
+              updateSessionMessages(streamKey, (prev) => {
                 const next = [...prev];
                 const last = next[next.length - 1];
                 if (!last || last.role !== "assistant") return prev;
@@ -198,7 +325,7 @@ export function useAiChatStream({
             } else if (evType === "delta") {
               const chunk = String(ev.content || "");
               const reasonChunk = String(ev.reasoning || "");
-              setMessages((prev) => {
+              updateSessionMessages(streamKey, (prev) => {
                 const next = [...prev];
                 const last = next[next.length - 1];
                 if (!last || last.role !== "assistant") return prev;
@@ -210,39 +337,54 @@ export function useAiChatStream({
                 return next;
               });
             } else if (evType === "usage") {
-              setUsage((prev) => ({ ...(prev || {}), ...(ev as UsageResp) }));
+              if (activeSessionIdRef.current === streamKey) {
+                setUsage((prev) => ({ ...(prev || {}), ...(ev as UsageResp) }));
+              }
             } else if (evType === "error") {
               const errMsg = String(ev.message || ev.error || t("common.ai.stream.requestError"));
-              setMessages((prev) => {
+              const errorInfo: ChatErrorInfo = {
+                code: ev.code ? String(ev.code) : undefined,
+                message: errMsg,
+                retryable: typeof ev.retryable === "boolean" ? ev.retryable : undefined,
+                hint: ev.hint ? String(ev.hint) : undefined,
+              };
+              updateSessionMessages(streamKey, (prev) => {
                 const next = [...prev];
                 const last = next[next.length - 1];
                 if (!last || last.role !== "assistant") return prev;
                 next[next.length - 1] = {
                   ...last,
                   failed: true,
+                  errorInfo,
                   content: last.content || t("common.ai.stream.callFailed", { error: errMsg }),
                 };
                 return next;
               });
             } else if (evType === "done") {
-              if (ev.meta) {
-                setMessages((prev) => {
+              if (ev.meta !== undefined && ev.meta !== null) {
+                const formatted = formatDoneMeta(ev.meta);
+                updateSessionMessages(streamKey, (prev) => {
                   const next = [...prev];
                   const last = next[next.length - 1];
                   if (!last || last.role !== "assistant") return prev;
-                  next[next.length - 1] = { ...last, meta: String(ev.meta) };
+                  next[next.length - 1] = { ...last, meta: formatted };
                   return next;
                 });
               }
             }
           }
         }
-        setStatusText("");
+
+        if (activeSessionIdRef.current === streamKey) {
+          setStatusText("");
+          void loadUsage(streamKey || undefined);
+        } else {
+          markUnreadDone(streamKey);
+        }
         void loadSessions(false);
-        void loadUsage(latestSid || undefined);
       } catch (err) {
         if ((err as Error)?.name === "AbortError") {
-          setMessages((prev) => {
+          updateSessionMessages(streamKey, (prev) => {
             const next = [...prev];
             const last = next[next.length - 1];
             if (last && last.role === "assistant") {
@@ -254,36 +396,56 @@ export function useAiChatStream({
             return next;
           });
         } else {
-          setStatusText(t("common.ai.stream.requestFailed"));
-          setMessages((prev) => {
+          const errStr = String(err);
+          if (activeSessionIdRef.current === streamKey) {
+            setStatusText(t("common.ai.stream.requestFailed"));
+          }
+          updateSessionMessages(streamKey, (prev) => {
             const next = [...prev];
             const last = next[next.length - 1];
             if (last && last.role === "assistant") {
               next[next.length - 1] = {
                 ...last,
                 failed: true,
-                content: last.content || t("common.ai.stream.streamFailed", { error: String(err) }),
+                errorInfo: { message: errStr, retryable: true },
+                content: last.content || t("common.ai.stream.streamFailed", { error: errStr }),
               };
             }
             return next;
           });
         }
       } finally {
-        abortRef.current = null;
-        activeReqIdRef.current = "";
-        setRunning(false);
+        delete abortMapRef.current[streamKey];
+        delete reqIdMapRef.current[streamKey];
+        setSessionRunning(streamKey, false);
       }
     },
     [
+      abortMapRef,
       activeNav,
-      activeSessionId,
+      activeSessionIdRef,
+      autoFollowRef,
       clearContextPills,
+      clearUnreadDone,
       contextPills,
+      executionMode,
       loadSessions,
       loadUsage,
-      running,
-      upsertProposal,
+      markUnreadDone,
+      migrateSessionKey,
+      pushToast,
+      reqIdMapRef,
+      runningBySession,
+      setActiveSessionId,
+      setInput,
+      setNav,
+      setPastedImage,
+      setSessionRunning,
+      setStatusText,
+      setUsage,
       t,
+      updateSessionMessages,
+      upsertProposal,
     ]
   );
 
@@ -291,7 +453,7 @@ export function useAiChatStream({
     if (!pendingPrompt) return;
     const p = consumePendingAiPrompt();
     if (p) void sendPrompt(p);
-  }, [pendingPrompt, consumePendingAiPrompt, sendPrompt]);
+  }, [pendingPrompt, consumePendingAiPrompt, sendPrompt, activeSessionId]);
 
   return { stopStream, sendPrompt };
 }

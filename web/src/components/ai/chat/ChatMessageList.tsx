@@ -8,7 +8,12 @@ import type { AiChatController } from "./useAiChat";
 type ChatMessageListProps = Pick<
   AiChatController,
   "messages" | "running" | "isEmptySession" | "sendPrompt" | "pushToast" | "setNav" | "scrollRef" | "handleScroll"
->;
+> & {
+  onCompactAndRetry?: (prompt: string) => void;
+  onOpenSettings?: () => void;
+  onUndoAction?: (undoToken?: string) => void;
+  onEntityClick?: (entity: { type: "plan" | "contract" | "item"; value: string }) => void;
+};
 
 export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   messages,
@@ -19,6 +24,10 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   setNav,
   scrollRef,
   handleScroll,
+  onCompactAndRetry,
+  onOpenSettings,
+  onUndoAction,
+  onEntityClick,
 }) => {
   const { t } = useTranslation();
   return (
@@ -52,6 +61,10 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           sendPrompt={sendPrompt}
           pushToast={pushToast}
           setNav={setNav}
+          onCompactRetry={prevUser && onCompactAndRetry ? () => onCompactAndRetry(prevUser.content) : undefined}
+          onOpenSettings={onOpenSettings}
+          onUndoAction={onUndoAction ? (action) => onUndoAction(action.undo_token ?? action.undoToken) : undefined}
+          onEntityClick={onEntityClick}
         />
       );
     })}

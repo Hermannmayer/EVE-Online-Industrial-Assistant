@@ -1,5 +1,5 @@
 /**
- * 主壳层左侧导航栏：Logo 样式切换、主导航项、折叠按钮与机库/人物/系统快捷入口。
+ * 主壳层左侧导航栏：Logo 返回首页仪表盘、主导航项、折叠按钮与机库/人物/系统快捷入口。
  */
 
 import React from "react";
@@ -17,7 +17,7 @@ interface AppShellSidebarProps {
   activeNav: NavKey;
   aiAlertBadge: number;
   onLogoHoverChange: (hovered: boolean) => void;
-  onToggleLogoStyle: () => void;
+  onLogoClick: () => void;
   onSelectNav: (key: NavKey) => void;
   onToggleNavCollapsed: () => void;
   onOpenHangar: () => void;
@@ -34,7 +34,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
   activeNav,
   aiAlertBadge,
   onLogoHoverChange,
-  onToggleLogoStyle,
+  onLogoClick,
   onSelectNav,
   onToggleNavCollapsed,
   onOpenHangar,
@@ -51,10 +51,10 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
     {/* Logo 区（cell 呼吸径向光晕 + 四角 7px L 准星 / plate 切角铭牌 + 左侧 3×22 主色竖条） */}
     <button
       type="button"
-      onClick={onToggleLogoStyle}
+      onClick={onLogoClick}
       onMouseEnter={() => onLogoHoverChange(true)}
       onMouseLeave={() => onLogoHoverChange(false)}
-      title={t("shell.logoStyle")}
+      title="返回首页仪表盘"
       style={{ width: navCollapsed ? 44 : 132, height: navCollapsed ? 38 : 44 }}
       className="relative mx-auto mt-3 mb-3 flex items-center justify-center shrink-0 cursor-pointer bg-transparent border-0 p-0"
     >

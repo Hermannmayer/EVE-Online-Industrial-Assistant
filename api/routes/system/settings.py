@@ -57,7 +57,11 @@ def get_settings() -> dict[str, Any]:
     data.setdefault("update_interval", 30)
     data.setdefault("update_regions", ["Jita"])
     data.setdefault("backup_enabled", True)
-    data["language"] = user_settings.normalize_language(data.get("language"))
+    data.setdefault("update_check_enabled", True)
+    data.setdefault("update_manifest_url", "")
+    data.setdefault("update_mirror_prefix", "")
+    data["language"] = user_settings.normalize_language_setting(data.get("language"))
+    data["resolved_language"] = user_settings.normalize_language(data["language"])
     raw_keep = data.get("backup_keep")
     try:
         keep_val = int(raw_keep) if raw_keep is not None else user_settings.BACKUP_KEEP_DEFAULT
@@ -94,10 +98,16 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
         }
     if "language" in payload:
         lang = str(payload.get("language") or "").strip()
-        if lang in user_settings.SUPPORTED_LANGUAGES:
+        if lang in user_settings.SUPPORTED_LANGUAGE_SETTINGS:
             payload = {**payload, "language": lang}
         else:
             payload = {k: v for k, v in payload.items() if k != "language"}
+    if "update_check_enabled" in payload:
+        payload = {**payload, "update_check_enabled": bool(payload["update_check_enabled"])}
+    if "update_manifest_url" in payload:
+        payload = {**payload, "update_manifest_url": str(payload.get("update_manifest_url") or "").strip()}
+    if "update_mirror_prefix" in payload:
+        payload = {**payload, "update_mirror_prefix": str(payload.get("update_mirror_prefix") or "").strip()}
     user_settings.save_settings(payload)
     updated: dict[str, Any] = get_settings()
     publish_event("settings_changed", {"keys": list(payload.keys())})
