@@ -4,7 +4,8 @@
 - 批量预加载 `blueprint_products`、`blueprint_materials`、`market_prices` 及可选 `industry_system_indices`
   （表缺失时安全回退 `0.0`）。
 - 使用精确 EVE 单轮 ME 公式：`max(1, math.ceil(base_qty * (1.0 - me / 100.0)))`，
-  支持多轮次 `runs`、安装费按 `domain.formulas.calc_job_cost_fees` 的加法结构计算。
+  支持多轮次 `runs`、安装费按 `domain.formulas.calc_job_cost_fees` 的加法结构计算，
+  EIV 优先取 ESI `adjusted_price`，缺失或非正时回退材料市价 `unit_p`。
 """
 
 from __future__ import annotations
@@ -217,6 +218,42 @@ def _batch_load_prices(
     return out
 
 
+def _batch_load_adjusted_prices(
+    conn: sqlite3.Connection,
+    type_ids: Iterable[int],
+    *,
+    mkt_schema: str = "mkt",
+) -> dict[int, float]:
+    """批量加载 `{type_id: adjusted_price}`（仅正值）。
+
+    `adjusted_price` 是 ESI 全服口径的 EIV 估值，不按星域过滤，与
+    `MarketRepository.get_adjusted_prices` 同口径；旧库缺列时返回空字典，
+    调用方回退材料市价。
+    """
+    unique_tids = sorted({int(t) for t in type_ids if t and int(t) > 0})
+    if not unique_tids or not _table_exists(conn, "market_prices", schema=mkt_schema):
+        return {}
+    prefix = "" if mkt_schema == "main" else f"{mkt_schema}."
+    out: dict[int, float] = {}
+    for chunk in _chunks(unique_tids):
+        ph = ",".join("?" * len(chunk))
+        try:
+            rows = conn.execute(
+                f"SELECT type_id, adjusted_price FROM {prefix}market_prices "
+                f"WHERE type_id IN ({ph}) AND adjusted_price > 0",
+                chunk,
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return {}
+        for tid_raw, adj_raw in rows:
+            if tid_raw is None or adj_raw is None:
+                continue
+            adj_p = float(adj_raw)
+            if adj_p > 0:
+                out[int(tid_raw)] = adj_p
+    return out
+
+
 def _batch_load_names(
     conn: sqlite3.Connection,
     type_ids: Iterable[int],
@@ -268,7 +305,8 @@ def batch_compute_bom_costs(
     """批量预计算一批产物 `type_ids` 的单件 BOM 成本与安装费。
 
     安装费按 EVE 加法公式 `EIV × (SCI × structure_cost_mult + facility_tax + SCC_SURCHARGE)`，
-    其中 `facility_tax` 与 `system_cost_index` 为小数费率（0.01 = 1%）。
+    其中 `facility_tax` 与 `system_cost_index` 为小数费率（0.01 = 1%）；
+    `EIV = Σ(ME0 基础用量 × adjusted_price)`，材料缺 `adjusted_price` 时该项改用材料市价 `unit_p`。
 
     返回 `{type_id: {"blueprint_type_id", "output_qty", "material_cost_unit",
     "install_fee_unit", "total_unit_cost", "materials": [{"type_id", "name",
@@ -311,6 +349,7 @@ def batch_compute_bom_costs(
                 all_mat_ids.add(mid)
 
         prices = _batch_load_prices(conn, all_mat_ids, region_id, mkt_schema="mkt")
+        adjusted_prices = _batch_load_adjusted_prices(conn, all_mat_ids, mkt_schema="mkt")
         names = _batch_load_names(conn, all_mat_ids, ref_schema="ref")
 
         out: dict[int, dict[str, Any]] = {}
@@ -328,9 +367,11 @@ def batch_compute_bom_costs(
                     unit_p = buy_p if buy_p > 0 else sell_p
                 else:
                     unit_p = sell_p if sell_p > 0 else buy_p
+                adjusted_p = adjusted_prices.get(mid, 0.0)
+                eiv_unit_p = adjusted_p if adjusted_p > 0 else unit_p
                 total_p = unit_p * eff_qty
                 batch_mat_cost += total_p
-                batch_eiv += base_qty * eff_runs * unit_p
+                batch_eiv += base_qty * eff_runs * eiv_unit_p
                 mat_entries.append(
                     {
                         "type_id": mid,

@@ -100,6 +100,23 @@ def test_get_item_bom_cost_passes_structure_multiplier(temp_db):
     assert item["install_fee_unit"] == pytest.approx(9500.0 * (0.05 * 0.9 + 0.01 + 0.04))
 
 
+def test_bom_cost_engine_eiv_prefers_adjusted_price(temp_db):
+    with temp_db.connect("mkt") as conn:
+        conn.execute("UPDATE market_prices SET adjusted_price = 7.0 WHERE type_id = 1001")
+        conn.execute("UPDATE market_prices SET adjusted_price = 11.0 WHERE type_id = 1002")
+    item = bom_cost_engine.batch_compute_bom_costs(
+        [2001],
+        region_id=bom_cost_engine.JITA_RID,
+        me=10,
+        system_cost_index=0.05,
+        facility_tax=0.01,
+        _db=temp_db,
+    )[2001]
+    assert item["material_cost_unit"] == pytest.approx(8550.0)
+    assert item["install_fee_unit"] == pytest.approx((1000 * 7.0 + 500 * 11.0) * (0.05 + 0.01 + 0.04))
+    assert item["total_unit_cost"] == pytest.approx(8550.0 + 1250.0)
+
+
 def test_decision_tree_child_keeps_me0_base_qty(monkeypatch):
     node = _raw_decision_node(monkeypatch, base_qty=10, me=10)
     child = node["children"][0]
