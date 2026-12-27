@@ -1020,8 +1020,15 @@
       "partialStart": {
         "allowBlueprintShort": "允许蓝图缺口强行启动",
         "allowMaterialShort": "允许材料缺口强行启动",
+        "aria": {
+          "decreaseLines": "减少启动线数",
+          "increaseLines": "增加启动线数"
+        },
         "cancel": "取消",
+        "characterCurrentUnlisted": "{{name}}（当前未在角色列表）",
+        "characterDefault": "保持默认（不指定人物）",
         "confirm": "拆分并启动",
+        "confirmCount": "拆分启动 {{count}} 线",
         "error": {
           "invalidParams": "参数无效",
           "linesRange": "线数必须在 1 到 {{max}} 之间",
@@ -1032,6 +1039,15 @@
           "character": "执行人物",
           "lines": "本次启动线数 (1 ~ {{max}})"
         },
+        "preset": {
+          "half": "半数 {{count}}",
+          "max": "最大 {{count}}"
+        },
+        "preview": {
+          "remain": "保留待启动：{{lines}} 线（{{total}} 轮）",
+          "start": "立即启动：{{lines}} 线 × {{runs}} 轮 = {{total}} 轮"
+        },
+        "shortfallHint": "当前计划存在 {{count}} 种材料缺口，若确认开线请勾选下方允许缺口选项。",
         "submitting": "拆分启动中...",
         "subtitle": "{{name}}（当前并行 {{parallels}} 线）",
         "title": "部分启动",

@@ -1020,8 +1020,15 @@
       "partialStart": {
         "allowBlueprintShort": "Allow start despite blueprint shortfall",
         "allowMaterialShort": "Allow start despite material shortfall",
+        "aria": {
+          "decreaseLines": "Decrease lines to start",
+          "increaseLines": "Increase lines to start"
+        },
         "cancel": "Cancel",
+        "characterCurrentUnlisted": "{{name}} (not in character list)",
+        "characterDefault": "Keep default (unspecified)",
         "confirm": "Split and start",
+        "confirmCount": "Split & start {{count}}",
         "error": {
           "invalidParams": "Invalid parameters",
           "linesRange": "Line count must be between 1 and {{max}}",
@@ -1032,6 +1039,15 @@
           "character": "Character",
           "lines": "Lines to start (1 ~ {{max}})"
         },
+        "preset": {
+          "half": "Half {{count}}",
+          "max": "Max {{count}}"
+        },
+        "preview": {
+          "remain": "Keep pending: {{lines}} line(s) ({{total}} runs)",
+          "start": "Start now: {{lines}} × {{runs}} = {{total}} runs"
+        },
+        "shortfallHint": "This plan is currently short on {{count}} material type(s). Check the override option below if you still want to start.",
         "submitting": "Splitting and starting...",
         "subtitle": "{{name}} ({{parallels}} parallel lines currently)",
         "title": "Partial start",
