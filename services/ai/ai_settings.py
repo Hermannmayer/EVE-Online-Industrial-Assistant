@@ -330,7 +330,10 @@ def validate_base_url(url: str, *, allow_lan: bool = False) -> str:
 
 
 def verify_resolved_host(url: str, *, allow_lan: bool = False) -> None:
-    """请求发出前做 DNS 解析核验，防止域名指向 169.254.169.254 / 非授权私网（DNS 重绑定防护）。"""
+    """请求发出前做 DNS 解析核验，防止域名指向 169.254.169.254 / 非授权私网（DNS 重绑定防护）。
+
+    域名无法解析或解析结果为空时抛 `ValueError`（fail-closed），不跳过核验。
+    """
     parsed = urllib.parse.urlsplit(url)
     host = (parsed.hostname or "").strip().lower()
     if not host or host in _LOOPBACK_HOSTS:
@@ -344,8 +347,10 @@ def verify_resolved_host(url: str, *, allow_lan: bool = False) -> None:
         infos = socket.getaddrinfo(
             host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM
         )
-    except OSError:
-        return
+    except OSError as exc:
+        raise ValueError(f"Base URL 域名无法解析：{host}") from exc
+    if not infos:
+        raise ValueError(f"Base URL 域名无法解析：{host}")
     for info in infos:
         addr = info[4][0]
         try:

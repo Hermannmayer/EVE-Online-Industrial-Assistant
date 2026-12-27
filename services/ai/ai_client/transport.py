@@ -11,7 +11,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 from core.logger import log
-from services.ai.ai_settings import validate_base_url
+from services.ai.ai_settings import validate_base_url, verify_resolved_host
 
 from .base import _AiClientBase
 from .errors import _http_message, _sanitize_error_detail
@@ -29,7 +29,7 @@ def _origin(url: str) -> tuple[str, str, int | None]:
 
 
 class _NoCrossOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """禁止自动跟随跨域 HTTP 重定向，且重定向目标仍须通过 Base URL 安全校验。"""
+    """禁止自动跟随跨域 HTTP 重定向，且重定向目标仍须通过 Base URL 与 DNS 解析安全校验。"""
 
     def __init__(self, *, allow_lan: bool = False) -> None:
         super().__init__()
@@ -44,6 +44,10 @@ class _NoCrossOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
             raise urllib.error.HTTPError(req.full_url, code, str(exc), headers, fp) from exc
         if _origin(req.full_url) != _origin(newurl):
             raise urllib.error.HTTPError(req.full_url, code, f"禁止跨域重定向：{newurl}", headers, fp)
+        try:
+            verify_resolved_host(newurl, allow_lan=self._allow_lan)
+        except ValueError as exc:
+            raise urllib.error.HTTPError(req.full_url, code, str(exc), headers, fp) from exc
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
