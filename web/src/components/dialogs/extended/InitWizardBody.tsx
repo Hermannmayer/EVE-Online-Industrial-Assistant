@@ -102,6 +102,22 @@ export const InitWizardBody: React.FC<{
               </RhineButton>
             )}
 
+            {!ctrl.isRunning &&
+              !runningStep &&
+              !failedStep &&
+              !step.ready &&
+              (step.status === "skipped" || step.status === "pending") && (
+                <RhineButton
+                  size="compact"
+                  variant={step.status === "skipped" ? "primary" : "default"}
+                  onClick={() => void ctrl.runAction({ action: "retry", step: step.key })}
+                >
+                  {step.status === "skipped"
+                    ? t("dialogs.extended.initWizardBody.downloadNow")
+                    : t("dialogs.extended.initWizardBody.runStep")}
+                </RhineButton>
+              )}
+
             {canSkip && (
               <RhineButton size="compact" onClick={() => void ctrl.runAction({ action: "skip", step: step.key })}>
                 {t("dialogs.extended.initWizardBody.skip")}

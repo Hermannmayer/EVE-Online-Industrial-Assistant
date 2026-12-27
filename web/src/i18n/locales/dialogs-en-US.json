@@ -1421,6 +1421,8 @@
         "statusWaiting": "Waiting",
         "statusOptional": "Optional",
         "retry": "Retry",
+        "downloadNow": "Download now",
+        "runStep": "Run",
         "skip": "Skip",
         "criticalReadyHint": "Critical data is ready; you can continue to the main screen while setup runs in the background",
         "steps": {

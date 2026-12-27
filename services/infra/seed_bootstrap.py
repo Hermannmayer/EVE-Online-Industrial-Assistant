@@ -98,14 +98,37 @@ def _verify_sqlite_table(db_path: Path, table: str, min_rows: int) -> bool:
             conn.close()
 
 
+def _sqlite_online_restore(src: Path, target: Path) -> None:
+    """当目标库被进程持有句柄导致文件替换报 PermissionError 时，通过 SQLite 在线 backup 覆盖内容。"""
+    src_conn: sqlite3.Connection | None = None
+    dst_conn: sqlite3.Connection | None = None
+    try:
+        src_conn = sqlite3.connect(str(src), timeout=30)
+        dst_conn = sqlite3.connect(str(target), timeout=30)
+        src_conn.backup(dst_conn)
+        dst_conn.commit()
+    finally:
+        if dst_conn is not None:
+            dst_conn.close()
+        if src_conn is not None:
+            src_conn.close()
+
+
 def _replace_db_atomic(src: Path, target: Path) -> None:
-    """清理残留 WAL/SHM 后原子替换目标数据库文件。"""
+    """清理残留 WAL/SHM 后原子替换目标数据库文件；若遇 PermissionError 则回退 SQLite 在线 backup。"""
     target.parent.mkdir(parents=True, exist_ok=True)
     for suffix in ("-wal", "-shm"):
         target.with_name(target.name + suffix).unlink(missing_ok=True)
     staged = target.with_name(f".{target.name}.seed_tmp")
-    shutil.copy2(src, staged)
-    os.replace(staged, target)
+    try:
+        shutil.copy2(src, staged)
+        try:
+            os.replace(staged, target)
+        except PermissionError:
+            log.info("目标库被占用，回退 SQLite 在线 backup 恢复: %s", target)
+            _sqlite_online_restore(src, target)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def try_restore_seed_dbs(progress_cb: Callable[[int, str], None] | None = None) -> tuple[bool, str]:
@@ -117,8 +140,10 @@ def try_restore_seed_dbs(progress_cb: Callable[[int, str], None] | None = None) 
     ref_target = Path(reference_db_path())
     bp_target = Path(blueprint_db_path())
 
-    if _verify_sqlite_table(ref_target, "item", 10_000) and _verify_sqlite_table(
-        bp_target, "blueprint_products", 1_000
+    if (
+        _verify_sqlite_table(ref_target, "item", 50_000)
+        and _verify_sqlite_table(ref_target, "solar_system", 1_000)
+        and _verify_sqlite_table(bp_target, "blueprint_products", 1_000)
     ):
         return False, "静态数据库已就绪"
 
@@ -154,10 +179,16 @@ def try_restore_seed_dbs(progress_cb: Callable[[int, str], None] | None = None) 
             return False, "种子包 blueprint.db 校验失败"
 
         try:
-            if not _verify_sqlite_table(ref_target, "item", 10_000):
-                _replace_db_atomic(extracted_ref, ref_target)
-            if not _verify_sqlite_table(bp_target, "blueprint_products", 1_000):
-                _replace_db_atomic(extracted_bp, bp_target)
+            from services.infra.database_manager import get_db
+
+            with get_db().suspend_for_maintenance(timeout=10.0):
+                if not (
+                    _verify_sqlite_table(ref_target, "item", 50_000)
+                    and _verify_sqlite_table(ref_target, "solar_system", 1_000)
+                ):
+                    _replace_db_atomic(extracted_ref, ref_target)
+                if not _verify_sqlite_table(bp_target, "blueprint_products", 1_000):
+                    _replace_db_atomic(extracted_bp, bp_target)
         except OSError as exc:
             log.warning("写入静态种子库失败: %s", exc)
             return False, f"写入种子库失败: {exc}"

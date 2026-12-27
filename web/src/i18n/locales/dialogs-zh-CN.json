@@ -1421,6 +1421,8 @@
         "statusWaiting": "等待中",
         "statusOptional": "可选",
         "retry": "重试",
+        "downloadNow": "立即下载",
+        "runStep": "执行",
         "skip": "跳过",
         "criticalReadyHint": "关键数据已就绪，可先后台继续进入主界面",
         "steps": {
