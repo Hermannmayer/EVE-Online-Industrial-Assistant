@@ -626,7 +626,7 @@ async def _touch_histories(pairs: list[tuple[int, int]], fetched_at: str) -> int
 
 
 #: EVE Ref 每日全服市场历史归档 URL 模板
-EVEREF_HISTORY_URL = "https://data.everef.net/market-history/{year}/{date}/market-history-{date}.csv.bz2"
+EVEREF_HISTORY_URL = "https://data.everef.net/market-history/{year}/market-history-{date}.csv.bz2"
 EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0"
 SKILL_EXTRACTOR_TYPE_ID = 40519
 SKILL_INJECTOR_TYPE_ID = 40520

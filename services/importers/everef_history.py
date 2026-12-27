@@ -14,7 +14,7 @@ import io
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from services.infra.database_manager import get_db
@@ -102,7 +102,7 @@ def sync_everef_history(
     if not targets:
         return {"days_imported": 0, "rows_written": 0, "days_skipped": 0, "errors": []}
 
-    today = date.today()
+    today = datetime.now(UTC).date()
     date_list = [(today - timedelta(days=offset)).isoformat() for offset in range(window - 1, -1, -1)]
     total = len(date_list)
 
@@ -166,10 +166,10 @@ def sync_everef_history(
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     [(*row, now_iso) for row in parsed],
                 )
-            conn.executemany(
-                "INSERT OR REPLACE INTO history_archive_meta (date, region_id, fetched_at) VALUES (?, ?, ?)",
-                [(day_str, rid, now_iso) for rid in sorted(missing_regions)],
-            )
+                conn.executemany(
+                    "INSERT OR REPLACE INTO history_archive_meta (date, region_id, fetched_at) VALUES (?, ?, ?)",
+                    [(day_str, rid, now_iso) for rid in sorted(missing_regions)],
+                )
             conn.commit()
 
         days_imported += 1

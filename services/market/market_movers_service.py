@@ -5,7 +5,8 @@
 
 口径（与 `services/price_history.get_history_summary` 同一条规矩）：
 
-- 窗口一律按**日历天**取，`近 n 天 = [今天 - n + 1, 今天]`；窗口内**没有记录的日子
+- 窗口一律按**日历天**取，`近 n 天 = [锚定日 - n + 1, 锚定日]`；锚定日取该区域
+  `price_history` 的最新日期（没有历史行时才退回今天），窗口内**没有记录的日子
   按 0 成交**计入分母，所以「日均」= 窗口内成交量之和 ÷ n，**不是** ÷ 有记录的天数
   （ESI 历史只返回有成交的日子，日期是跳的）。
 - 涨跌 `chg` = 近 n 天成交均价 ÷ **前一个等长窗口**（再往前 n 天）的成交均价 − 1，单位 %。
@@ -71,6 +72,17 @@ MAX_WINDOW_SPREAD = 5.0
 
 #: 计算窗口价时忽略「垃圾量日」的比例：当天成交量 < 窗口日中位量 × 本值 → 不参与定价。
 JUNK_VOLUME_RATIO = 0.05
+
+
+def _anchor_day(conn, region_id: int) -> date:
+    """异动窗口的锚定日：该区域 `price_history` 的最新日期，无历史行时退回今天。"""
+    row = conn.execute("SELECT MAX(date) FROM price_history WHERE region_id = ?", (region_id,)).fetchone()
+    if row and row[0]:
+        try:
+            return date.fromisoformat(str(row[0])[:10])
+        except ValueError:
+            pass
+    return date.today()
 
 
 def _weighted_quantile(pairs: list[tuple[float, float]], q: float) -> float:
@@ -163,20 +175,20 @@ def get_movers(
     """
     window = max(1, int(days))
     top = max(0, int(limit))
-    today = date.today()
-    recent_start = (today - timedelta(days=window - 1)).isoformat()
-    prev_start = (today - timedelta(days=2 * window - 1)).isoformat()
-    prev_end = (today - timedelta(days=window)).isoformat()
-    w30_start = (today - timedelta(days=ADMISSION_DAYS - 1)).isoformat()
-    today_s = today.isoformat()
-    scan_start = min(prev_start, w30_start)
-    actual_window_days = max(ADMISSION_DAYS, 2 * window)
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref", "bp") as conn:
         # 只读路径不做 DDL：从没拉过历史（也没开过价格走势图）就是没有数据
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='price_history'").fetchone():
             return []
+        today = _anchor_day(conn, region_id)
+        recent_start = (today - timedelta(days=window - 1)).isoformat()
+        prev_start = (today - timedelta(days=2 * window - 1)).isoformat()
+        prev_end = (today - timedelta(days=window)).isoformat()
+        w30_start = (today - timedelta(days=ADMISSION_DAYS - 1)).isoformat()
+        today_s = today.isoformat()
+        scan_start = min(prev_start, w30_start)
+        actual_window_days = max(ADMISSION_DAYS, 2 * window)
 
         # 一次取最近 30 天（覆盖两个 `days` 窗口 + 30 天准入窗口）的**逐日行**：
         # 窗口价必须用「成交量加权中位数」算，聚合 SQL 里的 VWAP 会被个别异常日毁掉 ——
@@ -275,18 +287,18 @@ def get_filtered_movers(
     """
     window = max(1, int(days))
     top = max(0, int(limit))
-    today = date.today()
-    recent_start = (today - timedelta(days=window - 1)).isoformat()
-    prev_start = (today - timedelta(days=2 * window - 1)).isoformat()
-    prev_end = (today - timedelta(days=window)).isoformat()
-    w30_start = (today - timedelta(days=ADMISSION_DAYS - 1)).isoformat()
-    today_s = today.isoformat()
-    scan_start = min(prev_start, w30_start)
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref") as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='price_history'").fetchone():
             return {"gainers": [], "losers": [], "spread_expanders": [], "min_daily_isk": min_daily_isk}
+        today = _anchor_day(conn, region_id)
+        recent_start = (today - timedelta(days=window - 1)).isoformat()
+        prev_start = (today - timedelta(days=2 * window - 1)).isoformat()
+        prev_end = (today - timedelta(days=window)).isoformat()
+        w30_start = (today - timedelta(days=ADMISSION_DAYS - 1)).isoformat()
+        today_s = today.isoformat()
+        scan_start = min(prev_start, w30_start)
 
         rows = conn.execute(
             """SELECT type_id, date, average, volume FROM price_history
