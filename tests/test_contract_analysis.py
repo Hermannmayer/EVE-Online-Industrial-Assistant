@@ -245,40 +245,42 @@ class TestManufacturingProfit:
 
 
 class TestBlueprintExchangeMetrics:
-    def test_value_is_blueprint_price_plus_manufacturing_profit(self):
-        """合同价值 = 蓝图本身市价 + 制造利润（用户口径）"""
+    def test_bpc_value_is_manufacturing_profit_not_bpo_price(self):
+        """BPC 不取同 type_id 的 BPO 市价，合同价值只含制造参考利润。"""
         prices = {_BP_TYPE: 20_000.0, _PRODUCT: 1_000.0, _MAT_A: 1.0, _MAT_B: 5.0}
         items = [_item(_BP_TYPE, 1, is_blueprint_copy=True, runs=2, material_efficiency=0)]
         out = blueprint_exchange_metrics(_contract(price=14_000.0), items, prices, {_BP_TYPE: _RECIPE}, now=_NOW)
 
-        assert out["blueprint_value"] == 20_000.0
+        assert out["blueprint_value"] == 0.0
         assert out["manufacturing_profit"] == 1_700.0  # 850 × 2 次
-        assert out["market_value"] == 21_700.0
-        assert out["price_diff"] == 7_700.0
+        assert out["market_value"] == 1_700.0
+        assert out["price_diff"] == -12_300.0
         assert out["blueprint_count"] == 1
 
-    def test_blueprint_without_recipe_still_counts_as_blueprint(self):
-        """`blueprints.db` 查不到配方时它仍必须被认成蓝图并算进蓝图市价。
+    def test_bpc_without_recipe_is_unpriced_not_valued_at_bpo_price(self):
+        """BPC 查不到配方时按缺价处理，不能回退到 BPO 市价。
 
-        只看「有没有配方」的话，这类合同会在界面上显示成「不含蓝图」。
+        这类合同应保留缺价状态，而不是把 BPC 当成 BPO 估价。
         """
         prices = {_BP_TYPE: 20_000.0}
         items = [_item(_BP_TYPE, 1, is_blueprint_copy=True, runs=5, material_efficiency=0)]
         out = blueprint_exchange_metrics(_contract(price=1_000.0), items, prices, {}, {_BP_TYPE}, now=_NOW)
-        assert out["blueprint_count"] == 1
-        assert out["blueprint_value"] == 20_000.0
+        assert out["blueprint_count"] == 0
+        assert out["blueprint_value"] == 0.0
         assert out["manufacturing_profit"] == 0.0
-        assert out["market_value"] == 20_000.0
+        assert out["market_value"] == 0.0
+        assert out["status"] == STATUS_NO_PRICE
+        assert out["price_diff"] is None
 
-    def test_no_identity_set_means_treated_as_plain_item(self):
-        """蓝图身份来自 `blueprint_type_ids`（item_kind 给的），不是 `is_blueprint_copy`
-        —— 后者对 BPO 恒为假。没给身份集合时按普通物品计，但总额不变。"""
+    def test_bpc_copy_flag_identifies_it_without_type_set(self):
+        """即使没给 `blueprint_type_ids`，`is_blueprint_copy` 也必须阻止 BPC 按 BPO 市价估值。"""
         prices = {_BP_TYPE: 20_000.0}
         items = [_item(_BP_TYPE, 1, is_blueprint_copy=True, runs=5, material_efficiency=0)]
         out = blueprint_exchange_metrics(_contract(price=1_000.0), items, prices, {}, now=_NOW)
         assert out["blueprint_count"] == 0
-        assert out["other_value"] == 20_000.0
-        assert out["market_value"] == 20_000.0
+        assert out["other_value"] == 0.0
+        assert out["market_value"] == 0.0
+        assert out["status"] == STATUS_NO_PRICE
 
     def test_non_blueprint_items_kept_separate(self):
         prices = {_BP_TYPE: 100.0, _PRODUCT: 1_000.0, _MAT_A: 1.0, _MAT_B: 5.0, 999: 7.0}
@@ -288,7 +290,8 @@ class TestBlueprintExchangeMetrics:
         ]
         out = blueprint_exchange_metrics(_contract(price=0.0), items, prices, {_BP_TYPE: _RECIPE}, {_BP_TYPE}, now=_NOW)
         assert out["other_value"] == 21.0
-        assert out["market_value"] == 100.0 + 850.0 + 21.0
+        assert out["blueprint_value"] == 0.0
+        assert out["market_value"] == 850.0 + 21.0
 
     def test_unpriced_blueprint_flagged_not_zero_filled(self):
         items = [_item(_BP_TYPE, 1, is_blueprint_copy=True, runs=1, material_efficiency=0)]
@@ -336,6 +339,7 @@ class TestCourierMetrics:
 
 
 # ── Merged from test_adversarial_audit_fixes.py (formulas & contracts) ──
+
 
 def test_wave3b_formulas_and_contracts():
     """F7/F16/F19/F20: 2位小数取整、经纪人费下限常量、发明技能钳制、合同制造利润扣税。"""

@@ -303,10 +303,10 @@ class TestExchangeBlueprints:
     def test_blueprint_contract_uses_manufacturing_profit(self, service):
         row = next(r for r in service.load_exchange_contracts(10000002) if r["contract_id"] == 3)
         assert row["has_blueprint"] is True
-        assert row["blueprint_value"] == 1_000_000.0  # 蓝图自身市价
+        assert row["blueprint_value"] == 0.0  # BPC 不取 BPO 全价
         # 3 次作业：产物 3 × 1,000,000 − 材料 3 × 100 × 1.0
         assert row["manufacturing_profit"] == 3_000_000.0 - 300.0
-        assert row["market_value"] == 1_000_000.0 + 3_000_000.0 - 300.0
+        assert row["market_value"] == 3_000_000.0 - 300.0
         assert row["price_diff"] == row["market_value"] - 10_000.0
 
     def test_auction_entry_cost_prefers_buyout(self, service):

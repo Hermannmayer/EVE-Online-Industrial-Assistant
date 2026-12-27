@@ -4,7 +4,7 @@
 物品、价格、配方查好传进来：
 
   拍卖 / 物品交换 —— 合同内容物的市场价 vs 合同价（一口价优先，其次当前出价）
-  含蓝图合同      —— 蓝图本身市价 + 制造利润，再与合同价比
+  含蓝图合同      —— BPO 市价 / BPC 按 runs 与配方的制造参考利润，再与合同价比
   运输合同        —— 每跳 ISK / 每方每跳 ISK（跳数由调用方算好传进来 ——
                      本地 BFS 要查星门图，不属于「纯计算」）
 
@@ -53,15 +53,27 @@ def total_quantity(items: Sequence[Item]) -> int:
     return sum(int(it.get("quantity") or 0) for it in items)
 
 
-def market_value(items: Sequence[Item], price_map: PriceMap) -> tuple[float, int, int]:
-    """合同内容物的市场总价 → `(总价, 有价的物品数, 缺价的物品数)`。
+def _included(item: Item) -> bool:
+    """是否计入买方到手价值：仅 `is_included` 显式为 0/False 时排除（缺失/None 视为包含）。"""
+    return item.get("is_included", True) not in (0, False)
 
-    蓝图复制品按它自己的市价算 —— 市价里已经含了可运行数，不再乘 `runs`。
+
+def market_value(items: Sequence[Item], price_map: PriceMap) -> tuple[float, int, int]:
+    """合同内容物（买方收到的部分）的市场总价 → `(总价, 有价的物品数, 缺价的物品数)`。
+
+    - `is_included` 为 0/False 的物品是买方需交付项，跳过：不计入总价，也不计入缺价数
+    - BPC（`is_blueprint_copy` 为真）不取同 type_id 的 BPO 市价；这里没有配方上下文，
+      按缺价处理（计入 `missing`），由 `blueprint_exchange_metrics` 按制造参考利润估值
     """
     total = 0.0
     priced = 0
     missing = 0
     for it in items:
+        if not _included(it):
+            continue
+        if bool(it.get("is_blueprint_copy")):
+            missing += 1
+            continue
         unit = price_map.get(int(it.get("type_id") or 0))
         if unit is None or unit <= 0:
             missing += 1
@@ -226,13 +238,19 @@ def blueprint_exchange_metrics(
 ) -> dict:
     """含蓝图的物品交换合同。
 
-    合同价值 = **蓝图本身市价 + 制造利润**（其余非蓝图物品按普通市价计），
-    再与合同标价 `price` 比。
+    合同价值 = **蓝图估值 + 制造利润**（BPO 取自身市价，BPC 只取制造参考利润；
+    其余非蓝图物品按普通市价计），再与合同标价 `price` 比。
 
-    - `recipes`：`{蓝图 type_id: 配方}`，查不到的蓝图只算它自己的市价、不贡献制造利润
+    - 仅计买方收到的物品：`is_included` 为 0/False 的买方需交付项跳过，不计价也不计缺价
+    - `recipes`：`{蓝图 type_id: 配方}`，查不到配方的 BPO 只算自身市价、不贡献制造利润；
+      BPC 查不到配方则按缺价处理
     - `blueprint_type_ids`：**蓝图身份**的判据（由 `services/item_kind` 给出）。
       不能只看「有没有配方」—— `blueprints.db` 里查不到配方时，那份合同会在界面上
       显示成「不含蓝图」，而它明明是蓝图合同。
+    - BPC（`is_blueprint_copy` 为真）不取同 type_id 的 BPO 市价：`blueprint_value` 记 0，
+      只按 `runs` 与配方计制造参考利润；查不到配方时按缺价处理
+    - 缺价物品（单价缺失或 ≤ 0）的制造利润只在 `manufacturing_profit` 里单独报告，
+      不混入 `market_value`；`status` 随之标为 partial/no_price、`price_diff` 为 None
 
     返回里 `blueprint_value` / `manufacturing_profit` 分开给，界面要能拆开看 ——
     「蓝图贵」和「造出来赚钱」是两回事，合并成一个数字没法判断贵在哪。
@@ -240,22 +258,36 @@ def blueprint_exchange_metrics(
     blueprint_ids = set(blueprint_type_ids)
     blueprint_value = 0.0
     blueprint_profit = 0.0
+    unpriced_profit = 0.0
     other_value = 0.0
     blueprint_count = 0
     priced = 0
     missing = 0
 
     for it in items:
+        if not _included(it):
+            continue
         type_id = int(it.get("type_id") or 0)
         quantity = int(it.get("quantity") or 0)
         unit = price_map.get(type_id)
         recipe = recipes.get(type_id)
+        is_bpc = bool(it.get("is_blueprint_copy"))
 
         if unit is None or unit <= 0:
             missing += 1
             if recipe is not None:
-                blueprint_profit += manufacturing_profit(it, recipe, price_map) * quantity
+                unpriced_profit += manufacturing_profit(it, recipe, price_map) * quantity
             continue
+
+        if is_bpc:
+            if recipe is None:
+                missing += 1
+                continue
+            priced += 1
+            blueprint_count += 1
+            blueprint_profit += manufacturing_profit(it, recipe, price_map) * quantity
+            continue
+
         priced += 1
 
         if recipe is None and type_id not in blueprint_ids:
@@ -275,7 +307,7 @@ def blueprint_exchange_metrics(
     return {
         "market_value": value,
         "blueprint_value": blueprint_value,
-        "manufacturing_profit": blueprint_profit,
+        "manufacturing_profit": blueprint_profit + unpriced_profit,
         "other_value": other_value,
         "blueprint_count": blueprint_count,
         "priced_items": priced,

@@ -725,9 +725,13 @@ def get_contract_items(
         zh = str(r.get("zh_name") or info.get("zh_name") or "")
         en = str(r.get("en_name") or info.get("en_name") or "")
         qty = int(r.get("quantity") or 0)
-        unit_price = price_map.get(tid)
+        raw_unit_price = price_map.get(tid)
         is_bpc = bool(r.get("is_blueprint_copy"))
-        subtotal = (float(unit_price) * qty) if unit_price is not None and unit_price > 0 else None
+        is_included = r.get("is_included", True) not in (0, False)
+        # BPC 与 BPO 共用 type_id 市价：BPO 全价不能当 BPC 单价；
+        # is_included=0 是买方需交付项，不计入到手价值，小计留空。
+        unit_price = float(raw_unit_price) if raw_unit_price is not None and raw_unit_price > 0 and not is_bpc else None
+        subtotal = unit_price * qty if unit_price is not None and is_included else None
 
         display = name_resolver.pick_item_name(zh, en, lang) or str(tid)
         r["name"] = display
@@ -736,11 +740,11 @@ def get_contract_items(
         r["icon_url"] = _icon_url(tid)
         r["volume"] = float(info.get("volume") or 0.0)
         r["is_blueprint_copy"] = 1 if is_bpc else 0
-        r["is_included"] = 1 if r.get("is_included", True) else 0
+        r["is_included"] = 1 if is_included else 0
         r["material_efficiency"] = int(r.get("material_efficiency") or 0)
         r["time_efficiency"] = int(r.get("time_efficiency") or 0)
         r["runs"] = int(r.get("runs") or 1) if is_bpc else None
-        r["unit_price"] = float(unit_price) if unit_price is not None and unit_price > 0 else None
+        r["unit_price"] = unit_price
         r["total_value"] = round(subtotal, 2) if subtotal is not None else None
         r["subtotal"] = round(subtotal, 2) if subtotal is not None else None
         r["entry_cost"] = entry_cost
