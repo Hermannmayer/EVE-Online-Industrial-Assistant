@@ -1,4 +1,4 @@
-"""F09 回归：非法请求体不产生 500、查询 limit 与 type_id/me/te 边界、传输层错误脱敏。"""
+"""F09 回归：非法请求体不产生 500、查询 limit 与 type_id/me/te/discount 边界、传输层错误脱敏。"""
 
 from __future__ import annotations
 
@@ -24,6 +24,46 @@ def test_market_estimate_rejects_malformed_payload(isolated_web_env: dict[str, A
 
     ok = client.post("/api/market/estimate", json={"items": [{"type_id": 34, "quantity": 2}], "discount": 1.0})
     assert ok.status_code == 200, ok.text
+
+
+def test_market_estimate_discount_bounds(isolated_web_env: dict[str, Any]) -> None:
+    client = isolated_web_env["client"]
+    bad_values: tuple[Any, ...] = (
+        0,
+        0.0,
+        -1,
+        0.001,
+        10.01,
+        "abc",
+        "",
+        "nan",
+        "inf",
+        True,
+        [],
+        {},
+    )
+    for bad in bad_values:
+        resp = client.post("/api/market/estimate", json={"items": [], "discount": bad})
+        assert resp.status_code == 400, f"discount={bad!r} -> {resp.status_code} {resp.text}"
+
+    for raw in (
+        '{"items": [], "discount": NaN}',
+        '{"items": [], "discount": Infinity}',
+        '{"items": [], "discount": -Infinity}',
+    ):
+        resp = client.post("/api/market/estimate", content=raw, headers={"Content-Type": "application/json"})
+        assert resp.status_code == 400, f"{raw} -> {resp.status_code} {resp.text}"
+
+    bodies: list[dict[str, Any]] = [{"items": []}, {"items": [], "discount": None}]
+    for body in bodies:
+        resp = client.post("/api/market/estimate", json=body)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["discount"] == 1.0
+
+    for good in (0.01, 0.5, 1.0, 10.0):
+        resp = client.post("/api/market/estimate", json={"items": [], "discount": good})
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["discount"] == good
 
 
 def test_wallet_preview_rejects_invalid_hangar_id(isolated_web_env: dict[str, Any]) -> None:

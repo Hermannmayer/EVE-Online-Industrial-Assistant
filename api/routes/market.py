@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Path, Query
@@ -83,10 +84,26 @@ def estimate_batch(payload: dict[str, Any]) -> dict[str, Any]:
                 status_code=400,
                 detail=text("items 的 type_id/quantity 必须为数字", "type_id/quantity must be numeric"),
             ) from exc
-    try:
-        discount = float(payload.get("discount") or 1.0)
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=text("discount 必须为数字", "discount must be a number")) from exc
+    raw_discount = payload.get("discount")
+    if raw_discount is None:
+        discount = 1.0
+    else:
+        if isinstance(raw_discount, bool):
+            raise HTTPException(status_code=400, detail=text("discount 必须为数字", "discount must be a number"))
+        try:
+            discount = float(raw_discount)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400, detail=text("discount 必须为数字", "discount must be a number")
+            ) from exc
+        if not math.isfinite(discount) or not 0.01 <= discount <= 10.0:
+            raise HTTPException(
+                status_code=400,
+                detail=text(
+                    "discount 必须为 0.01 到 10 之间的有限数字",
+                    "discount must be a finite number between 0.01 and 10",
+                ),
+            )
     return item_valuation_service.evaluate_estimate_batch(
         raw_items,
         hub=str(payload.get("hub") or "Jita"),
