@@ -432,7 +432,7 @@ def _items_by_contract(contract_ids: Sequence[int]) -> dict[int, list[dict[str, 
 
 def _blueprint_type_ids(type_ids: Iterable[int]) -> set[int]:
     ids = sorted({int(t) for t in type_ids if t})
-    if not ids:
+    if not ids or not _table_exists("ref", "item"):
         return set()
     found: set[int] = set()
     with get_db().connect("ref") as conn:
@@ -529,7 +529,7 @@ def _attach_icon_fields(rows: list[dict[str, Any]]) -> None:
 def _abyssal_type_ids(type_ids: Iterable[int]) -> set[int]:
     """识别深渊突触/随机属性装备（`meta_group_id=15` 或名称含 Abyssal/深渊/Mutaplasmid）。"""
     ids = sorted({int(t) for t in type_ids if t})
-    if not ids:
+    if not ids or not _table_exists("ref", "item"):
         return set()
     found: set[int] = set()
     with get_db().connect("ref") as conn:

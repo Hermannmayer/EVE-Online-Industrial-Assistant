@@ -23,6 +23,8 @@ jobs:
   release:
     if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip release]') }}
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
     steps:
     - uses: actions/checkout@v4
       with:

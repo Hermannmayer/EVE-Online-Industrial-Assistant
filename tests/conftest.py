@@ -680,6 +680,14 @@ def db_manager():
     shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+@pytest.fixture(autouse=True)
+def _pin_default_test_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    """固定测试环境未显式配置语言时的默认探测结果为 zh-CN，消除 Linux CI 英文 locale 漂移。"""
+    from services.infra import user_settings
+
+    monkeypatch.setattr(user_settings, "detect_system_language", lambda: "zh-CN")
+
+
 @pytest.fixture
 def sample_char_config():
     """返回一个标准的角色配置 dict，含满级技能和 Jita 声望"""
