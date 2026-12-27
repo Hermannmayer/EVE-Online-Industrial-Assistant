@@ -4,7 +4,7 @@
 - 批量预加载 `blueprint_products`、`blueprint_materials`、`market_prices` 及可选 `industry_system_indices`
   （表缺失时安全回退 `0.0`）。
 - 使用精确 EVE 单轮 ME 公式：`max(1, math.ceil(base_qty * (1.0 - me / 100.0)))`，
-  支持多轮次 `runs`、安装费 `eiv * cost_index * (1 + facility_tax)` 以及可选税费参数。
+  支持多轮次 `runs`、安装费按 `domain.formulas.calc_job_cost_fees` 的加法结构计算。
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import Any
 
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
+from domain.formulas import SCC_SURCHARGE, calc_job_cost_fees
 from services.infra.database_manager import get_db
 
 JITA_RID: int = int(TRADE_HUB_IDS["Jita"])
@@ -261,9 +262,13 @@ def batch_compute_bom_costs(
     runs: int = 1,
     activity: str = "manufacturing",
     solar_system_id: int | None = None,
+    structure_cost_mult: float = 1.0,
     _db=None,
 ) -> dict[int, dict[str, Any]]:
     """批量预计算一批产物 `type_ids` 的单件 BOM 成本与安装费。
+
+    安装费按 EVE 加法公式 `EIV × (SCI × structure_cost_mult + facility_tax + SCC_SURCHARGE)`，
+    其中 `facility_tax` 与 `system_cost_index` 为小数费率（0.01 = 1%）。
 
     返回 `{type_id: {"blueprint_type_id", "output_qty", "material_cost_unit",
     "install_fee_unit", "total_unit_cost", "materials": [{"type_id", "name",
@@ -275,6 +280,7 @@ def batch_compute_bom_costs(
 
     eff_runs = max(1, int(runs))
     eff_tax = max(0.0, float(facility_tax))
+    eff_struct_mult = max(0.0, float(structure_cost_mult))
     conn_mgr = _db or get_db()
 
     with conn_mgr.connect("bp", "mkt", "ref") as conn:
@@ -336,7 +342,14 @@ def batch_compute_bom_costs(
                 )
             total_out = max(1, int(out_qty)) * eff_runs
             mat_cost_unit = batch_mat_cost / total_out
-            install_fee_batch = batch_eiv * max(0.0, cost_idx) * (1.0 + eff_tax)
+            install_fee_batch = calc_job_cost_fees(
+                eiv=batch_eiv,
+                sci=max(0.0, cost_idx),
+                structure_mult=eff_struct_mult,
+                facility_tax=eff_tax,
+                scc=SCC_SURCHARGE,
+                alpha_tax=0.0,
+            )["total_fee"]
             install_fee_unit = install_fee_batch / total_out
             total_unit = mat_cost_unit + install_fee_unit
             out[pid] = {
@@ -358,6 +371,7 @@ def get_item_bom_cost(
     *,
     facility_tax: float = 0.01,
     use_buy_for_materials: bool = False,
+    structure_cost_mult: float = 1.0,
     _db=None,
 ) -> dict[str, Any] | None:
     """获取单个产物的 BOM 成本明细；不可制造或无配方时返回 `None`。"""
@@ -368,6 +382,7 @@ def get_item_bom_cost(
         system_cost_index=system_cost_index,
         facility_tax=facility_tax,
         use_buy_for_materials=use_buy_for_materials,
+        structure_cost_mult=structure_cost_mult,
         _db=_db,
     )
     return res.get(int(type_id))

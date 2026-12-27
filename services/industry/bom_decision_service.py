@@ -6,7 +6,7 @@ import math
 from typing import Any
 
 from core.container import get_container
-from domain.formulas import FACILITY_TAX_NPC, calc_material_for_runs
+from domain.formulas import FACILITY_TAX_NPC, calc_eiv, calc_job_cost_fees, calc_material_for_runs
 from services.esi.char_config_resolver import resolve_char_config
 from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
 from services.industry.plan_decompose import best_inventory_blueprint
@@ -143,6 +143,7 @@ def _build_raw_tree(
         "bp_me": 0,
         "bp_te": 0,
         "bp_runs_avail": None,
+        "eiv_qty": 0,
         "children": [],
     }
     if depth >= _MAX_DEPTH or tid in visited or qty <= 0:
@@ -202,20 +203,20 @@ def _build_raw_tree(
         need = float(calc_material_for_runs(int(base_qty), me_level=eff_me, runs=runs_needed))
         if need <= 0:
             continue
-        children.append(
-            _build_raw_tree(
-                bp_conn,
-                user_conn,
-                mid,
-                need,
-                depth=depth + 1,
-                me_override=None,
-                visited=next_visited,
-                bp_cache=bp_cache,
-                recipe_cache=recipe_cache,
-                collected_ids=collected_ids,
-            )
+        child = _build_raw_tree(
+            bp_conn,
+            user_conn,
+            mid,
+            need,
+            depth=depth + 1,
+            me_override=None,
+            visited=next_visited,
+            bp_cache=bp_cache,
+            recipe_cache=recipe_cache,
+            collected_ids=collected_ids,
         )
+        child["eiv_qty"] = int(base_qty) * int(runs_needed)
+        children.append(child)
     node["children"] = children
     return node
 
@@ -226,20 +227,22 @@ def _estimate_node_job_fee(
     *,
     system_id: int | None,
     hub: str,
-    facility_tax_pct: float,
+    facility_tax_pct: float | None,
     adj_cache: dict[int, float],
 ) -> float:
+    """按 EVE 加法公式估算节点作业安装费；EIV 取子节点 ME0 基础用量 `eiv_qty`。"""
     if not node["makeable"] or not node["children"]:
         return 0.0
-    eiv_per_run = 0.0
+    eiv_items: list[tuple[int, float]] = []
     for c in node["children"]:
         cid = int(c["type_id"])
         if cid not in adj_cache:
             adj_cache[cid] = float(pricing_svc.get_adjusted_price(cid) or 0.0)
-        eiv_per_run += adj_cache[cid] * (float(c["qty"]) / max(int(node["runs_needed"]), 1))
+        eiv_items.append((int(c.get("eiv_qty") or 0), adj_cache[cid]))
+    eiv = calc_eiv(eiv_items)
     sci = float(pricing_svc.get_system_cost_index(system_id, node["activity"], hub) or 0.0)
-    tax = (float(facility_tax_pct or 0.0) / 100.0) if facility_tax_pct else FACILITY_TAX_NPC
-    return eiv_per_run * max(int(node["runs_needed"]), 1) * (sci + tax)
+    tax = float(facility_tax_pct) / 100.0 if facility_tax_pct is not None else FACILITY_TAX_NPC
+    return float(calc_job_cost_fees(eiv=eiv, sci=sci, facility_tax=tax)["total_fee"])
 
 
 def _evaluate_node(
@@ -250,7 +253,7 @@ def _evaluate_node(
     pricing_svc: Any,
     system_id: int | None,
     hub: str,
-    facility_tax_pct: float,
+    facility_tax_pct: float | None,
     adj_cache: dict[int, float],
     all_makeable_ids: set[int],
     recommended_make_ids: set[int],
@@ -494,7 +497,8 @@ def build_plan_decision_tree(
     total_runs = runs * parallels
     root_type_id = int(plan.get("product_type_id") or 0)
     me_level = int(plan.get("me_level") or 0)
-    facility_tax_pct = float(plan.get("facility_tax") or 0.0)
+    raw_facility_tax = plan.get("facility_tax")
+    facility_tax_pct = float(raw_facility_tax) if raw_facility_tax is not None else None
     system_id = plan.get("solar_system_id")
     mat_hangar_id = int(plan.get("mat_hangar_id") or 0) or None
 
