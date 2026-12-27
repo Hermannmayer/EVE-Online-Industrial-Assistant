@@ -253,39 +253,55 @@ def bundle(
     python_dir: Path | None = None,
     archive: Path | None = None,
     skip_deps: bool = False,
+    seed_zip: Path | None = None,
 ) -> None:
-    """构建完整 backend 目录：python/、site-packages/、app/。"""
+    """构建完整 backend 目录：python/、site-packages/、app/ 与可选 seed/sde-seed.zip。"""
     output = output.resolve()
     if output == ROOT or ROOT in output.parents and output == ROOT:
         raise SystemExit("拒绝写入仓库根目录")
-    if output.exists():
-        shutil.rmtree(output)
-    output.mkdir(parents=True)
-    with tempfile.TemporaryDirectory(prefix="eve-sidecar-bundle-") as temp_name:
-        temp = Path(temp_name)
-        if python_dir is not None:
-            source_python_dir = python_dir.resolve()
-        else:
-            if archive is None:
-                asset_name, url = _python_asset(python_version, system, machine)
-                archive = temp / asset_name
-                _download(url, archive)
-            extracted = temp / "extracted"
-            extracted.mkdir()
-            with tarfile.open(archive, "r:gz") as tar:
-                tar.extractall(extracted, filter="data")
-            source_python_dir = _find_python_executable(extracted).parent
-            if source_python_dir.name == "bin":
-                source_python_dir = source_python_dir.parent
-        python_exe_in_source = source_python_dir / ("python.exe" if system == "win32" else "bin/python3")
-        if not python_exe_in_source.exists():
-            raise SystemExit(f"Python 目录无效（未找到 {python_exe_in_source}）: {source_python_dir}")
-        shutil.copytree(source_python_dir, output / "python")
-        python_exe = output / "python" / python_exe_in_source.relative_to(source_python_dir)
-        if not skip_deps:
-            _install_dependencies(python_exe, output / "site-packages")
-        _prune_embedded_runtime(output / "python", output / "site-packages")
-        copied = _copy_sources(output / "app")
+    staged_seed: Path | None = None
+    seed_holder: tempfile.TemporaryDirectory[str] | None = None
+    if seed_zip is not None and seed_zip.is_file():
+        seed_holder = tempfile.TemporaryDirectory(prefix="eve-seed-stage-")
+        staged_seed = Path(seed_holder.name) / "sde-seed.zip"
+        shutil.copy2(seed_zip.resolve(), staged_seed)
+    try:
+        if output.exists():
+            shutil.rmtree(output)
+        output.mkdir(parents=True)
+        with tempfile.TemporaryDirectory(prefix="eve-sidecar-bundle-") as temp_name:
+            temp = Path(temp_name)
+            if python_dir is not None:
+                source_python_dir = python_dir.resolve()
+            else:
+                if archive is None:
+                    asset_name, url = _python_asset(python_version, system, machine)
+                    archive = temp / asset_name
+                    _download(url, archive)
+                extracted = temp / "extracted"
+                extracted.mkdir()
+                with tarfile.open(archive, "r:gz") as tar:
+                    tar.extractall(extracted, filter="data")
+                source_python_dir = _find_python_executable(extracted).parent
+                if source_python_dir.name == "bin":
+                    source_python_dir = source_python_dir.parent
+            python_exe_in_source = source_python_dir / ("python.exe" if system == "win32" else "bin/python3")
+            if not python_exe_in_source.exists():
+                raise SystemExit(f"Python 目录无效（未找到 {python_exe_in_source}）: {source_python_dir}")
+            shutil.copytree(source_python_dir, output / "python")
+            python_exe = output / "python" / python_exe_in_source.relative_to(source_python_dir)
+            if not skip_deps:
+                _install_dependencies(python_exe, output / "site-packages")
+            _prune_embedded_runtime(output / "python", output / "site-packages")
+            copied = _copy_sources(output / "app")
+        if staged_seed is not None and staged_seed.is_file():
+            seed_dest = output / "seed" / "sde-seed.zip"
+            seed_dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(staged_seed, seed_dest)
+            print(f"[bundle] 已内置静态种子库: {seed_dest} ({seed_dest.stat().st_size / 1024 / 1024:.2f} MB)")
+    finally:
+        if seed_holder is not None:
+            seed_holder.cleanup()
     total_files = sum(1 for path in output.rglob("*") if path.is_file())
     total_bytes = sum(path.stat().st_size for path in output.rglob("*") if path.is_file())
     print(
@@ -313,6 +329,7 @@ def main() -> int:
     )
     parser.add_argument("--archive", type=Path, default=None, help="复用已下载的 .tar.gz 资产")
     parser.add_argument("--skip-deps", action="store_true", help="仅复制解释器、源码与前端，不安装第三方依赖")
+    parser.add_argument("--seed-zip", type=Path, default=None, help="可选：内置静态 SDE 种子库压缩包路径")
     args = parser.parse_args()
     bundle(
         output=args.output,
@@ -322,6 +339,7 @@ def main() -> int:
         python_dir=args.python_dir,
         archive=args.archive,
         skip_deps=args.skip_deps,
+        seed_zip=args.seed_zip,
     )
     return 0
 

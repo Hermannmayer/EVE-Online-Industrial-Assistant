@@ -336,7 +336,18 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         elif force:
             targets = [s.key for s in init_service.STEPS]
         else:
-            targets = [s.key for s in init_service.STEPS if not status_map.get(s.key, False) and s.key not in skipped]
+            targets = [
+                s.key
+                for s in init_service.STEPS
+                if not status_map.get(s.key, False) and s.key not in skipped and s.key != "icons"
+            ]
+            if not status_map.get("icons", False) and "icons" not in skipped:
+                with _INIT_STATE_LOCK:
+                    _INIT_STATE["step_states"]["icons"] = {
+                        "status": "skipped",
+                        "progress": 0,
+                        "detail": t("可选：支持按需补全，不阻塞进入", "Optional: can be fetched later"),
+                    }
 
         if not targets:
             with _INIT_STATE_LOCK:
@@ -442,7 +453,7 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         watcher = threading.Thread(target=_watch_cancel, daemon=True, name="init-cancel-watch")
         watcher.start()
         try:
-            svc.start(targets)
+            svc.start(targets, use_seed=not force)
         finally:
             for sig, slot in (
                 (svc.step_started, _on_started),

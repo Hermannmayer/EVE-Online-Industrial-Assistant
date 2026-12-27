@@ -107,9 +107,15 @@ jobs:
         npm ci
         npm run build
 
+    - name: Build SDE seed database archive
+      if: steps.rel.outputs.needed == 'true'
+      run: uv run python scripts/build_sde_seed.py --output sde-seed.zip
+      env:
+        PYTHONUTF8: "1"
+
     - name: Bundle embedded Python Sidecar
       if: steps.rel.outputs.needed == 'true'
-      run: uv run python scripts/bundle_python_sidecar.py
+      run: uv run python scripts/bundle_python_sidecar.py --seed-zip sde-seed.zip
       env:
         PYTHONUTF8: "1"
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -218,5 +224,6 @@ jobs:
           desktop-electron/release/*.blockmap
           desktop-electron/release/SHA256SUMS.txt
           desktop-electron/release/update.json
+          sde-seed.zip
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

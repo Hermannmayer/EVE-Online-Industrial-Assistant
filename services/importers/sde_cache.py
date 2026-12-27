@@ -1021,6 +1021,57 @@ def _attach_universe_geo(systems: list[dict], geo: Mapping[int, tuple[int | None
     return filled
 
 
+def _fast_parse_solarsystem_yaml(raw: str, loader: object) -> dict[str, object]:
+    """极简逐行提取 solarsystem.yaml 所需的 4 个字段，跳过 planets/moons/position 大块数据。"""
+    result: dict[str, object] = {}
+    stargates: dict[int, dict[str, int]] = {}
+    in_stargates = False
+    cur_sg_id: int | None = None
+
+    for line in raw.splitlines():
+        if not line or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        stripped = line.strip()
+        if indent == 0:
+            in_stargates = False
+            cur_sg_id = None
+            if stripped.startswith("solarSystemID:"):
+                val = stripped.split(":", 1)[1].strip()
+                if val.lstrip("-").isdigit():
+                    result["solarSystemID"] = int(val)
+            elif stripped.startswith("security:"):
+                val = stripped.split(":", 1)[1].strip()
+                try:
+                    result["security"] = float(val)
+                except ValueError:
+                    pass
+            elif stripped.startswith("securityStatus:"):
+                val = stripped.split(":", 1)[1].strip()
+                try:
+                    result["securityStatus"] = float(val)
+                except ValueError:
+                    pass
+            elif stripped.startswith("solarSystemName:"):
+                val = stripped.split(":", 1)[1].strip().strip("'\"")
+                result["solarSystemName"] = val
+            elif stripped == "stargates:":
+                in_stargates = True
+        elif in_stargates:
+            if stripped.endswith(":") and stripped[:-1].isdigit():
+                cur_sg_id = int(stripped[:-1])
+            elif cur_sg_id is not None and stripped.startswith("destination:"):
+                val = stripped.split(":", 1)[1].strip()
+                if val.isdigit():
+                    stargates[cur_sg_id] = {"destination": int(val)}
+
+    if "solarSystemID" not in result:
+        return yaml.load(raw, Loader=loader) or {}
+    if stargates:
+        result["stargates"] = stargates
+    return result
+
+
 def _parse_universe_chunk(
     paths: list[str],
     zip_path: str,
@@ -1061,7 +1112,10 @@ def _parse_universe_chunk(
                 continue
 
             try:
-                data = yaml.load(raw, Loader=_Loader) or {}
+                if path.endswith("solarsystem.yaml") or path.endswith("system.yaml"):
+                    data: dict = _fast_parse_solarsystem_yaml(raw, _Loader)
+                else:
+                    data = yaml.load(raw, Loader=_Loader) or {}
             except Exception:
                 # 吞的是 YAML 语法/结构异常：跳过坏文件继续解析其余（缺星系会在日志可见）
                 log.warning("universe YAML 解析失败，跳过该文件: %s", path, exc_info=True)

@@ -181,11 +181,12 @@ class InitService:
 
     # ── 公开 API ──
 
-    def start(self, step_keys: list[str] | None = None):
+    def start(self, step_keys: list[str] | None = None, *, use_seed: bool = True):
         """开始初始化
 
         Args:
             step_keys: 要执行的步骤 key 列表。None = 自动选择未就绪步骤。
+            use_seed: 为 True 且缺少静态库时，优先尝试从 sde-seed.zip 极速恢复。
         """
         # 重置跨事件循环的异步锁（重试会新建 asyncio.run，旧锁绑定上一循环会报错）
         from services.importers.sde_cache import reset_async_locks
@@ -202,6 +203,27 @@ class InitService:
         if not to_run:
             self._emit_all_completed(True, "所有步骤已完成")
             return
+
+        if use_seed:
+            from services.infra.seed_bootstrap import SEED_COVERED_STEPS, try_restore_seed_dbs
+
+            if any(k in SEED_COVERED_STEPS for k in to_run):
+                restored, msg = try_restore_seed_dbs()
+                if restored:
+                    from services.infra.init_check import check_all
+
+                    status_map = check_all()
+                    remaining: list[str] = []
+                    for k in to_run:
+                        if k in SEED_COVERED_STEPS and status_map.get(k, False):
+                            self._status[k] = StepStatus.COMPLETED
+                            self._emit_step_completed(k, True, msg)
+                        else:
+                            remaining.append(k)
+                    to_run = remaining
+                    if not to_run:
+                        self._emit_all_completed(True, "已从静态种子库极速恢复")
+                        return
 
         asyncio.run(self._run_sequence(to_run))
 
@@ -391,17 +413,9 @@ class InitService:
             self._emit_step_completed(key, True, "前置步骤未就绪，跳过")
             return
 
-        # 3) 网络检查（单飞：全部网络步骤共享一次结果）。
-        #    预检失败不立即 FAILED：大 YAML 解析（PyYAML C loader 持有 GIL）
-        #    会阻塞事件循环线程，导致 aiohttp 预检请求超时误判"网络不可用"，
-        #    连累整批网络步骤（用户看到"解析完网络就恢复了"）。让实际下载去验证
-        #    ——APIClient 自带重试/限流，真没网会在下载阶段失败。
-        if step.needs_network:
-            if not await self._ensure_net_once():
-                log.warning(
-                    "步骤 %s：网络预检未通过，继续尝试实际下载（可能因大 YAML 解析阻塞事件循环误判）",
-                    key,
-                )
+        # 3) 网络探测改为后台非阻塞触发，避免首轮 RTT 阻塞实际下载启动。
+        if step.needs_network and self._net_task is None:
+            self._net_task = asyncio.create_task(self.check_network())
 
         # 4) 执行
         self._running.add(key)
