@@ -23,6 +23,12 @@ _ACT_COPYING = "copying"
 _ACT_INVENTION = "invention"
 
 
+def max_production_limit_column(conn) -> str:
+    """blueprint_activities 的 max_production_limit 取值表达式；旧蓝图缓存库缺该列时回退为 0。"""
+    columns = {str(r[1]) for r in conn.execute("PRAGMA table_info(blueprint_activities)")}
+    return "max_production_limit" if "max_production_limit" in columns else "0"
+
+
 def resolve_invention_source(conn, blueprint_type_id: int) -> dict[str, Any] | None:
     """给定 T2/T3 蓝图，反查它的发明来源与全部可能的产物。
 
@@ -58,7 +64,7 @@ def resolve_invention_source(conn, blueprint_type_id: int) -> dict[str, Any] | N
             }
         )
     limit = conn.execute(
-        "SELECT max_production_limit FROM blueprint_activities "
+        f"SELECT {max_production_limit_column(conn)} FROM blueprint_activities "
         "WHERE blueprint_type_id = ? AND activity = 'copying' LIMIT 1",
         (t1_bp,),
     ).fetchone()
@@ -156,7 +162,7 @@ def research_cost_per_run(
 
         # 非发明产物 → 拷贝成本
         act = conn.execute(
-            "SELECT max_production_limit FROM blueprint_activities "
+            f"SELECT {max_production_limit_column(conn)} FROM blueprint_activities "
             "WHERE blueprint_type_id = ? AND activity = 'copying' LIMIT 1",
             (blueprint_type_id,),
         ).fetchone()

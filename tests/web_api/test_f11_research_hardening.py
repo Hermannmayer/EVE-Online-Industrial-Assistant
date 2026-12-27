@@ -109,15 +109,13 @@ def test_blueprint_activities_without_max_production_limit_column(
     """缺 max_production_limit 列的旧蓝图缓存库：科研预览、研究成本、蓝图加入规划均不 500。"""
     from api.routes.inventory import blueprints as inv_blueprints_route
     from services.esi import char_config_resolver
-    from services.industry import plan_execution, plan_service, research_plans, research_scoring
+    from services.industry import plan_execution, plan_service
 
     client = isolated_web_env["client"]
     db = isolated_web_env["db"]
     hid = _insert_hangar(db, facility_type="npc", facility_tax=None)
     _drop_max_production_limit_column(db)
 
-    monkeypatch.setattr(research_scoring, "calculate_research_metrics", lambda *a, **k: {"breakdown": {}})
-    monkeypatch.setattr(research_plans, "research_cost_per_run", lambda *a, **k: None)
     monkeypatch.setattr(char_config_resolver, "get_character_list", lambda: ["F11 Pilot"])
     monkeypatch.setattr(plan_service, "calculate_plan_metrics", lambda *a, **k: {})
     monkeypatch.setattr(plan_service, "insert_plans_batch", lambda rows, auto_bind=False: [4242])
@@ -133,9 +131,15 @@ def test_blueprint_activities_without_max_production_limit_column(
 
     cost = client.get("/api/industry/blueprints/787/research-cost?solar_system_id=30000142")
     assert cost.status_code == 200, cost.text
+    assert cost.json()["kind"] == "copying"
     activities = cost.json()["activities"]
     assert {"copying", "research_material", "research_time"} <= set(activities)
     assert all(item["max_production_limit"] == 0 for item in activities.values())
+
+    missing = client.get("/api/industry/blueprints/999999999/research-cost?solar_system_id=30000142")
+    assert missing.status_code != 500, missing.text
+    assert missing.status_code == 404
+    assert "detail" in missing.json()
 
     created = client.post(
         "/api/inventory/blueprints",

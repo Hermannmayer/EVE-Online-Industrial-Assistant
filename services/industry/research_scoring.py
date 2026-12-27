@@ -27,7 +27,7 @@ from services.industry.plan_metrics import (
     invention_plan_cost,
     research_plan_cost,
 )
-from services.industry.research_plans import invention_base_runs
+from services.industry.research_plans import invention_base_runs, max_production_limit_column
 from services.infra.name_resolver import resolve_item_names_batch
 from services.storage.blueprint_reader import get_blueprint_type_for_product
 
@@ -297,14 +297,14 @@ def calculate_research_metrics(
                 (blueprint_type_id,),
             ).fetchall()
         ]
+        limit_expr = max_production_limit_column(conn)
         _act_row = conn.execute(
-            "SELECT time, max_production_limit FROM blueprint_activities "
-            "WHERE blueprint_type_id = ? AND activity = ? LIMIT 1",
+            f"SELECT time, {limit_expr} FROM blueprint_activities WHERE blueprint_type_id = ? AND activity = ? LIMIT 1",
             (blueprint_type_id, activity),
         ).fetchone()
         if _act_row is None and activity in MATERIAL_ACTIVITY:
             _act_row = conn.execute(
-                "SELECT time, max_production_limit FROM blueprint_activities "
+                f"SELECT time, {limit_expr} FROM blueprint_activities "
                 "WHERE blueprint_type_id = ? AND activity = ? LIMIT 1",
                 (blueprint_type_id, MATERIAL_ACTIVITY[activity]),
             ).fetchone()
@@ -320,7 +320,7 @@ def calculate_research_metrics(
                 empty["status"] = "no_blueprint"
                 return empty
             ans = conn.execute(
-                "SELECT time, max_production_limit FROM blueprint_activities "
+                f"SELECT time, {limit_expr} FROM blueprint_activities "
                 "WHERE blueprint_type_id = ? AND activity = 'invention' LIMIT 1",
                 (int(inv[0]),),
             ).fetchone()

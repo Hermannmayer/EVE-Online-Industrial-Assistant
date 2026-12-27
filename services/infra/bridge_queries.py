@@ -8,7 +8,11 @@ from typing import Any
 
 from services.industry.plan_job_kinds import material_activity
 from services.industry.plan_metrics import copying_plan_cost, invention_plan_cost
-from services.industry.research_plans import invention_base_runs, resolve_invention_source
+from services.industry.research_plans import (
+    invention_base_runs,
+    max_production_limit_column,
+    resolve_invention_source,
+)
 from services.market.scoring_service import get_system_cost_index
 from services.storage.blueprint_reader import get_blueprint_products
 
@@ -103,7 +107,7 @@ def get_copying_max_limit(db: Any, blueprint_type_id: int) -> int | None:
     """查询蓝图拷贝活动的最大授权流程；无拷贝活动时返回 None。"""
     with db.connect("bp") as conn:
         row = conn.execute(
-            "SELECT max_production_limit FROM blueprint_activities "
+            f"SELECT {max_production_limit_column(conn)} FROM blueprint_activities "
             "WHERE blueprint_type_id = ? AND activity = 'copying' LIMIT 1",
             (int(blueprint_type_id),),
         ).fetchone()
@@ -142,7 +146,7 @@ def get_research_dialog_context(
             bp_id = int(row[0])
         src = resolve_invention_source(conn, bp_id) if kind == "invention" else None
         copy_row = conn.execute(
-            "SELECT max_production_limit FROM blueprint_activities "
+            f"SELECT {max_production_limit_column(conn)} FROM blueprint_activities "
             "WHERE blueprint_type_id = ? AND activity = 'copying' LIMIT 1",
             (bp_id,),
         ).fetchone()
@@ -232,7 +236,7 @@ def _build_copying_rows(conn: Any, db: Any, bp_id: int) -> list[dict[str, Any]]:
         fields.append({"label": label, "value": value, "strong": accent})
 
     act = conn.execute(
-        "SELECT time, max_production_limit FROM blueprint_activities "
+        f"SELECT time, {max_production_limit_column(conn)} FROM blueprint_activities "
         "WHERE blueprint_type_id = ? AND activity = 'copying' LIMIT 1",
         (bp_id,),
     ).fetchone()
