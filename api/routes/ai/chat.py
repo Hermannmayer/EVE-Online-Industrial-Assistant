@@ -201,11 +201,11 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
 
     if req_session_id:
         ai_chat_store.switch_session(req_session_id)
-    active_sid = ai_chat_store.active_session_id()
+    target_session_id = ai_chat_store.active_session_id()
 
     user_text = str(payload.get("message") or "").strip()
     if regenerate:
-        existing_msgs = ai_chat_store.load_messages()
+        existing_msgs = ai_chat_store.load_messages(target_session_id)
         last_user_idx = -1
         for idx in range(len(existing_msgs) - 1, -1, -1):
             if existing_msgs[idx].get("role") == "user":
@@ -216,7 +216,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                 user_text = str(
                     existing_msgs[last_user_idx].get("text") or existing_msgs[last_user_idx].get("content") or ""
                 ).strip()
-            ai_chat_store.truncate_from(last_user_idx)
+            ai_chat_store.truncate_from(last_user_idx, session_id=target_session_id)
 
     if not user_text:
         raise HTTPException(status_code=400, detail="message 不能为空")
@@ -230,7 +230,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
         user_record["has_image"] = True
     if context_pills:
         user_record["context_pills"] = context_pills
-    ai_chat_store.append_message(user_record)
+    ai_chat_store.append_message(user_record, session_id=target_session_id)
 
     cancel_event = _register_cancel(request_id)
 
@@ -247,16 +247,19 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
         completion_tokens = 0
         cached_tokens = 0
         reasoning_tokens = 0
+        stream_finished = False
 
         try:
-            yield _sse({"type": "session", "event": "session", "session_id": active_sid, "request_id": request_id})
+            yield _sse(
+                {"type": "session", "event": "session", "session_id": target_session_id, "request_id": request_id}
+            )
 
             if online and cfg is not None:
                 try:
                     client = AiClient(cfg)
                     ctx_win = cfg.effective_context_window
                     eff_tool_max_chars = _tool_result_max_chars(ctx_win)
-                    history = ai_chat_store.load_messages()[-12:]
+                    history = ai_chat_store.load_messages(target_session_id)[-12:]
                     page_label = _PAGE_NAV_LABELS.get(page, page)
                     extra_prompt = f"## 用户当前所在页面\n{page_label}" + _format_context_pills_prompt(context_pills)
                     sys_prompt = build_system_prompt("chat", extra=extra_prompt)
@@ -617,7 +620,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                 assistant_record["proposal"] = proposal_out
             if was_cancelled:
                 assistant_record["meta"] = "已中止"
-            ai_chat_store.append_message(assistant_record)
+            ai_chat_store.append_message(assistant_record, session_id=target_session_id)
 
             done_mode = "cancelled" if was_cancelled else ("llm" if used_llm else "offline_tools")
             if was_cancelled:
@@ -625,16 +628,17 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                     {
                         "event": "cancelled",
                         "type": "cancelled",
-                        "session_id": active_sid,
+                        "session_id": target_session_id,
                         "request_id": request_id,
                     }
                 )
+            stream_finished = True
             yield _sse(
                 {
                     "event": "done",
                     "type": "done",
                     "mode": done_mode,
-                    "session_id": active_sid,
+                    "session_id": target_session_id,
                     "request_id": request_id,
                     "proposal": proposal_out,
                     "prompt_tokens": prompt_tokens,
@@ -651,6 +655,8 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                 }
             )
         finally:
+            if not stream_finished:
+                cancel_event.set()
             _unregister_cancel(request_id)
 
     return StreamingResponse(

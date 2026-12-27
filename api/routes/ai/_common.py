@@ -398,7 +398,11 @@ def _run_chat_stream_round(
     tools: list[dict[str, Any]] | None,
     cancel_event: threading.Event,
 ) -> Iterator[dict[str, Any]]:
-    """在子线程运行一次 `client.chat_stream`，边读边产出 delta 事件，最后产出 `_round_done` 事件。"""
+    """在子线程运行一次 `client.chat_stream`，边读边产出 delta 事件，最后产出 `_round_done` 事件。
+
+    等待增量时每 0.2 秒检查一次取消；取消或消费者提前关闭时置位取消事件，
+    让客户端关闭上游响应流，而不是无限期等待已阻塞的读线程。
+    """
     ev_queue: queue.Queue[dict[str, Any] | None] = queue.Queue()
     result_box: dict[str, Any] = {"resp": None, "error": None}
 
@@ -427,10 +431,21 @@ def _run_chat_stream_round(
 
     worker = threading.Thread(target=_worker, daemon=True, name="ai-chat-stream-round")
     worker.start()
-    while True:
-        ev = ev_queue.get()
-        if ev is None:
-            break
-        yield ev
-    worker.join(timeout=5.0)
+    completed = False
+    try:
+        while True:
+            if cancel_event.is_set():
+                break
+            try:
+                ev = ev_queue.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if ev is None:
+                completed = True
+                break
+            yield ev
+    finally:
+        if not completed:
+            cancel_event.set()
+        worker.join(timeout=5.0 if completed else 0.2)
     yield {"_round_done": True, "resp": result_box["resp"], "error": result_box["error"]}

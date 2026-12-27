@@ -148,14 +148,19 @@ def _normalize_data(data: Any) -> dict[str, Any]:
 
 
 def _read() -> dict[str, Any]:
+    """读取历史；文件缺失或损坏备份后落盘默认会话，保证活跃会话 ID 跨调用稳定。"""
     path = history_path()
     raw, failed = read_json_strict(path)
     if failed:
         log.warning("对话历史损坏，已带时间戳备份并从空历史开始：%s", path)
         _backup_corrupt(path)
-        return _empty()
+        data = _empty()
+        _write(data)
+        return data
     if raw is None:
-        return _empty()
+        data = _empty()
+        _write(data)
+        return data
     return _normalize_data(raw)
 
 
@@ -171,9 +176,19 @@ def _active_session(data: dict[str, Any]) -> dict[str, Any]:
     aid = data["active_session_id"]
     for s in data["sessions"]:
         if s["id"] == aid:
-            return dict(s) if not isinstance(s, dict) else s
+            if isinstance(s, dict):
+                return s
+            return dict(s)
     first: dict[str, Any] = data["sessions"][0]
     return first
+
+
+def _session_by_id(data: dict[str, Any], session_id: str) -> dict[str, Any] | None:
+    sessions: list[dict[str, Any]] = data["sessions"]
+    for s in sessions:
+        if s["id"] == session_id:
+            return s
+    return None
 
 
 def _sanitize_for_disk(message: dict[str, Any]) -> dict[str, Any]:
@@ -327,16 +342,26 @@ def export_session_markdown(session_id: str = "") -> str:
 # ── 消息读写（兼容原有单会话 API）──
 
 
-def load_messages() -> list[dict[str, Any]]:
+def load_messages(session_id: str | None = None) -> list[dict[str, Any]]:
+    """读取指定会话（缺省为当前活跃会话）的消息；显式会话不存在时返回空列表。"""
     with _LOCK:
         data = _read()
+        if session_id:
+            sess = _session_by_id(data, session_id)
+            return list(sess["messages"]) if sess is not None else []
         return list(_active_session(data)["messages"])
 
 
-def append_message(message: dict[str, Any]) -> None:
+def append_message(message: dict[str, Any], session_id: str | None = None) -> None:
+    """向指定会话（缺省为当前活跃会话）追加一条消息；显式会话不存在时丢弃，避免串写到其它会话。"""
     with _LOCK:
         data = _read()
-        sess = _active_session(data)
+        if session_id:
+            sess = _session_by_id(data, session_id)
+            if sess is None:
+                return
+        else:
+            sess = _active_session(data)
         msgs = list(sess["messages"])
         cleaned = _sanitize_for_disk(message)
         if not msgs and cleaned.get("role") == "user" and sess["title"] in ("新对话", "默认对话"):
@@ -344,19 +369,26 @@ def append_message(message: dict[str, Any]) -> None:
         msgs.append(cleaned)
         sess["messages"] = msgs[-MAX_MESSAGES:]
         sess["updated_at"] = _now_iso()
-        data["messages"] = sess["messages"]
+        if sess["id"] == data["active_session_id"]:
+            data["messages"] = sess["messages"]
         _write(data)
 
 
-def truncate_from(index: int) -> list[dict[str, Any]]:
-    """截断当前会话从 `index`（含）往后的消息，用于重新生成或编辑分叉。"""
+def truncate_from(index: int, session_id: str | None = None) -> list[dict[str, Any]]:
+    """截断指定会话（缺省为当前活跃会话）从 `index`（含）往后的消息，用于重新生成或编辑分叉。"""
     with _LOCK:
         data = _read()
-        sess = _active_session(data)
+        if session_id:
+            sess = _session_by_id(data, session_id)
+            if sess is None:
+                return []
+        else:
+            sess = _active_session(data)
         idx = max(0, int(index))
         sess["messages"] = list(sess["messages"])[:idx]
         sess["updated_at"] = _now_iso()
-        data["messages"] = sess["messages"]
+        if sess["id"] == data["active_session_id"]:
+            data["messages"] = sess["messages"]
         _write(data)
         return list(sess["messages"])
 

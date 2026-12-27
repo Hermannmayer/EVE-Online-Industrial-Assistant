@@ -95,6 +95,45 @@ def _get_refresh_lock(character_id: int) -> threading.Lock:
         return lock
 
 
+async def _acquire_refresh_lock(lock: threading.Lock) -> None:
+    """异步获取某角色的线程刷新锁；返回时调用方持有锁，须在 finally 中释放。
+
+    协程在等待期间被取消时，后台线程即使随后拿到锁也会立即释放，不会把锁永久泄漏在已取消的等待里。
+    """
+    if lock.acquire(blocking=False):
+        return
+    loop = asyncio.get_running_loop()
+    acquired_event = asyncio.Event()
+    state = {"abandoned": False, "acquired": False}
+    state_guard = threading.Lock()
+
+    def _acquire_in_thread() -> None:
+        lock.acquire()
+        with state_guard:
+            if state["abandoned"]:
+                lock.release()
+                return
+            state["acquired"] = True
+        try:
+            loop.call_soon_threadsafe(acquired_event.set)
+        except RuntimeError:
+            with state_guard:
+                if state["acquired"]:
+                    state["acquired"] = False
+                    lock.release()
+
+    threading.Thread(target=_acquire_in_thread, daemon=True, name="esi-refresh-lock").start()
+    try:
+        await acquired_event.wait()
+    except asyncio.CancelledError:
+        with state_guard:
+            state["abandoned"] = True
+            if state["acquired"]:
+                state["acquired"] = False
+                lock.release()
+        raise
+
+
 def _ensure_tokens_table() -> None:
     from services.infra.database_manager import DB_PATH_MAP
     from services.infra.schema_migrations import ESI_TOKENS_SQL
@@ -420,7 +459,7 @@ async def _obtain_token(
                 return str(row["access_token"]), int(row["character_id"]), str(row["character_name"])
             char_id = int(row["character_id"])
             lock = _get_refresh_lock(char_id)
-            await asyncio.to_thread(lock.acquire)
+            await _acquire_refresh_lock(lock)
             try:
                 latest = load_token_row_by_id(char_id) or load_token_row(character_name)
                 if latest:

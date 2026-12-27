@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from core.logger import log
-from services.ai.ai_settings import validate_base_url
+from services.ai.ai_client import _NoCrossOriginRedirectHandler
+from services.ai.ai_settings import validate_base_url, verify_resolved_host
 
 __all__ = ["McpServerConfig", "McpToolDef", "call_mcp_tool", "list_mcp_tools", "load_mcp_servers"]
 
@@ -101,7 +102,9 @@ def load_mcp_servers(path: Path | None = None) -> list[McpServerConfig]:
 
 
 def _rpc_http(server: McpServerConfig, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    """发送 Streamable HTTP JSON-RPC 请求：校验 URL 与解析后的 IP，并拒绝跨域重定向。"""
     validate_base_url(server.url, allow_lan=server.allow_lan)
+    verify_resolved_host(server.url, allow_lan=server.allow_lan)
     payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, ensure_ascii=False).encode(
         "utf-8"
     )
@@ -115,7 +118,8 @@ def _rpc_http(server: McpServerConfig, method: str, params: dict[str, Any]) -> d
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=server.timeout) as resp:
+    opener = urllib.request.build_opener(_NoCrossOriginRedirectHandler(allow_lan=server.allow_lan))
+    with opener.open(req, timeout=server.timeout) as resp:
         raw = resp.read(2 * 1024 * 1024)
     data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, dict):

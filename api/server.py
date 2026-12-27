@@ -109,9 +109,24 @@ def _start_parent_watchdog(
 
 
 def _cleanup_runtime() -> None:
-    """关闭共享数据库连接与 DuckDB 只读连接，释放退出期文件锁。"""
+    """退出收尾：先取消活跃 AI 流与后台任务、停止调度器，再关闭共享数据库与 DuckDB 只读连接。"""
+    from api.jobs import get_job_manager
+    from api.routes.ai._common import _ACTIVE_CANCELS, _CANCEL_LOCK
+    from api.scheduler import get_scheduler
     from services.infra.database_manager import get_db
     from services.storage.history_parquet_store import release_idle_duckdb
+
+    with _CANCEL_LOCK:
+        active_cancels = list(_ACTIVE_CANCELS.values())
+    for cancel_event in active_cancels:
+        cancel_event.set()
+
+    job_manager = get_job_manager()
+    for job in job_manager.list_recent(limit=1000):
+        if job.get("status") == "running":
+            job_manager.cancel(str(job.get("id") or ""))
+
+    get_scheduler().stop()
 
     get_db().close_all()
     release_idle_duckdb(force=True)
