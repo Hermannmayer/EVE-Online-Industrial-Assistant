@@ -13,13 +13,17 @@ import subprocess
 import tarfile
 import tempfile
 import tomllib
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = ROOT / "desktop-electron" / "resources" / "backend"
-RELEASE_API = "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest"
+DEFAULT_RELEASE_TAG = "20261215"
+RELEASE_TAG_ENV = "PYTHON_STANDALONE_TAG"
+TOKEN_ENVS = ("GITHUB_TOKEN", "GH_TOKEN")
+RELEASE_API = "https://api.github.com/repos/astral-sh/python-build-standalone/releases/tags/{tag}"
 APP_DIRS = ("api", "bootstrap", "core", "database", "domain", "services", "data")
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "backups", "logs"}
 SKIP_FILES = {
@@ -37,8 +41,28 @@ SKIP_FILES = {
 SKIP_SUFFIXES = (".pyc", ".pyo", ".pkl", ".log", ".tmp", "-wal", "-shm")
 
 
+def _release_tag() -> str:
+    """返回要拉取的 python-build-standalone 发行 tag：PYTHON_STANDALONE_TAG 非空时覆盖默认锁定值。"""
+    return os.environ.get(RELEASE_TAG_ENV, "").strip() or DEFAULT_RELEASE_TAG
+
+
+def _github_headers() -> dict[str, str]:
+    """构造 GitHub API 请求头，存在 GITHUB_TOKEN/GH_TOKEN 时附加 Bearer 鉴权；token 不写入输出或异常信息。"""
+    headers = {
+        "User-Agent": "eve-sidecar-bundler",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    for env_name in TOKEN_ENVS:
+        token = os.environ.get(env_name, "").strip()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+            break
+    return headers
+
+
 def _python_asset(version: str, system: str, machine: str) -> tuple[str, str]:
-    """从 Astral python-build-standalone 最新发行资产中筛选匹配平台的三元组与下载地址。
+    """从 Astral python-build-standalone 锁定发行（或 PYTHON_STANDALONE_TAG 指定发行）中筛选匹配平台的资产名与下载地址。
 
     `version` 可为完整版本（如 3.12.16）或主次版本（如 3.12）；主次版本时取该系列最高补丁版。
     """
@@ -52,11 +76,13 @@ def _python_asset(version: str, system: str, machine: str) -> tuple[str, str]:
     arch = {"AMD64": "x86_64", "x86_64": "x86_64", "ARM64": "aarch64", "arm64": "aarch64"}.get(machine)
     if arch is None:
         raise SystemExit(f"不支持的架构: {machine}")
-    request = urllib.request.Request(
-        RELEASE_API, headers={"User-Agent": "eve-sidecar-bundler", "Accept": "application/vnd.github+json"}
-    )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        release: dict[str, Any] = json.load(response)
+    tag = _release_tag()
+    request = urllib.request.Request(RELEASE_API.format(tag=tag), headers=_github_headers())
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            release: dict[str, Any] = json.load(response)
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"获取 python-build-standalone 发行 {tag} 失败: HTTP {error.code} {error.reason}") from error
     needle = f"cpython-{version}"
     candidates: list[dict[str, Any]] = []
     for asset in release.get("assets", []):
@@ -70,7 +96,7 @@ def _python_asset(version: str, system: str, machine: str) -> tuple[str, str]:
         ):
             candidates.append(asset)
     if not candidates:
-        raise SystemExit(f"未找到 python-build-standalone {version} / {arch}-{triple} 资产")
+        raise SystemExit(f"未找到 python-build-standalone {tag} 发行中的 {version} / {arch}-{triple} 资产")
     chosen = max(
         candidates,
         key=lambda item: (_asset_version(str(item["name"])), "stripped" not in str(item["name"])),

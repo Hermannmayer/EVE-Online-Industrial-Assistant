@@ -101,6 +101,7 @@ jobs:
       run: uv run python scripts/bundle_python_sidecar.py
       env:
         PYTHONUTF8: "1"
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Build NSIS installer, MSIX and update metadata
       if: steps.rel.outputs.needed == 'true'
