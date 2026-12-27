@@ -338,9 +338,24 @@ def _build_contract_where(
         if _table_exists("mkt", "contract_items"):
             matched_tids = _matching_type_ids_for_query(kw, limit=2000)
             if matched_tids:
-                ph = in_placeholders(len(matched_tids))
-                or_clauses.append(f"contract_id IN (SELECT contract_id FROM contract_items WHERE type_id IN ({ph}))")
-                or_params.extend(matched_tids)
+                matched_cids: set[int] = set()
+                with get_db().connect("mkt") as conn:
+                    for tid_chunk in chunked(matched_tids, 500):
+                        ph = in_placeholders(len(tid_chunk))
+                        for r in conn.execute(
+                            f"SELECT DISTINCT contract_id FROM contract_items WHERE type_id IN ({ph})",
+                            tuple(tid_chunk),
+                        ).fetchall():
+                            matched_cids.add(int(r[0]))
+                if matched_cids:
+                    cids_sorted = sorted(matched_cids)
+                    if len(cids_sorted) <= 500:
+                        ph = in_placeholders(len(cids_sorted))
+                        or_clauses.append(f"contract_id IN ({ph})")
+                        or_params.extend(cids_sorted)
+                    else:
+                        cid_literals = ",".join(str(c) for c in cids_sorted)
+                        or_clauses.append(f"contract_id IN ({cid_literals})")
         where.append("(" + " OR ".join(or_clauses) + ")")
         params.extend(or_params)
     if min_price is not None and min_price > 0:

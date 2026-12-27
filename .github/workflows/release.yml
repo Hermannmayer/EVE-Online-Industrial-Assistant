@@ -176,6 +176,19 @@ jobs:
         [System.IO.File]::WriteAllLines((Join-Path (Get-Location) "SHA256SUMS.txt"), $lines)
         Get-Content SHA256SUMS.txt
 
+    - name: Generate update.json manifest
+      if: steps.rel.outputs.needed == 'true'
+      shell: pwsh
+      run: |
+        $tag = "${{ steps.rel.outputs.tag }}"
+        $ver = $tag.TrimStart("v")
+        $assets = Get-ChildItem -File "desktop-electron/release" | Where-Object { $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" -or $_.Name -like "*.appx" } | Sort-Object Name
+        if ($assets.Count -eq 0) { throw "未找到可用于生成 update.json 的安装包资产" }
+        $argsList = @("scripts/release/update_manifest.py", "--version", $ver, "--channel", "stable", "--notes-file", "release_notes.md", "--output", "desktop-electron/release/update.json")
+        foreach ($a in $assets) { $argsList += @("--asset", $a.FullName) }
+        uv run python @argsList
+        Get-Content "desktop-electron/release/update.json"
+
     - name: Upload dry-run artifacts
       if: steps.rel.outputs.needed == 'true' && steps.rel.outputs.dry_run == 'true'
       uses: actions/upload-artifact@v4
@@ -188,6 +201,7 @@ jobs:
           desktop-electron/release/latest.yml
           desktop-electron/release/*.blockmap
           desktop-electron/release/SHA256SUMS.txt
+          desktop-electron/release/update.json
 
     - name: Upload installers and update metadata to GitHub Release
       if: steps.rel.outputs.needed == 'true' && steps.rel.outputs.dry_run != 'true'
@@ -201,5 +215,6 @@ jobs:
           desktop-electron/release/latest.yml
           desktop-electron/release/*.blockmap
           desktop-electron/release/SHA256SUMS.txt
+          desktop-electron/release/update.json
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

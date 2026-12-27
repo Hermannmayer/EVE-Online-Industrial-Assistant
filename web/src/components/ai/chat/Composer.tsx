@@ -1,5 +1,5 @@
 /** AI 助手停靠栏的底部输入区：支持全局 Ctrl+V 粘贴截图、拖拽图片、大图自动压缩、视觉能力提醒与发送/停止。 */
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../ui/RhineControls";
 import type { AiChatController } from "./useAiChat";
@@ -119,6 +119,7 @@ export const Composer: React.FC<ComposerProps> = ({
 }) => {
   const { t } = useTranslation();
   const [draggingImage, setDraggingImage] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const attachImageFile = useCallback(
     async (file: File) => {
@@ -136,6 +137,9 @@ export const Composer: React.FC<ComposerProps> = ({
   useEffect(() => {
     if (!active) return;
     const onWindowPaste = (e: ClipboardEvent) => {
+      const activeEl = document.activeElement;
+      const panel = containerRef.current?.closest("[data-ai-chat-root]") ?? containerRef.current;
+      if (!panel || !activeEl || !panel.contains(activeEl)) return;
       const file = extractImageFileFromDataTransfer(e.clipboardData);
       if (!file) return;
       e.preventDefault();
@@ -200,6 +204,7 @@ export const Composer: React.FC<ComposerProps> = ({
 
   return (
     <div
+      ref={containerRef}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}

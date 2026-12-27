@@ -21,6 +21,7 @@ from services.market.trade_math import (
     calc_price_deviation_pct,
     calc_unit_net_profit,
     infer_meta_group_id,
+    satellite_hub_for_region,
 )
 
 from .schemas import _icon_url, _resolve_hub_region_id
@@ -59,6 +60,20 @@ _STRATEGY_SIDES: dict[str, tuple[str, str, bool, bool]] = {
     "hub_seeding": ("sell_price", "sell_price", False, True),
     "slow_buy": ("buy_price", "sell_price", True, True),
 }
+
+
+def _sort_hauling_rows(rows: list[dict[str, Any]], key: str, reverse: bool) -> list[dict[str, Any]]:
+    valid: list[tuple[float, dict[str, Any]]] = []
+    missing: list[dict[str, Any]] = []
+    for x in rows:
+        v = x.get(key)
+        if v is None:
+            missing.append(x)
+        else:
+            valid.append((float(v), x))
+    valid.sort(key=lambda pair: pair[0], reverse=reverse)
+    return [pair[1] for pair in valid] + missing
+
 
 _SORT_KEYS = frozenset(
     {
@@ -171,7 +186,7 @@ async def scan_hauling(
     )
     cached_hit = _HAULING_CACHE.get(cache_key)
     if cached_hit and (time.monotonic() - cached_hit[0]) < _HAULING_CACHE_TTL_S:
-        sorted_rows = sorted(cached_hit[2], key=lambda x: float(x.get(sk) or 0.0), reverse=reverse)
+        sorted_rows = _sort_hauling_rows(cached_hit[2], sk, reverse)
         return {
             **cached_hit[1],
             "profile": profile,
@@ -190,7 +205,29 @@ async def scan_hauling(
         gank_kill_threshold=5 if avoid_gank_systems else 0,
         kill_map=kill_map,
     )
-    jumps = int(route["jumps"]) if route["jumps"] is not None else 0
+    raw_jumps = route.get("jumps")
+    route_unreachable = raw_jumps is None
+    jumps: int | None = int(raw_jumps) if raw_jumps is not None else None
+    if route_unreachable:
+        meta_unreachable = {
+            "src_region": src_region,
+            "dst_region": dst_region,
+            "src_region_id": src_id,
+            "dst_region_id": dst_id,
+            "strategy": strat,
+            "jumps": None,
+            "route_unreachable": True,
+            "high_risk_systems": route.get("high_risk_systems") or [],
+            "dst_history_coverage": 0,
+            "total_matched": 0,
+        }
+        return {
+            **meta_unreachable,
+            "profile": profile,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "cached": False,
+            "items": [],
+        }
 
     history_map = get_region_7d_history_cached(dst_id)
     use_sql_meta = bool(meta_filter and has_db_meta_groups())
@@ -267,9 +304,9 @@ async def scan_hauling(
         h_info = history_map.get(tid)
         if h_info:
             h_avg, h_high, h_low, total_vol, total_orders, h_days = h_info
-            days_cnt = max(1, h_days)
-            dst_daily_vol = total_vol / days_cnt
-            dst_daily_orders = total_orders / days_cnt
+            window_days = float(max(1, h_days))
+            dst_daily_vol = total_vol / window_days
+            dst_daily_orders = total_orders / window_days
             dst_7d_avg = h_avg if h_avg > 0 else dst_p
             dst_daily_isk = dst_daily_vol * dst_7d_avg
             dst_fill_bias, _ = calc_fill_bias(
@@ -332,8 +369,9 @@ async def scan_hauling(
         if filter_anomalies and is_price_spike:
             continue
 
-        # 运费折算：支持每 m³ 运费、每跳固定运费按舱容摊销及抵押费率
-        per_m3_from_jump = (courier_isk_per_jump * max(1, jumps)) / max(1.0, ship_capacity_m3)
+        # 运费折算：初算按舱容估算用于确定数量，最终按实际装载体积（cargo_m3）精确分摊固定跳费
+        eff_jumps = max(1, jumps) if jumps is not None else 1
+        per_m3_from_jump = (courier_isk_per_jump * eff_jumps) / max(1.0, ship_capacity_m3)
         freight_unit = unit_vol * (courier_isk_per_m3 + per_m3_from_jump) + src_p * col_rate
         unit_profit = calc_unit_net_profit(
             src_p,
@@ -351,15 +389,17 @@ async def scan_hauling(
 
         cap_vol_qty = math.floor(ship_capacity_m3 / unit_vol) if unit_vol > 0 else 1
         cap_isk_qty = math.floor(single_cap_isk / src_p) if src_p > 0 else 1
-        avail_cap = src_avail if (not src_maker and src_avail > 0) else max(1, cap_isk_qty)
+        if cap_vol_qty < 1 or cap_isk_qty < 1:
+            continue
+        avail_cap = src_avail if (not src_maker and src_avail > 0) else cap_isk_qty
 
         if is_instant:
-            suggested_qty = max(1, min(dst_avail, avail_cap, max(1, cap_vol_qty), max(1, cap_isk_qty)))
+            suggested_qty = max(1, min(dst_avail, avail_cap, cap_vol_qty, cap_isk_qty))
             est_days = 0.0
             dst_backlog_days = 0.0
         else:
             demand_qty = math.floor(dst_daily_vol * 0.25 * target_sell_days) if dst_daily_vol > 0 else 1
-            suggested_qty = max(1, min(max(1, demand_qty), avail_cap, max(1, cap_vol_qty), max(1, cap_isk_qty)))
+            suggested_qty = max(1, min(max(1, demand_qty), avail_cap, cap_vol_qty, cap_isk_qty))
             est_days = round(suggested_qty / max(0.1, dst_daily_vol * 0.25), 1) if dst_daily_vol > 0 else 99.0
             if max_sell_days > 0 and est_days > max_sell_days:
                 continue
@@ -367,12 +407,29 @@ async def scan_hauling(
             if max_backlog_days > 0 and dst_backlog_days > max_backlog_days:
                 continue
 
+        cargo_m3 = suggested_qty * unit_vol
+        if courier_isk_per_jump > 0 and jumps is not None and jumps > 0 and cargo_m3 > 0:
+            per_m3_from_jump_actual = (courier_isk_per_jump * jumps) / cargo_m3
+            freight_unit_actual = unit_vol * (courier_isk_per_m3 + per_m3_from_jump_actual) + src_p * col_rate
+            unit_profit = calc_unit_net_profit(
+                src_p,
+                dst_p,
+                sales_tax=sales_tax,
+                buy_broker_rate=buy_broker,
+                sell_broker_rate=sell_broker,
+                extra_unit_cost=freight_unit_actual,
+            )
+            if unit_profit <= 0:
+                continue
+            net_margin = (unit_profit / src_p * 100.0) if src_p > 0 else 0.0
+            if net_margin < min_net_margin_pct:
+                continue
+
         trip_net_profit = suggested_qty * unit_profit
         if min_trip_profit > 0 and trip_net_profit < min_trip_profit:
             continue
-        cargo_m3 = suggested_qty * unit_vol
-        isk_per_jump = trip_net_profit / max(1, jumps)
-        isk_per_m3_jump = unit_profit / max(0.01, unit_vol * max(1, jumps))
+        isk_per_jump: float | None = (trip_net_profit / eff_jumps) if jumps is not None else None
+        isk_per_m3_jump: float | None = (unit_profit / max(0.01, unit_vol * eff_jumps)) if jumps is not None else None
 
         # 实战周转推荐分：兼顾单趟净利、日均成交热度与清仓速度
         if is_instant:
@@ -416,8 +473,8 @@ async def scan_hauling(
                 "total_cost_isk": round(suggested_qty * src_p, 0),
                 "trip_net_profit": round(trip_net_profit, 0),
                 "jumps": jumps,
-                "isk_per_jump": round(isk_per_jump, 0),
-                "isk_per_m3_jump": round(isk_per_m3_jump, 2),
+                "isk_per_jump": round(isk_per_jump, 0) if isk_per_jump is not None else None,
+                "isk_per_m3_jump": round(isk_per_m3_jump, 2) if isk_per_m3_jump is not None else None,
                 "est_days_to_sell": est_days,
                 "turnover_score": round(turnover_score, 0),
                 "risk_flags": risk_flags,
@@ -431,13 +488,14 @@ async def scan_hauling(
         "dst_region_id": dst_id,
         "strategy": strat,
         "jumps": jumps,
+        "route_unreachable": False,
         "high_risk_systems": route["high_risk_systems"],
         "dst_history_coverage": len(history_map),
         "total_matched": len(items),
     }
     _put_hauling_cache(cache_key, meta_resp, items)
 
-    sorted_rows = sorted(items, key=lambda x: float(x.get(sk) or 0.0), reverse=reverse)
+    sorted_rows = _sort_hauling_rows(items, sk, reverse)
     return {
         **meta_resp,
         "profile": profile,
@@ -482,20 +540,31 @@ async def verify_hauling_depth(payload: dict[str, Any]) -> dict[str, Any]:
                 fetch_region_type_orders_cached(src_id, tid),
                 fetch_region_type_orders_cached(dst_id, tid),
             )
-        # 过滤非主星系 / 陷阱单（min_volume > target_qty）
+        # 过滤非主星系（买单侧放行配置的一跳卫星星系如 Perimeter）/ 陷阱单（min_volume > target_qty）
+        src_allowed_sys = {0, src_sys}
+        if src_maker:
+            sat_src = satellite_hub_for_region(src_id)
+            if sat_src and sat_src.get("system_id"):
+                src_allowed_sys.add(int(sat_src["system_id"]))
+        dst_allowed_sys = {0, dst_sys}
+        if not dst_maker:
+            sat_dst = satellite_hub_for_region(dst_id)
+            if sat_dst and sat_dst.get("system_id"):
+                dst_allowed_sys.add(int(sat_dst["system_id"]))
+
         warnings: list[str] = []
         src_side = [
             o
             for o in src_orders
             if (o.get("is_buy_order") if src_maker else not o.get("is_buy_order"))
-            and int(o.get("system_id") or 0) in (0, src_sys)
+            and int(o.get("system_id") or 0) in src_allowed_sys
             and int(o.get("min_volume") or 1) <= target_qty
         ]
         dst_side = [
             o
             for o in dst_orders
             if (not o.get("is_buy_order") if dst_maker else o.get("is_buy_order"))
-            and int(o.get("system_id") or 0) in (0, dst_sys)
+            and int(o.get("system_id") or 0) in dst_allowed_sys
             and int(o.get("min_volume") or 1) <= target_qty
         ]
         src_side.sort(key=lambda o: float(o.get("price") or 0.0), reverse=src_maker)
@@ -511,6 +580,8 @@ async def verify_hauling_depth(payload: dict[str, Any]) -> dict[str, Any]:
             total_val = 0.0
             filled = 0
             for o in orders:
+                if int(o.get("min_volume") or 1) > remain:
+                    continue
                 v = int(o.get("volume_remain") or 0)
                 take = min(remain, v)
                 if take <= 0:

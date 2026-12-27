@@ -206,10 +206,10 @@ def _save_audit_undo_state() -> None:
             "undo_stack": list(_UNDO_STACK[-_UNDO_MAX_ITEMS:]),
             "audit_log": list(_AUDIT_LOG[-_AUDIT_MAX_ITEMS:]),
         }
-    try:
-        write_json(_audit_undo_path(), payload, indent=2, fsync=True)
-    except OSError:
-        log.warning("持久化 AI 审计与撤销栈失败", exc_info=True)
+        try:
+            write_json(_audit_undo_path(), payload, indent=2, fsync=True)
+        except OSError:
+            log.warning("持久化 AI 审计与撤销栈失败", exc_info=True)
 
 
 def _append_audit_entry(entry: dict[str, Any]) -> None:

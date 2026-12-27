@@ -103,12 +103,19 @@ export function buildDetailColumns(
       meta: { align: "center" },
       cell: (c) => {
         const r = c.row.original;
-        const me = Number(r.material_efficiency ?? 0);
-        const te = Number(r.time_efficiency ?? 0);
+        const me = r.material_efficiency == null ? null : Number(r.material_efficiency);
+        const te = r.time_efficiency == null ? null : Number(r.time_efficiency);
         const isBpc = Number(r.is_blueprint_copy ?? 0) === 1 || r.is_blueprint_copy === true;
-        const runs = isBpc && r.runs ? ` / ${fmtNum(Number(r.runs), 0)}次` : "";
-        if (!me && !te && !runs) return <span className="text-[var(--text-secondary)]">{DASH}</span>;
-        return <span className="text-[11px] tabular-nums">{me}/{te}{runs}</span>;
+        const runs = isBpc && r.runs != null ? Number(r.runs) : null;
+        if (me == null && te == null && runs == null) {
+          return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        }
+        const runsSuffix = runs != null ? ` / ${fmtNum(runs, 0)}次` : "";
+        return (
+          <span className="text-[11px] tabular-nums">
+            {me ?? 0}/{te ?? 0}{runsSuffix}
+          </span>
+        );
       },
     },
     {

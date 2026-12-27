@@ -214,18 +214,21 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
     setRefreshingId(characterId);
     setError("");
     try {
-      const updated = await apiSend<EsiAccountStatus>("POST", "/api/system/esi/refresh", {
+      const res = await apiSend<{ ok?: boolean; account?: EsiAccountStatus }>("POST", "/api/system/esi/refresh", {
         character_id: characterId,
       });
-      setStatus((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          accounts: prev.accounts.map((acc) =>
-            acc.character_id === characterId ? updated : acc
-          ),
-        };
-      });
+      const updated = res.account;
+      if (updated) {
+        setStatus((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            accounts: prev.accounts.map((acc) =>
+              acc.character_id === characterId ? updated : acc
+            ),
+          };
+        });
+      }
       pushToast("验活成功", `已刷新「${characterName}」访问令牌`, "success");
     } catch (err) {
       setError(`刷新「${characterName}」令牌失败：${String(err)}`);

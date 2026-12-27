@@ -89,7 +89,7 @@ def test_ai_chat_stream_writes_back_to_target_session(monkeypatch: pytest.Monkey
     )
     monkeypatch.setattr(chat_route, "is_configured", lambda: True)
     monkeypatch.setattr(chat_route, "load_ai_config", lambda: cfg)
-    monkeypatch.setattr(chat_route, "tool_schemas", lambda include_mcp=True: [])
+    monkeypatch.setattr(chat_route, "tool_schemas", lambda include_mcp=True, include_actions=True: [])
     monkeypatch.setattr(chat_route, "build_system_prompt", lambda mode, extra="": "system")
 
     ai_chat_store.clear()

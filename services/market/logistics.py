@@ -71,6 +71,16 @@ _JUMP_CACHE: dict[tuple[int, int, str, float | None], int | None] = {}
 _CACHE_LOCK = threading.Lock()
 
 
+def clear_gate_cache() -> None:
+    """清空进程内星门邻接表、安等表、星系名表与跳数缓存。"""
+    global _GATE_GRAPH, _GATE_SECURITY, _GATE_NAMES
+    with _CACHE_LOCK:
+        _GATE_GRAPH = None
+        _GATE_SECURITY = {}
+        _GATE_NAMES = {}
+        _JUMP_CACHE.clear()
+
+
 def _load_gate_graph() -> tuple[dict[int, set[int]], dict[int, float]]:
     """从 reference.db 建星系邻接表 + 安全等级表。
 
@@ -267,8 +277,11 @@ def _dijkstra_targets(
         if effective_mode == "safe_shortcut":
             if sys_id in targets:
                 return True
-            if security.get(sys_id, 0.0) >= HIGHSEC_MIN_SECURITY or sys_id in whitelist:
+            sec_val = security.get(sys_id, 0.0)
+            if sec_val >= HIGHSEC_MIN_SECURITY or sys_id in whitelist:
                 return True
+            if sec_val <= 0.0:
+                return False
             ship_k, _pod_k = kills.get(sys_id, (0, 0))
             return ship_k <= shortcut_max_kills
         return True
@@ -444,7 +457,22 @@ def plan_multi_courier_route(
     gank_threshold = int(opts.get("gank_kill_threshold", 5))
     kill_map = opts.get("kill_map")
 
-    items = contracts[:10]
+    def _valid_sys_id(val: Any) -> int:
+        if val is None or isinstance(val, bool):
+            return 0
+        try:
+            n_val = int(val)
+        except (TypeError, ValueError):
+            return 0
+        return n_val if n_val > 0 else 0
+
+    items = [
+        c
+        for c in contracts
+        if isinstance(c, dict)
+        and _valid_sys_id(c.get("start_system_id")) > 0
+        and _valid_sys_id(c.get("end_system_id")) > 0
+    ][:10]
     n = len(items)
     if n == 0:
         return {
@@ -487,21 +515,38 @@ def plan_multi_courier_route(
             "lowsec_systems": [],
             "route_mode": effective_mode,
         }
-        res_map = _dijkstra_targets(
-            src,
-            targets,
-            graph,
-            security,
-            effective_mode=effective_mode,
-            blocked=blocked_global,
-            whitelist=whitelist,
-            shortcut_max_kills=shortcut_max_kills,
-            gank_kill_threshold=gank_threshold,
-            kills=kills_local,
-            gank_penalty=50.0,
-        )
-        for dst, rinfo in res_map.items():
-            route_cache[(src, dst)] = rinfo
+        non_blocked_targets = targets - blocked_global
+        if non_blocked_targets:
+            res_map = _dijkstra_targets(
+                src,
+                non_blocked_targets,
+                graph,
+                security,
+                effective_mode=effective_mode,
+                blocked=blocked_global,
+                whitelist=whitelist,
+                shortcut_max_kills=shortcut_max_kills,
+                gank_kill_threshold=gank_threshold,
+                kills=kills_local,
+                gank_penalty=50.0,
+            )
+            for dst, rinfo in res_map.items():
+                route_cache[(src, dst)] = rinfo
+        for b_dst in targets & blocked_global:
+            res_map = _dijkstra_targets(
+                src,
+                {b_dst},
+                graph,
+                security,
+                effective_mode=effective_mode,
+                blocked=blocked_global,
+                whitelist=whitelist,
+                shortcut_max_kills=shortcut_max_kills,
+                gank_kill_threshold=gank_threshold,
+                kills=kills_local,
+                gank_penalty=50.0,
+            )
+            route_cache[(src, b_dst)] = res_map[b_dst]
 
     def _get_route(a: int, b: int) -> dict[str, Any]:
         return route_cache.get(
@@ -634,6 +679,10 @@ def plan_multi_courier_route(
             "peak_volume_m3": 0.0,
             "peak_collateral_isk": 0.0,
             "high_risk_systems": [],
+            "lowsec_systems": [],
+            "route_mode": effective_mode,
+            "highsec_total_jumps": None,
+            "shortcut_saved_jumps": None,
             "solver_mode": "unfeasible",
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "unfeasible": True,
@@ -907,7 +956,7 @@ def recommend_courier_chains(
         if min_reward > 0 and reward < min_reward:
             continue
         raw_ipj = float(c.get("isk_per_jump") or 0.0)
-        if min_ipj > 0 and raw_ipj > 0 and raw_ipj < min_ipj:
+        if min_ipj > 0 and raw_ipj < min_ipj:
             continue
         valid.append(c)
 
@@ -973,8 +1022,8 @@ def recommend_courier_chains(
         others.sort(
             key=lambda x: (
                 min(
-                    _pair_jumps(a_start, int(x["start_system_id"]), jcache) or 999,
-                    _pair_jumps(a_end, int(x["start_system_id"]), jcache) or 999,
+                    ja if (ja := _pair_jumps(a_start, int(x["start_system_id"]), jcache)) is not None else 999,
+                    jb if (jb := _pair_jumps(a_end, int(x["start_system_id"]), jcache)) is not None else 999,
                 ),
                 -float(x.get("reward") or 0.0),
             )
@@ -1137,7 +1186,10 @@ def recommend_courier_chains(
             rem.sort(
                 key=lambda x: (
                     (detour_by_cid.get(int(x.get("contract_id") or 0), 999) if is_corridor else 0),
-                    min(_pair_jumps(es, int(x["start_system_id"]), jcache) or 999 for es in end_systems),
+                    min(
+                        j if (j := _pair_jumps(es, int(x["start_system_id"]), jcache)) is not None else 999
+                        for es in end_systems
+                    ),
                     -float(x.get("reward") or 0.0),
                 )
             )

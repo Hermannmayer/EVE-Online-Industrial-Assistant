@@ -33,11 +33,13 @@ from .schemas import _icon_url
 router = APIRouter()
 
 _ORDERBOOK_TTL_S = 90.0
+_ORDERBOOK_CACHE_MAX = 256
 _ORDERBOOK_CACHE: dict[tuple[int, int], tuple[float, list[dict[str, Any]]]] = {}
 _ORDERBOOK_INFLIGHT: dict[tuple[int, int], asyncio.Task[list[dict[str, Any]]]] = {}
 _ORDERBOOK_LOCK = asyncio.Lock()
 
 _HISTORY_7D_TTL_S = 300.0
+_HISTORY_7D_CACHE_MAX = 32
 _HISTORY_7D_CACHE: dict[
     tuple[int, int, str], tuple[float, dict[int, tuple[float, float, float, float, float, int]]]
 ] = {}
@@ -96,7 +98,7 @@ def get_region_7d_history_cached(region_id: int) -> dict[int, tuple[float, float
     since_7d = (anchor_dt - timedelta(days=7)).strftime("%Y-%m-%d")
     since_30d = (anchor_dt - timedelta(days=30)).strftime("%Y-%m-%d")
 
-    def _agg(since_date: str) -> dict[int, tuple[float, float, float, float, float, int]]:
+    def _agg(since_date: str, window_days: int) -> dict[int, tuple[float, float, float, float, float, int]]:
         rows = db.query_all(
             "mkt",
             "SELECT type_id, "
@@ -104,8 +106,7 @@ def get_region_7d_history_cached(region_id: int) -> dict[int, tuple[float, float
             "       MAX(highest) AS max_high, "
             "       MIN(lowest) AS min_low, "
             "       SUM(volume) AS total_vol, "
-            "       SUM(order_count) AS total_orders, "
-            "       COUNT(*) AS days_cnt "
+            "       SUM(order_count) AS total_orders "
             "FROM price_history "
             "WHERE region_id = ? AND date >= ? "
             "GROUP BY type_id",
@@ -118,14 +119,17 @@ def get_region_7d_history_cached(region_id: int) -> dict[int, tuple[float, float
                 float(r["min_low"] or 0.0),
                 float(r["total_vol"] or 0.0),
                 float(r["total_orders"] or 0.0),
-                int(r["days_cnt"] or 0),
+                window_days,
             )
             for r in rows
         }
 
-    # 先加载近 30 天作为回退底表，再以近 7 天覆盖（保证最新市场趋势优先）
-    out = _agg(since_30d)
-    out.update(_agg(since_7d))
+    # 先加载近 30 天作为回退底表（除以 30），再以近 7 天覆盖（除以 7）
+    out = _agg(since_30d, 30)
+    out.update(_agg(since_7d, 7))
+    if len(_HISTORY_7D_CACHE) >= _HISTORY_7D_CACHE_MAX:
+        oldest_key = min(_HISTORY_7D_CACHE.items(), key=lambda kv: kv[1][0])[0]
+        _HISTORY_7D_CACHE.pop(oldest_key, None)
     _HISTORY_7D_CACHE[key] = (now, out)
     return out
 
@@ -188,6 +192,9 @@ async def fetch_region_type_orders_cached(region_id: int, type_id: int) -> list[
                 _ORDERBOOK_INFLIGHT.pop(key, None)
     if orders:
         async with _ORDERBOOK_LOCK:
+            if len(_ORDERBOOK_CACHE) >= _ORDERBOOK_CACHE_MAX:
+                oldest_key = min(_ORDERBOOK_CACHE.items(), key=lambda kv: kv[1][0])[0]
+                _ORDERBOOK_CACHE.pop(oldest_key, None)
             _ORDERBOOK_CACHE[key] = (time.monotonic(), orders)
     return orders
 
@@ -369,9 +376,9 @@ async def scan_station_trading(
             low_p = buy_p
         else:
             h_avg, h_high, h_low, total_vol, total_orders, h_days = h_info
-            days_cnt = max(1, h_days)
-            daily_vol = total_vol / days_cnt
-            daily_orders = total_orders / days_cnt
+            window_days = float(max(1, h_days))
+            daily_vol = total_vol / window_days
+            daily_orders = total_orders / window_days
             buy_p = float(r[5] or 0.0)
             sell_p = float(r[6] or 0.0)
             avg_p = h_avg if h_avg > 0 else ((buy_p + sell_p) / 2.0)
@@ -444,8 +451,13 @@ async def scan_station_trading(
         if bf == "easy_sell" and sell_fill_ease != "fast":
             continue
 
-        # 估计个人可吃到的日交易量（按总日均量 15% 与单品仓位上限双重约束）
-        cap_qty = int(max_position_isk / rec_buy) if max_position_isk > 0 and rec_buy > 0 else 1
+        # 估计个人可吃到的日交易量（按总日均量 15% 与单品仓位上限双重约束，超预算直接跳过）
+        if max_position_isk > 0 and rec_buy > 0:
+            cap_qty = int(max_position_isk / rec_buy)
+            if cap_qty < 1:
+                continue
+        else:
+            cap_qty = max(1, int(daily_vol * 0.15))
         suggested_qty = max(1, min(cap_qty, max(1, int(daily_vol * 0.15))))
         daily_net_profit = unit_profit * min(daily_vol * 0.15, max(1, suggested_qty))
 

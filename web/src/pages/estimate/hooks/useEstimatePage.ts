@@ -81,6 +81,7 @@ export function useEstimatePage() {
   rowsRef.current = rows;
   const paramsRef = useRef({ hub, discount, charName, isPlayerFacility });
   paramsRef.current = { hub, discount, charName, isPlayerFacility };
+  const reqIdRef = useRef(0);
 
   const hangar = useEstimateHangar(rows, discount);
   const { loadHangars } = hangar;
@@ -163,6 +164,7 @@ export function useEstimatePage() {
       const nextFacility = overrides?.isPlayerFacility ?? cur.isPlayerFacility;
       const refreshPrices = overrides?.refreshPrices ?? true;
 
+      const reqId = ++reqIdRef.current;
       setLoading(true);
       try {
         const res = await apiSend<EstimateApiResp>("POST", "/api/estimate/recalc", {
@@ -173,6 +175,7 @@ export function useEstimatePage() {
           is_player_facility: nextFacility,
           refresh_prices: refreshPrices,
         });
+        if (reqId !== reqIdRef.current) return;
         applyResponse(res);
         if (!overrides?.quiet) {
           const modeLabel = res.is_player_facility
@@ -188,9 +191,10 @@ export function useEstimatePage() {
           );
         }
       } catch (err) {
+        if (reqId !== reqIdRef.current) return;
         pushToast(t("estimate.toasts.recalcFailed"), String(err), "error");
       } finally {
-        setLoading(false);
+        if (reqId === reqIdRef.current) setLoading(false);
       }
     },
     [applyResponse, pushToast, t]
@@ -211,6 +215,7 @@ export function useEstimatePage() {
       return;
     }
     const cur = paramsRef.current;
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     try {
       const res = await apiSend<EstimateApiResp>("POST", "/api/estimate/parse", {
@@ -220,6 +225,7 @@ export function useEstimatePage() {
         char_name: cur.charName,
         is_player_facility: cur.isPlayerFacility,
       });
+      if (reqId !== reqIdRef.current) return;
       applyResponse(res, true);
       recordHistory(trimmed, res);
       setPasteOpen(false);
@@ -240,9 +246,10 @@ export function useEstimatePage() {
         "success"
       );
     } catch (err) {
+      if (reqId !== reqIdRef.current) return;
       pushToast(t("estimate.toasts.appraisalFailed"), String(err), "error");
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoading(false);
     }
   }, [applyResponse, pushToast, recordHistory, t]);
 

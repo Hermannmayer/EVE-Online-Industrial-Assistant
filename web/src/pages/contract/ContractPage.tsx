@@ -78,7 +78,7 @@ export const ContractPage: React.FC = () => {
           charName={data.charName}
         />
       ) : data.tab === "my_contracts" ? (
-        <MyContractsTabPane charName={data.charName} />
+        <MyContractsTabPane charName={data.charName} characterId={data.selectedCharId} />
       ) : (
         <>
           <ContractFilters

@@ -183,6 +183,190 @@ export function useAiChatStream({
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
 
+        const processBlock = (block: string) => {
+          const dataLines = block
+            .split(/\r?\n/)
+            .filter((l) => !l.startsWith(":") && l.startsWith("data:"))
+            .map((l) => l.slice(5).trim());
+          if (dataLines.length === 0) return;
+          const jsonText = dataLines.join("\n").trim();
+          if (!jsonText) return;
+
+          let ev: Record<string, unknown>;
+          try {
+            ev = JSON.parse(jsonText) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+          const evType = String(ev.type || "");
+          if (evType === "session" && ev.session_id) {
+            const newSid = String(ev.session_id);
+            if (newSid !== streamKey) {
+              const wasViewing = activeSessionIdRef.current === streamKey;
+              migrateSessionKey(streamKey, newSid);
+              streamKey = newSid;
+              if (wasViewing) {
+                setActiveSessionId(newSid);
+              }
+            }
+          } else if (evType === "tool_step") {
+            const stepCallId = ev.call_id ? String(ev.call_id) : undefined;
+            const stepName = String(ev.name || ev.tool || "");
+            const rawStatus = String(ev.status || "running");
+            const step: ToolStep = {
+              call_id: stepCallId,
+              name: stepName,
+              status: rawStatus === "running" ? "running" : rawStatus === "error" ? "error" : "done",
+              summary: ev.summary ? String(ev.summary) : undefined,
+              duration_ms: Number(ev.duration_ms ?? 0) || 0,
+            };
+            updateSessionMessages(streamKey, (prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (!last || last.role !== "assistant") return prev;
+              const steps = [...(last.toolSteps || [])];
+              const idx = step.call_id
+                ? steps.findIndex((s) => s.call_id === step.call_id)
+                : steps.findIndex((s) => !s.call_id && s.name === step.name);
+              if (idx >= 0) steps[idx] = { ...steps[idx], ...step };
+              else steps.push(step);
+              next[next.length - 1] = { ...last, toolSteps: steps };
+              return next;
+            });
+          } else if (evType === "ui_action") {
+            const action = ev.action === "select_entity" ? "select_entity" : "navigate";
+            const navStr = ev.nav ? String(ev.nav) : undefined;
+            if (action === "navigate" && navStr) {
+              setNav(normalizeNav(navStr));
+            }
+            publishAiBridge({
+              type: "ai_ui_action",
+              action,
+              nav: navStr,
+              filters:
+                ev.filters && typeof ev.filters === "object"
+                  ? (ev.filters as Record<string, unknown>)
+                  : undefined,
+              entity:
+                ev.entity && typeof ev.entity === "object"
+                  ? (ev.entity as Record<string, unknown>)
+                  : undefined,
+              ts: Date.now(),
+            });
+          } else if (evType === "action_executed") {
+            const act: ExecutedAction = {
+              kind: String(ev.kind || ""),
+              note: ev.note ? String(ev.note) : undefined,
+              ids: Array.isArray(ev.ids) ? (ev.ids as Array<number | string>) : undefined,
+              undo_token: ev.undo_token ? String(ev.undo_token) : undefined,
+              target_nav: ev.target_nav ? String(ev.target_nav) : undefined,
+            };
+            updateSessionMessages(streamKey, (prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (!last || last.role !== "assistant") return prev;
+              next[next.length - 1] = {
+                ...last,
+                executedActions: [...(last.executedActions || []), act],
+              };
+              return next;
+            });
+          } else if (evType === "context_compacted") {
+            const before = Number(ev.before_tokens ?? 0);
+            const after = Number(ev.after_tokens ?? 0);
+            const summary = ev.summary ? String(ev.summary) : undefined;
+            const toastMsg =
+              summary ||
+              (before > 0
+                ? `${Math.round(before / 1000)}K → ${Math.round(after / 1000)}K`
+                : t("common.ai.compaction.doneMessage"));
+            pushToast(t("common.ai.compaction.title"), toastMsg, "info");
+            setUsage((prev) => ({
+              ...(prev || {}),
+              context_tokens: after > 0 ? after : prev?.context_tokens,
+              context_compacted: true,
+            }));
+          } else if (evType === "proposal" && ev.proposal && typeof ev.proposal === "object") {
+            upsertProposal(ev.proposal as AiProposal);
+          } else if (
+            evType === "proposal" &&
+            (Array.isArray(ev.items) || Array.isArray(ev.sub_proposals) || Array.isArray(ev.steps))
+          ) {
+            upsertProposal(ev as unknown as AiProposal);
+          } else if (evType === "evidence" && Array.isArray(ev.items)) {
+            const chips: EvidenceChip[] = (ev.items as unknown[])
+              .map((c) => {
+                if (typeof c === "string") {
+                  return { label: c, nav: routeForTool(c) || "watchlist", tool: c };
+                }
+                const obj = c as Record<string, unknown>;
+                const tool = obj.tool ? String(obj.tool) : undefined;
+                return {
+                  label: String(obj.label || tool || ""),
+                  nav: obj.nav ? normalizeNav(obj.nav) : routeForTool(tool || "") || "watchlist",
+                  tool,
+                };
+              })
+              .filter((x) => x.label);
+            updateSessionMessages(streamKey, (prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (!last || last.role !== "assistant") return prev;
+              next[next.length - 1] = { ...last, evidence: chips };
+              return next;
+            });
+          } else if (evType === "delta") {
+            const chunk = String(ev.content || "");
+            const reasonChunk = String(ev.reasoning || "");
+            updateSessionMessages(streamKey, (prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (!last || last.role !== "assistant") return prev;
+              next[next.length - 1] = {
+                ...last,
+                content: last.content + chunk,
+                reasoning: reasonChunk ? `${last.reasoning || ""}${reasonChunk}` : last.reasoning,
+              };
+              return next;
+            });
+          } else if (evType === "usage") {
+            if (activeSessionIdRef.current === streamKey) {
+              setUsage((prev) => ({ ...(prev || {}), ...(ev as UsageResp) }));
+            }
+          } else if (evType === "error") {
+            const errMsg = String(ev.message || ev.error || t("common.ai.stream.requestError"));
+            const errorInfo: ChatErrorInfo = {
+              code: ev.code ? String(ev.code) : undefined,
+              message: errMsg,
+              retryable: typeof ev.retryable === "boolean" ? ev.retryable : undefined,
+              hint: ev.hint ? String(ev.hint) : undefined,
+            };
+            updateSessionMessages(streamKey, (prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (!last || last.role !== "assistant") return prev;
+              next[next.length - 1] = {
+                ...last,
+                failed: true,
+                errorInfo,
+                content: last.content || t("common.ai.stream.callFailed", { error: errMsg }),
+              };
+              return next;
+            });
+          } else if (evType === "done") {
+            if (ev.meta !== undefined && ev.meta !== null) {
+              const formatted = formatDoneMeta(ev.meta);
+              updateSessionMessages(streamKey, (prev) => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (!last || last.role !== "assistant") return prev;
+                next[next.length - 1] = { ...last, meta: formatted };
+                return next;
+              });
+            }
+          }
+        };
+
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -191,187 +375,13 @@ export function useAiChatStream({
           buffer = parts.pop() || "";
 
           for (const block of parts) {
-            const dataLines = block
-              .split(/\r?\n/)
-              .filter((l) => !l.startsWith(":") && l.startsWith("data:"))
-              .map((l) => l.slice(5).trim());
-            if (dataLines.length === 0) continue;
-            const jsonText = dataLines.join("\n").trim();
-            if (!jsonText) continue;
-
-            let ev: Record<string, unknown>;
-            try {
-              ev = JSON.parse(jsonText) as Record<string, unknown>;
-            } catch {
-              continue;
-            }
-            const evType = String(ev.type || "");
-            if (evType === "session" && ev.session_id) {
-              const newSid = String(ev.session_id);
-              if (newSid !== streamKey) {
-                const wasViewing = activeSessionIdRef.current === streamKey;
-                migrateSessionKey(streamKey, newSid);
-                streamKey = newSid;
-                if (wasViewing) {
-                  setActiveSessionId(newSid);
-                }
-              }
-            } else if (evType === "tool_step") {
-              const stepCallId = ev.call_id ? String(ev.call_id) : undefined;
-              const stepName = String(ev.name || ev.tool || "");
-              const rawStatus = String(ev.status || "running");
-              const step: ToolStep = {
-                call_id: stepCallId,
-                name: stepName,
-                status: rawStatus === "running" ? "running" : rawStatus === "error" ? "error" : "done",
-                summary: ev.summary ? String(ev.summary) : undefined,
-                duration_ms: Number(ev.duration_ms ?? 0) || 0,
-              };
-              updateSessionMessages(streamKey, (prev) => {
-                const next = [...prev];
-                const last = next[next.length - 1];
-                if (!last || last.role !== "assistant") return prev;
-                const steps = [...(last.toolSteps || [])];
-                const idx = step.call_id
-                  ? steps.findIndex((s) => s.call_id === step.call_id)
-                  : steps.findIndex((s) => !s.call_id && s.name === step.name);
-                if (idx >= 0) steps[idx] = { ...steps[idx], ...step };
-                else steps.push(step);
-                next[next.length - 1] = { ...last, toolSteps: steps };
-                return next;
-              });
-            } else if (evType === "ui_action") {
-              const action = ev.action === "select_entity" ? "select_entity" : "navigate";
-              const navStr = ev.nav ? String(ev.nav) : undefined;
-              if (action === "navigate" && navStr) {
-                setNav(normalizeNav(navStr));
-              }
-              publishAiBridge({
-                type: "ai_ui_action",
-                action,
-                nav: navStr,
-                filters:
-                  ev.filters && typeof ev.filters === "object"
-                    ? (ev.filters as Record<string, unknown>)
-                    : undefined,
-                entity:
-                  ev.entity && typeof ev.entity === "object"
-                    ? (ev.entity as Record<string, unknown>)
-                    : undefined,
-                ts: Date.now(),
-              });
-            } else if (evType === "action_executed") {
-              const act: ExecutedAction = {
-                kind: String(ev.kind || ""),
-                note: ev.note ? String(ev.note) : undefined,
-                ids: Array.isArray(ev.ids) ? (ev.ids as Array<number | string>) : undefined,
-                undo_token: ev.undo_token ? String(ev.undo_token) : undefined,
-                target_nav: ev.target_nav ? String(ev.target_nav) : undefined,
-              };
-              updateSessionMessages(streamKey, (prev) => {
-                const next = [...prev];
-                const last = next[next.length - 1];
-                if (!last || last.role !== "assistant") return prev;
-                next[next.length - 1] = {
-                  ...last,
-                  executedActions: [...(last.executedActions || []), act],
-                };
-                return next;
-              });
-            } else if (evType === "context_compacted") {
-              const before = Number(ev.before_tokens ?? 0);
-              const after = Number(ev.after_tokens ?? 0);
-              const summary = ev.summary ? String(ev.summary) : undefined;
-              const toastMsg =
-                summary ||
-                (before > 0
-                  ? `${Math.round(before / 1000)}K → ${Math.round(after / 1000)}K`
-                  : t("common.ai.compaction.doneMessage"));
-              pushToast(t("common.ai.compaction.title"), toastMsg, "info");
-              setUsage((prev) => ({
-                ...(prev || {}),
-                context_tokens: after > 0 ? after : prev?.context_tokens,
-                context_compacted: true,
-              }));
-            } else if (evType === "proposal" && ev.proposal && typeof ev.proposal === "object") {
-              upsertProposal(ev.proposal as AiProposal);
-            } else if (
-              evType === "proposal" &&
-              (Array.isArray(ev.items) || Array.isArray(ev.sub_proposals) || Array.isArray(ev.steps))
-            ) {
-              upsertProposal(ev as unknown as AiProposal);
-            } else if (evType === "evidence" && Array.isArray(ev.items)) {
-              const chips: EvidenceChip[] = (ev.items as unknown[])
-                .map((c) => {
-                  if (typeof c === "string") {
-                    return { label: c, nav: routeForTool(c) || "watchlist", tool: c };
-                  }
-                  const obj = c as Record<string, unknown>;
-                  const tool = obj.tool ? String(obj.tool) : undefined;
-                  return {
-                    label: String(obj.label || tool || ""),
-                    nav: obj.nav ? normalizeNav(obj.nav) : routeForTool(tool || "") || "watchlist",
-                    tool,
-                  };
-                })
-                .filter((x) => x.label);
-              updateSessionMessages(streamKey, (prev) => {
-                const next = [...prev];
-                const last = next[next.length - 1];
-                if (!last || last.role !== "assistant") return prev;
-                next[next.length - 1] = { ...last, evidence: chips };
-                return next;
-              });
-            } else if (evType === "delta") {
-              const chunk = String(ev.content || "");
-              const reasonChunk = String(ev.reasoning || "");
-              updateSessionMessages(streamKey, (prev) => {
-                const next = [...prev];
-                const last = next[next.length - 1];
-                if (!last || last.role !== "assistant") return prev;
-                next[next.length - 1] = {
-                  ...last,
-                  content: last.content + chunk,
-                  reasoning: reasonChunk ? `${last.reasoning || ""}${reasonChunk}` : last.reasoning,
-                };
-                return next;
-              });
-            } else if (evType === "usage") {
-              if (activeSessionIdRef.current === streamKey) {
-                setUsage((prev) => ({ ...(prev || {}), ...(ev as UsageResp) }));
-              }
-            } else if (evType === "error") {
-              const errMsg = String(ev.message || ev.error || t("common.ai.stream.requestError"));
-              const errorInfo: ChatErrorInfo = {
-                code: ev.code ? String(ev.code) : undefined,
-                message: errMsg,
-                retryable: typeof ev.retryable === "boolean" ? ev.retryable : undefined,
-                hint: ev.hint ? String(ev.hint) : undefined,
-              };
-              updateSessionMessages(streamKey, (prev) => {
-                const next = [...prev];
-                const last = next[next.length - 1];
-                if (!last || last.role !== "assistant") return prev;
-                next[next.length - 1] = {
-                  ...last,
-                  failed: true,
-                  errorInfo,
-                  content: last.content || t("common.ai.stream.callFailed", { error: errMsg }),
-                };
-                return next;
-              });
-            } else if (evType === "done") {
-              if (ev.meta !== undefined && ev.meta !== null) {
-                const formatted = formatDoneMeta(ev.meta);
-                updateSessionMessages(streamKey, (prev) => {
-                  const next = [...prev];
-                  const last = next[next.length - 1];
-                  if (!last || last.role !== "assistant") return prev;
-                  next[next.length - 1] = { ...last, meta: formatted };
-                  return next;
-                });
-              }
-            }
+            processBlock(block);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const block of buffer.split(/\r?\n\r?\n/)) {
+            if (block.trim()) processBlock(block);
           }
         }
 

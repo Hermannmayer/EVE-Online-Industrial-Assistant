@@ -19,7 +19,12 @@ def test_characters_esi_import_creates_and_merges_skills_and_implants(
 
     calls: list[tuple[str | None, bool]] = []
 
-    def _fake_import(*, character_name: str | None = None, force_browser: bool = False) -> dict[str, Any]:
+    def _fake_import(
+        *,
+        character_name: str | None = None,
+        force_browser: bool = False,
+        requested_scopes: list[str] | None = None,
+    ) -> dict[str, Any]:
         calls.append((character_name, force_browser))
         if len(calls) == 1:
             return {

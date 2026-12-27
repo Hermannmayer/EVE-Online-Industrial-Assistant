@@ -36,6 +36,7 @@ __all__ = [
     "load_ai_config",
     "mask_key",
     "save_ai_config",
+    "secret_storage_mode",
     "validate_base_url",
     "verify_resolved_host",
 ]
@@ -161,12 +162,19 @@ class AiConfig:
 
     def as_dict(self) -> dict[str, Any]:
         """给 QML 的只读视图（不含明文 Key）。"""
+        storage_mode = secret_storage_mode()
         data = asdict(self)
         data["api_key"] = mask_key(self.api_key)
         data["configured"] = self.configured
         data["requires_api_key"] = self.requires_api_key
         data["effective_protocol"] = self.effective_protocol
         data["effective_context_window"] = self.effective_context_window
+        data["secret_storage_mode"] = storage_mode
+        data["secret_storage_warning"] = (
+            "当前环境无 Windows DPAPI 与系统 keyring，密钥将以明文 base64 回退存储"
+            if storage_mode == "plaintext_b64"
+            else ""
+        )
         return data
 
 
@@ -250,6 +258,21 @@ def _keyring_get(account: str) -> str:
     except Exception:
         log.debug("services/ai_settings.py:233 suppressed exception", exc_info=True)
         return ""
+
+
+def secret_storage_mode() -> str:
+    """探测当前环境可用的密钥落盘模式：``dpapi`` / ``keyring`` / ``plaintext_b64``。"""
+    if _win32_available():
+        return "dpapi"
+    try:
+        import keyring  # type: ignore[import-not-found]
+
+        backend = keyring.get_keyring()
+        if backend is not None and "fail" not in type(backend).__name__.lower():
+            return "keyring"
+    except Exception:
+        log.debug("services/ai_settings.py: keyring 探测失败，回退明文 base64", exc_info=True)
+    return "plaintext_b64"
 
 
 def encrypt_secret(plain: str, *, account: str = _KEYRING_ACCOUNT) -> str:

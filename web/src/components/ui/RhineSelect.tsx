@@ -99,7 +99,9 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
     };
     const onDocKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
+        e.stopImmediatePropagation();
         setOpen(false);
       }
     };
@@ -110,12 +112,12 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
       updateMenuPosition();
     };
     document.addEventListener("mousedown", onDocMouseDown);
-    document.addEventListener("keydown", onDocKeyDown);
+    document.addEventListener("keydown", onDocKeyDown, true);
     window.addEventListener("resize", onScrollOrResize);
     window.addEventListener("scroll", onScrollOrResize, true);
     return () => {
       document.removeEventListener("mousedown", onDocMouseDown);
-      document.removeEventListener("keydown", onDocKeyDown);
+      document.removeEventListener("keydown", onDocKeyDown, true);
       window.removeEventListener("resize", onScrollOrResize);
       window.removeEventListener("scroll", onScrollOrResize, true);
     };

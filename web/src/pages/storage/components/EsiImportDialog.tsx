@@ -2,7 +2,7 @@
  * 个人 / 小军团 ESI 仓库与蓝图同步导入弹窗：拉取分组预览、多选空间站/分部并按全量或增量模式导入当前机库。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getHangarDisplayLabel, type HangarOption } from "../../../components/dialogs/StorageDialogs";
 import { RhineBadge, RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
@@ -134,10 +134,18 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
   const [preview, setPreview] = useState<EsiPreviewResponse | null>(null);
   const [errorInfo, setErrorInfo] = useState<ReturnType<typeof classifyEsiError> | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const previewReqRef = useRef(0);
+  const defaultHangarIdRef = useRef(defaultHangarId);
+  defaultHangarIdRef.current = defaultHangarId;
+  const hangarsRef = useRef(hangars);
+  hangarsRef.current = hangars;
 
   useEffect(() => {
-    if (!open) return;
-    setTargetHangarId(defaultHangarId ?? hangars[0]?.id ?? null);
+    if (!open) {
+      previewReqRef.current += 1;
+      return;
+    }
+    setTargetHangarId(defaultHangarIdRef.current ?? hangarsRef.current[0]?.id ?? null);
     setErrorInfo(null);
     setPreview(null);
     setSelectedKeys([]);
@@ -148,8 +156,8 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
         if (cancelled) return;
         const list = Array.isArray(res.accounts) ? res.accounts : [];
         setAccounts(list);
-        if (list.length > 0 && !charId) {
-          setCharId(String(list[0].character_id));
+        if (list.length > 0) {
+          setCharId((prev) => prev || String(list[0].character_id));
         }
       })
       .catch(() => {
@@ -159,11 +167,11 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, defaultHangarId, hangars]);
+  }, [open]);
 
   const loadPreview = useCallback(
     async (nextScope: EsiImportScope, nextCharId: string) => {
+      const reqId = ++previewReqRef.current;
       setLoading(true);
       setErrorInfo(null);
       setPreview(null);
@@ -178,6 +186,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
           headers: { Accept: "application/json" },
         });
         const text = await resp.text().catch(() => "");
+        if (reqId !== previewReqRef.current) return;
         let data: EsiPreviewResponse | null = null;
         try {
           data = text ? (JSON.parse(text) as EsiPreviewResponse) : null;
@@ -196,9 +205,10 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
         setPreview({ ...data, groups });
         setSelectedKeys(groups.map((g) => g.key));
       } catch (err) {
+        if (reqId !== previewReqRef.current) return;
         setErrorInfo(classifyEsiError(String(err)));
       } finally {
-        setLoading(false);
+        if (reqId === previewReqRef.current) setLoading(false);
       }
     },
     [kind]

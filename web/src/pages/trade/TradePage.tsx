@@ -8,7 +8,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { apiGet, apiSend, fmtNum } from "../../lib/api";
+import { apiGet, apiSend, fmtEvePrice, fmtNum } from "../../lib/api";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { MarketTreeDrawer } from "../../components/commerce/MarketTreeDrawer";
 import { MetaGroupFilter } from "../../components/commerce/MetaGroupFilter";
@@ -154,6 +154,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
   const [allCartItems, setAllCartItems] = useState<CartRow[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
+  const verifyReqIdRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const currentListType = strategy === "slow_buy" ? "hauling_order" : "hauling_buy";
@@ -257,7 +258,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
         total_matched: number;
         elapsed_ms: number;
         items: HaulingItem[];
-      }>(`/api/commerce/hauling/scan?${params.toString()}`);
+      }>(`/api/commerce/hauling/scan?${params.toString()}`, { signal: ctrl.signal });
       if (ctrl.signal.aborted) return;
       setJumps(res.jumps || 0);
       setHighRisk(res.high_risk_systems || []);
@@ -306,6 +307,13 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
     const t = window.setTimeout(() => void loadScan(), 200);
     return () => window.clearTimeout(t);
   }, [loadScan]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      verifyReqIdRef.current += 1;
+    };
+  }, []);
 
   const resetFilters = () => {
     setMetaGroups([]);
@@ -373,6 +381,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
   );
 
   const handleSelectRow = async (row: HaulingItem) => {
+    const reqId = ++verifyReqIdRef.current;
     setSelectedRow(row);
     setVerifyData(null);
     setVerifying(true);
@@ -381,14 +390,16 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
         src_region: srcRegion,
         dst_region: dstRegion,
         strategy,
-        target_qty: row.suggested_qty,
+        target_qty: Math.max(1, row.suggested_qty),
         type_ids: [row.type_id],
       });
+      if (reqId !== verifyReqIdRef.current) return;
       setVerifyData(res.items?.[0] || null);
     } catch {
+      if (reqId !== verifyReqIdRef.current) return;
       setVerifyData(null);
     } finally {
-      setVerifying(false);
+      if (reqId === verifyReqIdRef.current) setVerifying(false);
     }
   };
 
@@ -488,14 +499,18 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
   };
 
   const clearScopeCart = async () => {
-    const qs = new URLSearchParams({
-      list_type: currentListType,
-      from_hub: srcRegion,
-      to_hub: dstRegion,
-    });
-    const res = await apiSend<{ items?: CartRow[] }>("DELETE", `/api/commerce/trade/cart/scope?${qs.toString()}`);
-    setAllCartItems(res.items || []);
-    pushToast("已清空本航线购物车", `${srcRegion} → ${dstRegion}`, "info");
+    try {
+      const qs = new URLSearchParams({
+        list_type: currentListType,
+        from_hub: srcRegion,
+        to_hub: dstRegion,
+      });
+      const res = await apiSend<{ items?: CartRow[] }>("DELETE", `/api/commerce/trade/cart/scope?${qs.toString()}`);
+      setAllCartItems(res.items || []);
+      pushToast("已清空本航线购物车", `${srcRegion} → ${dstRegion}`, "info");
+    } catch (err) {
+      pushToast("清空失败", String(err), "error");
+    }
   };
 
   const currentStrat = STRATEGY_OPTIONS.find((x) => x.id === strategy) || STRATEGY_OPTIONS[1];
@@ -1120,7 +1135,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
                 <div className="p-2 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)]/60 text-[11px] space-y-1">
                   <div className="flex justify-between">
                     <span className="text-[var(--text-secondary)]">终点 7 日均价</span>
-                    <span>{fmtNum(selectedRow.dst_7d_avg, 2)}</span>
+                    <span>{fmtEvePrice(selectedRow.dst_7d_avg)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-secondary)]">现价偏离度</span>
@@ -1140,11 +1155,11 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-secondary)]">加权买入价</span>
-                    <span>{fmtNum(verifyData.weighted_buy_price, 2)}</span>
+                    <span>{fmtEvePrice(verifyData.weighted_buy_price)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-secondary)]">加权卖出价</span>
-                    <span>{fmtNum(verifyData.weighted_sell_price, 2)}</span>
+                    <span>{fmtEvePrice(verifyData.weighted_sell_price)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[var(--text-secondary)]">实盘净利</span>

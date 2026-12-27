@@ -15,16 +15,13 @@ export interface OccupancyPanelProps {
 
 interface EsiJobItem {
   job_id?: number;
-  scope?: string;
-  is_corp?: boolean;
+  source?: string;
+  character_name?: string;
+  activity_label?: string;
   product_name?: string;
   blueprint_name?: string;
-  char_name?: string;
-  installer_name?: string;
-  corp_name?: string;
   runs?: number;
   status?: string;
-  is_ready?: boolean;
   progress_pct?: number;
   remaining_text?: string;
 }
@@ -324,20 +321,13 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard, setNa
                 </div>
               ) : (
                 esiData.jobs.map((job, idx) => {
-                  const corp =
-                    typeof job.is_corp === "boolean"
-                      ? job.is_corp
-                      : String(job.scope || "").toLowerCase() === "corp";
-                  const ready =
-                    typeof job.is_ready === "boolean"
-                      ? job.is_ready
-                      : String(job.status || "").toLowerCase() === "ready" ||
-                        Number(job.progress_pct ?? 0) >= 100;
+                  const corp = String(job.source || "").toLowerCase() === "corp";
+                  const ready = String(job.status || "").toLowerCase() === "ready";
                   const pct = Math.max(0, Math.min(100, Number(job.progress_pct ?? (ready ? 100 : 0))));
                   const title = job.product_name || job.blueprint_name || `作业 #${job.job_id ?? idx}`;
                   const owner = corp
-                    ? job.corp_name || job.installer_name || job.char_name || "军团"
-                    : job.char_name || job.installer_name || "个人";
+                    ? job.character_name || "军团"
+                    : job.character_name || "个人";
                   return (
                     <div
                       key={job.job_id ?? `${title}-${idx}`}

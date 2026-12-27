@@ -196,9 +196,12 @@ def get_esi_industry_jobs(
                 errors.append(f"{cname}（个人）：{res.get('error') or '拉取失败'}")
 
         if scope in ("all", "corp"):
+            pre_corp_id = esi_oauth_service.get_character_corporation_id(cid)
+            if pre_corp_id and pre_corp_id in seen_corps:
+                continue
             res = esi_oauth_service.fetch_corp_industry_jobs(cid)
             if res.get("ok"):
-                corp_id = int(res.get("corporation_id") or 0)
+                corp_id = int(res.get("corporation_id") or pre_corp_id or 0)
                 if corp_id and corp_id in seen_corps:
                     continue
                 if corp_id:
@@ -256,7 +259,9 @@ def get_esi_industry_jobs(
             remaining_seconds = max(0, int((end_dt - now_dt).total_seconds()))
 
         effective_status = (
-            "ready" if (raw_status == "ready" or (end_dt is not None and end_dt <= now_dt)) else raw_status
+            "ready"
+            if (raw_status == "ready" or (raw_status == "active" and end_dt is not None and end_dt <= now_dt))
+            else raw_status
         )
         if effective_status == "ready":
             progress_pct = 100.0

@@ -145,7 +145,7 @@ export function useAiSettings(open: boolean, initialTab: number) {
         }
       })
       .catch(() => setAiUsageText(""));
-  }, [open, initialTab]);
+  }, [open]);
 
   const applyAiConfig = async () => {
     await apiSend("PATCH", "/api/ai/config", {

@@ -19,6 +19,23 @@ _SYNC_DOMAIN_SET = frozenset(
 )
 
 
+def _require_confirm_if_needed(action_label: str, args: dict[str, Any]) -> dict[str, Any] | None:
+    """在持久化执行模式为 confirm 时，要求显式 `confirmed=True` 才执行副作用工具。"""
+    if args.get("confirmed") is True:
+        return None
+    from services.ai.ai_settings import is_configured, load_ai_config
+
+    if is_configured():
+        exec_mode = str(getattr(load_ai_config(), "execution_mode", "confirm") or "confirm").strip().lower()
+        if exec_mode == "auto":
+            return None
+    return {
+        "ok": False,
+        "code": "confirmation_required",
+        "message": f"当前为确认模式（confirm），执行「{action_label}」前请先向用户确认；用户确认后再传入 confirmed=true 重试。",
+    }
+
+
 def _check_esi_rate_limit() -> str | None:
     """对游戏内 ESI UI 操作做简单限流，避免误触连续弹窗。"""
     global _LAST_ESI_UI_TS
@@ -88,6 +105,9 @@ def _h_ui_select_entity(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_sync_trigger(args: dict[str, Any]) -> dict[str, Any]:
     """调用 `services.esi.data_sync_service` 触发指定数据域同步。"""
+    confirm_err = _require_confirm_if_needed("触发数据同步", args)
+    if confirm_err is not None:
+        return confirm_err
     from services.esi import data_sync_service
 
     raw_domains = args.get("domains") or []
@@ -239,7 +259,10 @@ def _h_courier_manage_systems(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_esi_set_waypoint(args: dict[str, Any]) -> dict[str, Any]:
-    """调用 ESI 远程设置自动驾驶航点（含限流与未授权引导）。"""
+    """调用 ESI 远程设置自动驾驶航点（含确认门控、限流与未授权引导）。"""
+    confirm_err = _require_confirm_if_needed("设置游戏内自动驾驶航点", args)
+    if confirm_err is not None:
+        return confirm_err
     from services.esi import esi_oauth_service
 
     limit_err = _check_esi_rate_limit()
@@ -267,7 +290,10 @@ def _h_esi_set_waypoint(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_esi_open_contract(args: dict[str, Any]) -> dict[str, Any]:
-    """调用 ESI 远程在 EVE 客户端打开合同窗口（含限流与未授权引导）。"""
+    """调用 ESI 远程在 EVE 客户端打开合同窗口（含确认门控、限流与未授权引导）。"""
+    confirm_err = _require_confirm_if_needed("在游戏内打开合同窗口", args)
+    if confirm_err is not None:
+        return confirm_err
     from services.esi import esi_oauth_service
 
     limit_err = _check_esi_rate_limit()
@@ -291,6 +317,9 @@ def _h_esi_open_contract(args: dict[str, Any]) -> dict[str, Any]:
 
 def _h_esi_open_market(args: dict[str, Any]) -> dict[str, Any]:
     """调用 ESI 远程在游戏内打开市场详情（当前未实现时给出清晰引导）。"""
+    confirm_err = _require_confirm_if_needed("在游戏内打开市场详情", args)
+    if confirm_err is not None:
+        return confirm_err
     from services.esi import esi_oauth_service
 
     limit_err = _check_esi_rate_limit()

@@ -27,10 +27,13 @@ interface UpdateDownloadResponse {
   ok?: boolean;
   status?: string;
   path?: string;
+  file_path?: string;
   dir?: string;
   progress?: number;
+  progress_pct?: number;
   message?: string;
   error?: string;
+  unverified?: boolean;
 }
 
 function readStorage(key: string): string {
@@ -113,14 +116,15 @@ export const UpdateBanner: React.FC = () => {
         download_url: info.download_url || undefined,
         version: latestVersion || undefined,
       });
-      if (typeof res?.progress === "number") {
-        setProgress(Math.max(0, Math.min(100, Math.round(res.progress))));
+      const pct = typeof res?.progress === "number" ? res.progress : res?.progress_pct;
+      if (typeof pct === "number") {
+        setProgress(Math.max(0, Math.min(100, Math.round(pct))));
       }
       if (res?.ok === false) {
         pushToast("下载更新失败", res.error || res.message || "请尝试打开 Release 页面手动下载", "error");
       } else {
         setDownloaded(true);
-        pushToast("更新已开始/完成下载", res?.message || res?.path || `新版本 ${latestVersion}`, "success");
+        pushToast("更新已开始/完成下载", res?.message || res?.path || res?.file_path || `新版本 ${latestVersion}`, "success");
       }
     } catch (err) {
       pushToast("下载更新失败", String(err), "error");
@@ -138,7 +142,7 @@ export const UpdateBanner: React.FC = () => {
   };
 
   const handleOpenRelease = () => {
-    if (!info.release_url) return;
+    if (!info.release_url || !/^https:\/\//i.test(info.release_url)) return;
     window.open(info.release_url, "_blank", "noopener,noreferrer");
   };
 

@@ -235,6 +235,9 @@ def blueprint_exchange_metrics(
     recipes: Mapping[int, Mapping[str, Any]],
     blueprint_type_ids: Collection[int] = (),
     now: datetime | None = None,
+    *,
+    sales_tax_rate: float = 0.0,
+    broker_fee_rate: float = 0.0,
 ) -> dict:
     """含蓝图的物品交换合同。
 
@@ -266,6 +269,7 @@ def blueprint_exchange_metrics(
     priced = 0
     missing = 0
 
+    tax_rate = max(0.0, float(sales_tax_rate)) + max(0.0, float(broker_fee_rate))
     for it in items:
         if not _included(it):
             continue
@@ -281,13 +285,13 @@ def blueprint_exchange_metrics(
                 continue
             priced += 1
             blueprint_count += 1
-            blueprint_profit += manufacturing_profit(it, recipe, price_map) * quantity
+            blueprint_profit += manufacturing_profit(it, recipe, price_map, market_tax_rate=tax_rate) * quantity
             continue
 
         if unit is None or unit <= 0:
             missing += 1
             if recipe is not None:
-                unpriced_profit += manufacturing_profit(it, recipe, price_map) * quantity
+                unpriced_profit += manufacturing_profit(it, recipe, price_map, market_tax_rate=tax_rate) * quantity
             continue
 
         priced += 1
@@ -299,7 +303,7 @@ def blueprint_exchange_metrics(
         blueprint_count += 1
         blueprint_value += float(unit) * quantity
         if recipe is not None:
-            blueprint_profit += manufacturing_profit(it, recipe, price_map) * quantity
+            blueprint_profit += manufacturing_profit(it, recipe, price_map, market_tax_rate=tax_rate) * quantity
 
     cost = float(contract.get("price") or 0)
     value = blueprint_value + blueprint_profit + other_value
@@ -397,11 +401,13 @@ def _mfg_profit_dual(
     sell_price_map: PriceMap,
     *,
     sales_tax_rate: float = 0.0,
+    broker_fee_rate: float = 0.0,
     product_side: str = "sell",
 ) -> float:
     """按产物侧（`sell` 挂卖 / `buy` 即卖）与材料卖单价计算蓝图制造参考净利。
 
     缺任一材料价或产物价时返回 0.0。BPO 按 1 次作业估，BPC 按 `runs` 估。
+    挂卖产物同时扣除 `sales_tax_rate` 与 `broker_fee_rate`，即卖产物仅扣除 `sales_tax_rate`。
     """
     runs = 1 if not bp_item.get("is_blueprint_copy") else max(1, int(bp_item.get("runs") or 1))
     me = int(bp_item.get("material_efficiency") or 0)
@@ -424,7 +430,8 @@ def _mfg_profit_dual(
         qty_needed = calc_material_for_runs(int(base_qty), me_level=me, runs=runs)
         cost += mat_unit * qty_needed
 
-    market_tax = revenue * max(0.0, float(sales_tax_rate))
+    fee_rate = max(0.0, float(sales_tax_rate)) + (max(0.0, float(broker_fee_rate)) if product_side == "sell" else 0.0)
+    market_tax = revenue * fee_rate
     return revenue - cost - market_tax
 
 
@@ -586,13 +593,24 @@ def evaluate_contract_arbitrage(
             priced += 1
             bpc_mfg_value += (
                 _mfg_profit_dual(
-                    it, recipe, buy_price_map, sell_price_map, sales_tax_rate=sales_tax_rate, product_side="sell"
+                    it,
+                    recipe,
+                    buy_price_map,
+                    sell_price_map,
+                    sales_tax_rate=sales_tax_rate,
+                    broker_fee_rate=broker_fee_rate,
+                    product_side="sell",
                 )
                 * qty
             )
             bpc_instant_mfg_value += (
                 _mfg_profit_dual(
-                    it, recipe, buy_price_map, sell_price_map, sales_tax_rate=sales_tax_rate, product_side="buy"
+                    it,
+                    recipe,
+                    buy_price_map,
+                    sell_price_map,
+                    sales_tax_rate=sales_tax_rate,
+                    product_side="buy",
                 )
                 * qty
             )
@@ -623,7 +641,13 @@ def evaluate_contract_arbitrage(
             if recipe is not None:
                 bpo_mfg_ref_sum += (
                     _mfg_profit_dual(
-                        it, recipe, buy_price_map, sell_price_map, sales_tax_rate=sales_tax_rate, product_side="sell"
+                        it,
+                        recipe,
+                        buy_price_map,
+                        sell_price_map,
+                        sales_tax_rate=sales_tax_rate,
+                        broker_fee_rate=broker_fee_rate,
+                        product_side="sell",
                     )
                     * qty
                 )
@@ -659,20 +683,26 @@ def evaluate_contract_arbitrage(
             non_bp_retail_by_type[tid] = non_bp_retail_by_type.get(tid, 0.0) + val_b
 
     inflated_type_ids: list[int] = []
+    has_no_history = False
     if retail_item_value > 0:
         for tid, val in non_bp_retail_by_type.items():
             share = val / retail_item_value
             if share < 0.25:
                 continue
-            st = stats_map.get(tid) or {}
+            p_buy = float(buy_price_map.get(tid) or 0.0)
+            p_sell = float(sell_price_map.get(tid) or 0.0)
+            spread_hi = p_buy > 0 and p_sell > p_buy * 2.5
+            if tid not in stats_map:
+                has_no_history = True
+                if spread_hi:
+                    inflated_type_ids.append(tid)
+                continue
+            st = stats_map[tid]
             daily_vol = float(st.get("daily_vol") or 0.0)
             daily_isk = float(st.get("daily_isk") or 0.0)
             avg_price = float(st.get("avg_price") or 0.0)
-            p_buy = float(buy_price_map.get(tid) or 0.0)
-            p_sell = float(sell_price_map.get(tid) or 0.0)
             low_liq = (daily_vol <= 0.0) or (daily_isk < min_daily_isk)
             dev_hi = avg_price > 0 and p_sell > avg_price * (1.0 + max_price_deviation_pct / 100.0)
-            spread_hi = p_buy > 0 and p_sell > p_buy * 2.5
             if low_liq or dev_hi or spread_hi:
                 inflated_type_ids.append(tid)
 
@@ -680,13 +710,11 @@ def evaluate_contract_arbitrage(
     tax_sale = max(0.0, min(0.5, float(sales_tax_rate)))
     tax_broker = max(0.0, min(0.5, float(broker_fee_rate)))
 
-    instant_net_value = (
-        instant_item_value * (1.0 - tax_sale) + bpo_buy_value * (1.0 - tax_sale) + max(0.0, bpc_instant_mfg_value)
-    )
+    instant_net_value = instant_item_value * (1.0 - tax_sale) + bpo_buy_value * (1.0 - tax_sale) + bpc_instant_mfg_value
     retail_net_value = (
         retail_item_value * (1.0 - tax_sale - tax_broker)
         + bpo_sell_value * (1.0 - tax_sale - tax_broker)
-        + max(0.0, bpc_mfg_value)
+        + bpc_mfg_value
     )
 
     can_score = status in (STATUS_OK, STATUS_PARTIAL_PRICE)
@@ -705,6 +733,8 @@ def evaluate_contract_arbitrage(
         risk_flags.append("buyer_gives_items")
     if inflated_type_ids:
         risk_flags.append("low_liquidity_inflated")
+    if has_no_history:
+        risk_flags.append("no_history_data")
     if has_abyssal:
         risk_flags.append("has_abyssal")
     if status in (STATUS_PARTIAL_PRICE, STATUS_NO_PRICE, STATUS_NO_ITEMS):
@@ -730,8 +760,8 @@ def evaluate_contract_arbitrage(
     non_bp_retail_net = retail_item_value * (1.0 - tax_sale - tax_broker)
     implied_bp_cost_instant = effective_cost - non_bp_instant_net
     implied_bp_cost_retail = effective_cost - non_bp_retail_net
-    bp_value_instant = bpo_buy_value * (1.0 - tax_sale) + max(0.0, bpc_instant_mfg_value)
-    bp_value_retail = bpo_sell_value * (1.0 - tax_sale - tax_broker) + max(0.0, bpc_mfg_value)
+    bp_value_instant = bpo_buy_value * (1.0 - tax_sale) + bpc_instant_mfg_value
+    bp_value_retail = bpo_sell_value * (1.0 - tax_sale - tax_broker) + bpc_mfg_value
     bp_verdict_profit_retail: float | None = (bp_value_retail - implied_bp_cost_retail) if has_bp else None
     bp_verdict_profit_instant: float | None = (bp_value_instant - implied_bp_cost_instant) if has_bp else None
     total_mfg_material_cost = bpc_mfg_material_cost if has_bpc else bpo_mfg_material_cost

@@ -29,6 +29,7 @@ export interface PersonalContractItem {
 
 export interface MyContractsTabPaneProps {
   charName?: string;
+  characterId?: number | null;
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -85,7 +86,10 @@ function isScopeOrAuthError(message: string, status?: number): boolean {
   );
 }
 
-export const MyContractsTabPane: React.FC<MyContractsTabPaneProps> = ({ charName = "" }) => {
+export const MyContractsTabPane: React.FC<MyContractsTabPaneProps> = ({
+  charName = "",
+  characterId = null,
+}) => {
   const pushToast = useShellStore((s) => s.pushToast);
   const openDialog = useShellStore((s) => s.openDialog);
 
@@ -100,7 +104,10 @@ export const MyContractsTabPane: React.FC<MyContractsTabPaneProps> = ({ charName
     setError("");
     setNeedAuth(false);
     try {
-      const qs = charName.trim() ? `?char_name=${encodeURIComponent(charName.trim())}` : "";
+      const qs =
+        characterId && Number.isFinite(characterId) && characterId > 0
+          ? `?character_id=${encodeURIComponent(String(characterId))}`
+          : "";
       const resp = await apiFetch(`/api/commerce/contracts/personal${qs}`, { method: "GET" });
       const data = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -124,7 +131,7 @@ export const MyContractsTabPane: React.FC<MyContractsTabPaneProps> = ({ charName
     } finally {
       setLoading(false);
     }
-  }, [charName]);
+  }, [characterId]);
 
   useEffect(() => {
     void fetchPersonal();

@@ -132,7 +132,7 @@ export function useStationTrading() {
         total_matched: number;
         elapsed_ms: number;
         items: StationTradingRow[];
-      }>(`/api/commerce/station-trading/scan?${params.toString()}`);
+      }>(`/api/commerce/station-trading/scan?${params.toString()}`, { signal: ctrl.signal });
       if (ctrl.signal.aborted) return;
       setProfile(res.profile);
       setRows(res.items || []);
@@ -175,6 +175,12 @@ export function useStationTrading() {
     const timer = window.setTimeout(() => void loadScan(), 200);
     return () => window.clearTimeout(timer);
   }, [loadScan]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const toggleSort = (col: string) => {
     if (sortBy === col) {

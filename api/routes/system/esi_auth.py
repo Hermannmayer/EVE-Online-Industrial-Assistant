@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import urllib.error
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -11,6 +12,7 @@ from core.char_settings_common import (
     TRADE_HUBS as CHAR_TRADE_HUBS,
 )
 from core.logger import log
+from services.ai.ai_settings import secret_storage_mode
 from services.esi import char_config_resolver, esi_oauth_service
 from services.esi.implant_loader import load_implants
 from services.infra.event_bus import EVENT_CHAR_CONFIG_CHANGED, get_event_bus
@@ -18,6 +20,7 @@ from services.infra.event_bus import EVENT_CHAR_CONFIG_CHANGED, get_event_bus
 from .._i18n_text import text as t
 
 router = APIRouter()
+_ESI_EXPECTED_ERRORS = (RuntimeError, ValueError, OSError, urllib.error.URLError, TimeoutError)
 
 
 def _new_character_dict() -> dict[str, Any]:
@@ -160,7 +163,7 @@ def import_character_from_esi(payload: dict[str, Any] | None = None) -> dict[str
             force_browser=force_browser,
             requested_scopes=scopes,
         )
-    except Exception as exc:
+    except _ESI_EXPECTED_ERRORS as exc:
         log.warning("ESI 角色导入失败 target=%s force_browser=%s: %s", target_name, force_browser, exc)
         raise HTTPException(status_code=502, detail=str(exc) or t("从 ESI 导入失败", "Import from ESI failed")) from exc
 
@@ -171,16 +174,32 @@ def import_character_from_esi(payload: dict[str, Any] | None = None) -> dict[str
 def get_esi_status() -> dict[str, Any]:
     """返回 ESI 应用信息、权限清单与全部已绑定角色的令牌生命周期状态。"""
     active_cid = esi_oauth_service.get_active_client_id()
+    storage_mode = secret_storage_mode()
+    storage_warning = (
+        t(
+            "当前环境无 Windows DPAPI 与系统钥匙串，ESI 令牌正以明文 base64 回退存储，存在本地泄露风险。",
+            "No Windows DPAPI or OS keyring is available; ESI tokens fall back to plaintext base64 storage.",
+        )
+        if storage_mode == "plaintext_b64"
+        else ""
+    )
+    privacy_notice = (
+        storage_warning
+        if storage_warning
+        else t(
+            "令牌仅使用本机加密存储（Windows DPAPI / 系统钥匙串），不会上传至任何第三方服务器；可随时撤销授权并清除本地记录。",
+            "Tokens are encrypted locally (Windows DPAPI / OS keyring) and never uploaded to third parties; you can revoke authorization and delete local records at any time.",
+        )
+    )
     return {
         "client_id": active_cid,
         "default_client_id": esi_oauth_service.CLIENT_ID,
         "is_custom_client_id": active_cid != esi_oauth_service.CLIENT_ID,
         "callback_url": esi_oauth_service.CALLBACK_URL,
         "ccp_manage_url": esi_oauth_service.CCP_APPS_MANAGE_URL,
-        "privacy_notice": t(
-            "令牌仅使用本机加密存储（Windows DPAPI / 系统钥匙串），不会上传至任何第三方服务器；可随时撤销授权并清除本地记录。",
-            "Tokens are encrypted locally (Windows DPAPI / OS keyring) and never uploaded to third parties; you can revoke authorization and delete local records at any time.",
-        ),
+        "storage_mode": storage_mode,
+        "storage_warning": storage_warning,
+        "privacy_notice": privacy_notice,
         "scope_catalog": list(esi_oauth_service.SCOPE_CATALOG),
         "accounts": esi_oauth_service.list_esi_auth_status(),
     }
@@ -235,7 +254,7 @@ def authorize_esi_scopes(payload: dict[str, Any] | None = None) -> dict[str, Any
             "character_name": account["character_name"],
             "account": account,
         }
-    except Exception as exc:
+    except _ESI_EXPECTED_ERRORS as exc:
         log.warning("ESI 授权失败 target=%s scopes=%s: %s", target_name, scopes, exc)
         raise HTTPException(status_code=502, detail=str(exc) or t("ESI 授权失败", "ESI authorization failed")) from exc
 
@@ -250,7 +269,7 @@ def refresh_esi_token(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         return {"ok": True, "account": account}
     except esi_oauth_service.EsiAuthRevoked as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
-    except Exception as exc:
+    except _ESI_EXPECTED_ERRORS as exc:
         log.warning("ESI 令牌刷新失败 character_id=%s: %s", cid, exc)
         raise HTTPException(status_code=502, detail=str(exc) or t("刷新令牌失败", "Token refresh failed")) from exc
 

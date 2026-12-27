@@ -145,7 +145,7 @@ export function useCharSettings() {
     calcTimerRef.current = window.setTimeout(() => {
       void apiSend<Record<string, unknown>>("POST", "/api/system/characters/calc-market", {
         skills: currentSkills,
-        market: currentMarket,
+        standings: currentMarket,
       })
         .then((res) => {
           const next: Record<string, string> = {};

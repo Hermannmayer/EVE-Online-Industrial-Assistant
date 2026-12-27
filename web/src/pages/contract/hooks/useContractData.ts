@@ -129,6 +129,7 @@ export interface ContractData {
   charName: string;
   setCharName: Dispatch<SetStateAction<string>>;
   charOptions: string[];
+  selectedCharId: number | null;
   taxProfile: TaxProfileInfo;
   priceType: "sell" | "buy";
   setPriceType: Dispatch<SetStateAction<"sell" | "buy">>;
@@ -228,6 +229,9 @@ export function useContractData(): ContractData {
   const contractsReqRef = useRef(0);
   const detailReqRef = useRef(0);
   const regionSuggestReqRef = useRef(0);
+  const selectedContractIdRef = useRef<number | null>(null);
+  const loadContractsRef = useRef<() => Promise<void>>(async () => {});
+  const fetchTaskStatusRef = useRef<() => Promise<void>>(async () => {});
 
   const [tab, setTab] = useState<ContractTabKey>("item_exchange");
   const [savedRegions, setSavedRegions] = useState<SavedRegion[]>(loadSavedRegionsFromStorage);
@@ -255,6 +259,7 @@ export function useContractData(): ContractData {
   const [issuer, setIssuer] = useState("");
   const [charName, setCharName] = useState("");
   const [charOptions, setCharOptions] = useState<string[]>([]);
+  const [charEsiMeta, setCharEsiMeta] = useState<Record<string, { esi_character_id?: number; esi_name?: string }>>({});
   const [taxProfile, setTaxProfile] = useState<TaxProfileInfo>({
     char_name: "",
     sales_tax_rate: 0.075,
@@ -332,12 +337,21 @@ export function useContractData(): ContractData {
   }, [selectedRegionIds, savedRegions]);
 
   useEffect(() => {
-    void apiGet<{ current?: string; characters?: Record<string, unknown> }>("/api/system/characters")
+    void apiGet<{
+      names?: string[];
+      current?: string;
+      characters?: Record<string, unknown>;
+      data?: { current?: string; characters?: Record<string, unknown> };
+      esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }>;
+    }>("/api/system/characters")
       .then((res) => {
-        const names = Object.keys(res.characters ?? {});
+        const cmap = res.data?.characters ?? res.characters ?? {};
+        const names = Array.isArray(res.names) && res.names.length > 0 ? res.names : Object.keys(cmap);
+        const preferred = res.data?.current ?? res.current;
         setCharOptions(names);
-        if (res.current && names.includes(res.current)) {
-          setCharName(res.current);
+        setCharEsiMeta(res.esi_meta && typeof res.esi_meta === "object" ? res.esi_meta : {});
+        if (preferred && names.includes(preferred)) {
+          setCharName(preferred);
         } else if (names.length > 0) {
           setCharName(names[0]!);
         }
@@ -523,20 +537,20 @@ export function useContractData(): ContractData {
             })
           );
         }
-        setSelectedContract((prev) => {
-          if (!prev) return null;
-          const prevId = Number(prev.contract_id ?? 0);
+        const prevId = selectedContractIdRef.current;
+        if (prevId) {
           const foundIdx = nextItems.findIndex((r) => Number(r.contract_id ?? 0) === prevId);
           if (foundIdx >= 0) {
             setSelectedIndex(foundIdx);
-            return nextItems[foundIdx]!;
+            setSelectedContract(nextItems[foundIdx]!);
+          } else {
+            setSelectedIndex(null);
+            setSelectedContract(null);
+            setDetailItems([]);
+            setDetailSummary(null);
+            setCheckedDetailIds(new Set());
           }
-          setSelectedIndex(null);
-          setDetailItems([]);
-          setDetailSummary(null);
-          setCheckedDetailIds(new Set());
-          return null;
-        });
+        }
       } catch (err) {
         if (reqId !== contractsReqRef.current) return;
         setStatusText(t("contract.status.dbQueryFailed", { error: String(err) }));
@@ -624,9 +638,13 @@ export function useContractData(): ContractData {
   const techLevelsKey = techLevels.join(",");
   const selectedRegionIdsKey = selectedRegionIds.join(",");
 
+  selectedContractIdRef.current = selectedContract ? Number(selectedContract.contract_id ?? 0) : null;
+  loadContractsRef.current = loadContracts;
+  fetchTaskStatusRef.current = fetchTaskStatus;
+
   useEffect(() => {
-    void loadContracts();
-    void fetchTaskStatus();
+    void loadContractsRef.current();
+    void fetchTaskStatusRef.current();
   }, [
     tab,
     selectedRegionIdsKey,
@@ -801,41 +819,34 @@ export function useContractData(): ContractData {
           "success"
         );
         if (highest !== null && highest > 0) {
-          setItems((prev) =>
-            prev.map((r) => {
-              if (Number(r.contract_id ?? 0) !== contractId) return r;
-              const buyout = Number(r.buyout ?? 0);
-              if (buyout > 0) return { ...r, current_bid: highest, bid_verified: true, bid_count: res.bid_count };
-              const ask = Number(r.buyer_ask_value ?? 0);
-              const eff = highest + ask;
-              const ip = Number(r.instant_net_value ?? 0) - eff;
-              const rp = Number(r.retail_net_value ?? 0) - eff;
-              return {
-                ...r,
-                current_bid: highest,
-                bid_verified: true,
-                bid_count: res.bid_count,
-                effective_cost: eff,
-                instant_profit: ip,
-                retail_profit: rp,
-                instant_roi_pct: eff > 0 ? (ip / eff) * 100 : null,
-                retail_roi_pct: eff > 0 ? (rp / eff) * 100 : null,
-                risk_flags: ((r.risk_flags as string[] | undefined) ?? []).filter((f) => f !== "unverified_bid"),
-              };
-            })
-          );
-          setSelectedContract((prev) => {
-            if (!prev || Number(prev.contract_id ?? 0) !== contractId) return prev;
-            const buyout = Number(prev.buyout ?? 0);
-            const eff = buyout > 0 ? Number(prev.effective_cost ?? 0) : highest + Number(prev.buyer_ask_value ?? 0);
+          const patchBidRow = (r: Record<string, unknown>): Record<string, unknown> => {
+            const buyout = Number(r.buyout ?? 0);
+            if (buyout > 0) {
+              return { ...r, current_bid: highest, bid_verified: true, bid_count: res.bid_count };
+            }
+            const ask = Number(r.buyer_ask_value ?? 0);
+            const eff = highest + ask;
+            const ip = Number(r.instant_net_value ?? 0) - eff;
+            const rp = Number(r.retail_net_value ?? 0) - eff;
             return {
-              ...prev,
+              ...r,
               current_bid: highest,
               bid_verified: true,
               bid_count: res.bid_count,
               effective_cost: eff,
+              instant_profit: ip,
+              retail_profit: rp,
+              instant_roi_pct: eff > 0 ? (ip / eff) * 100 : null,
+              retail_roi_pct: eff > 0 ? (rp / eff) * 100 : null,
+              risk_flags: ((r.risk_flags as string[] | undefined) ?? []).filter((f) => f !== "unverified_bid"),
             };
-          });
+          };
+          setItems((prev) =>
+            prev.map((r) => (Number(r.contract_id ?? 0) !== contractId ? r : patchBidRow(r)))
+          );
+          setSelectedContract((prev) =>
+            !prev || Number(prev.contract_id ?? 0) !== contractId ? prev : patchBidRow(prev)
+          );
         }
       } catch (err) {
         pushToast("核验出价失败", String(err), "error");
@@ -890,6 +901,11 @@ export function useContractData(): ContractData {
     return entry ? entry[0] : "";
   }, [regionId]);
 
+  const selectedCharId = useMemo(() => {
+    const cid = charName ? charEsiMeta[charName]?.esi_character_id : undefined;
+    return cid && Number.isFinite(cid) && cid > 0 ? Number(cid) : null;
+  }, [charName, charEsiMeta]);
+
   return {
     tab,
     setTab,
@@ -936,6 +952,7 @@ export function useContractData(): ContractData {
     charName,
     setCharName,
     charOptions,
+    selectedCharId,
     taxProfile,
     priceType,
     setPriceType,

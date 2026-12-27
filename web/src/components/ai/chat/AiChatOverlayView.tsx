@@ -80,6 +80,7 @@ export const AiChatOverlayView: React.FC<AiChatOverlayViewProps> = ({
   return (
     <div
       ref={rootRef}
+      data-ai-chat-root="true"
       className="flex flex-col h-full min-h-0 relative overflow-hidden"
       style={{ fontSize: "var(--fs-base)" }}
     >

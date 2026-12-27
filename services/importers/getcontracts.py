@@ -15,6 +15,7 @@ import asyncio
 import inspect
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime
 
 import aiohttp
@@ -146,6 +147,19 @@ async def _contract_tables_are_stale(db: aiosqlite.Connection) -> bool:
     return _SCHEMA_MARKER_COLUMN not in cols
 
 
+def _parse_x_pages(headers: object) -> int:
+    """安全解析 HTTP 响应头中的 X-Pages，兼容大小写与异常值。"""
+    if not headers or not hasattr(headers, "get"):
+        return 1
+    raw = headers.get("X-Pages")
+    if raw is None:
+        raw = headers.get("x-pages")
+    try:
+        return max(1, int(str(raw).strip()))
+    except (TypeError, ValueError):
+        return 1
+
+
 async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[dict], bool]:
     """拉取一个区域的全部公开合同（分页）。
 
@@ -167,14 +181,14 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
         if status != 200 or data is None:
             log.warning(f"  区域 {region_id} 合同请求失败: HTTP {status}")
             return [], False
-        total_pages = int((headers or {}).get("X-Pages", 1))
+        total_pages = _parse_x_pages(headers)
         all_contracts.extend(data)
     elif has_fetch_raw:
         headers = await session.get_headers(f"{url}?page=1")
         if headers is None:
             log.warning(f"  区域 {region_id} 合同请求失败: 页数探测失败")
             return [], False
-        total_pages = int(headers.get("X-Pages", 1))
+        total_pages = _parse_x_pages(headers)
         data = await session.fetch_raw(f"{url}?page=1")
         if data is None:
             return [], False
@@ -185,7 +199,7 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
             if resp.status != 200:
                 log.warning(f"  区域 {region_id} 合同请求失败: HTTP {resp.status}")
                 return [], False
-            total_pages = int(resp.headers.get("X-Pages", 1))
+            total_pages = _parse_x_pages(resp.headers)
             data = await resp.json()
             all_contracts.extend(data)
 
@@ -354,11 +368,19 @@ async def save_contract_list(region_id: int, contracts: list[dict], complete: bo
                 records[i : i + 500],
             )
 
-        # 本轮未再出现的合同（已过期/被撤单）连同其物品一起清掉。先子表后主表：
-        # 先删主表的话子查询恒为空，contract_items 会残留成孤儿。
+        # 本轮未再出现的合同（已过期/被撤单）连同其物品与出价一起清掉。先子表后主表：
+        # 先删主表的话子查询恒为空，contract_items / contract_bids 会残留成孤儿。
         await db.execute(
             """
             DELETE FROM contract_items WHERE contract_id IN (
+                SELECT contract_id FROM public_contracts WHERE region_id = ? AND fetch_time <> ?
+            )
+            """,
+            (region_id, fetch_time),
+        )
+        await db.execute(
+            """
+            DELETE FROM contract_bids WHERE contract_id IN (
                 SELECT contract_id FROM public_contracts WHERE region_id = ? AND fetch_time <> ?
             )
             """,
@@ -525,7 +547,7 @@ def list_contracts_needing_items(
     if contract_type not in _TYPES_WITH_ITEMS:
         return []
 
-    with sqlite3.connect(_db_path(), timeout=30) as conn:
+    with closing(sqlite3.connect(_db_path(), timeout=30)) as conn:
         conn.execute("PRAGMA busy_timeout=30000")
         if contract_ids is None:
             rows = conn.execute(
@@ -567,7 +589,7 @@ def list_contracts_needing_items_prioritized(
     if contract_type not in _TYPES_WITH_ITEMS:
         return []
     now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with sqlite3.connect(_db_path(), timeout=30) as conn:
+    with closing(sqlite3.connect(_db_path(), timeout=30)) as conn:
         conn.execute("PRAGMA busy_timeout=30000")
         if contract_type == "auction":
             rows = conn.execute(

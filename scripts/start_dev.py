@@ -74,8 +74,22 @@ def _find_pids_on_port(port: int) -> list[int]:
     return []
 
 
-def _kill_tree(pid: int) -> None:
-    """终止指定 PID 及其子进程树。"""
+def _wait_pid_exit(pid: int, timeout_s: float = 2.0) -> bool:
+    """在 POSIX 上轮询等待指定 PID 退出，退出返回 True，超时返回 False。"""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        time.sleep(0.1)
+    return False
+
+
+def _kill_tree(pid: int, *, owned_session: bool = False) -> None:
+    """终止指定 PID；仅对脚本自身 ``start_new_session=True`` 启动的子进程使用 ``killpg``。"""
     if pid <= 0:
         return
     if sys.platform == "win32":
@@ -85,14 +99,22 @@ def _kill_tree(pid: int) -> None:
             stderr=subprocess.DEVNULL,
             check=False,
         )
-    else:
+        return
+    if owned_session:
         try:
-            os.killpg(os.getpgid(pid), signal.SIGTERM)
+            pgid = os.getpgid(pid)
+            os.killpg(pgid, signal.SIGTERM)
+            if not _wait_pid_exit(pid, timeout_s=2.0):
+                os.killpg(pgid, signal.SIGKILL)
         except OSError:
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except OSError:
-                return
+            pass
+        return
+    try:
+        os.kill(pid, signal.SIGTERM)
+        if not _wait_pid_exit(pid, timeout_s=2.0):
+            os.kill(pid, signal.SIGKILL)
+    except OSError:
+        return
 
 
 def _spawn(cmd: list[str], *, cwd: Path, env: dict[str, str], use_shell: bool = False) -> subprocess.Popen[bytes]:
@@ -226,7 +248,7 @@ def _guard_port(port: int, *, label: str, kill_port: bool) -> bool:
         print("[port] 已取消启动。可用 --kill-port 自动清理，或用 --port 更换端口。")
         return False
     for pid in pids:
-        _kill_tree(pid)
+        _kill_tree(pid, owned_session=False)
     time.sleep(0.8)
     return not _port_in_use(port)
 
@@ -258,7 +280,7 @@ def _monitor_processes(procs: list[tuple[str, subprocess.Popen[bytes]]]) -> int:
     finally:
         for _, proc in reversed(procs):
             if proc.poll() is None:
-                _kill_tree(proc.pid)
+                _kill_tree(proc.pid, owned_session=True)
 
 
 def _run_electron(args: argparse.Namespace, tools: EnvTools) -> int:
@@ -343,7 +365,7 @@ def _run_web(args: argparse.Namespace, tools: EnvTools) -> int:
     finally:
         for _, proc in reversed(procs):
             if proc.poll() is None:
-                _kill_tree(proc.pid)
+                _kill_tree(proc.pid, owned_session=True)
 
 
 def _run_api(args: argparse.Namespace, tools: EnvTools) -> int:

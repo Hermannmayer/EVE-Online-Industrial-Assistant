@@ -201,7 +201,7 @@ async def sync_region_courier_contracts(region_id: int) -> dict[str, Any]:
             if isinstance(p1, list):
                 courier_rows.extend(c for c in p1 if isinstance(c, dict) and c.get("type") == "courier")
 
-        async def _fetch_page(page: int) -> list[dict[str, Any]]:
+        async def _fetch_page(page: int) -> tuple[bool, list[dict[str, Any]]]:
             async with sem:
                 assert client.session is not None
                 for attempt in range(3):
@@ -213,19 +213,30 @@ async def sync_region_courier_contracts(region_id: int) -> dict[str, Any]:
                             if r.status == 200:
                                 data = await r.json()
                                 if isinstance(data, list):
-                                    return [c for c in data if isinstance(c, dict) and c.get("type") == "courier"]
-                                return []
+                                    return True, [c for c in data if isinstance(c, dict) and c.get("type") == "courier"]
+                                return True, []
                             if r.status in (429, 502, 503, 504):
                                 await asyncio.sleep(1.5 * (attempt + 1))
                                 continue
-                            return []
+                            log.warning("拉取公开合同页失败 region=%s page=%s status=%s", rid, page, r.status)
+                            return False, []
                     except Exception:
                         await asyncio.sleep(1.0 * (attempt + 1))
-                return []
+                log.warning("拉取公开合同页重试耗尽 region=%s page=%s", rid, page)
+                return False, []
+
+        complete = True
+        max_pages = 120
+        truncated = pages > max_pages
+        if truncated:
+            complete = False
+            log.warning("公开合同页数超过上限 region=%s pages=%s limit=%s，跳过旧记录清理", rid, pages, max_pages)
 
         if pages > 1:
-            extra_pages = await asyncio.gather(*(_fetch_page(p) for p in range(2, min(pages, 120) + 1)))
-            for batch in extra_pages:
+            extra_pages = await asyncio.gather(*(_fetch_page(p) for p in range(2, min(pages, max_pages) + 1)))
+            for page_ok, batch in extra_pages:
+                if not page_ok:
+                    complete = False
                 courier_rows.extend(batch)
 
     records = [
@@ -255,7 +266,8 @@ async def sync_region_courier_contracts(region_id: int) -> dict[str, Any]:
     ]
 
     with get_db().connect("mkt") as conn:
-        conn.execute("DELETE FROM public_contracts WHERE region_id = ? AND type = 'courier'", (rid,))
+        if complete:
+            conn.execute("DELETE FROM public_contracts WHERE region_id = ? AND type = 'courier'", (rid,))
         conn.executemany(
             "INSERT OR REPLACE INTO public_contracts ("
             "contract_id, region_id, type, title, price, buyout, reward, collateral, volume, "
@@ -264,7 +276,14 @@ async def sync_region_courier_contracts(region_id: int) -> dict[str, Any]:
             ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             records,
         )
-    return {"ok": True, "region_id": rid, "count": len(records), "pages": pages}
+    return {
+        "ok": True,
+        "region_id": rid,
+        "count": len(records),
+        "pages": pages,
+        "complete": complete,
+        "truncated": truncated,
+    }
 
 
 def _load_station_meta(station_ids: set[int]) -> dict[int, tuple[str, int, str, float]]:
@@ -369,6 +388,26 @@ def scan_courier_contracts(
 
     station_meta = _load_station_meta(npc_ids)
     struct_cache = {} if npc_only else _load_structure_cache()
+    struct_sys_meta: dict[int, tuple[str, float]] = {}
+    if not npc_only and struct_cache:
+        struct_sys_ids = sorted(
+            {
+                int(sc.get("solar_system_id") or 0)
+                for sc in struct_cache.values()
+                if int(sc.get("solar_system_id") or 0) > 0
+            }
+        )
+        if struct_sys_ids:
+            sys_rows = get_db().query_by_ids(
+                "ref",
+                "SELECT solar_system_id, solar_system_name, security "
+                "FROM solar_system WHERE solar_system_id IN ({placeholders})",
+                struct_sys_ids,
+            )
+            struct_sys_meta = {
+                int(sr["solar_system_id"]): (str(sr["solar_system_name"] or ""), float(sr["security"] or 0.0))
+                for sr in sys_rows
+            }
     kill_map = get_system_kill_map() if (avoid_gank_systems or effective_mode in ("highsec", "safe_shortcut")) else {}
     kw = q.strip().lower()
 
@@ -454,6 +493,8 @@ def scan_courier_contracts(
             sc = struct_cache.get(sl)
             s_name = (sc or {}).get("name") or f"Structure #{sl}"
             s_sys = int((sc or {}).get("solar_system_id") or 0)
+            if s_sys and s_sys in struct_sys_meta:
+                s_sys_name, s_sec = struct_sys_meta[s_sys]
             if sc and sc["access_status"] == "private_403":
                 risk_flags.append("structure_private_403")
             else:
@@ -462,6 +503,8 @@ def scan_courier_contracts(
             ec = struct_cache.get(el)
             e_name = (ec or {}).get("name") or f"Structure #{el}"
             e_sys = int((ec or {}).get("solar_system_id") or 0)
+            if e_sys and e_sys in struct_sys_meta:
+                e_sys_name, e_sec = struct_sys_meta[e_sys]
             if ec and ec["access_status"] == "private_403":
                 risk_flags.append("structure_private_403")
             else:

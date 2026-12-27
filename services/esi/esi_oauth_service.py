@@ -1287,6 +1287,7 @@ async def _open_contract_in_game_async(character_id: int, contract_id: int) -> d
     except EsiAuthRevoked:
         return {"ok": False, "code": "auth_revoked", "message": "ESI 授权已失效，请重新授权"}
     except Exception as exc:
+        log.debug("获取角色授权令牌失败 character_id=%s: %s", character_id, exc)
         return {"ok": False, "code": "not_authorized", "message": f"未找到可用授权: {exc}"}
 
     url = f"{ESI_BASE}/ui/openwindow/contract/?contract_id={cid}"
@@ -1325,6 +1326,7 @@ async def _open_contract_in_game_async(character_id: int, contract_id: int) -> d
                     "message": f"ESI 返回 HTTP {resp.status}: {body[:200]}",
                 }
     except Exception as exc:
+        log.warning("请求游戏内打开合同失败 character_id=%s contract_id=%s: %s", character_id, contract_id, exc)
         return {"ok": False, "code": "network_error", "message": f"请求游戏内打开合同失败: {exc}"}
 
 
@@ -1342,6 +1344,7 @@ async def _open_market_in_game_async(character_id: int, type_id: int) -> dict[st
         msg = "ESI 授权已失效，请重新授权"
         return {"ok": False, "code": "auth_revoked", "message": msg, "error": msg}
     except Exception as exc:
+        log.debug("获取角色授权令牌失败（打开市场）character_id=%s: %s", character_id, exc)
         msg = f"未找到可用授权: {exc}"
         return {"ok": False, "code": "not_authorized", "message": msg, "error": msg}
 
@@ -1369,6 +1372,7 @@ async def _open_market_in_game_async(character_id: int, type_id: int) -> dict[st
                 msg = f"ESI 返回 HTTP {resp.status}: {body[:200]}"
                 return {"ok": False, "code": "esi_error", "status": resp.status, "message": msg, "error": msg}
     except Exception as exc:
+        log.warning("请求游戏内打开市场窗口失败 character_id=%s type_id=%s: %s", character_id, type_id, exc)
         msg = f"请求游戏内打开市场窗口失败: {exc}"
         return {"ok": False, "code": "network_error", "message": msg, "error": msg}
 
@@ -1392,6 +1396,7 @@ async def _set_autopilot_waypoint_async(
     except EsiAuthRevoked:
         return {"ok": False, "code": "auth_revoked", "message": "ESI 授权已失效，请重新授权"}
     except Exception as exc:
+        log.debug("获取角色授权令牌失败 character_id=%s: %s", character_id, exc)
         return {"ok": False, "code": "not_authorized", "message": f"未找到可用授权: {exc}"}
 
     url = f"{ESI_BASE}/ui/autopilot/waypoint/"
@@ -1435,6 +1440,7 @@ async def _set_autopilot_waypoint_async(
                     "message": f"ESI 返回 HTTP {resp.status}: {body[:200]}",
                 }
     except Exception as exc:
+        log.warning("设置航点失败 character_id=%s destination_id=%s: %s", character_id, destination_id, exc)
         return {"ok": False, "code": "network_error", "message": f"设置航点失败: {exc}"}
 
 
@@ -1464,6 +1470,7 @@ async def _get_character_location_async(character_id: int) -> dict[str, Any]:
     except EsiAuthRevoked:
         return {"ok": False, "code": "auth_revoked", "message": "ESI 授权已失效，请重新授权"}
     except Exception as exc:
+        log.debug("获取角色授权令牌失败 character_id=%s: %s", character_id, exc)
         return {"ok": False, "code": "not_authorized", "message": f"未找到可用授权: {exc}"}
 
     url = f"{ESI_BASE}/characters/{cid}/location/"
@@ -1518,6 +1525,7 @@ async def _get_character_location_async(character_id: int) -> dict[str, Any]:
                     "message": f"ESI 返回 HTTP {resp.status}: {body[:200]}",
                 }
     except Exception as exc:
+        log.warning("获取角色位置失败 character_id=%s: %s", cid, exc)
         return {"ok": False, "code": "network_error", "message": f"获取角色位置失败: {exc}"}
 
 
@@ -1644,6 +1652,13 @@ async def _get_paged_json_async(
         for p_status, p_items, _p_total, p_body in results:
             if p_status == 200:
                 all_items.extend(p_items)
+            elif p_status == 401:
+                return [], {
+                    "ok": False,
+                    "error_code": "auth_revoked",
+                    "status": 401,
+                    "error": "ESI 授权已失效，请重新授权",
+                }
             elif p_status == 403:
                 code, msg = _format_403_error(
                     required_scope=required_scope,
@@ -1673,17 +1688,50 @@ async def _fetch_character_corp_id_async(session: aiohttp.ClientSession, char_id
     return 0
 
 
+def get_character_corporation_id(character_id: int) -> int:
+    """同步查询角色所属军团 ID；失败返回 0。"""
+    cid = int(character_id or 0)
+    if cid <= 0:
+        return 0
+    loop = asyncio.new_event_loop()
+    try:
+
+        async def _run() -> int:
+            async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+                return await _fetch_character_corp_id_async(session, cid)
+
+        return loop.run_until_complete(_run())
+    except Exception:
+        log.debug("同步查询角色军团 ID 失败 char_id=%s", cid, exc_info=True)
+        return 0
+    finally:
+        loop.close()
+
+
 async def _fetch_corp_divisions_map_async(
     session: aiohttp.ClientSession,
     corp_id: int,
     access_token: str,
+    *,
+    granted_scopes: set[str] | None = None,
+    warnings_out: list[str] | None = None,
 ) -> dict[str, str]:
-    """解析军团 `CorpSAG1`~`CorpSAG7` 自定义分部名称；失败时回落默认中文名。"""
+    """解析军团 `CorpSAG1`~`CorpSAG7` 自定义分部名称；缺权限或失败时记录告警并返回默认中文名。"""
     defaults = {f"CorpSAG{i}": f"分部 {i}" for i in range(1, 8)}
+    if granted_scopes is not None and "esi-corporations.read_divisions.v1" not in granted_scopes:
+        msg = "当前授权缺少 esi-corporations.read_divisions.v1 权限，军团分部使用默认名称"
+        log.warning("军团 %s %s", corp_id, msg)
+        if warnings_out is not None:
+            warnings_out.append(msg)
+        return defaults
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
         async with session.get(f"{ESI_BASE}/corporations/{int(corp_id)}/divisions/", headers=headers) as resp:
             if resp.status != 200:
+                msg = f"读取军团分部名称失败（HTTP {resp.status}），已使用默认分部名称"
+                log.warning("军团 %s %s", corp_id, msg)
+                if warnings_out is not None:
+                    warnings_out.append(msg)
                 return defaults
             data = await resp.json()
             for entry in (data or {}).get("hangar") or []:
@@ -1691,8 +1739,11 @@ async def _fetch_corp_divisions_map_async(
                 name = str(entry.get("name") or "").strip()
                 if 1 <= div <= 7 and name:
                     defaults[f"CorpSAG{div}"] = name
-    except Exception:
-        log.debug("读取军团分部名称失败 corp_id=%s", corp_id, exc_info=True)
+    except Exception as exc:
+        msg = f"读取军团分部名称异常（{exc}），已使用默认分部名称"
+        log.warning("读取军团分部名称失败 corp_id=%s", corp_id, exc_info=True)
+        if warnings_out is not None:
+            warnings_out.append(msg)
     return defaults
 
 
@@ -1715,9 +1766,11 @@ async def _fetch_esi_resource_async(
     except EsiAuthRevoked:
         return {"ok": False, "error_code": "auth_revoked", "error": "ESI 授权已失效，请重新授权角色。"}
     except Exception as exc:
+        log.debug("获取有效授权令牌失败 character_id=%s kind=%s: %s", cid, kind, exc)
         return {"ok": False, "error_code": "not_authorized", "error": f"获取有效授权令牌失败: {exc}"}
 
     granted = _extract_granted_scopes(access_token)
+    warnings: list[str] = []
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         corp_id = 0
         divisions: dict[str, str] = {}
@@ -1725,7 +1778,13 @@ async def _fetch_esi_resource_async(
             corp_id = await _fetch_character_corp_id_async(session, cid)
             if corp_id <= 0:
                 return {"ok": False, "error_code": "corp_not_found", "error": "无法解析角色所属军团 ID。"}
-            divisions = await _fetch_corp_divisions_map_async(session, corp_id, access_token)
+            divisions = await _fetch_corp_divisions_map_async(
+                session,
+                corp_id,
+                access_token,
+                granted_scopes=granted,
+                warnings_out=warnings,
+            )
 
         if kind == "assets":
             if is_corp:
@@ -1776,7 +1835,7 @@ async def _fetch_esi_resource_async(
                 err["corporation_id"] = corp_id
             return err
 
-    return {
+    result: dict[str, Any] = {
         "ok": True,
         "character_id": cid,
         "character_name": char_name,
@@ -1785,6 +1844,10 @@ async def _fetch_esi_resource_async(
         "items": items,
         "count": len(items),
     }
+    if warnings:
+        result["warnings"] = warnings
+        result["divisions_warning"] = warnings[0]
+    return result
 
 
 def _run_esi_fetch_sync(*, kind: str, is_corp: bool, character_id: int | None = None) -> dict[str, Any]:
@@ -1878,6 +1941,7 @@ async def _fetch_character_skillqueue_async(character_id: int | None = None) -> 
     except EsiAuthRevoked:
         return {"ok": False, "error_code": "auth_revoked", "error": "ESI 授权已失效，请重新授权角色。"}
     except Exception as exc:
+        log.debug("获取有效授权令牌失败 cid=%s: %s", cid, exc, exc_info=True)
         return {"ok": False, "error_code": "not_authorized", "error": f"获取有效授权令牌失败: {exc}"}
 
     granted = _extract_granted_scopes(access_token)

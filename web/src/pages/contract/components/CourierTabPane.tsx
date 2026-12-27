@@ -587,6 +587,8 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     return map;
   }, [nearbyAdditions]);
 
+  const scanAbortRef = useRef<AbortController | null>(null);
+  const scanReqIdRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -596,6 +598,10 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
   });
 
   const loadScan = useCallback(async () => {
+    scanAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    scanAbortRef.current = ctrl;
+    const reqId = ++scanReqIdRef.current;
     setLoading(true);
     const params = new URLSearchParams({
       npc_only: String(npcOnly),
@@ -628,15 +634,17 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
         elapsed_ms: number;
         corridor?: CorridorInfo | null;
         items: CourierContractRow[];
-      }>(`/api/commerce/contracts/courier/scan?${params.toString()}`);
+      }>(`/api/commerce/contracts/courier/scan?${params.toString()}`, { signal: ctrl.signal });
+      if (ctrl.signal.aborted || reqId !== scanReqIdRef.current) return;
       setRows(res.items || []);
       setCorridor(destSystem ? (res.corridor ?? null) : null);
       setTotalMatched(res.total_matched || 0);
       setElapsedMs(res.elapsed_ms || 0);
     } catch (err) {
+      if (ctrl.signal.aborted || reqId !== scanReqIdRef.current) return;
       pushToast("读取公开快递失败", String(err), "error");
     } finally {
-      setLoading(false);
+      if (!ctrl.signal.aborted && reqId === scanReqIdRef.current) setLoading(false);
     }
   }, [
     regionId,
@@ -662,6 +670,13 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     const t = window.setTimeout(() => void loadScan(), 150);
     return () => window.clearTimeout(t);
   }, [loadScan]);
+
+  useEffect(() => {
+    return () => {
+      scanReqIdRef.current += 1;
+      scanAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (prevTick.current === courierTick) return;
@@ -857,16 +872,14 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
   };
 
   const addNearbyToPlan = (contractId: number) => {
-    setSelectedIds((prev) => {
-      if (prev.includes(contractId)) return prev;
-      if (prev.length >= 10) {
-        pushToast("已达上限", "单次拼车最多选择 10 笔合同", "warning");
-        return prev;
-      }
-      const next = [...prev, contractId];
-      void planRoute(next);
-      return next;
-    });
+    if (selectedIds.includes(contractId)) return;
+    if (selectedIds.length >= 10) {
+      pushToast("已达上限", "单次拼车最多选择 10 笔合同", "warning");
+      return;
+    }
+    const next = [...selectedIds, contractId];
+    setSelectedIds(next);
+    void planRoute(next);
   };
 
   return (

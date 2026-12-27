@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import aiohttp
+
 from core.logger import log
 from services.esi.character_trade_profile import resolve_character_trade_profile
 from services.esi.client import APIClient
@@ -19,6 +21,51 @@ from services.esi.esi_oauth_service import (
 from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.market.trade_math import calc_breakeven_sell_price, next_sell_price
+
+
+async def _fetch_paginated_json(
+    client: APIClient,
+    url: str,
+    token: str,
+    *,
+    scope_hint: str,
+    max_pages: int = 10,
+) -> list[dict[str, Any]]:
+    """按 X-Pages 分页拉取 ESI 列表接口（如钱包流水与日志），避免只取第一页。"""
+    headers = {"Authorization": f"Bearer {token}"}
+    out: list[dict[str, Any]] = []
+    sep = "&" if "?" in url else "?"
+    if client.session is None:
+        raise RuntimeError("APIClient session 未初始化")
+    await client.limiter.acquire()
+    async with client.session.get(
+        f"{url}{sep}page=1", headers=headers, timeout=aiohttp.ClientTimeout(total=20)
+    ) as resp:
+        if resp.status == 401:
+            raise EsiAuthRevoked("授权已失效，请重新授权")
+        if resp.status == 403:
+            raise EsiScopeMissing(f"授权缺少{scope_hint}权限，请在开发者应用勾选对应 scope 后重新授权")
+        resp.raise_for_status()
+        raw_pages = resp.headers.get("X-Pages") or resp.headers.get("x-pages") or "1"
+        try:
+            total_pages = max(1, min(int(str(raw_pages).strip()), max_pages))
+        except (TypeError, ValueError):
+            total_pages = 1
+        data = await resp.json()
+        if isinstance(data, list):
+            out.extend(x for x in data if isinstance(x, dict))
+
+    for page in range(2, total_pages + 1):
+        try:
+            page_data = await _get_json(client, f"{url}{sep}page={page}", token, scope_hint=scope_hint)
+            if isinstance(page_data, list):
+                out.extend(x for x in page_data if isinstance(x, dict))
+        except (EsiAuthRevoked, EsiScopeMissing):
+            raise
+        except Exception:
+            log.warning("拉取 %s 第 %d/%d 页失败，保留已获取数据", scope_hint, page, total_pages, exc_info=True)
+            break
+    return out
 
 
 async def _fetch_character_orders_and_wallet(
@@ -39,17 +86,15 @@ async def _fetch_character_orders_and_wallet(
             except (EsiScopeMissing, EsiAuthRevoked):
                 needs_reauth = True
             try:
-                raw_txns = await _get_json(
+                txns = await _fetch_paginated_json(
                     client, f"{ESI_BASE}/characters/{cid}/wallet/transactions/", access, scope_hint="钱包流水"
                 )
-                txns = [t for t in (raw_txns or []) if isinstance(t, dict)]
             except (EsiScopeMissing, EsiAuthRevoked):
                 needs_reauth = True
             try:
-                raw_journal = await _get_json(
+                journal = await _fetch_paginated_json(
                     client, f"{ESI_BASE}/characters/{cid}/wallet/journal/", access, scope_hint="钱包日志"
                 )
-                journal = [j for j in (raw_journal or []) if isinstance(j, dict)]
             except (EsiScopeMissing, EsiAuthRevoked):
                 needs_reauth = True
     except (EsiAuthRevoked, EsiScopeMissing):
@@ -60,6 +105,28 @@ async def _fetch_character_orders_and_wallet(
     return orders, txns, journal, needs_reauth
 
 
+def _resolve_region_ids_by_location(location_ids: list[int]) -> dict[int, int]:
+    """从 reference.db 反查空间站所属真实星域 ID。"""
+    station_ids = sorted({int(lid) for lid in location_ids if 0 < int(lid) < 1_000_000_000_000})
+    if not station_ids:
+        return {}
+    out: dict[int, int] = {}
+    try:
+        rows = get_db().query_by_ids(
+            "ref",
+            "SELECT s.station_id, ss.region_id FROM station s "
+            "JOIN solar_system ss ON ss.solar_system_id = s.solar_system_id "
+            "WHERE s.station_id IN ({placeholders})",
+            station_ids,
+        )
+        for r in rows:
+            if r["region_id"]:
+                out[int(r["station_id"])] = int(r["region_id"])
+    except Exception:
+        log.debug("反查挂单空间站所属星域失败", exc_info=True)
+    return out
+
+
 def _fallback_local_orders(character_id: int) -> list[dict[str, Any]]:
     rows = get_db().query_all(
         "user",
@@ -67,6 +134,7 @@ def _fallback_local_orders(character_id: int) -> list[dict[str, Any]]:
         "FROM open_orders WHERE char_id = ? AND is_buy = 0",
         (int(character_id),),
     )
+    loc_region_map = _resolve_region_ids_by_location([int(r["location_id"] or 0) for r in rows])
     return [
         {
             "order_id": int(r["order_id"]),
@@ -78,7 +146,7 @@ def _fallback_local_orders(character_id: int) -> list[dict[str, Any]]:
             "type_id": int(r["type_id"] or 0),
             "issued": str(r["issued"] or ""),
             "duration": int(r["duration"] or 90),
-            "region_id": 10000002,
+            "region_id": loc_region_map.get(int(r["location_id"] or 0), 10000002),
         }
         for r in rows
     ]
@@ -94,8 +162,8 @@ async def analyze_liquidation(
     resolved_cid = int(character_id) if character_id else None
     if resolved_cid is None:
         tokens = list_token_rows()
-        if tokens:
-            resolved_cid = int(tokens[0]["character_name"] and tokens[0]["character_id"])
+        if tokens and tokens[0].get("character_id"):
+            resolved_cid = int(tokens[0]["character_id"])
 
     if resolved_cid is None:
         return {
@@ -105,6 +173,8 @@ async def analyze_liquidation(
             "kpi": {
                 "period_days": period_days,
                 "realized_net_profit": 0.0,
+                "net_cash_flow": 0.0,
+                "profit_basis": "none",
                 "avg_roi_pct": 0.0,
                 "total_sales": 0.0,
                 "total_purchases": 0.0,
@@ -126,14 +196,19 @@ async def analyze_liquidation(
         orders = _fallback_local_orders(resolved_cid)
         source = "local_cache" if orders else "empty"
 
-    # 从历史买单成交估算买入均价（加权平均）
+    # 按时间正序以移动加权平均成本核对已实现盈亏，并与净现金流区分开
     buy_cost_sum: dict[int, float] = {}
     buy_qty_sum: dict[int, int] = {}
+    pool_qty: dict[int, int] = {}
+    pool_cost: dict[int, float] = {}
     now = datetime.now(UTC)
     cutoff = now - timedelta(days=max(1, period_days))
     total_sales = 0.0
     total_purchases = 0.0
-    for tx in txns:
+    matched_sales_rev = 0.0
+    matched_cogs = 0.0
+    sorted_txns = sorted(txns, key=lambda tx: str(tx.get("date") or ""))
+    for tx in sorted_txns:
         tid = int(tx.get("type_id") or 0)
         qty = int(tx.get("quantity") or 0)
         price = float(tx.get("unit_price") or 0.0)
@@ -143,6 +218,8 @@ async def analyze_liquidation(
         if is_buy:
             buy_cost_sum[tid] = buy_cost_sum.get(tid, 0.0) + qty * price
             buy_qty_sum[tid] = buy_qty_sum.get(tid, 0) + qty
+            pool_qty[tid] = pool_qty.get(tid, 0) + qty
+            pool_cost[tid] = pool_cost.get(tid, 0.0) + qty * price
         dt_str = str(tx.get("date") or "")
         in_period = True
         if dt_str:
@@ -151,6 +228,16 @@ async def analyze_liquidation(
                 in_period = dt >= cutoff
             except ValueError:
                 in_period = True
+        if not is_buy:
+            cur_q = pool_qty.get(tid, 0)
+            if cur_q > 0:
+                avg_c = pool_cost.get(tid, 0.0) / cur_q
+                take = min(qty, cur_q)
+                pool_qty[tid] = cur_q - take
+                pool_cost[tid] = max(0.0, pool_cost.get(tid, 0.0) - take * avg_c)
+                if in_period:
+                    matched_sales_rev += take * price
+                    matched_cogs += take * avg_c
         if in_period:
             if is_buy:
                 total_purchases += qty * price
@@ -175,9 +262,17 @@ async def analyze_liquidation(
         elif rtype == "transaction_tax":
             total_sales_taxes += amt
 
-    gross_profit = total_sales - total_purchases
-    realized_net = gross_profit - total_broker_fees - total_sales_taxes
-    avg_roi = (realized_net / total_purchases * 100.0) if total_purchases > 0 else 0.0
+    net_cash_flow = (total_sales - total_purchases) - total_broker_fees - total_sales_taxes
+    if matched_cogs > 0:
+        gross_profit = matched_sales_rev - matched_cogs
+        realized_net = gross_profit - total_broker_fees - total_sales_taxes
+        avg_roi = realized_net / matched_cogs * 100.0
+        profit_basis = "weighted_avg_cost"
+    else:
+        gross_profit = total_sales - total_purchases
+        realized_net = net_cash_flow
+        avg_roi = (realized_net / total_purchases * 100.0) if total_purchases > 0 else 0.0
+        profit_basis = "cash_flow_fallback"
     relist_ratio = (
         (total_broker_fees / gross_profit * 100.0) if gross_profit > 0 else (100.0 if total_broker_fees > 0 else 0.0)
     )
@@ -283,6 +378,8 @@ async def analyze_liquidation(
         "kpi": {
             "period_days": period_days,
             "realized_net_profit": round(realized_net, 0),
+            "net_cash_flow": round(net_cash_flow, 0),
+            "profit_basis": profit_basis,
             "avg_roi_pct": round(avg_roi, 2),
             "total_sales": round(total_sales, 0),
             "total_purchases": round(total_purchases, 0),

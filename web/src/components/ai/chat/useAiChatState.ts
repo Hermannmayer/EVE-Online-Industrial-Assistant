@@ -60,7 +60,11 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
   const abortMapRef = useRef<Record<string, AbortController>>({});
   const reqIdMapRef = useRef<Record<string, string>>({});
   const activeSessionIdRef = useRef<string>("");
+  const runningBySessionRef = useRef<Record<string, boolean>>({});
+  const hasLoadedSessionsRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  runningBySessionRef.current = runningBySession;
 
   const setActiveSessionId = useCallback((sid: string) => {
     activeSessionIdRef.current = sid;
@@ -140,7 +144,7 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
   }, []);
 
   const migrateSessionKey = useCallback((fromSid: string, toSid: string) => {
-    if (!fromSid || !toSid || fromSid === toSid) return;
+    if (fromSid === toSid || !toSid) return;
     setMessagesBySession((prev) => {
       if (!(fromSid in prev)) return prev;
       const next = { ...prev };
@@ -270,7 +274,11 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
         setSupportsImage(Boolean(res.supports_image));
       })
       .catch(() => {});
-    void loadSessions(true);
+    const hasRunning = Object.keys(runningBySessionRef.current).length > 0;
+    if (!hasLoadedSessionsRef.current || !hasRunning) {
+      hasLoadedSessionsRef.current = true;
+      void loadSessions(true);
+    }
     void loadUsage(activeSessionIdRef.current || undefined);
   }, [loadSessions, loadUsage, settingsChangedVer]);
 

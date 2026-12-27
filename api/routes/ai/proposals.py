@@ -18,10 +18,12 @@ from services.infra.event_bus import (
     EVENT_WATCHLIST_CHANGED,
     get_event_bus,
 )
+from services.repositories.plan_repository import PlanRepository
 
 from ._common import (
     _APPLIABLE_PROPOSAL_KINDS,
     _AUDIT_LOG,
+    _HIGH_RISK_PROPOSAL_KINDS,
     _LAST_APPLIED_ACTION,
     _PLAN_UPDATE_ALLOWED_FIELDS,
     _PLAN_VALID_STATUSES,
@@ -30,6 +32,27 @@ from ._common import (
     _UNDO_STACK,
     _append_audit_entry,
     _load_audit_undo_state,
+)
+
+_PLAN_ALLOWED_COLUMNS = PlanRepository.ALLOWED_FIELDS | {"id"}
+
+_WATCHLIST_ALLOWED_COLUMNS = frozenset(
+    {
+        "id",
+        "type_id",
+        "region_id",
+        "note",
+        "price_threshold_buy",
+        "price_threshold_sell",
+        "volume_ratio_threshold",
+        "min_net_spread_pct",
+        "last_alert_at",
+        "last_buy_price",
+        "last_sell_price",
+        "added_price",
+        "created_at",
+        "updated_at",
+    }
 )
 
 router = APIRouter()
@@ -384,6 +407,20 @@ def _apply_proposal_core(
         }
 
     if kind == "composite":
+        for idx in int_indices:
+            if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+                continue
+            sub_prop = items[idx].get("proposal")
+            if not isinstance(sub_prop, dict):
+                continue
+            sub_kind = str(sub_prop.get("kind") or "")
+            if sub_kind in _HIGH_RISK_PROPOSAL_KINDS:
+                return {
+                    "ok": False,
+                    "note": "组合提案包含高危删除操作，请单独确认执行",
+                    "kind": kind,
+                    "error_code": "high_risk_blocked",
+                }
         sub_undo: list[dict[str, Any]] = []
         all_ids: list[int] = []
         notes: list[str] = []
@@ -402,6 +439,18 @@ def _apply_proposal_core(
                 if sub_res.get("undo_record"):
                     sub_undo.append(sub_res["undo_record"])
                 target_nav = str(sub_res.get("target_nav") or target_nav)
+            else:
+                for prev_undo in reversed(sub_undo):
+                    try:
+                        _rollback_undo_record(prev_undo)
+                    except Exception:
+                        log.exception("回滚组合提案子项失败")
+                return {
+                    "ok": False,
+                    "note": f"组合提案子项执行失败并已回滚：{sub_res.get('note') or '未知错误'}",
+                    "kind": kind,
+                    "error_code": str(sub_res.get("error_code") or "composite_partial_failed"),
+                }
         if not sub_undo:
             return {"ok": False, "note": "组合提案中没有可执行的子项", "kind": kind, "error_code": "no_selection"}
         return {
@@ -519,7 +568,9 @@ def _rollback_undo_record(record: dict[str, Any]) -> int:
         snaps = [s for s in (record.get("snapshots") or []) if isinstance(s, dict) and s]
         with get_db().connect("user") as conn:
             for snap in snaps:
-                cols = list(snap.keys())
+                cols = [c for c in snap.keys() if c in _PLAN_ALLOWED_COLUMNS]
+                if not cols:
+                    continue
                 placeholders = ", ".join("?" * len(cols))
                 col_sql = ", ".join(cols)
                 conn.execute(
@@ -534,7 +585,9 @@ def _rollback_undo_record(record: dict[str, Any]) -> int:
         snaps = [s for s in (record.get("snapshots") or []) if isinstance(s, dict) and s]
         with get_db().connect("user") as conn:
             for snap in snaps:
-                cols = list(snap.keys())
+                cols = [c for c in snap.keys() if c in _WATCHLIST_ALLOWED_COLUMNS]
+                if not cols:
+                    continue
                 placeholders = ", ".join("?" * len(cols))
                 col_sql = ", ".join(cols)
                 conn.execute(
@@ -591,7 +644,7 @@ def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
 
     raw_indices = payload.get("indices")
     if isinstance(raw_indices, list):
-        int_indices = [int(i) for i in raw_indices if isinstance(i, (int, str)) and str(i).isdigit()]
+        int_indices = list(dict.fromkeys(int(i) for i in raw_indices if isinstance(i, (int, str)) and str(i).isdigit()))
     else:
         int_indices = list(range(len(proposal.get("items") or [])))
 

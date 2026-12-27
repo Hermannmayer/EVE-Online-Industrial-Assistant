@@ -30,8 +30,11 @@ export function apiEventSourceUrl(path: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
 }
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const resp = await apiFetch(path, { headers: { Accept: "application/json" } });
+export async function apiGet<T>(path: string, init?: { signal?: AbortSignal }): Promise<T> {
+  const resp = await apiFetch(path, {
+    headers: { Accept: "application/json" },
+    signal: init?.signal,
+  });
   if (!resp.ok) {
     const text = await resp.text().catch(() => "");
     throw new Error(text || `GET ${path} failed: ${resp.status}`);
@@ -75,4 +78,21 @@ export function fmtNum(value: number | null | undefined, digits = 0): string {
   return Number(value).toLocaleString(normalizeLanguage(i18n.resolvedLanguage ?? i18n.language), {
     maximumFractionDigits: digits,
   });
+}
+
+/** 按 EVE 市场报价规则（4 位有效数字，最低 0.01 ISK）格式化价格字符串，用于展示与复制。 */
+export function fmtEvePrice(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  const n = Number(value);
+  if (n === 0) return "0";
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  if (abs < 0.01) return `${sign}0.01`;
+  const exp = Math.floor(Math.log10(abs));
+  if (exp >= 3) {
+    const scale = 10 ** (exp - 3);
+    return `${sign}${Math.round(abs / scale) * scale}`;
+  }
+  const decimals = Math.min(2, Math.max(0, 3 - exp));
+  return `${sign}${Number(abs.toFixed(decimals)).toFixed(decimals).replace(/\.?0+$/, "")}`;
 }

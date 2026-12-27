@@ -69,6 +69,72 @@ _HANGAR_HEADER_TOKENS = frozenset(
 _VOLUME_KEYWORDS = ("m3", "m³", "星币", "isk")
 _PORTION_COL_CACHE: dict[str, bool] = {}
 
+#: EVE 舰船标准打包体积表（category_id=6，按 group_id 映射）。
+_SHIP_PACKAGED_VOLUMES: dict[int, float] = {
+    25: 2500.0,  # Frigate
+    26: 10000.0,  # Cruiser
+    27: 50000.0,  # Battleship
+    28: 20000.0,  # Industrial / Hauler
+    31: 500.0,  # Shuttle
+    237: 2500.0,  # Corvette
+    324: 2500.0,  # Assault Frigate
+    358: 10000.0,  # Heavy Assault Cruiser
+    380: 20000.0,  # Deep Space Transport
+    419: 15000.0,  # Combat Battlecruiser
+    420: 5000.0,  # Destroyer
+    463: 3750.0,  # Mining Barge
+    485: 1000000.0,  # Dreadnought
+    513: 1000000.0,  # Freighter
+    540: 15000.0,  # Command Ship
+    541: 5000.0,  # Interdictor
+    543: 3750.0,  # Exhumer
+    547: 1000000.0,  # Carrier
+    830: 2500.0,  # Covert Ops
+    831: 2500.0,  # Interceptor
+    832: 10000.0,  # Logistics
+    833: 10000.0,  # Force Recon Ship
+    893: 2500.0,  # Electronic Attack Ship
+    894: 10000.0,  # Heavy Interdiction Cruiser
+    898: 50000.0,  # Black Ops
+    900: 50000.0,  # Marauder
+    902: 1000000.0,  # Jump Freighter
+    906: 10000.0,  # Combat Recon Ship
+    941: 500000.0,  # Industrial Command Ship (Orca)
+    963: 5000.0,  # Strategic Cruiser
+    1022: 2500.0,  # Prototype Exploration Ship
+    1201: 15000.0,  # Attack Battlecruiser
+    1202: 20000.0,  # Blockade Runner
+    1283: 2500.0,  # Expedition Frigate
+    1305: 5000.0,  # Tactical Destroyer
+    1527: 2500.0,  # Logistics Frigate
+    1534: 5000.0,  # Command Destroyer
+    1538: 1000000.0,  # Force Auxiliary
+    1972: 10000.0,  # Flag Cruiser
+}
+
+
+def _fetch_ship_packaged_volumes(type_ids: list[int]) -> dict[int, float]:
+    """查询舰船的打包体积；非舰船或未登记组返回空项，由调用方保留原体积。"""
+    clean_ids = list(dict.fromkeys(int(t) for t in type_ids if int(t) > 0))
+    if not clean_ids:
+        return {}
+    try:
+        rows = get_container().db.query_by_ids(
+            "ref",
+            "SELECT type_id, category_id, group_id FROM item WHERE type_id IN ({placeholders})",
+            clean_ids,
+        )
+    except Exception:
+        log.debug("查询舰船打包体积失败，回退原始体积", exc_info=True)
+        return {}
+    out: dict[int, float] = {}
+    for row in rows:
+        if int(row["category_id"] or 0) == 6:
+            pvol = _SHIP_PACKAGED_VOLUMES.get(int(row["group_id"] or 0))
+            if pvol is not None:
+                out[int(row["type_id"])] = pvol
+    return out
+
 
 def _parse_int(value: Any, default: int = 0) -> int:
     try:
@@ -132,18 +198,22 @@ def _strip_bp_suffix(name: str) -> str:
     return cleaned.rstrip("*").strip()
 
 
-def _parse_single_name_qty(text: str) -> tuple[str, int]:
+def _parse_single_name_qty(text: str) -> tuple[str, int, str]:
     single = text.strip()
     m_first = _QTY_FIRST_RE.match(single)
     if m_first:
-        return m_first.group("name").rstrip("*").strip(), max(1, _parse_int(m_first.group("qty"), 1))
+        return m_first.group("name").rstrip("*").strip(), max(1, _parse_int(m_first.group("qty"), 1)), ""
     m_last = _QTY_LAST_CROSS_RE.match(single)
     if m_last:
-        return m_last.group("name").rstrip("*").strip(), max(1, _parse_int(m_last.group("qty"), 1))
+        return m_last.group("name").rstrip("*").strip(), max(1, _parse_int(m_last.group("qty"), 1)), ""
     m_tail = _NAME_QTY_TAIL_RE.match(single)
     if m_tail:
-        return m_tail.group("name").rstrip("*").strip(), max(1, _parse_int(m_tail.group("qty"), 1))
-    return single.rstrip("*").strip(), 1
+        return (
+            m_tail.group("name").rstrip("*").strip(),
+            max(1, _parse_int(m_tail.group("qty"), 1)),
+            single.rstrip("*").strip(),
+        )
+    return single.rstrip("*").strip(), 1, ""
 
 
 def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
@@ -159,6 +229,7 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
 
     for line in lines:
         if not line:
+            in_eft_block = False
             continue
 
         m_eft = _EFT_HEADER_RE.match(line)
@@ -171,6 +242,7 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
                     {
                         "name": ship_name,
                         "qty": 1,
+                        "raw_unsplit": "",
                         "clip_vol": 0.0,
                         "is_blueprint": False,
                         "is_bpc": False,
@@ -186,26 +258,30 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
             in_eft_block = True
             continue
 
-        if in_eft_block and "\t" not in line and not _WALLET_DATE_RE.search(line):
-            segments = [seg.strip() for seg in line.split(",") if seg.strip()] if "," in line else [line]
-            for seg in segments:
-                name, qty = _parse_single_name_qty(seg)
-                if name:
-                    formats_seen.add("eft")
-                    entries.append(
-                        {
-                            "name": name,
-                            "qty": qty,
-                            "clip_vol": 0.0,
-                            "is_blueprint": False,
-                            "is_bpc": False,
-                            "me": 0,
-                            "te": 0,
-                            "runs": 0,
-                            "source_format": "eft",
-                        }
-                    )
-            continue
+        if in_eft_block:
+            if "\t" in line or _WALLET_DATE_RE.search(line) or _MULTI_SPACE_RE.search(line):
+                in_eft_block = False
+            else:
+                segments = [seg.strip() for seg in line.split(",") if seg.strip()] if "," in line else [line]
+                for seg in segments:
+                    name, qty, raw_unsplit = _parse_single_name_qty(seg)
+                    if name:
+                        formats_seen.add("eft")
+                        entries.append(
+                            {
+                                "name": name,
+                                "qty": qty,
+                                "raw_unsplit": raw_unsplit,
+                                "clip_vol": 0.0,
+                                "is_blueprint": False,
+                                "is_bpc": False,
+                                "me": 0,
+                                "te": 0,
+                                "runs": 0,
+                                "source_format": "eft",
+                            }
+                        )
+                continue
 
         if "\t" in line:
             parts = [p.strip() for p in line.split("\t") if p.strip()]
@@ -223,12 +299,11 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
 
         if len(parts) == 1:
             single = parts[0].strip()
-            name, qty = _parse_single_name_qty(single)
+            name, qty, raw_unsplit = _parse_single_name_qty(single)
             if has_contract_hint:
                 name = _strip_bp_suffix(name)
+                raw_unsplit = ""
                 row_fmt = "contract"
-            elif _QTY_FIRST_RE.match(single) or _QTY_LAST_CROSS_RE.match(single) or _NAME_QTY_TAIL_RE.match(single):
-                row_fmt = "multibuy"
             else:
                 row_fmt = "multibuy"
             if name:
@@ -237,6 +312,7 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
                     {
                         "name": name,
                         "qty": qty,
+                        "raw_unsplit": raw_unsplit,
                         "clip_vol": 0.0,
                         "is_blueprint": is_blueprint,
                         "is_bpc": is_bpc,
@@ -786,7 +862,17 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
     matched_tids: list[int] = []
     for entry in parsed:
         raw_name = str(entry["name"])
-        item = search_item_by_name(raw_name, db=db)
+        entry_qty = max(1, int(entry["qty"]))
+        raw_unsplit = str(entry.get("raw_unsplit") or "")
+        item = None
+        if raw_unsplit:
+            full_hit = search_item_by_name(raw_unsplit, db=db)
+            if full_hit is not None and full_hit.get("type_id"):
+                item = full_hit
+                raw_name = raw_unsplit
+                entry_qty = 1
+        if item is None:
+            item = search_item_by_name(raw_name, db=db)
         tid = int(item["type_id"]) if (item is not None and item.get("type_id")) else None
         if tid is not None:
             matched_tids.append(tid)
@@ -795,18 +881,19 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
         me = int(entry.get("me") or 0)
         te = int(entry.get("te") or 0)
         runs = int(entry.get("runs") or 0)
+        entry_unit_vol = (float(entry.get("clip_vol") or 0.0) / entry_qty) if entry.get("clip_vol") else 0.0
         dedupe_key: tuple[Any, ...] = (
-            ("id", tid, is_bpc, me, te, runs)
+            ("id", tid, is_bp, is_bpc, me, te, runs)
             if tid is not None
-            else ("raw", raw_name.strip().lower(), is_bpc, me, te, runs)
+            else ("raw", raw_name.strip().lower(), is_bp, is_bpc, me, te, runs)
         )
         bucket = merged_buckets.get(dedupe_key)
         if bucket is None:
             merged_buckets[dedupe_key] = {
                 "item": item,
                 "raw_name": raw_name,
-                "qty": int(entry["qty"]),
-                "clip_vol": float(entry.get("clip_vol") or 0.0),
+                "qty": entry_qty,
+                "unit_clip_vol": entry_unit_vol,
                 "is_blueprint": is_bp,
                 "is_bpc": is_bpc,
                 "me": me,
@@ -816,15 +903,16 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
                 "source_format": str(entry.get("source_format") or source_format),
             }
         else:
-            bucket["qty"] += int(entry["qty"])
+            bucket["qty"] += entry_qty
             bucket["merged_count"] += 1
-            if not bucket["clip_vol"] and entry.get("clip_vol"):
-                bucket["clip_vol"] = float(entry["clip_vol"])
+            if not bucket["unit_clip_vol"] and entry_unit_vol:
+                bucket["unit_clip_vol"] = entry_unit_vol
 
     merged_list = list(merged_buckets.values())
     merged_groups = sum(1 for b in merged_list if b["merged_count"] > 1)
 
     portion_map = _fetch_portion_sizes(matched_tids)
+    ship_pvol_map = _fetch_ship_packaged_volumes(matched_tids)
     price_cache: dict[int, tuple[float, float]] = {}
     for tid in dict.fromkeys(matched_tids):
         price_cache[tid] = _lookup_prices(tid, hub, region_id)
@@ -837,7 +925,7 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
         item = bucket["item"]
         raw_name = bucket["raw_name"]
         qty = int(bucket["qty"])
-        clip_vol = float(bucket["clip_vol"])
+        unit_clip_vol = float(bucket["unit_clip_vol"])
         is_bp = bool(bucket["is_blueprint"])
         is_bpc = bool(bucket["is_bpc"])
         me = int(bucket["me"])
@@ -855,7 +943,7 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
                 raw_name=raw_name,
                 en_name="",
                 qty=qty,
-                unit_volume=clip_vol,
+                unit_volume=unit_clip_vol,
                 portion_size=1,
                 sell_price=0.0,
                 buy_price=0.0,
@@ -881,7 +969,7 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
         sell_p, buy_p = price_cache.get(tid, (0.0, 0.0))
         display_name = name_resolver.pick_item_name(item.get("zh_name"), item.get("en_name")) or raw_name
         en_name = str(item.get("en_name") or "")
-        unit_vol = float(item.get("volume") or 0.0)
+        unit_vol = ship_pvol_map.get(tid, float(item.get("volume") or 0.0))
         portion_size = portion_map.get(tid, 1)
         if not is_bp and ("蓝图" in display_name or "blueprint" in en_name.lower()):
             is_bp = True

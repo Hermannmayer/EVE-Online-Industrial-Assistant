@@ -184,8 +184,8 @@ class TestContractItemsRoute:
 
         summary = out["contract"]
         assert summary["blueprint_value"] == 0.0
-        assert summary["manufacturing_profit"] == 1_800.0
-        assert summary["market_value"] == 1_800.0
+        assert summary["manufacturing_profit"] == pytest.approx(1_590.0)
+        assert summary["market_value"] == pytest.approx(1_590.0)
 
         by_record = {r["record_id"]: r for r in out["items"]}
         bpc = by_record[1]

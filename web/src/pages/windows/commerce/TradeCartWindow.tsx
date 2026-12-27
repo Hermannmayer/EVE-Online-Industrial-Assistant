@@ -8,7 +8,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { apiGet, apiSend, fmtNum } from "../../../lib/api";
+import { apiGet, apiSend, fmtEvePrice, fmtNum } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
@@ -196,37 +196,49 @@ export const TradeCartWindow: React.FC = () => {
   }, [groups, tab]);
 
   const toggleRow = async (row: CartRow) => {
-    const res = await apiSend<{ groups: CartGroup[]; summary: CartSummary }>("PATCH", "/api/commerce/trade/cart/items", {
-      group_index: row.group_index,
-      row_index: row.row_index,
-      toggle_checked: true,
-    });
-    setGroups(res.groups || []);
-    setSummary(res.summary || summary);
+    try {
+      const res = await apiSend<{ groups: CartGroup[]; summary: CartSummary }>("PATCH", "/api/commerce/trade/cart/items", {
+        group_index: row.group_index,
+        row_index: row.row_index,
+        toggle_checked: true,
+      });
+      setGroups(res.groups || []);
+      setSummary(res.summary || summary);
+    } catch (err) {
+      pushToast("更新勾选状态失败", String(err), "error");
+    }
   };
 
   const removeRow = async (row: CartRow) => {
-    const res = await apiSend<{ groups: CartGroup[]; summary: CartSummary }>(
-      "DELETE",
-      `/api/commerce/trade/cart/items?group_index=${row.group_index}&row_index=${row.row_index}`
-    );
-    setGroups(res.groups || []);
-    setSummary(res.summary || summary);
+    try {
+      const res = await apiSend<{ groups: CartGroup[]; summary: CartSummary }>(
+        "DELETE",
+        `/api/commerce/trade/cart/items?group_index=${row.group_index}&row_index=${row.row_index}`
+      );
+      setGroups(res.groups || []);
+      setSummary(res.summary || summary);
+    } catch (err) {
+      pushToast("移除条目失败", String(err), "error");
+    }
   };
 
   const clearGroup = async (fromHub: string, toHub: string) => {
-    const qs = new URLSearchParams({
-      list_type: tab,
-      from_hub: fromHub,
-      to_hub: toHub,
-    });
-    const res = await apiSend<{ groups: CartGroup[]; summary: CartSummary }>(
-      "DELETE",
-      `/api/commerce/trade/cart/scope?${qs.toString()}`
-    );
-    setGroups(res.groups || []);
-    setSummary(res.summary || summary);
-    pushToast("已清空本组", `${fromHub}${tab.startsWith("hauling") ? ` → ${toHub}` : ""}`, "info");
+    try {
+      const qs = new URLSearchParams({
+        list_type: tab,
+        from_hub: fromHub,
+        to_hub: toHub,
+      });
+      const res = await apiSend<{ groups: CartGroup[]; summary: CartSummary }>(
+        "DELETE",
+        `/api/commerce/trade/cart/scope?${qs.toString()}`
+      );
+      setGroups(res.groups || []);
+      setSummary(res.summary || summary);
+      pushToast("已清空本组", `${fromHub}${tab.startsWith("hauling") ? ` → ${toHub}` : ""}`, "info");
+    } catch (err) {
+      pushToast("清空本组失败", String(err), "error");
+    }
   };
 
   const verifyGroupDepth = async (
@@ -240,6 +252,7 @@ export const TradeCartWindow: React.FC = () => {
     setVerifyingGroupKey(groupKey);
     try {
       const strategy = tab === "hauling_order" ? "slow_buy" : activeRows[0]?.to_mode === "buy" ? "instant_flip" : "hub_seeding";
+      const targetQty = Math.max(1, ...activeRows.map((r) => Math.max(1, Math.round(r.qty))));
       const res = await apiSend<{
         items: Array<{
           type_id: number;
@@ -251,7 +264,7 @@ export const TradeCartWindow: React.FC = () => {
         src_region: fromHub,
         dst_region: toHub,
         strategy,
-        target_qty: 1000,
+        target_qty: targetQty,
         type_ids: activeRows.map((r) => r.type_id),
       });
       const byId = new Map((res.items || []).map((x) => [x.type_id, x]));
@@ -454,13 +467,13 @@ export const TradeCartWindow: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => flashCopy(`${rk}-price`, String(targetP), "目标价")}
+                          onClick={() => flashCopy(`${rk}-price`, fmtEvePrice(targetP), "目标价")}
                           className={`px-2 py-0.5 rounded-[2px] border border-[var(--border)] text-[11px] tabular-nums cursor-pointer hover:border-[var(--accent-green)] text-[var(--accent-green)] ${
                             flashKey === `${rk}-price` ? "bg-[var(--accent-green)]/25" : ""
                           }`}
                           title="点击复制目标报价"
                         >
-                          {fmtNum(targetP, 2)}
+                          {fmtEvePrice(targetP)}
                         </button>
                         <button
                           type="button"
@@ -540,27 +553,27 @@ export const TradeCartWindow: React.FC = () => {
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => flashCopy(`liq-be-${it.order_id}`, String(it.breakeven_price), "保本撤退价")}
+                        onClick={() => flashCopy(`liq-be-${it.order_id}`, fmtEvePrice(it.breakeven_price), "保本撤退价")}
                         className="p-1 border border-[var(--border)] rounded-[2px] hover:border-[var(--accent-cyan)] cursor-pointer text-left"
                       >
                         <div className="text-[10px] text-[var(--text-secondary)]">保本价</div>
-                        <div>{fmtNum(it.breakeven_price, 2)}</div>
+                        <div>{fmtEvePrice(it.breakeven_price)}</div>
                       </button>
                       <button
                         type="button"
-                        onClick={() => flashCopy(`liq-ms-${it.order_id}`, String(it.match_sell_price), "贴卖一清仓价")}
+                        onClick={() => flashCopy(`liq-ms-${it.order_id}`, fmtEvePrice(it.match_sell_price), "贴卖一清仓价")}
                         className="p-1 border border-[var(--border)] rounded-[2px] hover:border-[var(--accent-yellow)] cursor-pointer text-left"
                       >
                         <div className="text-[10px] text-[var(--text-secondary)]">贴卖一</div>
-                        <div>{fmtNum(it.match_sell_price, 2)}</div>
+                        <div>{fmtEvePrice(it.match_sell_price)}</div>
                       </button>
                       <button
                         type="button"
-                        onClick={() => flashCopy(`liq-db-${it.order_id}`, String(it.dump_buy_price), "砸买一止损价")}
+                        onClick={() => flashCopy(`liq-db-${it.order_id}`, fmtEvePrice(it.dump_buy_price), "砸买一止损价")}
                         className="p-1 border border-[var(--border)] rounded-[2px] hover:border-[var(--accent-red)] cursor-pointer text-left"
                       >
                         <div className="text-[10px] text-[var(--text-secondary)]">砸买一</div>
-                        <div>{fmtNum(it.dump_buy_price, 2)}</div>
+                        <div>{fmtEvePrice(it.dump_buy_price)}</div>
                       </button>
                     </div>
                   </div>

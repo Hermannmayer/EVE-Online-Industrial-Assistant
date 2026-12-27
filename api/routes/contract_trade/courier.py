@@ -247,6 +247,7 @@ def api_recommend_courier_chains(payload: dict[str, Any]) -> dict[str, Any]:
             safe_whitelist=whitelist,
             shortcut_max_kills=shortcut_max_kills,
             start_system_id=start_sys,
+            dest_system_id=dest_sys,
             max_volume_m3=ship_cap,
             max_collateral_isk=max_col,
             limit=500,

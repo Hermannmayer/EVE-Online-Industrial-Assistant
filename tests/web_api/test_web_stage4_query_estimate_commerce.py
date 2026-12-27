@@ -60,21 +60,23 @@ def _ensure_contract_tables(db: Any) -> None:
 def test_estimate_parse_unmatched_row_index_recalc_and_add_hangar(isolated_web_env: dict[str, Any]) -> None:
     client = isolated_web_env["client"]
 
-    # 多格式粘贴：重复 Tritanium（验证独立 row_index）+ 未匹配物品
+    # 多格式粘贴：重复 Tritanium（自动合并并累计 merged_count）+ 未匹配物品
     text = "Tritanium\t100\nTritanium\t200\nUnknownSuperItem\t5"
     resp = client.post("/api/estimate/parse", json={"text": text, "hub": "Jita", "discount": 0.9})
     assert resp.status_code == 200, resp.text
     data = resp.json()
     items = data["items"]
-    assert len(items) == 3, f"必须保留未匹配行: {items}"
+    assert len(items) == 2, f"重复物品应合并且保留未匹配行: {items}"
     indices = [r["row_index"] for r in items]
-    assert len(set(indices)) == 3, "row_index 必须唯一"
+    assert len(set(indices)) == 2, "row_index 必须唯一"
     unmatched_rows = [r for r in items if not r["matched"]]
     assert len(unmatched_rows) == 1
     assert "UnknownSuperItem" in data["unmatched"]
 
-    # 验证 avg = (sell + buy) / 2 口径
+    # 验证合并结果与 avg = (sell + buy) / 2 口径
     first = items[0]
+    assert first["qty"] == 300
+    assert first["merged_count"] == 2
     assert first["avg_unit"] == pytest.approx((first["sell_unit"] + first["buy_unit"]) / 2.0, rel=1e-4)
 
     # 修改第二行 qty 和 custom_price，调用 /recalc 保留独立编辑不覆盖第一行
@@ -86,7 +88,7 @@ def test_estimate_parse_unmatched_row_index_recalc_and_add_hangar(isolated_web_e
     assert recalc.status_code == 200, recalc.text
     r_items = recalc.json()["items"]
     by_idx = {r["row_index"]: r for r in r_items}
-    assert by_idx[edited[0]["row_index"]]["qty"] == 100
+    assert by_idx[edited[0]["row_index"]]["qty"] == 300
     assert by_idx[edited[1]["row_index"]]["qty"] == 500
     assert by_idx[edited[1]["row_index"]]["custom_price"] == pytest.approx(12.0)
     assert by_idx[edited[1]["row_index"]]["me"] == 10

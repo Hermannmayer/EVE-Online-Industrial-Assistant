@@ -315,12 +315,20 @@ def test_macro_sector_defs_expanded_benchmarks() -> None:
 
 
 def test_data_sync_service_status_and_smart_skip(tmp_path: Path) -> None:
-    """统一数据同步中心返回 5 大领域新鲜度，并按 TTL 智能跳过新鲜项。"""
+    """统一数据同步中心返回 7 大领域新鲜度，并按 TTL 智能跳过新鲜项。"""
     from services.esi.data_sync_service import SYNC_DOMAINS, get_sync_status
 
-    assert [d.key for d in SYNC_DOMAINS] == ["prices", "history", "industry", "lp_store", "assets"]
+    assert [d.key for d in SYNC_DOMAINS] == [
+        "prices",
+        "contracts",
+        "system_kills",
+        "character_esi",
+        "industry",
+        "history",
+        "lp_store",
+    ]
     statuses = get_sync_status()
-    assert len(statuses) == 5
+    assert len(statuses) == 7
     assert all("ageText" in s and "isFresh" in s for s in statuses)
 
 
@@ -343,9 +351,9 @@ def test_data_sync_cache_generation_and_skipped_not_fresh(tmp_path: Path) -> Non
         def connect(self, alias, *attach):
             yield conn
 
-    ds._record_sync_meta("assets", "skipped", "未授权", _db=_Mgr())
+    ds._record_sync_meta("character_esi", "skipped", "未授权", _db=_Mgr())
     statuses = {s["key"]: s for s in ds.get_sync_status(_db=_Mgr())}
-    assert statuses["assets"]["isFresh"] is False
+    assert statuses["character_esi"]["isFresh"] is False
     assert statuses["prices"]["lastSyncTs"] > 0
     conn.close()
 

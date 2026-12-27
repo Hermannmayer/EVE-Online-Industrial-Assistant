@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from core.constants import TRADE_HUBS
@@ -71,8 +71,9 @@ def get_cache_generation() -> int:
 def bump_cache_generation(*, _emit: bool = True) -> int:
     """递增并返回进程内市场数据缓存版本号，默认自动触发同步事件广播与空闲内存回收。"""
     global _CACHE_GENERATION
-    _CACHE_GENERATION += 1
-    gen = _CACHE_GENERATION
+    with _SYNC_EVENT_LOCK:
+        _CACHE_GENERATION += 1
+        gen = _CACHE_GENERATION
     try:
         from services.storage.history_parquet_store import release_idle_duckdb
 
@@ -483,11 +484,14 @@ def _parse_ts(val: Any) -> float:
         pass
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
         try:
-            return datetime.strptime(s[: len(fmt) + 2].rstrip("Z"), fmt).timestamp()
+            return datetime.strptime(s[: len(fmt) + 2].rstrip("Z"), fmt).replace(tzinfo=UTC).timestamp()
         except ValueError:
             continue
     try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt.timestamp()
     except Exception:
         log.debug("解析时间戳失败 val=%r", val, exc_info=True)
         return 0.0
@@ -531,7 +535,7 @@ def get_sync_status(_db=None) -> list[dict[str, Any]]:
         m_ts, m_status, m_summary = meta_rows.get(meta.key, (0.0, "", ""))
         p_ts = probed.get(meta.key, 0.0)
         eff_ts = max(m_ts, p_ts)
-        is_fresh = eff_ts > 0 and m_status not in ("skipped", "error") and (now_ts - eff_ts) < ttl_seconds
+        is_fresh = eff_ts > 0 and m_status not in ("skipped", "error", "partial") and (now_ts - eff_ts) < ttl_seconds
         next_due = max(0, int(ttl_seconds - (now_ts - eff_ts))) if is_fresh else 0
         result.append(
             {
@@ -817,10 +821,16 @@ def run_data_sync(
                     else:
                         chars_n = int(res.get("chars") or char_count) if isinstance(res, dict) else char_count
                         orders_n = int(res.get("orders_count") or 0) if isinstance(res, dict) else 0
-                        summary = f"已同步 {chars_n} 个角色 / {orders_n} 条挂单"
-                        _record_sync_meta(key, "ok", summary, _db=_db)
-                        outcomes[key] = {"status": "ok", "summary": summary}
-                        any_updated = True
+                        char_errs = list(res.get("errors") or []) if isinstance(res, dict) else []
+                        if char_errs:
+                            summary = f"部分成功：{chars_n} 个角色 / {orders_n} 条挂单（{len(char_errs)} 项错误）"
+                            _record_sync_meta(key, "partial", summary, _db=_db)
+                            outcomes[key] = {"status": "partial", "summary": summary, "errors": char_errs}
+                        else:
+                            summary = f"已同步 {chars_n} 个角色 / {orders_n} 条挂单"
+                            _record_sync_meta(key, "ok", summary, _db=_db)
+                            outcomes[key] = {"status": "ok", "summary": summary}
+                            any_updated = True
 
             elif key == "history":
                 from services.importers.everef_history import DEFAULT_TRADE_HUB_REGION_IDS, sync_everef_history

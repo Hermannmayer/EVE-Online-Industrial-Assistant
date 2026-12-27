@@ -66,8 +66,18 @@ REGION_TO_MARKET_HUB: dict[int, str] = {
 }
 
 _STANDINGS_TTL_S = 900.0
+_STANDINGS_ERR_TTL_S = 45.0
 _STANDINGS_CACHE: dict[int, tuple[float, list[dict[str, Any]], bool, bool]] = {}
 _CACHE_LOCK = threading.Lock()
+
+
+def invalidate_standings_cache(character_id: int | None = None) -> None:
+    """清理角色声望内存缓存；传入 `character_id` 时仅清理该角色，否则清空全部。"""
+    with _CACHE_LOCK:
+        if character_id is None:
+            _STANDINGS_CACHE.clear()
+        else:
+            _STANDINGS_CACHE.pop(int(character_id), None)
 
 
 def _resolve_char_config_entry(
@@ -80,6 +90,7 @@ def _resolve_char_config_entry(
     try:
         data = char_config_resolver.load_all_data() or {}
     except Exception:
+        log.debug("读取 char_config.json 失败，跳过角色配置回退", exc_info=True)
         return "", None
     raw_chars = data.get("characters")
     if not isinstance(raw_chars, dict) or not raw_chars:
@@ -170,8 +181,8 @@ def _load_trade_skills(character_id: int | None) -> tuple[int, int, int, str]:
     accounting = broker = abr = 0
     skill_rows = db.query_all(
         "user",
-        "SELECT skill_type_id, level FROM user_skills WHERE skill_type_id IN (?, ?, ?)",
-        (SKILL_ACCOUNTING, SKILL_BROKER_RELATIONS, SKILL_ADVANCED_BROKER_RELATIONS),
+        "SELECT skill_type_id, level FROM user_skills WHERE character_id = ? AND skill_type_id IN (?, ?, ?)",
+        (int(character_id), SKILL_ACCOUNTING, SKILL_BROKER_RELATIONS, SKILL_ADVANCED_BROKER_RELATIONS),
     )
     for r in skill_rows:
         stid = int(r["skill_type_id"] or 0)
@@ -209,7 +220,7 @@ async def _fetch_character_standings(character_id: int) -> tuple[list[dict[str, 
     now = time.monotonic()
     with _CACHE_LOCK:
         cached = _STANDINGS_CACHE.get(character_id)
-        if cached and now - cached[0] < _STANDINGS_TTL_S:
+        if cached and now < cached[0]:
             return cached[1], cached[2], cached[3]
 
     try:
@@ -224,22 +235,24 @@ async def _fetch_character_standings(character_id: int) -> tuple[list[dict[str, 
     except EsiScopeMissing:
         log.info("角色 %s 缺少 esi-characters.read_standings.v1 权限，声望按 0.0 降级", character_id)
         with _CACHE_LOCK:
-            _STANDINGS_CACHE[character_id] = (time.monotonic(), [], False, True)
+            _STANDINGS_CACHE[character_id] = (time.monotonic() + _STANDINGS_TTL_S, [], False, True)
         return [], False, True
     except EsiAuthRevoked:
         log.info("角色 %s 未授权或令牌失效，声望按 0.0 降级", character_id)
         with _CACHE_LOCK:
-            _STANDINGS_CACHE[character_id] = (time.monotonic(), [], False, True)
+            _STANDINGS_CACHE[character_id] = (time.monotonic() + _STANDINGS_TTL_S, [], False, True)
         return [], False, True
     except Exception:
-        log.warning("拉取角色 %s 声望失败，按 0.0 降级", character_id, exc_info=True)
+        log.warning(
+            "拉取角色 %s 声望失败，按 0.0 降级（短缓存 %ss）", character_id, int(_STANDINGS_ERR_TTL_S), exc_info=True
+        )
         with _CACHE_LOCK:
-            _STANDINGS_CACHE[character_id] = (time.monotonic(), [], False, False)
+            _STANDINGS_CACHE[character_id] = (time.monotonic() + _STANDINGS_ERR_TTL_S, [], False, False)
         return [], False, False
 
     standings = [s for s in (raw or []) if isinstance(s, dict)]
     with _CACHE_LOCK:
-        _STANDINGS_CACHE[character_id] = (time.monotonic(), standings, True, False)
+        _STANDINGS_CACHE[character_id] = (time.monotonic() + _STANDINGS_TTL_S, standings, True, False)
     return standings, True, False
 
 

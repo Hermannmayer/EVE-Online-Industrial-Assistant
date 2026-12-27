@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse
 
 from core.logger import log
 from services.ai import ai_chat_store
-from services.ai.ai_client import AiClient, AiClientError, AiResponse, AiUsage
+from services.ai.ai_client import AiClient, AiResponse, AiUsage
 from services.ai.ai_settings import (
     is_configured,
     load_ai_config,
@@ -145,14 +145,17 @@ def _compact_session_messages(
     new_messages: list[dict[str, Any]] = []
     if summary:
         summary_text = f"【早期对话摘要（已压缩 {len(older)} 条消息，模式：{used_mode}）】\n{summary}"
-        new_messages.append(
-            {
-                "role": "assistant",
-                "text": summary_text,
-                "content": summary_text,
-                "meta": "已压缩",
-            }
-        )
+        summary_msg = {
+            "role": "assistant",
+            "text": summary_text,
+            "content": summary_text,
+            "meta": "已压缩",
+        }
+        est_after = _BASE_PROMPT_OVERHEAD_TOKENS + sum(_estimate_message_tokens(m) for m in (summary_msg, *recent))
+        if est_after < before_tokens:
+            new_messages.append(summary_msg)
+        else:
+            summary = ""
     new_messages.extend(recent)
     ai_chat_store.truncate_from(0, session_id=session_id)
     for msg in new_messages:
@@ -247,8 +250,10 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
         _validate_image_data_url(image_data_url, cfg)
 
     if req_session_id:
-        ai_chat_store.switch_session(req_session_id)
-    target_session_id = ai_chat_store.active_session_id()
+        known_ids = {str(s.get("id") or "") for s in ai_chat_store.list_sessions()}
+        target_session_id = req_session_id if req_session_id in known_ids else ai_chat_store.active_session_id()
+    else:
+        target_session_id = ai_chat_store.active_session_id()
 
     user_text = str(payload.get("message") or "").strip()
     if regenerate:
@@ -271,12 +276,11 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
         else:
             raise HTTPException(status_code=400, detail="message 不能为空")
 
-    execution_mode = (
-        str(payload.get("execution_mode") or (cfg.execution_mode if cfg is not None else "confirm") or "confirm")
-        .strip()
-        .lower()
-    )
-    if execution_mode not in ("confirm", "auto"):
+    persisted_exec_mode = str((cfg.execution_mode if cfg is not None else "confirm") or "confirm").strip().lower()
+    req_exec_mode = str(payload.get("execution_mode") or persisted_exec_mode).strip().lower()
+    if req_exec_mode == "auto" and persisted_exec_mode == "auto":
+        execution_mode = "auto"
+    else:
         execution_mode = "confirm"
 
     user_record: dict[str, Any] = {
@@ -658,7 +662,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                             cached_tokens=cached_tokens,
                             reasoning_tokens=reasoning_tokens,
                         )
-                except (AiClientError, OSError, ValueError) as exc:
+                except Exception as exc:
                     if cancel_event.is_set():
                         was_cancelled = True
                     else:

@@ -7,22 +7,23 @@ import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 
 export interface EsiJobItem {
   job_id?: number;
-  scope?: "personal" | "corp" | string;
-  is_corp?: boolean;
-  activity_name?: string;
-  activity?: string;
+  source?: "personal" | "corp" | string;
+  source_label?: string;
+  character_id?: number;
+  character_name?: string;
+  corporation_id?: number | null;
+  activity_id?: number;
+  activity_label?: string;
   blueprint_name?: string;
   product_name?: string;
   blueprint_type_id?: number;
   product_type_id?: number;
-  char_name?: string;
-  installer_name?: string;
-  corp_name?: string;
   runs?: number;
   status?: string;
-  is_ready?: boolean;
   progress_pct?: number;
+  remaining_seconds?: number;
   remaining_text?: string;
+  start_date?: string;
   end_date?: string;
 }
 
@@ -66,16 +67,11 @@ interface EsiJobsReconcileBarProps {
 }
 
 function isCorpJob(job: EsiJobItem): boolean {
-  if (typeof job.is_corp === "boolean") return job.is_corp;
-  return String(job.scope || "").toLowerCase() === "corp";
+  return String(job.source || "").toLowerCase() === "corp";
 }
 
 function isReadyJob(job: EsiJobItem): boolean {
-  if (typeof job.is_ready === "boolean") return job.is_ready;
-  const status = String(job.status || "").toLowerCase();
-  if (status === "ready") return true;
-  if (Number(job.progress_pct ?? 0) >= 100) return true;
-  return false;
+  return String(job.status || "").toLowerCase() === "ready";
 }
 
 function formatDiffText(diff: EsiReconcileDiff): { head: string; body: string } {
@@ -220,9 +216,9 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
               const pct = Math.max(0, Math.min(100, Number(job.progress_pct ?? (ready ? 100 : 0))));
               const title = job.product_name || job.blueprint_name || `作业 #${job.job_id ?? idx}`;
               const owner = corp
-                ? job.corp_name || job.installer_name || job.char_name || "军团"
-                : job.char_name || job.installer_name || "个人角色";
-              const actLabel = job.activity_name || job.activity || "";
+                ? job.character_name || "军团"
+                : job.character_name || "个人角色";
+              const actLabel = job.activity_label || "";
               return (
                 <div
                   key={job.job_id ?? `${title}-${idx}`}

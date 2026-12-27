@@ -216,9 +216,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   {step.status === "running" ? "◌" : step.status === "error" ? "✕" : "✓"}
                 </span>
                 <span className="font-mono">{step.name}</span>
-                {step.duration_ms && step.duration_ms > 0 ? (
+                {Boolean(step.duration_ms && step.duration_ms > 0) && (
                   <span className="opacity-75 tabular-nums">· {step.duration_ms}ms</span>
-                ) : null}
+                )}
                 {step.status === "running" && (
                   <span
                     aria-hidden="true"
@@ -289,8 +289,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         </div>
       )}
 
-      {/* 正文（无结构化错误覆盖或存在额外正文时渲染） */}
-      {!showErrorCard && (
+      {/* 正文（流式报错时若已输出正文仍予以保留） */}
+      {(!showErrorCard || (msg.content && msg.content !== errorReason)) && (
         msg.content ? (
           <SafeMarkdown text={msg.content} onEntityClick={onEntityClick} />
         ) : (

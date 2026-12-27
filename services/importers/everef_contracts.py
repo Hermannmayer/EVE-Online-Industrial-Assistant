@@ -5,19 +5,25 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import sqlite3
 import tarfile
+import tempfile
 import time
 import urllib.request
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime
 from typing import Any
 
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 from services.importers import getcontracts
 
 EVEREF_CONTRACTS_URL = "https://data.everef.net/public-contracts/public-contracts-latest.v2.tar.bz2"
 EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0 (public-contracts-sync)"
+_MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
+_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 
 PUBLIC_CONTRACTS_DDL = """
     CREATE TABLE IF NOT EXISTS public_contracts (
@@ -175,14 +181,41 @@ def _head_remote_headers(url: str, *, timeout: float = 15.0) -> tuple[str, str]:
     return last_modified, etag
 
 
-def _download_archive(url: str, *, timeout: float = 60.0) -> tuple[bytes, str, str]:
-    """下载 tar.bz2 归档并返回 (字节内容, Last-Modified, ETag)。"""
+def _download_archive_to_temp(
+    url: str,
+    *,
+    timeout: float = 60.0,
+    max_bytes: int = _MAX_ARCHIVE_BYTES,
+) -> tuple[str, str, str]:
+    """流式下载 tar.bz2 归档至临时文件并限制大小，返回 (临时文件路径, Last-Modified, ETag)。"""
     req = urllib.request.Request(url, headers={"User-Agent": EVEREF_USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = bytes(resp.read())
-        last_modified = str(resp.headers.get("Last-Modified") or "").strip()
-        etag = str(resp.headers.get("ETag") or "").strip()
-    return data, last_modified, etag
+    tmp_path = ""
+    total = 0
+    try:
+        with tempfile.NamedTemporaryFile(prefix="everef_contracts_", suffix=".tar.bz2", delete=False) as tmp:
+            tmp_path = tmp.name
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                last_modified = str(resp.headers.get("Last-Modified") or "").strip()
+                etag = str(resp.headers.get("ETag") or "").strip()
+                content_len = str(resp.headers.get("Content-Length") or "").strip()
+                if content_len.isdigit() and int(content_len) > max_bytes:
+                    raise ValueError(f"EVE Ref 合同快照超出大小上限: {content_len} > {max_bytes}")
+                while True:
+                    chunk = resp.read(_DOWNLOAD_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError(f"EVE Ref 合同快照下载超出大小上限: {total} > {max_bytes}")
+                    tmp.write(chunk)
+        return tmp_path, last_modified, etag
+    except Exception:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
 
 
 def _find_member(tar: tarfile.TarFile, filename: str) -> tarfile.TarInfo | None:
@@ -361,7 +394,7 @@ def sync_everef_contracts(
             "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2),
         }
 
-    with sqlite3.connect(db_path, timeout=30) as conn:
+    with closing(sqlite3.connect(db_path, timeout=30)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA temp_store=MEMORY")
@@ -396,39 +429,56 @@ def sync_everef_contracts(
 
     if progress_cb is not None:
         progress_cb(0, 4, "正在下载 EVE Ref 公开合同快照...")
-    payload, last_modified, etag = _download_archive(EVEREF_CONTRACTS_URL, timeout=60.0)
+    tmp_path, last_modified, etag = _download_archive_to_temp(EVEREF_CONTRACTS_URL, timeout=60.0)
+    try:
+        if should_stop is not None and should_stop():
+            return {
+                "ok": False,
+                "source": "everef",
+                "skipped": True,
+                "scrape_end": "",
+                "contracts_count": 0,
+                "items_count": 0,
+                "bids_count": 0,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2),
+            }
 
-    if should_stop is not None and should_stop():
-        return {
-            "ok": False,
-            "source": "everef",
-            "skipped": True,
-            "scrape_end": "",
-            "contracts_count": 0,
-            "items_count": 0,
-            "bids_count": 0,
-            "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2),
-        }
-
-    if progress_cb is not None:
-        progress_cb(1, 4, "正在解压并解析快照...")
-
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:bz2") as tar:
-        scrape_end = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        meta_member = _find_member(tar, "meta.json")
-        if meta_member is not None:
-            meta_file = tar.extractfile(meta_member)
-            if meta_file is not None:
-                parsed_meta = json.loads(meta_file.read().decode("utf-8", errors="replace"))
-                if isinstance(parsed_meta, dict) and parsed_meta.get("scrape_end"):
-                    scrape_end = str(parsed_meta["scrape_end"]).strip()
-
-        contract_rows, contract_ids = _parse_contracts_csv(tar, target_regions, scrape_end)
         if progress_cb is not None:
-            progress_cb(2, 4, f"已解析合同 {len(contract_rows)} 条，正在解析物品与出价...")
+            progress_cb(1, 4, "正在解压并解析快照...")
 
-        item_rows = _parse_items_csv(tar, contract_ids)
-        bid_rows = _parse_bids_csv(tar, contract_ids)
+        with tarfile.open(name=tmp_path, mode="r:bz2") as tar:
+            scrape_end = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            meta_member = _find_member(tar, "meta.json")
+            if meta_member is not None:
+                meta_file = tar.extractfile(meta_member)
+                if meta_file is not None:
+                    parsed_meta = json.loads(meta_file.read().decode("utf-8", errors="replace"))
+                    if isinstance(parsed_meta, dict) and parsed_meta.get("scrape_end"):
+                        scrape_end = str(parsed_meta["scrape_end"]).strip()
+
+            contract_rows, contract_ids = _parse_contracts_csv(tar, target_regions, scrape_end)
+            if not contract_rows:
+                log.warning("EVE Ref 合同快照解析结果为空，中止导入且不清空旧表")
+                return {
+                    "ok": False,
+                    "source": "everef",
+                    "skipped": True,
+                    "scrape_end": scrape_end,
+                    "contracts_count": 0,
+                    "items_count": 0,
+                    "bids_count": 0,
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2),
+                }
+            if progress_cb is not None:
+                progress_cb(2, 4, f"已解析合同 {len(contract_rows)} 条，正在解析物品与出价...")
+
+            item_rows = _parse_items_csv(tar, contract_ids)
+            bid_rows = _parse_bids_csv(tar, contract_ids)
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
 
     if should_stop is not None and should_stop():
         return {
@@ -446,7 +496,7 @@ def sync_everef_contracts(
         progress_cb(3, 4, "正在批量写入 market.db...")
 
     imported_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with sqlite3.connect(db_path, timeout=30) as conn:
+    with closing(sqlite3.connect(db_path, timeout=30)) as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA temp_store=MEMORY")
@@ -455,6 +505,11 @@ def sync_everef_contracts(
 
         conn.execute("BEGIN")
         try:
+            for cid_chunk in chunked(sorted(contract_ids), 500):
+                ph = in_placeholders(len(cid_chunk))
+                conn.execute(f"DELETE FROM contract_items WHERE contract_id IN ({ph})", tuple(cid_chunk))
+                conn.execute(f"DELETE FROM contract_bids WHERE contract_id IN ({ph})", tuple(cid_chunk))
+
             _executemany_batched(
                 conn,
                 """
