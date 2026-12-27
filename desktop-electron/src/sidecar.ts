@@ -1,5 +1,5 @@
 import { app, dialog } from "electron";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
@@ -34,6 +34,37 @@ async function waitForHealth(port: number): Promise<boolean> {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return false;
+}
+
+/**
+ * 终止 Sidecar 及其子进程树：Windows 通过 taskkill /T /F 同步清理；
+ * POSIX 先发 SIGTERM，500ms 后仍未退出再发 SIGKILL。无返回值，副作用为向进程发送终止信号。
+ */
+function terminateTree(child: ChildProcessWithoutNullStreams): void {
+  const pid = child.pid;
+  if (!pid) {
+    child.kill();
+    return;
+  }
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
+    return;
+  }
+  try {
+    child.kill("SIGTERM");
+  } catch {
+    return;
+  }
+  const forceTimer = setTimeout(() => {
+    if (child.exitCode === null && child.signalCode === null) {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // 进程在宽限期结束后已自行退出。
+      }
+    }
+  }, 500);
+  forceTimer.unref();
 }
 
 export class Sidecar {
@@ -97,7 +128,7 @@ export class Sidecar {
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        child.kill();
+        terminateTree(child);
         reject(new Error(`Sidecar 启动超时（30s）${stderrTail ? `: ${stderrTail}` : ""}`));
       }, 30_000);
 
@@ -112,7 +143,7 @@ export class Sidecar {
         const healthy = await waitForHealth(port);
         if (settled) return;
         if (!healthy) {
-          child.kill();
+          terminateTree(child);
           fail(new Error(`Sidecar 已报告就绪但 /api/health 未返回 200（port=${port}）${stderrTail ? `: ${stderrTail}` : ""}`));
           return;
         }
@@ -180,6 +211,6 @@ export class Sidecar {
     this.stopping = true;
     const child = this.child;
     this.child = null;
-    if (child && !child.killed) child.kill();
+    if (child && child.exitCode === null && child.signalCode === null) terminateTree(child);
   }
 }

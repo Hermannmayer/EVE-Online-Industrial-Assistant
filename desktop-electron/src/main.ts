@@ -16,6 +16,13 @@ if (!hasLock) {
   let manager: WindowManager | null = null;
   let sidecar: Sidecar | null = null;
   let tray: Tray | null = null;
+  let quitting = false;
+
+  const quit = (): void => {
+    if (quitting) return;
+    quitting = true;
+    app.quit();
+  };
 
   const preloadPath = (): string => path.join(__dirname, "preload.js");
   const stateFile = (): string => path.join(app.getPath("userData"), "window-state.json");
@@ -48,7 +55,7 @@ if (!hasLock) {
       Menu.buildFromTemplate([
         { label: "打开主窗口", click: () => manager?.showMain() },
         { type: "separator" },
-        { label: "退出", click: () => app.quit() },
+        { label: "退出", click: () => quit() },
       ])
     );
     tray.on("double-click", () => manager?.showMain());
@@ -58,25 +65,26 @@ if (!hasLock) {
     await app.whenReady();
     sidecar = new Sidecar({
       onRestart: (info) => {
+        if (quitting) return;
         console.log(`[sidecar] 已重启，本地 API 端口 ${info.port}`);
         unregisterIpcHandlers();
         manager?.destroyAll();
         manager = buildManager(info);
-        registerIpcHandlers(manager, () => app.quit());
+        registerIpcHandlers(manager, quit);
         manager.createMain();
       },
-      onFatal: () => app.quit(),
+      onFatal: () => quit(),
     });
     let info: SidecarInfo;
     try {
       info = await sidecar.start();
     } catch (error) {
       dialog.showErrorBox("启动失败", error instanceof Error ? error.message : String(error));
-      app.quit();
+      quit();
       return;
     }
     manager = buildManager(info);
-    registerIpcHandlers(manager, () => app.quit());
+    registerIpcHandlers(manager, quit);
     createTray();
     manager.createMain();
     if (app.isPackaged) setupAutoUpdater();
@@ -84,9 +92,10 @@ if (!hasLock) {
 
   app.on("second-instance", () => manager?.showMain());
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
+    if (process.platform !== "darwin") quit();
   });
   app.on("will-quit", () => {
+    quitting = true;
     unregisterIpcHandlers();
     sidecar?.stop();
     manager?.destroyAll();
@@ -95,6 +104,6 @@ if (!hasLock) {
   });
   void boot().catch((error: unknown) => {
     dialog.showErrorBox("Electron 桌面壳启动失败", error instanceof Error ? error.message : String(error));
-    app.quit();
+    quit();
   });
 }

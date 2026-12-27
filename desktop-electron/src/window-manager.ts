@@ -50,12 +50,31 @@ export class WindowManager {
       preload: this.options.preload,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       additionalArguments: [
         `--eve-api-base=${this.options.apiBaseUrl}`,
         `--eve-api-token=${this.options.token}`,
       ],
     };
+  }
+
+  /**
+   * 统一拦截窗口导航：仅放行与当前 pageUrl 同源的地址；外部 http/https 交给系统浏览器打开，
+   * 其余协议或无法解析的地址直接阻止。无返回值，副作用为阻止导航或调用 shell.openExternal。
+   */
+  private guardNavigation(win: BrowserWindow): void {
+    win.webContents.on("will-navigate", (event, url) => {
+      let target: URL;
+      try {
+        target = new URL(url);
+      } catch {
+        event.preventDefault();
+        return;
+      }
+      if (target.origin === new URL(this.options.pageUrl).origin) return;
+      event.preventDefault();
+      if (target.protocol === "http:" || target.protocol === "https:") void shell.openExternal(target.toString());
+    });
   }
 
   private saveState(): void {
@@ -111,6 +130,7 @@ export class WindowManager {
     win.on("enter-full-screen", () => this.saveState());
     win.on("leave-full-screen", () => this.saveState());
     win.on("close", () => this.saveState());
+    this.guardNavigation(win);
     win.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
       return { action: "deny" };
@@ -197,6 +217,7 @@ export class WindowManager {
     win.on("closed", () => {
       if (this.tools.get(key)?.window === win) this.tools.delete(key);
     });
+    this.guardNavigation(win);
     win.webContents.setWindowOpenHandler(({ url: next }) => {
       if (/^https?:\/\//i.test(next)) void shell.openExternal(next);
       return { action: "deny" };

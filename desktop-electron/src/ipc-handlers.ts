@@ -46,8 +46,12 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
     try {
       const target = path.resolve(String(rawPath || ""));
       if (!fs.existsSync(target)) return { ok: false, error: "路径不存在" };
-      const failure = await shell.openPath(target);
-      return failure ? { ok: false, error: failure } : { ok: true };
+      if (fs.statSync(target).isDirectory()) {
+        const failure = await shell.openPath(target);
+        return failure ? { ok: false, error: failure } : { ok: true };
+      }
+      shell.showItemInFolder(target);
+      return { ok: true };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "无法打开路径" };
     }
