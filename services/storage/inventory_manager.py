@@ -808,16 +808,18 @@ def get_inventory_rows(hangar_id: int, *, region_id: int = 10000002) -> list[dic
 def get_total_value(hangar_id: int, price_type: str = "sell", discount: float = 0) -> dict:
     """机库估值合计。
 
-    **不可信的市价不进合计**：判据是 `domain.market_depth.sell_price_reliable`（三态）。
-    病灶实例：type 23165 隔热剂在 Jita 的卖侧只有 1 笔 4 件挂单 @68,000,000（买侧 200 万件
-    @12 ISK），106 件库存按最低卖单价就成了 72.08 亿 ISK —— 而按买盘只值 1,272 ISK。
-    这类行改记进 `unreliable_total` / `unreliable_count`，供仓库页说明「N 项未计入」。
+    **不可信的市价不进合计**，两侧各按自己的盘口判断：
+    - `price_type="sell"`：用 `domain.market_depth.sell_price_reliable`（三态）判卖单价。
+      病灶实例：type 23165 隔热剂在 Jita 的卖侧只有 1 笔 4 件挂单 @68,000,000（买侧 200 万件
+      @12 ISK），106 件库存按最低卖单价就成了 72.08 亿 ISK —— 而按买盘只值 1,272 ISK。
+    - `price_type="buy"`：买单价是买盘自己报的价，只要求 `buy_price > 0` 且 `buy_volume > 0`
+      （有对手盘），**不**调用以 `sell_volume` 为准的 `sell_price_reliable` —— 否则卖侧极薄的
+      高流动性买单会被误判成不可信而剔除。
 
-    「无卖价」的行（判据给 `None`）**不算不可信**：它们本来就没价可估，既不进 `market_total`
+    不可信的行改记进 `unreliable_total` / `unreliable_count`，供仓库页说明「N 项未计入」。
+
+    「无价」的行（判据给 `None`）**不算不可信**：它们本来就没价可估，既不进 `market_total`
     也不进 `unreliable_*` —— 否则没市价的物品（基础矿物等）会把「未计入」刷成大数字。
-
-    为什么 `price_type="buy"` 也走同一判据：判据的语义是「这一行的市价能不能拿去估值」，
-    两个方向都是估值；且同一函数服务两侧，只对 sell 特判会留下一条悄悄涨价的口子。
 
     Returns:
         `market_total`（可信行合计）/ `discounted_total` / `discount` / `items_with_price`
@@ -847,14 +849,17 @@ def get_total_value(hangar_id: int, price_type: str = "sell", discount: float = 
             if not price:
                 continue
             count += 1
-            credible = sell_price_reliable(
-                {
-                    "sell_price": price,
-                    "buy_price": buy_price,
-                    "buy_volume": buy_volume,
-                    "sell_volume": sell_volume,
-                }
-            )
+            if price_type == "sell":
+                credible = sell_price_reliable(
+                    {
+                        "sell_price": price,
+                        "buy_price": buy_price,
+                        "buy_volume": buy_volume,
+                        "sell_volume": sell_volume,
+                    }
+                )
+            else:
+                credible = bool(buy_volume and buy_volume > 0)
             if credible is False:
                 unreliable_total += qty * price
                 unreliable_count += 1
