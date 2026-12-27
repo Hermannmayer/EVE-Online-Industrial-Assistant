@@ -154,7 +154,7 @@ class RefiningService:
         max_cap = REPROCESSING_MAX_YIELD_FACILITY if is_player_facility else REPROCESSING_MAX_YIELD_NPC
         yield_rate = min(yield_rate, max_cap)
 
-        if not materials:
+        if not materials or quantity <= 0:
             return {
                 "yield_rate": yield_rate,
                 "output": [],
@@ -170,7 +170,7 @@ class RefiningService:
             cur = conn.cursor()
             batches = int(quantity) // max(1, portion_size)
             for mat_id, mat_qty in materials:
-                qty = math.floor(mat_qty * yield_rate * batches)
+                qty = math.floor(mat_qty * yield_rate * batches + 1e-9)
                 price = self._pricing.get_price(mat_id, "sell", price_hub) or 0.0
                 total = round(qty * price, 2)
                 name = resolve_item_name(cur, mat_id)

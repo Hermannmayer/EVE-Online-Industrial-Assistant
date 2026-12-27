@@ -127,7 +127,7 @@ def calculate_total_metrics(
     research_cost_per_run = float(breakdown.get("research_cost") or 0.0)
     total_time_hours = hours_per_run * runs_only
     total_iskph = total_profit / total_time_hours if total_time_hours > 0 else 0
-    daily_output = (24.0 / hours_per_run) * parallels if hours_per_run > 0 else 0
+    daily_output = (24.0 / hours_per_run) * parallels_n if hours_per_run > 0 else 0
 
     total_revenue = revenue_per_run * total_mult
     total_cost = total_revenue - total_profit

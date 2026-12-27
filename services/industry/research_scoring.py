@@ -455,19 +455,22 @@ def calculate_research_metrics(
         else:
             target_level = max(1, runs)
             current_level = int(plan_data.get("me_level") or 0)
-        current_level = max(0, min(current_level, target_level - 1))
-        levels_to_do = max(1, target_level - current_level)
+        current_level = max(0, current_level)
+        levels_to_do = max(0, target_level - current_level)
         base_delta = research_level_base_delta(target_level=target_level, current_level=current_level)
-        cost = research_plan_cost(
-            materials=bp_materials,
-            prices=prices,
-            sci=sci,
-            target_level=levels_to_do,
-            job_value=RESEARCH_PROCESS_TIME_VALUE_RATE * base_delta * eiv_manu,
-            structure_mult=structure_mult,
-            facility_tax=facility_tax,
-            alpha_tax=alpha_tax,
-        )
+        if levels_to_do > 0:
+            cost = research_plan_cost(
+                materials=bp_materials,
+                prices=prices,
+                sci=sci,
+                target_level=levels_to_do,
+                job_value=RESEARCH_PROCESS_TIME_VALUE_RATE * base_delta * eiv_manu,
+                structure_mult=structure_mult,
+                facility_tax=facility_tax,
+                alpha_tax=alpha_tax,
+            )
+        else:
+            cost = {"material_cost": 0.0, "fee": 0.0, "total_cost": 0.0, "materials": []}
         job_k = levels_to_do
         output_runs = 1
         extra = {

@@ -143,7 +143,7 @@ def calc_material_for_runs(
         return db_qty * n
     me_level = min(max(me_level, 0), 10)
     total = db_qty * n * (100.0 - me_level) / 100.0 * structure_mat_saving
-    return max(n, math.ceil(round(total, 2)))
+    return max(n, math.ceil(total - _FP_EPSILON))
 
 
 def material_total_for_runs(

@@ -342,15 +342,15 @@ class TestCourierMetrics:
 
 
 def test_wave3b_formulas_and_contracts():
-    """F7/F16/F19/F20: 2位小数取整、经纪人费下限常量、发明技能钳制、合同制造利润扣税。"""
+    """高精度上取整、经纪人费下限常量、发明技能钳制、合同制造利润扣税。"""
     from core.eve_formulas import BROKER_FEE_MIN_ISK
     from domain.contract_analysis import manufacturing_profit
     from domain.formulas import calc_material_for_runs
     from domain.research import invention_probability
 
     assert BROKER_FEE_MIN_ISK == 100.0
-    # F7: 100.004 rounds to 100.00 -> ceil = 100
-    assert calc_material_for_runs(100, me_level=0, runs=1, structure_mat_saving=1.00004) == 100
+    # 100.004 的有效余数必须上取整为 101，不能先按两位小数截断成 100。
+    assert calc_material_for_runs(100, me_level=0, runs=1, structure_mat_saving=1.00004) == 101
     # F19: skills > 5 clamped to 5
     assert invention_probability(0.3, 99, 99, 99) == invention_probability(0.3, 5, 5, 5)
     # F20: install fee & market tax deducted when provided
