@@ -80,7 +80,7 @@ def create_app(
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -130,6 +130,7 @@ def create_app(
 
     dist_dir = Path(web_dist) if web_dist is not None else _DEFAULT_WEB_DIST
     if dist_dir.exists() and (dist_dir / "index.html").exists():
+        dist_root = dist_dir.resolve()
         assets_dir = dist_dir / "assets"
         if assets_dir.exists():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
@@ -138,11 +139,13 @@ def create_app(
         def spa_fallback(full_path: str) -> Any:
             if full_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail=f"API 路径不存在: /{full_path}")
-            target = dist_dir / full_path
-            if full_path and target.is_file() and target.resolve() != (dist_dir / "index.html").resolve():
+            target = (dist_dir / full_path).resolve()
+            if not target.is_relative_to(dist_root):
+                raise HTTPException(status_code=404, detail=f"资源不存在: /{full_path}")
+            if full_path and target.is_file() and target != dist_root / "index.html":
                 return FileResponse(str(target))
             return HTMLResponse(
-                content=_render_themed_index_html(dist_dir / "index.html"),
+                content=_render_themed_index_html(dist_root / "index.html"),
                 headers={"Cache-Control": "no-store"},
             )
 

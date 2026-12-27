@@ -7,6 +7,7 @@ import socket
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -19,6 +20,19 @@ _TOKEN = "sidecar-test-token"
 
 def _client(tmp_path: Path, token: str | None = _TOKEN) -> TestClient:
     return TestClient(create_app(web_dist=tmp_path / "no-dist", app_token=token))
+
+
+def _spa_client(tmp_path: Path) -> TestClient:
+    """构造带真实 dist 目录与 dist 外 pyproject.toml 的 SPA 托管客户端。"""
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text(
+        '<!doctype html><html lang="zh-CN" data-theme="rhine-lab-dark" data-accent="orange">'
+        "<head></head><body></body></html>",
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "outside-dist"\n', encoding="utf-8")
+    return TestClient(create_app(web_dist=dist))
 
 
 def test_api_without_token_returns_403(tmp_path: Path) -> None:
@@ -104,3 +118,33 @@ def test_ready_signal_is_emitted_only_after_port_accepts_connections(monkeypatch
     assert connected_ports, "ready 输出时端口不可连"
     payloads = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
     assert payloads == [{"ready": True, "port": connected_ports[0]}]
+
+
+@pytest.mark.parametrize("path", ["/%2e%2e/pyproject.toml", "/..%2fpyproject.toml"])
+def test_spa_fallback_blocks_path_traversal(tmp_path: Path, path: str) -> None:
+    """编码后的 .. 穿越不得读出 dist 目录之外的文件。"""
+    with _spa_client(tmp_path) as client:
+        resp = client.get(path)
+    assert resp.status_code == 404
+    assert "outside-dist" not in resp.text
+
+
+@pytest.mark.parametrize("origin", ["https://evil.example", "http://127.0.0.1.evil.example"])
+def test_cors_rejects_non_loopback_origin(tmp_path: Path, origin: str) -> None:
+    """非回环来源不得获得 CORS 放行响应头。"""
+    with _client(tmp_path, None) as client:
+        simple = client.get("/api/health", headers={"Origin": origin})
+        preflight = client.options(
+            "/api/health",
+            headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
+        )
+    assert "access-control-allow-origin" not in simple.headers
+    assert "access-control-allow-origin" not in preflight.headers
+
+
+@pytest.mark.parametrize("origin", ["http://127.0.0.1:5173", "http://localhost", "https://127.0.0.1:8443"])
+def test_cors_allows_loopback_origin(tmp_path: Path, origin: str) -> None:
+    """回环 http/https 来源（含可选端口）保持 CORS 放行。"""
+    with _client(tmp_path, None) as client:
+        resp = client.get("/api/health", headers={"Origin": origin})
+    assert resp.headers.get("access-control-allow-origin") == origin
