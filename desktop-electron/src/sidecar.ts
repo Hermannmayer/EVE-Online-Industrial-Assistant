@@ -14,6 +14,28 @@ interface SidecarOptions {
   onFatal?: () => void;
 }
 
+/**
+ * 探测 Sidecar 健康检查端点：最多 10 次、每次间隔 100ms、单次请求 1s 超时。
+ * 返回是否收到 HTTP 200。
+ */
+async function waitForHealth(port: number): Promise<boolean> {
+  const url = `http://127.0.0.1:${port}/api/health`;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const controller = new AbortController();
+    const requestTimer = setTimeout(() => controller.abort(), 1000);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      await response.text();
+      if (response.status === 200) return true;
+    } catch {
+    } finally {
+      clearTimeout(requestTimer);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
 export class Sidecar {
   private child: ChildProcessWithoutNullStreams | null = null;
   private stopping = false;
@@ -69,6 +91,7 @@ export class Sidecar {
 
     return await new Promise<SidecarInfo>((resolve, reject) => {
       let settled = false;
+      let readyReported = false;
       let buffer = "";
       let stderrTail = "";
       const timer = setTimeout(() => {
@@ -85,6 +108,19 @@ export class Sidecar {
         reject(error);
       };
 
+      const confirmReady = async (port: number): Promise<void> => {
+        const healthy = await waitForHealth(port);
+        if (settled) return;
+        if (!healthy) {
+          child.kill();
+          fail(new Error(`Sidecar 已报告就绪但 /api/health 未返回 200（port=${port}）${stderrTail ? `: ${stderrTail}` : ""}`));
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolve({ url: `http://127.0.0.1:${port}`, port, token });
+      };
+
       child.on("error", (error) => fail(new Error(`无法启动 Python Sidecar: ${error.message}`)));
       child.stderr.on("data", (chunk: string) => {
         stderrTail = (stderrTail + chunk).slice(-4000);
@@ -99,13 +135,10 @@ export class Sidecar {
           if (!line) continue;
           try {
             const message = JSON.parse(line) as { ready?: boolean; port?: number };
-            if (message.ready === true && Number.isInteger(message.port)) {
+            if (message.ready === true && Number.isInteger(message.port) && !readyReported && !settled) {
               const port = Number(message.port);
-              if (!settled) {
-                settled = true;
-                clearTimeout(timer);
-                resolve({ url: `http://127.0.0.1:${port}`, port, token });
-              }
+              readyReported = true;
+              void confirmReady(port);
             }
           } catch {
             console.log(`[sidecar] ${line}`);

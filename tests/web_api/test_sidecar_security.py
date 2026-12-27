@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import socket
 from pathlib import Path
 from typing import Any
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api import server
 from api.app import create_app
+from services.infra import schema_migrations
 
 _TOKEN = "sidecar-test-token"
 
@@ -72,3 +76,31 @@ def test_parent_watchdog_requests_shutdown_when_parent_is_gone(monkeypatch: Any)
     thread.join(timeout=2.0)
     assert not thread.is_alive()
     assert target.should_exit is True
+
+
+def test_ready_signal_is_emitted_only_after_port_accepts_connections(monkeypatch: Any, capsys: Any) -> None:
+    """ready JSON 输出时监听端口必须已可建立 TCP 连接。"""
+    import api.app as api_app_module
+
+    servers: list[Any] = []
+    connected_ports: list[int] = []
+    original_announce = server._announce_ready
+
+    def _announce_and_probe(port: int) -> None:
+        original_announce(port)
+        with socket.create_connection(("127.0.0.1", port), timeout=2.0):
+            connected_ports.append(port)
+        servers[0].should_exit = True
+
+    monkeypatch.setattr(server, "_announce_ready", _announce_and_probe)
+    monkeypatch.setattr(server, "_ensure_web_dist", lambda *, rebuild=False: None)
+    monkeypatch.setattr(server, "_cleanup_runtime", lambda: None)
+    monkeypatch.setattr(server, "_start_parent_watchdog", lambda parent_pid, srv, **kwargs: servers.append(srv))
+    monkeypatch.setattr(api_app_module, "create_app", lambda *, app_token=None: FastAPI())
+    monkeypatch.setattr(schema_migrations, "ensure_all_schemas", lambda: None)
+
+    server.main(["--host", "127.0.0.1", "--port", "0"])
+
+    assert connected_ports, "ready 输出时端口不可连"
+    payloads = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert payloads == [{"ready": True, "port": connected_ports[0]}]

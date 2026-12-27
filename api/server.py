@@ -23,18 +23,20 @@ _WEB_DIR = _REPO_ROOT / "web"
 _WEB_DIST_INDEX = _WEB_DIR / "dist" / "index.html"
 
 
-def _find_available_port(host: str, preferred: int) -> int:
-    """优先绑定 preferred 端口；被占用时顺延探测最多 20 个端口，最终回退系统分配端口。"""
-    for port in range(preferred, preferred + 21):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            try:
-                sock.bind((host, port))
-                return int(sock.getsockname()[1])
-            except OSError:
-                continue
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind((host, 0))
-        return int(sock.getsockname()[1])
+def _bind_listen_socket(host: str, preferred: int) -> socket.socket:
+    """绑定并监听 TCP 端口；preferred 被占用时顺延探测最多 20 个端口，最终回退系统分配端口。"""
+    candidates = [*range(preferred, preferred + 21), 0] if preferred else [0]
+    last_error: OSError | None = None
+    for port in candidates:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind((host, port))
+            sock.listen(2048)
+            return sock
+        except OSError as exc:
+            last_error = exc
+            sock.close()
+    raise OSError(f"无法为 {host} 绑定可用端口") from last_error
 
 
 def _ensure_web_dist(*, rebuild: bool = False) -> None:
@@ -115,6 +117,24 @@ def _cleanup_runtime() -> None:
     release_idle_duckdb(force=True)
 
 
+def _announce_ready(port: int) -> None:
+    """向 stdout 输出单行 ready JSON 并立即 flush，供 Electron 主进程解析握手。"""
+    print(json.dumps({"ready": True, "port": port}), flush=True)
+
+
+class _ReadyServer(uvicorn.Server):
+    """在监听 socket 被 uvicorn 接管且 startup 完成后才输出 ready JSON 的 Server。"""
+
+    def __init__(self, config: uvicorn.Config, *, port: int) -> None:
+        super().__init__(config)
+        self._announce_port = port
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        """先完成 lifespan 启动与监听 socket 接管，再输出 ready JSON。"""
+        await super().startup(sockets=sockets)
+        _announce_ready(self._announce_port)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """构造 Sidecar 命令行参数解析器。"""
     parser = argparse.ArgumentParser(description="EVE Online 工业助手 FastAPI Sidecar")
@@ -134,16 +154,19 @@ def main(argv: list[str] | None = None) -> None:
 
     _ensure_web_dist(rebuild=bool(args.rebuild))
     ensure_all_schemas()
-    port = _find_available_port(str(args.host), int(args.port))
-    print(json.dumps({"ready": True, "port": port}), flush=True)
-    app = create_app(app_token=args.token)
-    config = uvicorn.Config(app, host=str(args.host), port=port, log_level="warning")
-    server = uvicorn.Server(config)
-    _start_parent_watchdog(args.parent_pid, server)
+    sock = _bind_listen_socket(str(args.host), int(args.port))
     try:
-        server.run()
+        app = create_app(app_token=args.token)
+        port = int(sock.getsockname()[1])
+        config = uvicorn.Config(app, host=str(args.host), port=port, log_level="warning")
+        server = _ReadyServer(config, port=port)
+        _start_parent_watchdog(args.parent_pid, server)
+        try:
+            server.run(sockets=[sock])
+        finally:
+            _cleanup_runtime()
     finally:
-        _cleanup_runtime()
+        sock.close()
 
 
 if __name__ == "__main__":
