@@ -125,6 +125,8 @@
         "exportFailedTitle": "Export failed",
         "exportFailed": "Failed to export user.db: {{error}}",
         "openBackupDir": "Open backup folder",
+        "openBackupDirFailedTitle": "Failed to open backup folder",
+        "openBackupDirFailed": "Could not open the backup folder: {{error}}",
         "restoreHeading": "Restore backups ({{n}})",
         "noBackups": "No backup history",
         "restoreConfirmTitle": "Restore database backup",

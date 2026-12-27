@@ -106,7 +106,7 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                           document.body.appendChild(anchor);
                           anchor.click();
                           anchor.remove();
-                          URL.revokeObjectURL(url);
+                          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                         } catch (err) {
                           pushToast(
                             t("dialogs.settings.backupSettings.exportFailedTitle"),
@@ -118,7 +118,20 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                     >
                       {t("dialogs.settings.backupSettings.exportData")}
                     </RhineButton>
-                    <RhineButton size="compact" onClick={() => void apiSend("POST", "/api/system/backups/open-dir")}>
+                    <RhineButton
+                      size="compact"
+                      onClick={async () => {
+                        try {
+                          await apiSend("POST", "/api/system/backups/open-dir");
+                        } catch (err) {
+                          pushToast(
+                            t("dialogs.settings.backupSettings.openBackupDirFailedTitle"),
+                            t("dialogs.settings.backupSettings.openBackupDirFailed", { error: String(err) }),
+                            "error"
+                          );
+                        }
+                      }}
+                    >
                       {t("dialogs.settings.backupSettings.openBackupDir")}
                     </RhineButton>
                   </div>

@@ -125,6 +125,8 @@
         "exportFailedTitle": "导出失败",
         "exportFailed": "导出 user.db 失败：{{error}}",
         "openBackupDir": "打开备份目录",
+        "openBackupDirFailedTitle": "打开备份目录失败",
+        "openBackupDirFailed": "无法打开备份目录：{{error}}",
         "restoreHeading": "还原备份 ({{n}})",
         "noBackups": "暂无历史备份",
         "restoreConfirmTitle": "还原数据库备份",
