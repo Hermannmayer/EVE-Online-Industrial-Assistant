@@ -62,6 +62,7 @@ _TRUSTED_DOWNLOAD_HOSTS = frozenset(
 )
 _ALLOWED_INSTALLER_EXTENSIONS = frozenset({".exe", ".msi", ".dmg", ".appimage", ".zip"})
 _LINK_LOCAL_NET = ipaddress.ip_network("169.254.0.0/16")
+_BENCHMARK_FAKEIP_NET = ipaddress.ip_network("198.18.0.0/15")
 
 _CACHE_LOCK = threading.Lock()
 _LAST_CHECK_TS: float = 0.0
@@ -130,6 +131,8 @@ def _is_newer_version(latest: str, current: str) -> bool:
 
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     effective_ip = getattr(ip, "ipv4_mapped", None) or ip
+    if effective_ip in _BENCHMARK_FAKEIP_NET:
+        return False
     return bool(
         effective_ip in _LINK_LOCAL_NET
         or effective_ip.is_link_local

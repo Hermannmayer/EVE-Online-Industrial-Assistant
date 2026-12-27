@@ -230,6 +230,8 @@ def _load_plans_safe() -> list[dict[str, Any]]:
         return list(plan_service.load_plans_for_wizard() or [])
     except Exception:
         log.debug("load_plans_for_wizard 失败，退回直读 production_plans", exc_info=True)
+        if not _table_exists("user", "production_plans"):
+            return []
         return [
             dict(r) for r in get_db().query_all("user", "SELECT * FROM production_plans ORDER BY id DESC LIMIT 300")
         ]

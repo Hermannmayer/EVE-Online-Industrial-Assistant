@@ -88,7 +88,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     if (typeof raw.app_version === "string" && raw.app_version) {
       setCurrentVersion(raw.app_version);
     } else {
-      void apiGet<UpdateStatusResult>("/api/system/update/status")
+      void apiGet<UpdateStatusResult>("/api/system/update/download/status")
         .then((res) => {
           if (res?.current_version) setCurrentVersion(res.current_version);
           if (typeof res?.progress === "number") setDownloadProgress(res.progress);

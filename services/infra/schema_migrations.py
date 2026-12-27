@@ -1449,6 +1449,16 @@ def ensure_all_schemas() -> dict[str, dict]:
     results: dict[str, dict] = {}
     for alias in DB_SCHEMA_VERSIONS:
         results[alias] = ensure_schema(alias)
+    user_db_path = _DB_PATH_MAP.get("user")
+    if user_db_path and os.path.exists(user_db_path):
+        from services.repositories.plan_repository import PlanRepository
+
+        conn = sqlite3.connect(user_db_path, timeout=30)
+        try:
+            conn.executescript(PlanRepository.SCHEMA)
+            conn.commit()
+        finally:
+            conn.close()
     return results
 
 

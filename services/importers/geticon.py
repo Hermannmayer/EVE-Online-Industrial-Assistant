@@ -108,6 +108,13 @@ async def download_icon(
     return await download_icon_for_group(session, type_id, [type_id], semaphore, progress)
 
 
+def _current_icon_cache_dir() -> Path:
+    """运行期动态获取并确保图标缓存目录存在，兼容 EVE_ASSISTANT_APP_ROOT 切换。"""
+    cache_dir = Path(icon_cache_dir())
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir
+
+
 async def download_icon_for_group(
     session: aiohttp.ClientSession,
     icon_id: int,
@@ -124,18 +131,19 @@ async def download_icon_for_group(
       - 429 → 读 Retry-After 后重试（最多 3 次）
       - 5xx/超时/ClientError → 瞬态失败，重试；耗尽后不写 .noicon（下次可重试）
     """
+    cache_dir = _current_icon_cache_dir()
     representative = type_ids[0]
-    dest_path = ICON_CACHE_DIR / f"{representative}.png"
+    dest_path = cache_dir / f"{representative}.png"
     # 进度按「这组实际缺文件的数量」加，不是整组长度：组代表已有 png 时只是复制，
     # 把整组都记成「已处理」会让进度跑得比真实缺口快（界面上看到的总数也会虚高）。
     step = len(type_ids) if count is None else max(0, int(count))
-    noicon_path = ICON_CACHE_DIR / f"{representative}.noicon"
+    noicon_path = cache_dir / f"{representative}.noicon"
 
     # 检查代表 type_id 的缓存状态；命中时补齐组内缺失的复制文件
     if dest_path.exists():
         icon_data = dest_path.read_bytes()
         for dup_tid in type_ids[1:]:
-            dup_path = ICON_CACHE_DIR / f"{dup_tid}.png"
+            dup_path = cache_dir / f"{dup_tid}.png"
             if not dup_path.exists():
                 dup_path.write_bytes(icon_data)
         progress[0] += step
@@ -156,7 +164,7 @@ async def download_icon_for_group(
                         dest_path.write_bytes(icon_data)
                         # 为组内其他 type_id 复制图标（不重复下载）
                         for dup_tid in type_ids[1:]:
-                            dup_path = ICON_CACHE_DIR / f"{dup_tid}.png"
+                            dup_path = cache_dir / f"{dup_tid}.png"
                             if not dup_path.exists():
                                 dup_path.write_bytes(icon_data)
                         progress[1] += 1
@@ -166,7 +174,7 @@ async def download_icon_for_group(
                         # 确定性失败（EVE Image Server 对无图标/被拒 type 返回 400 或 404）：
                         # 永久标记 noicon，重试不会改变结果
                         for dup_tid in type_ids:
-                            (ICON_CACHE_DIR / f"{dup_tid}.noicon").touch()
+                            (cache_dir / f"{dup_tid}.noicon").touch()
                         progress[0] += step
                         return False
                     if resp.status == 429:
@@ -197,7 +205,7 @@ def _cached_names() -> set[str]:
     目录名集合一次读出来，后面的「这组还要不要处理」就是纯内存判断。
     """
     try:
-        with os.scandir(ICON_CACHE_DIR) as entries:
+        with os.scandir(_current_icon_cache_dir()) as entries:
             return {entry.name for entry in entries if entry.is_file()}
     except OSError:
         # 吞的是「目录不存在/不可读」：当作全都没有，下载函数会自己建文件或失败
@@ -296,10 +304,11 @@ async def download_all(session: aiohttp.ClientSession, type_ids: list, progress_
     )
 
 
-async def main(progress_cb=None):
-    # 命令行参数：只下载指定 type_id
-    if len(sys.argv) > 1:
-        type_ids = [int(arg) for arg in sys.argv[1:] if arg.isdigit()]
+async def main(progress_cb=None, type_ids: list[int] | None = None):
+    """批量拉取物品图标；未显式传入 `type_ids` 时从 SDE 缓存或参考库读取全量待处理物品。"""
+    _current_icon_cache_dir()
+    if type_ids is not None:
+        resolved_ids = [int(tid) for tid in type_ids if int(tid) > 0]
     else:
         # 预热 typeIDs.yaml（to_thread 解析，不阻塞事件循环）——
         # 让 _load_type_ids_with_icons 里的同步 load_yaml 命中缓存，避免卡住 29s
@@ -307,16 +316,16 @@ async def main(progress_cb=None):
 
         await load_yaml_async("typeIDs.yaml")
         # 优先从 SDE 缓存获取有图标的 type_id（减少无效 404 请求）
-        type_ids = list(_load_type_ids_with_icons())
-        if not type_ids:
+        resolved_ids = [tid for tid in _load_type_ids_with_icons() if tid > 0]
+        if not resolved_ids:
             log.info("SDE 缓存不可用，降级到数据库查询")
-            type_ids = _get_type_ids_from_db()
+            resolved_ids = [tid for tid in _get_type_ids_from_db() if tid > 0]
 
-    if not type_ids:
+    if not resolved_ids:
         log.error("没有需要下载图标的物品")
         return
 
-    log.info(f"候选物品数: {len(type_ids)}（已缓存的组在 download_all 里筛掉，不重复处理）")
+    log.info(f"候选物品数: {len(resolved_ids)}（已缓存的组在 download_all 里筛掉，不重复处理）")
 
     async with aiohttp.ClientSession(
         trust_env=True,
@@ -324,10 +333,11 @@ async def main(progress_cb=None):
         timeout=aiohttp.ClientTimeout(total=30),
         connector=aiohttp.TCPConnector(limit=CONCURRENCY, limit_per_host=CONCURRENCY),
     ) as session:
-        await download_all(session, type_ids, progress_cb)
+        await download_all(session, resolved_ids, progress_cb)
 
 
 if __name__ == "__main__":
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-    asyncio.run(main())
+    cli_ids = [int(arg) for arg in sys.argv[1:] if arg.isdigit() and int(arg) > 0]
+    asyncio.run(main(type_ids=cli_ids or None))

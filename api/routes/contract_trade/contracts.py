@@ -1184,9 +1184,7 @@ def list_contracts(
         "hide_expired": hide_expired,
     }
 
-    query_limit = (
-        max(int(limit), contract_service.DEFAULT_LIMIT) if norm_type in ("item_exchange", "auction") else int(limit)
-    )
+    query_limit = min(max(int(limit) * 3, 200), 500) if norm_type in ("item_exchange", "auction") else int(limit)
     if single_rid is not None and not kw:
         rid = single_rid
         if norm_type == "courier":

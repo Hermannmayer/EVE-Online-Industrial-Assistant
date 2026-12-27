@@ -1113,3 +1113,55 @@ class TestPriceRefreshServicePhase1:
         stale_amarr = asyncio.run(prs.check_stale_type_ids(all_ids, region_id=10000043))
         assert 2 not in stale_amarr
         assert 1 in stale_amarr
+
+
+def test_geticon_main_ignores_sidecar_sys_argv(monkeypatch):
+    """Sidecar 模式下 sys.argv 含 --port 0 --parent-pid <pid>，geticon.main 不得误读为 type_ids。"""
+    import sys
+
+    from services.importers import geticon, sde_cache
+
+    captured: list[int] = []
+
+    async def _fake_load_yaml_async(_name: str):
+        return {}
+
+    async def _fake_download_all(_session, type_ids, _progress_cb=None):
+        captured.extend(type_ids)
+
+    monkeypatch.setattr(sys, "argv", ["server.py", "--host", "127.0.0.1", "--port", "0", "--parent-pid", "12345"])
+    monkeypatch.setattr(sde_cache, "load_yaml_async", _fake_load_yaml_async)
+    monkeypatch.setattr(geticon, "_load_type_ids_with_icons", lambda: {34, 35})
+    monkeypatch.setattr(geticon, "download_all", _fake_download_all)
+
+    asyncio.run(geticon.main())
+    assert sorted(captured) == [34, 35]
+
+
+def test_load_trade_skills_supports_table_without_character_id(tmp_path, monkeypatch):
+    """user_skills 仅有 (skill_type_id, level) 两列时，_load_trade_skills 仍须正常返回技能等级。"""
+    from services.esi import character_trade_profile as ctp
+
+    user_db = tmp_path / "user.db"
+    conn = sqlite3.connect(str(user_db))
+    conn.execute("CREATE TABLE esi_tokens (character_id INTEGER PRIMARY KEY, character_name TEXT)")
+    conn.execute("INSERT INTO esi_tokens VALUES (1001, 'Tester')")
+    conn.execute("CREATE TABLE user_skills (skill_type_id INTEGER PRIMARY KEY, level INTEGER DEFAULT 5)")
+    conn.execute(
+        "INSERT INTO user_skills VALUES (?, ?), (?, ?), (?, ?)",
+        (ctp.SKILL_ACCOUNTING, 5, ctp.SKILL_BROKER_RELATIONS, 4, ctp.SKILL_ADVANCED_BROKER_RELATIONS, 3),
+    )
+    conn.commit()
+    conn.close()
+
+    class _FakeDb:
+        def query_all(self, _alias: str, sql: str, params=()):
+            c = sqlite3.connect(str(user_db))
+            c.row_factory = sqlite3.Row
+            try:
+                return list(c.execute(sql, params).fetchall())
+            finally:
+                c.close()
+
+    monkeypatch.setattr(ctp, "get_db", _FakeDb)
+    assert ctp._load_trade_skills(1001) == (5, 4, 3, "Tester")

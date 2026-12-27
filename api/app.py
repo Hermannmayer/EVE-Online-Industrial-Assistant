@@ -56,7 +56,7 @@ _DEFAULT_WEB_DIST = _REPO_ROOT / "web" / "dist"
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     import anyio
 
-    anyio.to_thread.current_default_thread_limiter().total_tokens = 12
+    anyio.to_thread.current_default_thread_limiter().total_tokens = 40
     events.get_broadcaster().ensure_wired()
     get_scheduler().start()
     try:

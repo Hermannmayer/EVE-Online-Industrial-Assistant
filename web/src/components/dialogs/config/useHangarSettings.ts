@@ -128,7 +128,7 @@ export function useHangarSettings() {
     setEsiPreviewError("");
     setEsiPreviewGroups([]);
     void loadHangars();
-    void apiGet<{ accounts?: EsiCharOption[] }>("/api/esi/status")
+    void apiGet<{ accounts?: EsiCharOption[] }>("/api/system/esi/status")
       .then((res) => {
         setEsiChars(Array.isArray(res.accounts) ? res.accounts : []);
       })

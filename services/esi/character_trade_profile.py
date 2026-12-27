@@ -179,11 +179,20 @@ def _load_trade_skills(character_id: int | None) -> tuple[int, int, int, str]:
         char_name = str(rows[0]["character_name"] or "")
 
     accounting = broker = abr = 0
-    skill_rows = db.query_all(
-        "user",
-        "SELECT skill_type_id, level FROM user_skills WHERE character_id = ? AND skill_type_id IN (?, ?, ?)",
-        (int(character_id), SKILL_ACCOUNTING, SKILL_BROKER_RELATIONS, SKILL_ADVANCED_BROKER_RELATIONS),
-    )
+    col_rows = db.query_all("user", "PRAGMA table_info(user_skills)")
+    skill_cols = {str(r["name"] or "") for r in col_rows}
+    if "character_id" in skill_cols:
+        skill_rows = db.query_all(
+            "user",
+            "SELECT skill_type_id, level FROM user_skills WHERE character_id = ? AND skill_type_id IN (?, ?, ?)",
+            (int(character_id), SKILL_ACCOUNTING, SKILL_BROKER_RELATIONS, SKILL_ADVANCED_BROKER_RELATIONS),
+        )
+    else:
+        skill_rows = db.query_all(
+            "user",
+            "SELECT skill_type_id, level FROM user_skills WHERE skill_type_id IN (?, ?, ?)",
+            (SKILL_ACCOUNTING, SKILL_BROKER_RELATIONS, SKILL_ADVANCED_BROKER_RELATIONS),
+        )
     for r in skill_rows:
         stid = int(r["skill_type_id"] or 0)
         lv = int(r["level"] or 0)

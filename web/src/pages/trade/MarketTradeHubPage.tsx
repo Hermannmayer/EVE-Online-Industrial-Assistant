@@ -99,7 +99,7 @@ export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active =
         </div>
 
         <div className="shrink-0 flex items-center gap-2">
-          <RhineButton size="compact" variant="primary" icon="shopping-cart" onClick={openCartWindow}>
+          <RhineButton size="compact" variant="primary" icon="package" onClick={openCartWindow}>
             交易购物车{cartPendingCount > 0 ? ` (${cartPendingCount})` : ""}
           </RhineButton>
         </div>
