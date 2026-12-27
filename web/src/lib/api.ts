@@ -2,6 +2,7 @@
  * 统一本地 FastAPI 请求封装。
  */
 
+import i18n, { normalizeLanguage } from "../i18n";
 import { getApiBaseUrl, getApiToken } from "./desktop";
 
 export function apiUrl(path: string): string {
@@ -64,10 +65,14 @@ export function fmtIsk(value: number | null | undefined, digits = 0): string {
   if (Math.abs(n) >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
   if (Math.abs(n) >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
   if (Math.abs(n) >= 1e4) return `${(n / 1e3).toFixed(1)}K`;
-  return n.toLocaleString("zh-CN", { maximumFractionDigits: digits });
+  return n.toLocaleString(normalizeLanguage(i18n.resolvedLanguage ?? i18n.language), {
+    maximumFractionDigits: digits,
+  });
 }
 
 export function fmtNum(value: number | null | undefined, digits = 0): string {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
-  return Number(value).toLocaleString("zh-CN", { maximumFractionDigits: digits });
+  return Number(value).toLocaleString(normalizeLanguage(i18n.resolvedLanguage ?? i18n.language), {
+    maximumFractionDigits: digits,
+  });
 }

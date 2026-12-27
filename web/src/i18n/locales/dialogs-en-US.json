@@ -337,7 +337,8 @@
         "materialHangar": "Material hangar",
         "outputHangar": "Output hangar",
         "notes": "Notes",
-        "notesPlaceholder": "Optional notes..."
+        "notesPlaceholder": "Optional notes...",
+        "defaultNote": "From blueprint library: {{name}}"
       },
       "hangarPick": {
         "loadFailed": "Failed to read hangar inventory: {{error}}",
@@ -650,6 +651,7 @@
         "colSelect": "Select",
         "colTotalDemand": "Total demand",
         "colUnitQty": "Qty per run",
+        "defaultNote": "Decomposed from #{{id}} {{name}}",
         "empty": "No base manufacturing BOM material records for this product",
         "generatePlans": "Generate {{count}} child manufacturing plans",
         "generating": "Generating...",
@@ -674,9 +676,14 @@
         "modeInvention": "T2 Invention",
         "modeResearchMaterial": "Material efficiency research (ME)",
         "modeResearchTime": "Time efficiency research (TE)",
+        "noDecryptor": "No decryptor",
         "noOwnedBposInline": " · No BPOs detected in hangar",
+        "noteCopying": "Blueprint copy {{parallels}}×{{runs}}",
+        "noteInvention": "T2 invention ({{decryptor}}, {{rate}}%)",
         "noteLabel": "Notes (optional)",
         "notePlaceholder": "Additional notes...",
+        "noteResearchMaterial": "ME research {{from}}→{{to}}",
+        "noteResearchTime": "TE research {{from}}→{{to}}",
         "outcomeOption": "{{name}} (base {{probability}}%)",
         "ownedBposInline": " · Hangar has <bold>{{count}}</bold> BPOs",
         "parallelsLabel": "Parallel lines (parallels)",
@@ -1440,6 +1447,8 @@
         "outputTeLabel": "Output TE (0–20)",
         "costPerRunLabel": "Cost per run",
         "hangarLabel": "Destination hangar",
+        "noteSettlement": "T2 invention settlement (#{{id}})",
+        "noteCreatedFromPlan": "Created from invention plan #{{id}} output",
         "markComplete": "Also mark this invention plan as completed",
         "createManufacturingPlan": "Immediately create a T2 manufacturing plan for “{{name}}” after settlement ({{successes}}×{{runs}}, ME{{me}}/TE{{te}})"
       },

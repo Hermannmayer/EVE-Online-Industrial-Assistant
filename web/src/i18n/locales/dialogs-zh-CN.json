@@ -337,7 +337,8 @@
         "materialHangar": "材料机库",
         "outputHangar": "输出机库",
         "notes": "备注",
-        "notesPlaceholder": "可选备注信息..."
+        "notesPlaceholder": "可选备注信息...",
+        "defaultNote": "来自蓝图库：{{name}}"
       },
       "hangarPick": {
         "loadFailed": "读取机库库存失败：{{error}}",
@@ -650,6 +651,7 @@
         "colSelect": "选",
         "colTotalDemand": "总需求量",
         "colUnitQty": "单流程用量",
+        "defaultNote": "由 #{{id}} {{name}} 拆解",
         "empty": "当前产物无底层制造 BOM 材料记录",
         "generatePlans": "生成 {{count}} 条子制造计划",
         "generating": "生成中...",
@@ -674,9 +676,14 @@
         "modeInvention": "T2 发明 (Invention)",
         "modeResearchMaterial": "材料效率研究 (ME)",
         "modeResearchTime": "时间效率研究 (TE)",
+        "noDecryptor": "无解码器",
         "noOwnedBposInline": " · 仓库未检测到 BPO",
+        "noteCopying": "蓝图拷贝 {{parallels}}×{{runs}}",
+        "noteInvention": "T2发明({{decryptor}}, {{rate}}%)",
         "noteLabel": "备注（可选）",
         "notePlaceholder": "附加说明...",
+        "noteResearchMaterial": "ME研究 {{from}}→{{to}}",
+        "noteResearchTime": "TE研究 {{from}}→{{to}}",
         "outcomeOption": "{{name}}（基础 {{probability}}%）",
         "ownedBposInline": " · 仓库有 <bold>{{count}}</bold> 张 BPO",
         "parallelsLabel": "并行产线数 (parallels)",
@@ -1440,6 +1447,8 @@
         "outputTeLabel": "产物 TE (0~20)",
         "costPerRunLabel": "单流程分摊成本",
         "hangarLabel": "入库机库",
+        "noteSettlement": "T2 发明结算 (#{{id}})",
+        "noteCreatedFromPlan": "由发明计划 #{{id}} 产出创建",
         "markComplete": "同时将该发明计划标记为「已完成」",
         "createManufacturingPlan": "结算后立即新建「{{name}}」T2 制造计划（{{successes}}X{{runs}}，ME{{me}}/TE{{te}}）"
       },

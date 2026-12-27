@@ -75,7 +75,7 @@ def create_app(
     app = FastAPI(
         title="EVE Online 工业助手 API",
         version="2.0.0",
-        description="面向 React 19 + WebView2 桌面壳的极薄本地 Web API，直接复用纯 Python services/ 层。",
+        description="面向 React 19 + Electron 桌面壳的极薄本地 Web API，直接复用纯 Python services/ 层。",
         lifespan=_lifespan,
     )
     app.add_middleware(

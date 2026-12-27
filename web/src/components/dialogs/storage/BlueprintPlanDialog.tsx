@@ -173,7 +173,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
         hangar_id: outHangarId || undefined,
         mat_hangar_id: matHangarId || undefined,
         out_hangar_id: outHangarId || undefined,
-        notes: notes.trim() || `来自蓝图库：${bpName}`,
+        notes: notes.trim() || t("dialogs.storage.blueprintPlan.defaultNote", { name: bpName }),
       };
 
       if (activity === "copying") {

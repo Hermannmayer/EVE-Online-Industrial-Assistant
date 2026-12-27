@@ -76,9 +76,16 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
 }) => {
   const { t, i18n } = useTranslation();
   const toggleLanguage = () => {
-    const next = i18n.resolvedLanguage?.startsWith("en") ? "zh-CN" : "en-US";
+    const prev = i18n.resolvedLanguage?.startsWith("en") ? "en-US" : "zh-CN";
+    const next = prev === "en-US" ? "zh-CN" : "en-US";
     applyAppLanguage(next);
-    void apiSend("PATCH", "/api/system/settings", { language: next });
+    void apiSend("PATCH", "/api/system/settings", { language: next })
+      .then(() => {
+        window.location.reload();
+      })
+      .catch(() => {
+        applyAppLanguage(prev);
+      });
   };
   return (
   <div

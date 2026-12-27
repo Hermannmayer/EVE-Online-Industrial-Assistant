@@ -68,7 +68,10 @@ export const ParentDecomposeDialog: React.FC<{
           te_level: te,
           char_name: plan.executor ?? "",
           facility: plan.facility ?? "",
-          notes: `由 #${plan.id} ${plan.product_name ?? ""} 拆解`,
+          notes: t("dialogs.advanced.parentDecompose.defaultNote", {
+            id: plan.id,
+            name: plan.product_name ?? "",
+          }),
         });
       }
       onCreated();

@@ -174,12 +174,23 @@ export const ResearchCopyInventionDialog: React.FC<{
     try {
       const modeLabel =
         mode === "research_material"
-          ? `ME研究 ${currentLevel}→${targetLevel}`
+          ? t("dialogs.advanced.researchCopyInvention.noteResearchMaterial", {
+              from: currentLevel,
+              to: targetLevel,
+            })
           : mode === "research_time"
-          ? `TE研究 ${currentLevel}→${targetLevel}`
+          ? t("dialogs.advanced.researchCopyInvention.noteResearchTime", {
+              from: currentLevel,
+              to: targetLevel,
+            })
           : mode === "copying"
-          ? `蓝图拷贝 ${parallels}×${runs}`
-          : `T2发明(${selectedDecRow?.decryptor_name ?? "无解码器"}, ${((selectedDecRow?.success_rate ?? 0) * 100).toFixed(1)}%)`;
+          ? t("dialogs.advanced.researchCopyInvention.noteCopying", { parallels, runs })
+          : t("dialogs.advanced.researchCopyInvention.noteInvention", {
+              decryptor:
+                selectedDecRow?.decryptor_name ??
+                t("dialogs.advanced.researchCopyInvention.noDecryptor"),
+              rate: ((selectedDecRow?.success_rate ?? 0) * 100).toFixed(1),
+            });
       const finalNote = note.trim() ? `${modeLabel} · ${note.trim()}` : modeLabel;
 
       await apiSend("POST", "/api/industry/plans", {

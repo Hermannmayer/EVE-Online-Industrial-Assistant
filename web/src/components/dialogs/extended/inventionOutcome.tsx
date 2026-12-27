@@ -135,7 +135,7 @@ export const InventionOutcomeDialog: React.FC<{
           runs: Math.max(1, runsPerBpc),
           quantity: successes,
           cost_per_run: Math.max(0, costPerRun),
-          notes: `T2 发明结算 (#${plan.id})`,
+          notes: t("dialogs.extended.inventionOutcome.noteSettlement", { id: plan.id }),
         });
       }
       if (markComplete) {
@@ -155,7 +155,7 @@ export const InventionOutcomeDialog: React.FC<{
           parallels: Math.max(1, successes),
           me_level: me,
           te_level: te,
-          notes: `由发明计划 #${plan.id} 产出创建`,
+          notes: t("dialogs.extended.inventionOutcome.noteCreatedFromPlan", { id: plan.id }),
         });
       }
       onCompleted(resObj);

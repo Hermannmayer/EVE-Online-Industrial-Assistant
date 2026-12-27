@@ -1,5 +1,5 @@
 /**
- * 桌面原生能力桥接封装，兼容 Electron 与旧 pywebview 壳。
+ * 桌面原生能力桥接封装，对接 Electron 壳。
  * 浏览器模式下自动平滑降级为 window.open 与应用内提示。
  */
 
@@ -51,20 +51,17 @@ export interface ElectronPreloadEnv {
 
 declare global {
   interface Window {
-    pywebview?: {
-      api?: DesktopBridgeApi;
-    };
     electronDesktop?: DesktopBridgeApi;
     electronEnv?: ElectronPreloadEnv;
   }
 }
 
 export function getDesktopApi(): DesktopBridgeApi | null {
-  return window.electronDesktop ?? window.pywebview?.api ?? null;
+  return window.electronDesktop ?? null;
 }
 
 export function isDesktopEnv(): boolean {
-  return Boolean(window.electronDesktop || window.pywebview?.api);
+  return Boolean(window.electronDesktop);
 }
 
 export function getApiBaseUrl(): string {
@@ -79,13 +76,8 @@ export function getApiToken(): string {
 
 export function subscribeDesktopReady(cb: () => void): () => void {
   if (typeof window === "undefined") return () => {};
-  if (isDesktopEnv()) {
-    cb();
-    return () => {};
-  }
-  const handler = () => cb();
-  window.addEventListener("pywebviewready", handler);
-  return () => window.removeEventListener("pywebviewready", handler);
+  if (isDesktopEnv()) cb();
+  return () => {};
 }
 
 export async function getToolOnTop(key: string): Promise<boolean | null> {
