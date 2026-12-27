@@ -21,8 +21,13 @@ if (!hasLock) {
   const stateFile = (): string => path.join(app.getPath("userData"), "window-state.json");
 
   const buildManager = (info: SidecarInfo): WindowManager => {
-    const baseUrl = isDev ? DEV_WEB_URL : info.url;
-    return new WindowManager({ baseUrl, token: info.token, preload: preloadPath(), stateFile: stateFile() });
+    return new WindowManager({
+      pageUrl: isDev ? DEV_WEB_URL : info.url,
+      apiBaseUrl: info.url,
+      token: info.token,
+      preload: preloadPath(),
+      stateFile: stateFile(),
+    });
   };
 
   const trayIconPath = (): string => {

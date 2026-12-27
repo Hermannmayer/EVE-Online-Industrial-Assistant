@@ -18,7 +18,8 @@ interface ToolEntry {
 }
 
 export interface WindowManagerOptions {
-  baseUrl: string;
+  pageUrl: string;
+  apiBaseUrl: string;
   token: string;
   preload: string;
   stateFile: string;
@@ -51,7 +52,7 @@ export class WindowManager {
       nodeIntegration: false,
       sandbox: false,
       additionalArguments: [
-        `--eve-api-base=${this.options.baseUrl}`,
+        `--eve-api-base=${this.options.apiBaseUrl}`,
         `--eve-api-token=${this.options.token}`,
       ],
     };
@@ -114,7 +115,7 @@ export class WindowManager {
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
       return { action: "deny" };
     });
-    void win.loadURL(this.options.baseUrl);
+    void win.loadURL(this.options.pageUrl);
     if (this.state.maximized) win.maximize();
     if (this.state.onTop) win.setAlwaysOnTop(true);
     this.main = win;
@@ -160,7 +161,7 @@ export class WindowManager {
 
   openToolWindow(key: string, rawPath: string, title: string, width = 760, height = 620, onTop = false): object {
     if (!key) return { ok: false, error: "窗口 key 不能为空" };
-    const base = new URL(this.options.baseUrl);
+    const base = new URL(this.options.pageUrl);
     const safePath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
     const target = new URL(safePath, base);
     if (target.origin !== base.origin) return { ok: false, error: "禁止打开站外工具地址" };
