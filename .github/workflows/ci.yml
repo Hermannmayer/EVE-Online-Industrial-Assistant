@@ -67,6 +67,27 @@ jobs:
     - name: Build frontend
       run: npm run build
 
+  desktop-electron-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop-electron
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Node 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: "npm"
+        cache-dependency-path: desktop-electron/package-lock.json
+
+    - name: Install Electron shell dependencies
+      run: npm ci
+
+    - name: Type check Electron shell
+      run: npx tsc --noEmit
+
   version-check:
     runs-on: ubuntu-latest
     steps:

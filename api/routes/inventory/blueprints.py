@@ -523,7 +523,7 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.post("/blueprints/import/preview")
-@router.post("/blueprints/import-preview")
+@router.post("/blueprints/import-preview", include_in_schema=False)
 def preview_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
     """正式蓝图剪贴板解析（兼容 5 列 Tab、过滤材料行、full 默认待删与占用标记）。"""
     _ensure_tables()
@@ -640,7 +640,7 @@ def preview_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.post("/blueprints/import/apply")
-@router.post("/blueprints/import-apply")
+@router.post("/blueprints/import-apply", include_in_schema=False)
 def apply_blueprint_import(payload: dict[str, Any]) -> dict[str, Any]:
     """正式复用 ui_data_service.apply_blueprint_diff 应用蓝图差异并返回 changes 明细。"""
     _ensure_tables()

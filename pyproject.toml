@@ -45,7 +45,6 @@ select = [
     "F",  # Pyflakes
     "B",  # flake8-bugbear
     "I",  # isort
-    "M",  # flake8-mypy
     "C4", # flake8-comprehensions
     "UP", # pyupgrade
     "S110", # flake8-bandit: 禁止静默 try-except-pass
@@ -58,7 +57,7 @@ ignore = [
 "tests/**/*.py" = ["S110"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["core", "services", "tools"]
+known-first-party = ["api", "bootstrap", "core", "database", "domain", "services", "tools"]
 
 [tool.ruff.format]
 quote-style = "double"
