@@ -144,7 +144,7 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)] select-none">
       {/* 顶栏 36px */}
-      <header className="h-9 shrink-0 flex items-center justify-between gap-2 px-3 bg-[var(--bg-surface)] border-b border-[var(--border)]">
+      <header className="desktop-drag-region h-9 shrink-0 flex items-center justify-between gap-2 px-3 bg-[var(--bg-surface)] border-b border-[var(--border)]">
         <div className="flex items-center gap-2 min-w-0">
           <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
           <h1 className="text-[13px] font-semibold text-[var(--text-bright)] truncate">{title}</h1>
@@ -152,7 +152,7 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
             <span className="text-[11px] text-[var(--text-secondary)] truncate">{subtitle}</span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="no-drag flex items-center gap-1.5 shrink-0">
           {headerActions}
           {onRefresh && (
             <button

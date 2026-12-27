@@ -34,7 +34,7 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
     onMouseDown={onMouseDown}
     onDoubleClick={onDoubleClick}
     style={{ height: "max(32px, calc(var(--fs-md) + 16px))" }}
-    className="relative shrink-0 flex items-center justify-between bg-[var(--bg-surface)]/90 select-none"
+    className="desktop-drag-region relative shrink-0 flex items-center justify-between bg-[var(--bg-surface)]/90 select-none"
   >
     <div
       className="absolute top-0 left-0 right-0 h-[2px] pointer-events-none"

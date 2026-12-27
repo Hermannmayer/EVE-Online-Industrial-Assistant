@@ -5,7 +5,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
-import { getDesktopApi, type WindowResizeEdge } from "../../lib/desktop";
+import { getDesktopApi } from "../../lib/desktop";
 import { apiGet, apiSend } from "../../lib/api";
 import { useIsDesktop } from "../ui/RhineControls";
 import { RhineBackground } from "./RhineBackground";
@@ -276,13 +276,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     ? "color-mix(in srgb, var(--primary) 95%, transparent)"
     : "color-mix(in srgb, var(--primary) 48%, transparent)";
 
-  const startEdgeResize = (edge: WindowResizeEdge) => (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    void getDesktopApi()?.window_begin_resize?.(edge);
-  };
-
   const togglePinWindow = () => {
     void toggleOnTop();
   };
@@ -320,18 +313,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
         isDesktop && !maximized ? "border border-[var(--border)]" : ""
       }`}
     >
-      {isDesktop && !maximized && (
-        <>
-          <div onMouseDown={startEdgeResize("top")} className="fixed top-0 left-[10px] right-[10px] h-[5px] z-[9999] cursor-n-resize" />
-          <div onMouseDown={startEdgeResize("bottom")} className="fixed bottom-0 left-[10px] right-[10px] h-[5px] z-[9999] cursor-s-resize" />
-          <div onMouseDown={startEdgeResize("left")} className="fixed left-0 top-[10px] bottom-[10px] w-[5px] z-[9999] cursor-w-resize" />
-          <div onMouseDown={startEdgeResize("right")} className="fixed right-0 top-[10px] bottom-[10px] w-[5px] z-[9999] cursor-e-resize" />
-          <div onMouseDown={startEdgeResize("top-left")} className="fixed top-0 left-0 w-[10px] h-[10px] z-[9999] cursor-nw-resize" />
-          <div onMouseDown={startEdgeResize("top-right")} className="fixed top-0 right-0 w-[10px] h-[10px] z-[9999] cursor-ne-resize" />
-          <div onMouseDown={startEdgeResize("bottom-left")} className="fixed bottom-0 left-0 w-[10px] h-[10px] z-[9999] cursor-sw-resize" />
-          <div onMouseDown={startEdgeResize("bottom-right")} className="fixed bottom-0 right-0 w-[10px] h-[10px] z-[9999] cursor-se-resize" />
-        </>
-      )}
       {/* 1. 莱茵标题栏（对齐 ShellTitleBar.qml） */}
       <AppShellTitleBar
         pinnedOnTop={pinnedOnTop}

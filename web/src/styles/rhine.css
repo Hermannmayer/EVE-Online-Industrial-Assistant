@@ -188,14 +188,16 @@ textarea,
 }
 
 /* 桌面壳无边框标题栏拖动区 */
-.pywebview-drag-region {
+.desktop-drag-region {
   -webkit-app-region: drag;
 }
 
-.pywebview-drag-region button,
-.pywebview-drag-region input,
-.pywebview-drag-region a,
-.pywebview-drag-region select,
+.desktop-drag-region button,
+.desktop-drag-region input,
+.desktop-drag-region a,
+.desktop-drag-region select,
+.desktop-drag-region [role="button"],
+.desktop-drag-region .no-drag,
 .no-drag {
   -webkit-app-region: no-drag;
 }
