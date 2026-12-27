@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -16,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = ROOT / "core" / "version.py"
 CHANGELOG_FILE = ROOT / "CHANGELOG.md"
 PYPROJECT_FILE = ROOT / "pyproject.toml"
+DESKTOP_PACKAGE_FILE = ROOT / "desktop-electron" / "package.json"
+WEB_PACKAGE_FILE = ROOT / "web" / "package.json"
 
 # 兼容 Windows GBK 控制台：无法编码的字符（emoji 等）用 ? 替换
 # （TextIO.reconfigure 为 Python 3.7+ 运行时存在但 typeshed 未收录）
@@ -82,10 +85,23 @@ def _head_exact_tag() -> str | None:
     return m.group(1) if m else None
 
 
+def _read_package_json_version(path: Path) -> str:
+    """从 package.json 解析 version 字段。"""
+    if not path.exists():
+        sys.exit(f"❌ 缺少 package.json: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    version = data.get("version")
+    if not version:
+        sys.exit(f"❌ {path} 中未找到 version 字段")
+    return str(version)
+
+
 def main() -> int:
     version = _read_version_file()
     changelog_version = _read_latest_changelog_version()
     pyproject_version = _read_pyproject_version()
+    desktop_version = _read_package_json_version(DESKTOP_PACKAGE_FILE)
+    web_version = _read_package_json_version(WEB_PACKAGE_FILE)
 
     errors: list[str] = []
 
@@ -95,7 +111,13 @@ def main() -> int:
     if version != pyproject_version:
         errors.append(f"core/version.py = {version!r} ≠ pyproject.toml [project].version = {pyproject_version!r}")
 
-    # 发版态：HEAD 指向 tag → 三源必须一致
+    if version != desktop_version:
+        errors.append(f"core/version.py = {version!r} ≠ desktop-electron/package.json = {desktop_version!r}")
+
+    if version != web_version:
+        errors.append(f"core/version.py = {version!r} ≠ web/package.json = {web_version!r}")
+
+    # 发版态：HEAD 指向 tag → 全源必须一致
     if (tag := _head_exact_tag()) is not None:
         if version != tag:
             errors.append(f"core/version.py = {version!r} ≠ git tag = {tag!r}")
@@ -106,11 +128,14 @@ def main() -> int:
         print("❌ 版本一致性校验失败：")
         for e in errors:
             print(f"   - {e}")
-        print("   请同步 core/version.py / CHANGELOG.md / pyproject.toml / git tag 的版本。")
+        print(
+            "   请同步 core/version.py / CHANGELOG.md / pyproject.toml / "
+            "desktop-electron/package.json / web/package.json / git tag 的版本。"
+        )
         return 1
 
     print(
-        f"✅ 版本一致性校验通过：core/version.py = CHANGELOG = pyproject.toml = {version!r}"
+        f"✅ 版本一致性校验通过：core/version.py = CHANGELOG = pyproject.toml = desktop = web = {version!r}"
         + (f" = git tag v{tag}" if tag else "")
     )
     return 0

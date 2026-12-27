@@ -1,4 +1,4 @@
-"""把桌面壳 package.json / package-lock.json 的版本同步为应用版本。
+"""把桌面壳与前端的 package.json / package-lock.json 版本同步为应用版本。
 
 默认读取 `core/version.py` 的 `__version__`；发版工作流在 semantic-release 改完版本后调用。
 """
@@ -15,6 +15,9 @@ VERSION_FILE = ROOT / "core" / "version.py"
 DESKTOP_DIR = ROOT / "desktop-electron"
 PACKAGE_JSON = DESKTOP_DIR / "package.json"
 PACKAGE_LOCK = DESKTOP_DIR / "package-lock.json"
+WEB_DIR = ROOT / "web"
+WEB_PACKAGE_JSON = WEB_DIR / "package.json"
+WEB_PACKAGE_LOCK = WEB_DIR / "package-lock.json"
 _VERSION_RE = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 
@@ -46,7 +49,9 @@ def main() -> int:
         raise SystemExit(f"非法版本号: {version}")
     _replace_versions(PACKAGE_JSON, version, 1)
     _replace_versions(PACKAGE_LOCK, version, 2)
-    print(f"desktop-electron 版本已同步为 {version}")
+    _replace_versions(WEB_PACKAGE_JSON, version, 1)
+    _replace_versions(WEB_PACKAGE_LOCK, version, 2)
+    print(f"desktop-electron 与 web 版本已同步为 {version}")
     return 0
 
 

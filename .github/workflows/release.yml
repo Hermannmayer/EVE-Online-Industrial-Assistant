@@ -5,6 +5,12 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "仅试打安装包并上传 Actions Artifact，不创建 GitHub Release"
+        type: boolean
+        default: true
 
 concurrency:
   group: release
@@ -15,7 +21,7 @@ permissions:
 
 jobs:
   release:
-    if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip release]') }}
     runs-on: windows-latest
     steps:
     - uses: actions/checkout@v4
@@ -47,6 +53,7 @@ jobs:
 
     - name: Python Semantic Release
       id: semver
+      if: ${{ github.event_name != 'workflow_dispatch' }}
       run: uv run python -m semantic_release version
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -64,7 +71,8 @@ jobs:
           TAG="v$VER"
         fi
         BODY=""
-        if gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -q '^EVE-Industrial-Assistant-.*-x64\.exe$'; then
+        DRY_RUN="${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}"
+        if [ "$DRY_RUN" != "true" ] && gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -q '^EVE-Industrial-Assistant-.*-x64\.exe$'; then
           NEEDED=false
         else
           NEEDED=true
@@ -74,12 +82,13 @@ jobs:
         echo "tag=$TAG" >> "$GITHUB_OUTPUT"
         echo "needed=$NEEDED" >> "$GITHUB_OUTPUT"
         echo "body_path=$BODY" >> "$GITHUB_OUTPUT"
-        echo "安装包按 $TAG 处理（需要打包：$NEEDED）"
+        echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+        echo "安装包按 $TAG 处理（需要打包：$NEEDED，dry_run：$DRY_RUN）"
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         PYTHONUTF8: "1"
 
-    - name: Sync desktop shell version
+    - name: Sync desktop and web package versions
       run: uv run python scripts/sync_desktop_version.py
 
     - name: Build frontend
@@ -111,8 +120,77 @@ jobs:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
-    - name: Upload installers and update metadata to GitHub Release
+    - name: Smoke test packaged embedded Python Sidecar
       if: steps.rel.outputs.needed == 'true'
+      shell: pwsh
+      run: |
+        $backend = Resolve-Path "desktop-electron/release/win-unpacked/resources/backend"
+        $py = Join-Path $backend "python/python.exe"
+        $appDir = Join-Path $backend "app"
+        $site = Join-Path $backend "site-packages"
+        $server = Join-Path $appDir "api/server.py"
+        $tmpRoot = Join-Path $env:RUNNER_TEMP "eve-sidecar-smoke"
+        if (Test-Path $tmpRoot) { Remove-Item $tmpRoot -Recurse -Force }
+        New-Item -ItemType Directory -Path $tmpRoot | Out-Null
+        $env:PYTHONPATH = "$site;$appDir"
+        $env:EVE_ASSISTANT_APP_ROOT = $tmpRoot
+        $env:PYTHONUTF8 = "1"
+        $token = [guid]::NewGuid().ToString()
+        $outLog = Join-Path $tmpRoot "stdout.log"
+        $errLog = Join-Path $tmpRoot "stderr.log"
+        $proc = Start-Process -FilePath $py -ArgumentList @($server, "--host", "127.0.0.1", "--port", "0", "--token", $token) -WorkingDirectory $appDir -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
+        try {
+          $readyPort = $null
+          $deadline = (Get-Date).AddSeconds(45)
+          while ((Get-Date) -lt $deadline) {
+            if ($proc.HasExited) { throw "打包后 Sidecar 提前退出 (code=$($proc.ExitCode)): $(Get-Content $errLog -Raw -ErrorAction SilentlyContinue)" }
+            $lines = Get-Content $outLog -ErrorAction SilentlyContinue
+            foreach ($line in $lines) {
+              try {
+                $obj = $line | ConvertFrom-Json -ErrorAction Stop
+                if ($obj.ready -eq $true -and $obj.port) { $readyPort = [int]$obj.port; break }
+              } catch {}
+            }
+            if ($readyPort) { break }
+            Start-Sleep -Milliseconds 300
+          }
+          if (-not $readyPort) { throw "打包后 Sidecar 45s 内未就绪: $(Get-Content $errLog -Raw -ErrorAction SilentlyContinue)" }
+          $resp = Invoke-RestMethod -Uri "http://127.0.0.1:$readyPort/api/health" -TimeoutSec 5
+          if (-not $resp.ok) { throw "/api/health 返回异常: $($resp | ConvertTo-Json -Compress)" }
+          Write-Output "Smoke test passed: port=$readyPort health=ok"
+        } finally {
+          if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          Remove-Item $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+
+    - name: Generate SHA256SUMS.txt
+      if: steps.rel.outputs.needed == 'true'
+      shell: pwsh
+      working-directory: desktop-electron/release
+      run: |
+        $files = Get-ChildItem -File | Where-Object { $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" -or $_.Name -like "*.appx" -or $_.Name -eq "latest.yml" -or $_.Name -like "*.blockmap" } | Sort-Object Name
+        $lines = foreach ($f in $files) {
+          $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($f.Name)"
+        }
+        [System.IO.File]::WriteAllLines((Join-Path (Get-Location) "SHA256SUMS.txt"), $lines)
+        Get-Content SHA256SUMS.txt
+
+    - name: Upload dry-run artifacts
+      if: steps.rel.outputs.needed == 'true' && steps.rel.outputs.dry_run == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: eve-industrial-assistant-${{ steps.rel.outputs.tag }}-win-x64
+        retention-days: 7
+        path: |
+          desktop-electron/release/EVE-Industrial-Assistant-*-x64.exe
+          desktop-electron/release/*.appx
+          desktop-electron/release/latest.yml
+          desktop-electron/release/*.blockmap
+          desktop-electron/release/SHA256SUMS.txt
+
+    - name: Upload installers and update metadata to GitHub Release
+      if: steps.rel.outputs.needed == 'true' && steps.rel.outputs.dry_run != 'true'
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ steps.rel.outputs.tag }}
@@ -122,5 +200,6 @@ jobs:
           desktop-electron/release/*.appx
           desktop-electron/release/latest.yml
           desktop-electron/release/*.blockmap
+          desktop-electron/release/SHA256SUMS.txt
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
