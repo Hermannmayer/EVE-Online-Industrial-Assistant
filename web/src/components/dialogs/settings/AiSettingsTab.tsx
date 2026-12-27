@@ -114,6 +114,7 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
     aiFastModel,
     setAiFastModel,
     aiModels,
+    setAiModels,
     aiApiKey,
     setAiApiKey,
     aiKeyMasked,
@@ -204,13 +205,11 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
     return inferLocalModelCapabilities(aiModel, aiProvider).context_window;
   }, [aiContextWindow, aiEffectiveContextWindow, aiModel, aiProvider]);
 
-  const providerOptions = useMemo(
-    () => [
-      { value: "custom", label: "自定义服务商" },
-      ...aiProviders.map((p) => ({ value: p.id, label: p.name })),
-    ],
-    [aiProviders]
-  );
+  const providerOptions = useMemo(() => {
+    const hasCustom = aiProviders.some((p) => p.id === "custom");
+    const mapped = aiProviders.map((p) => ({ value: p.id, label: p.name }));
+    return hasCustom ? mapped : [{ value: "custom", label: "自定义服务商" }, ...mapped];
+  }, [aiProviders]);
 
   const protocolOptions = useMemo(
     () =>
@@ -239,19 +238,16 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
   const handleProviderChange = (pid: string) => {
     setAiProvider(pid);
     const hit = aiProviders.find((p) => p.id === pid);
-    if (hit) {
-      const curUrl = aiBaseUrl.trim();
-      const isKnownPreset =
-        !curUrl ||
-        curUrl === lastPresetUrl ||
-        aiProviders.some((item) => item.base_url && item.base_url === curUrl);
-      if (hit.base_url && isKnownPreset) {
+    if (hit && pid !== "custom") {
+      if (hit.base_url) {
         setAiBaseUrl(hit.base_url);
         setLastPresetUrl(hit.base_url);
       }
-      if (hit.default_model && !aiModel.trim()) setAiModel(hit.default_model);
-      if (hit.fast_model && !aiFastModel.trim()) setAiFastModel(hit.fast_model);
+      if (hit.default_model) setAiModel(hit.default_model);
+      setAiFastModel(hit.fast_model ?? "");
       if (hit.protocol !== undefined) setAiProtocol(hit.protocol);
+      if (hit.supports_image !== undefined) setAiSupportsImage(Boolean(hit.supports_image));
+      setAiModels([]);
       if (hit.requires_key === false) {
         setAiProviderHint("localNoKey");
       } else if (hit.supports_model_list === false) {
@@ -259,6 +255,8 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
       } else {
         setAiProviderHint("");
       }
+    } else if (pid === "custom") {
+      setAiProviderHint("");
     }
     setAiDirty(true);
   };

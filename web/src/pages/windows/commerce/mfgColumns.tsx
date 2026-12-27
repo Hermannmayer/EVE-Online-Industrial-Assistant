@@ -1,5 +1,5 @@
 /**
- * 可制造物品浏览器的 12 列评分表列定义，买价/卖价列头随中心 hub 变化。
+ * 可制造物品浏览器的评分表列定义，买价/卖价列头随中心 hub 变化，含多选复选框、日利润与时薪列。
  */
 
 import type { ColumnDef } from "@tanstack/react-table";
@@ -9,14 +9,62 @@ import { RhineBadge } from "../../../components/ui/RhineControls";
 import { DASH } from "./mfgModel";
 import type { MfgRow } from "./types";
 
+export interface BuildManufacturableColumnsArgs {
+  hub: string;
+  t: TFunction;
+  selectedIds: Set<number>;
+  allSelected: boolean;
+  someSelected: boolean;
+  onToggleSelectAll: () => void;
+  onToggleSelectRow: (typeId: number) => void;
+}
+
 /**
  * 构建评分表列定义。
- * @param hub 中心名，写入买价/卖价列头。
- * @param t 文案翻译函数。
- * @returns 精确 12 列的列定义。
+ * @param args 中心名、翻译函数与多选状态回调。
+ * @returns 含勾选列、日利润/天与 ISK/h 的完整列定义。
  */
-export function buildManufacturableColumns(hub: string, t: TFunction): ColumnDef<MfgRow, unknown>[] {
+export function buildManufacturableColumns({
+  hub,
+  t,
+  selectedIds,
+  allSelected,
+  someSelected,
+  onToggleSelectAll,
+  onToggleSelectRow,
+}: BuildManufacturableColumnsArgs): ColumnDef<MfgRow, unknown>[] {
   return [
+    {
+      id: "select",
+      size: 32,
+      enableSorting: false,
+      enableHiding: false,
+      meta: { align: "center" },
+      header: () => (
+        <input
+          type="checkbox"
+          checked={allSelected}
+          ref={(el) => {
+            if (el) el.indeterminate = !allSelected && someSelected;
+          }}
+          onChange={() => onToggleSelectAll()}
+          onClick={(e) => e.stopPropagation()}
+          className="cursor-pointer accent-[var(--primary)]"
+        />
+      ),
+      cell: (c) => {
+        const tid = c.row.original.type_id;
+        return (
+          <input
+            type="checkbox"
+            checked={selectedIds.has(tid)}
+            onChange={() => onToggleSelectRow(tid)}
+            onClick={(e) => e.stopPropagation()}
+            className="cursor-pointer accent-[var(--primary)]"
+          />
+        );
+      },
+    },
     {
       header: t("windows.common.column.icon"),
       id: "icon",
@@ -79,6 +127,30 @@ export function buildManufacturableColumns(hub: string, t: TFunction): ColumnDef
         if (raw === null || raw === undefined) return <span className="text-[var(--text-secondary)]">{DASH}</span>;
         const v = Number(raw);
         return <span className={v > 0 ? "text-[var(--accent-green)]" : v < 0 ? "text-[var(--accent-red)]" : ""}>{fmtNum(v, 2)}</span>;
+      },
+    },
+    {
+      header: t("windows.commerce.mfg.columns.dailyProfit"),
+      accessorKey: "daily_profit",
+      size: 112,
+      meta: { numeric: true },
+      cell: (c) => {
+        const raw = c.getValue();
+        if (raw === null || raw === undefined) return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        const v = Number(raw);
+        return <span className={v > 0 ? "text-[var(--accent-green)]" : v < 0 ? "text-[var(--accent-red)]" : ""}>{fmtNum(v, 0)}</span>;
+      },
+    },
+    {
+      header: t("windows.commerce.mfg.columns.iskPerHour"),
+      accessorKey: "isk_per_hour",
+      size: 104,
+      meta: { numeric: true },
+      cell: (c) => {
+        const raw = c.getValue();
+        if (raw === null || raw === undefined) return <span className="text-[var(--text-secondary)]">{DASH}</span>;
+        const v = Number(raw);
+        return <span className={v > 0 ? "text-[var(--accent-green)]" : v < 0 ? "text-[var(--accent-red)]" : ""}>{fmtNum(v, 0)}</span>;
       },
     },
     {

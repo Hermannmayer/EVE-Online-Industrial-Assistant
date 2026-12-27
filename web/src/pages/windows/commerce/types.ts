@@ -91,6 +91,7 @@ export interface MfgRow {
   status_text: string;
   margin_pct: number | null;
   isk_per_hour: number | null;
+  daily_profit?: number | null;
   score: number | null;
   breakdown?: Record<string, number>;
   blueprint_name?: string;
@@ -132,6 +133,14 @@ export interface MfgMaterialsTarget {
 
 export interface MfgAddPlanTarget {
   row: MfgRow;
+  runs: number;
+  parallels: number;
+  me: number;
+  te: number;
+}
+
+export interface MfgBatchAddPlanTarget {
+  rows: MfgRow[];
   runs: number;
   parallels: number;
   me: number;

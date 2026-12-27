@@ -7,7 +7,7 @@ import { fmtNum } from "../../../lib/api";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import { formatBreakdownText } from "./mfgModel";
-import type { MfgAddPlanTarget, MfgMaterialsTarget, MfgRow } from "./types";
+import type { MfgAddPlanTarget, MfgBatchAddPlanTarget, MfgMaterialsTarget, MfgRow } from "./types";
 
 export interface MfgBreakdownDialogProps {
   target: MfgRow | null;
@@ -172,6 +172,110 @@ export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAdd
               className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
             />
           </label>
+        </div>
+      )}
+    </RhineDialog>
+  );
+}
+
+export interface MfgBatchAddPlanDialogProps {
+  target: MfgBatchAddPlanTarget | null;
+  submitting: boolean;
+  onChange: (target: MfgBatchAddPlanTarget) => void;
+  onClose: () => void;
+  onSubmit: () => void;
+}
+
+/** 批量配置流程数、并发线数与 ME/TE 后提交多条制造计划。 */
+export function MfgBatchAddPlanDialog({
+  target,
+  submitting,
+  onChange,
+  onClose,
+  onSubmit,
+}: MfgBatchAddPlanDialogProps) {
+  const { t } = useTranslation();
+  const preview = target ? target.rows.slice(0, 6) : [];
+  return (
+    <RhineDialog
+      open={Boolean(target)}
+      onOpenChange={(o) => {
+        if (!o && !submitting) onClose();
+      }}
+      title={t("windows.commerce.mfg.dialogs.batchAddTitle")}
+      subtitle={target ? t("windows.commerce.mfg.dialogs.batchAddSubtitle", { count: target.rows.length }) : ""}
+      width={460}
+      footer={
+        <>
+          <RhineButton disabled={submitting} onClick={onClose}>
+            {t("windows.common.cancel")}
+          </RhineButton>
+          <RhineButton variant="primary" disabled={submitting} onClick={onSubmit}>
+            {submitting
+              ? t("windows.commerce.mfg.dialogs.batchSubmitting")
+              : t("windows.commerce.mfg.dialogs.confirmAdd")}
+          </RhineButton>
+        </>
+      }
+    >
+      {target && (
+        <div className="flex flex-col gap-3 text-[12px]">
+          <div className="max-h-24 overflow-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
+            {preview.map((r) => r.zh_name || r.en_name || String(r.type_id)).join("、")}
+            {target.rows.length > preview.length && (
+              <span className="ml-1 text-[var(--text-primary)]">
+                {t("windows.commerce.mfg.dialogs.batchAddMore", { count: target.rows.length })}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.runs")}</span>
+              <input
+                type="number"
+                min={1}
+                disabled={submitting}
+                value={target.runs}
+                onChange={(e) => onChange({ ...target, runs: Math.max(1, Number(e.target.value) || 1) })}
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.parallels")}</span>
+              <input
+                type="number"
+                min={1}
+                disabled={submitting}
+                value={target.parallels}
+                onChange={(e) => onChange({ ...target, parallels: Math.max(1, Number(e.target.value) || 1) })}
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.me")}</span>
+              <input
+                type="number"
+                min={0}
+                max={10}
+                disabled={submitting}
+                value={target.me}
+                onChange={(e) => onChange({ ...target, me: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })}
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.te")}</span>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                disabled={submitting}
+                value={target.te}
+                onChange={(e) => onChange({ ...target, te: Math.max(0, Math.min(20, Number(e.target.value) || 0)) })}
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              />
+            </label>
+          </div>
         </div>
       )}
     </RhineDialog>

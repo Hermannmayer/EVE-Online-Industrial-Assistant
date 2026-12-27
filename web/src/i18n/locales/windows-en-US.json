@@ -573,6 +573,8 @@
           "sellPrice": "Sell price ({{hub}})",
           "cost": "Cost",
           "profitPerUnit": "Profit/unit",
+          "dailyProfit": "Daily profit",
+          "iskPerHour": "ISK/h",
           "runsPerDay": "Runs/day",
           "dailyOrders": "Daily orders (Jita)",
           "dailyVolume": "Daily volume (Jita)"
@@ -602,7 +604,10 @@
           "addedToManufacturing": "Added to manufacturing list",
           "addToManufacturingFailed": "Failed to add to manufacturing list",
           "rowCopied": "Row copied",
-          "readMaterialsFailed": "Failed to load manufacturing materials"
+          "readMaterialsFailed": "Failed to load manufacturing materials",
+          "batchAdded": "Batch added to manufacturing",
+          "batchAddedMsg": "{{ok}} added",
+          "batchPartialMsg": "{{ok}} added, {{failed}} failed"
         },
         "status": {
           "head": "{{total}} item(s)",
@@ -610,7 +615,8 @@
           "tailLoading": " | Calculating scores...",
           "tailReady": " | Scores calculated",
           "tailHistoryMissing": " | No market history: click “Update prices” at the top right",
-          "tailHistoryStale": " | Local history is stale (no records in the last 7 days): click “Update prices” at the top right"
+          "tailHistoryStale": " | Local history is stale (no records in the last 7 days): click “Update prices” at the top right",
+          "loadAll": "Load all ({{total}})"
         },
         "empty": {
           "loading": "Loading manufacturable items and calculating scores...",
@@ -627,7 +633,11 @@
           "parallels": "Parallel lines",
           "me": "Blueprint ME (0-10)",
           "te": "Blueprint TE (0-20)",
-          "confirmAdd": "Confirm and add"
+          "confirmAdd": "Confirm and add",
+          "batchAddTitle": "Batch add manufacturing plans",
+          "batchAddSubtitle": "{{count}} items selected — apply shared parameters",
+          "batchAddMore": "... and {{count}} total",
+          "batchSubmitting": "Adding..."
         },
         "toolbar": {
           "searchPlaceholder": "Search item name / ID…",
@@ -643,7 +653,12 @@
           "aiProposal": "AI product mix and order proposal",
           "priceModeAria": "Material pricing source",
           "priceModeTitle": "Switch material pricing source (smart tiered / buyout sell orders / all buy orders)",
-          "sellBuyout": "Sell orders (buyout)"
+          "sellBuyout": "Sell orders (buyout)",
+          "limitLabel": "Limit:",
+          "limitAll": "All",
+          "batchAdd": "Batch add ({{count}})",
+          "popOut": "Pop out",
+          "popOutTitle": "Open in standalone always-on-top window"
         },
         "tree": {
           "title": "Category tree",

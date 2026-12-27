@@ -22,12 +22,13 @@ import {
   MFG_SETTINGS_KEY,
   loadMfgPrefs,
 } from "./mfgModel";
-import { MfgAddPlanDialog, MfgBreakdownDialog, MfgMaterialsDialog } from "./MfgDialogs";
+import { MfgAddPlanDialog, MfgBatchAddPlanDialog, MfgBreakdownDialog, MfgMaterialsDialog } from "./MfgDialogs";
 import { MfgToolbar } from "./MfgToolbar";
 import { MfgTreePanel } from "./MfgTreePanel";
 import type {
   MfgAddPlanTarget,
   MfgAdviceTarget,
+  MfgBatchAddPlanTarget,
   MfgCategoryOption,
   MfgMaterialsTarget,
   MfgResp,
@@ -37,7 +38,19 @@ import type {
   MaterialRow,
 } from "./types";
 
-export const ManufacturableWindow: React.FC = () => {
+export interface ManufacturableWindowProps {
+  embedded?: boolean;
+  onPlansAdded?: () => void;
+  onPopOut?: () => void;
+  onAskAi?: (prompt: string) => void;
+}
+
+export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
+  embedded = false,
+  onPlansAdded,
+  onPopOut,
+  onAskAi,
+} = {}) => {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const hydrate = useShellStore((s) => s.hydrate);
@@ -54,6 +67,7 @@ export const ManufacturableWindow: React.FC = () => {
   const [onTop, setOnTop] = useState(false);
 
   useEffect(() => {
+    if (embedded) return;
     let active = true;
     const syncOnTop = () => {
       void getToolOnTop("manufacturable").then((val) => {
@@ -66,13 +80,17 @@ export const ManufacturableWindow: React.FC = () => {
       active = false;
       unsub();
     };
-  }, []);
+  }, [embedded]);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [category, setCategory] = useState(String(initPrefs.category ?? "all"));
   const [stockFilter, setStockFilter] = useState(String(initPrefs.stockFilter ?? "all"));
   const [salesFilter, setSalesFilter] = useState(String(initPrefs.salesFilter ?? "all"));
   const [minMarginText, setMinMarginText] = useState(String(initPrefs.minMarginText ?? ""));
+  const [limit, setLimit] = useState(() => {
+    const raw = Number(initPrefs.limit);
+    return raw === 0 || raw === 500 || raw === 2000 ? raw : 500;
+  });
 
   const [hub, setHub] = useState(String(initPrefs.hub ?? "Jita"));
   const [charName, setCharName] = useState(String(initPrefs.charName ?? ""));
@@ -91,6 +109,7 @@ export const ManufacturableWindow: React.FC = () => {
   const [selectedTreeName, setSelectedTreeName] = useState("");
 
   const [rows, setRows] = useState<MfgRow[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [totalMatched, setTotalMatched] = useState(0);
   const [historyMissing, setHistoryMissing] = useState(false);
   const [historyStale, setHistoryStale] = useState(false);
@@ -102,18 +121,20 @@ export const ManufacturableWindow: React.FC = () => {
   const [breakdownTarget, setBreakdownTarget] = useState<MfgRow | null>(null);
   const [materialsTarget, setMaterialsTarget] = useState<MfgMaterialsTarget | null>(null);
   const [addPlanTarget, setAddPlanTarget] = useState<MfgAddPlanTarget | null>(null);
+  const [batchAddTarget, setBatchAddTarget] = useState<MfgBatchAddPlanTarget | null>(null);
+  const [batchSubmitting, setBatchSubmitting] = useState(false);
   const [bpNameCache, setBpNameCache] = useState<Record<number, string>>({});
 
   useEffect(() => {
     try {
       localStorage.setItem(
         MFG_SETTINGS_KEY,
-        JSON.stringify({ category, stockFilter, salesFilter, minMarginText, hub, charName, tax, bpMe, bpTe })
+        JSON.stringify({ category, stockFilter, salesFilter, minMarginText, limit, hub, charName, tax, bpMe, bpTe })
       );
     } catch {
       // ignore
     }
-  }, [category, stockFilter, salesFilter, minMarginText, hub, charName, tax, bpMe, bpTe]);
+  }, [category, stockFilter, salesFilter, minMarginText, limit, hub, charName, tax, bpMe, bpTe]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search), 200);
@@ -153,7 +174,8 @@ export const ManufacturableWindow: React.FC = () => {
         stock_filter: stockFilter,
         sales_filter: salesFilter,
         min_margin: parsedMargin !== null && Number.isFinite(parsedMargin) ? parsedMargin : null,
-        limit: 300,
+        limit: limit > 0 ? limit : 2000,
+        fetch_all: limit === 0,
         score_params: {
           hub,
           char_name: charName,
@@ -165,8 +187,18 @@ export const ManufacturableWindow: React.FC = () => {
         },
       });
       if (gen !== reqGenRef.current) return;
-      setRows(Array.isArray(res.items) ? res.items : []);
-      setTotalMatched(Number(res.total_matched ?? res.items?.length ?? 0));
+      const nextRows = Array.isArray(res.items) ? res.items : [];
+      setRows(nextRows);
+      setSelectedIds((prev) => {
+        if (prev.size === 0) return prev;
+        const valid = new Set(nextRows.map((it) => it.type_id));
+        const filtered = new Set<number>();
+        prev.forEach((id) => {
+          if (valid.has(id)) filtered.add(id);
+        });
+        return filtered.size === prev.size ? prev : filtered;
+      });
+      setTotalMatched(Number(res.total_matched ?? nextRows.length));
       setHistoryMissing(Boolean(res.history_missing));
       setHistoryStale(Boolean(res.history_stale));
       if (Array.isArray(res.categories) && res.categories.length > 0) setCategories(res.categories);
@@ -178,7 +210,7 @@ export const ManufacturableWindow: React.FC = () => {
     } finally {
       if (gen === reqGenRef.current) setLoading(false);
     }
-  }, [debouncedSearch, selectedTreeId, category, stockFilter, salesFilter, minMarginText, hub, charName, tax, bpMe, bpTe, priceTypeMat, pushToast]);
+  }, [debouncedSearch, selectedTreeId, category, stockFilter, salesFilter, minMarginText, limit, hub, charName, tax, bpMe, bpTe, priceTypeMat, pushToast]);
 
   useEffect(() => {
     void loadManufacturable();
@@ -282,6 +314,7 @@ export const ManufacturableWindow: React.FC = () => {
         sell_hub: hub,
       });
       pushToast(t("windows.commerce.mfg.toast.addedToPlan", { kind: kindLabel }), label, "success");
+      onPlansAdded?.();
     } catch (err) {
       pushToast(t("windows.commerce.mfg.toast.addToPlanFailed", { kind: kindLabel }), String(err), "error");
     }
@@ -306,8 +339,86 @@ export const ManufacturableWindow: React.FC = () => {
       });
       setAddPlanTarget(null);
       pushToast(t("windows.commerce.mfg.toast.addedToManufacturing"), label, "success");
+      onPlansAdded?.();
     } catch (err) {
       pushToast(t("windows.commerce.mfg.toast.addToManufacturingFailed"), String(err), "error");
+    }
+  };
+
+  const toggleSelectRow = useCallback((typeId: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(typeId)) next.delete(typeId);
+      else next.add(typeId);
+      return next;
+    });
+  }, []);
+
+  const allSelected = useMemo(
+    () => rows.length > 0 && rows.every((r) => selectedIds.has(r.type_id)),
+    [rows, selectedIds]
+  );
+
+  const someSelected = useMemo(
+    () => rows.some((r) => selectedIds.has(r.type_id)),
+    [rows, selectedIds]
+  );
+
+  const toggleSelectAll = useCallback(() => {
+    setSelectedIds((prev) => {
+      if (rows.length === 0) return prev;
+      const every = rows.every((r) => prev.has(r.type_id));
+      return every ? new Set() : new Set(rows.map((r) => r.type_id));
+    });
+  }, [rows]);
+
+  const openBatchAddDialog = useCallback(() => {
+    const chosen = rows.filter((r) => selectedIds.has(r.type_id));
+    if (chosen.length === 0) return;
+    setBatchAddTarget({ rows: chosen, runs: 1, parallels: 1, me: bpMe, te: bpTe });
+  }, [rows, selectedIds, bpMe, bpTe]);
+
+  const submitBatchAddPlans = async () => {
+    if (!batchAddTarget || batchSubmitting) return;
+    const { rows: chosen, runs, parallels, me, te } = batchAddTarget;
+    setBatchSubmitting(true);
+    try {
+      const results = await Promise.allSettled(
+        chosen.map((row) =>
+          apiSend("POST", "/api/industry/plans", {
+            product_type_id: row.type_id,
+            product_name: row.zh_name || row.en_name || String(row.type_id),
+            activity: "manufacturing",
+            runs: Math.max(1, runs),
+            parallels: Math.max(1, parallels),
+            me_level: Math.max(0, Math.min(10, me)),
+            te_level: Math.max(0, Math.min(20, te)),
+            char_name: charName,
+            mat_hub: hub,
+            sell_hub: hub,
+          })
+        )
+      );
+      const okCount = results.filter((r) => r.status === "fulfilled").length;
+      const failedCount = results.length - okCount;
+      setBatchAddTarget(null);
+      setSelectedIds(new Set());
+      if (failedCount === 0) {
+        pushToast(
+          t("windows.commerce.mfg.toast.batchAdded"),
+          t("windows.commerce.mfg.toast.batchAddedMsg", { ok: okCount }),
+          "success"
+        );
+      } else {
+        pushToast(
+          t("windows.commerce.mfg.toast.batchAdded"),
+          t("windows.commerce.mfg.toast.batchPartialMsg", { ok: okCount, failed: failedCount }),
+          okCount > 0 ? "warning" : "error"
+        );
+      }
+      if (okCount > 0) onPlansAdded?.();
+    } finally {
+      setBatchSubmitting(false);
     }
   };
 
@@ -320,6 +431,8 @@ export const ManufacturableWindow: React.FC = () => {
       row.sell_price !== null ? String(row.sell_price) : DASH,
       row.cost_per_unit !== null ? String(row.cost_per_unit) : DASH,
       row.profit_per_unit !== null ? String(row.profit_per_unit) : DASH,
+      row.daily_profit !== null && row.daily_profit !== undefined ? String(row.daily_profit) : DASH,
+      row.isk_per_hour !== null && row.isk_per_hour !== undefined ? String(row.isk_per_hour) : DASH,
       fmtNum(row.runs_per_day, 2),
       row.daily_order_count !== null ? String(row.daily_order_count) : DASH,
       row.daily_volume !== null ? String(row.daily_volume) : DASH,
@@ -330,8 +443,19 @@ export const ManufacturableWindow: React.FC = () => {
     pushToast(t("windows.commerce.mfg.toast.rowCopied"), row.zh_name || row.en_name, "success");
   };
 
-  /** 精确 12 列（1:1 对齐 manufacturable_items_bridge.py::_MFG_BCOLS + _MFG_MCOLS）。 */
-  const columns = useMemo(() => buildManufacturableColumns(hub, t), [hub, t]);
+  const columns = useMemo(
+    () =>
+      buildManufacturableColumns({
+        hub,
+        t,
+        selectedIds,
+        allSelected,
+        someSelected,
+        onToggleSelectAll: toggleSelectAll,
+        onToggleSelectRow: toggleSelectRow,
+      }),
+    [hub, t, selectedIds, allSelected, someSelected, toggleSelectAll, toggleSelectRow]
+  );
 
   const statusText = useMemo(() => {
     const head =
@@ -354,12 +478,14 @@ export const ManufacturableWindow: React.FC = () => {
     return t("windows.commerce.mfg.empty.noData");
   }, [loading, selectedTreeId, selectedTreeName, t]);
 
+  const askAiHandler = onAskAi ?? dispatchAskAiFromToolWindow;
+
   const adviceDialogProps = {
     open: Boolean(adviceTarget),
     onOpenChange: (o: boolean) => {
       if (!o) setAdviceTarget(null);
     },
-    onAskAi: (prompt: string) => dispatchAskAiFromToolWindow(prompt),
+    onAskAi: askAiHandler,
     typeId: adviceTarget?.typeId ?? 0,
     itemName: adviceTarget?.name ?? "",
     region: hub,
@@ -367,8 +493,10 @@ export const ManufacturableWindow: React.FC = () => {
 
   return (
     <div className="flex flex-col w-full h-full p-1.5 gap-1 bg-[var(--bg-dark)] text-[var(--text-primary)]">
-      {/* 1. 单行自适应折行工具栏 + 右侧固定置顶复选框 */}
+      {/* 1. 单行自适应折行工具栏 */}
       <MfgToolbar
+        embedded={embedded}
+        onPopOut={onPopOut}
         loading={loading}
         onRefresh={() => void loadManufacturable()}
         search={search}
@@ -385,6 +513,8 @@ export const ManufacturableWindow: React.FC = () => {
         onSalesFilterChange={setSalesFilter}
         minMarginText={minMarginText}
         onMinMarginTextChange={setMinMarginText}
+        limit={limit}
+        onLimitChange={setLimit}
         hub={hub}
         onHubChange={setHub}
         charNames={charNames}
@@ -395,10 +525,12 @@ export const ManufacturableWindow: React.FC = () => {
         priceTypeMat={priceTypeMat}
         onPriceTypeMatChange={setPriceTypeMat}
         onOpenScoreParams={() => setScoreParamsOpen(true)}
+        selectedCount={selectedIds.size}
+        onBatchAddPlans={openBatchAddDialog}
         totalMatched={totalMatched}
         rowCount={rows.length}
         selectedTreeName={selectedTreeName}
-        onAskAi={(prompt) => dispatchAskAiFromToolWindow(prompt)}
+        onAskAi={askAiHandler}
         pinned={onTop}
         onToggleTop={() => void toggleTop(!onTop)}
       />
@@ -443,7 +575,7 @@ export const ManufacturableWindow: React.FC = () => {
               <RhineDataTable
                 data={rows}
                 columns={columns}
-                persistKey="win_manufacturable_v3"
+                persistKey="win_manufacturable_v4"
                 rowHeight={26}
                 getRowId={(r) => String(r.type_id)}
                 emptyText={emptyText}
@@ -473,8 +605,17 @@ export const ManufacturableWindow: React.FC = () => {
       </div>
 
       {/* 4. 底部细脚注状态行 */}
-      <div className="h-[18px] shrink-0 px-2 text-right text-[11px] text-[var(--text-secondary)] truncate">
-        {statusText}
+      <div className="h-[20px] shrink-0 px-2 flex items-center justify-end gap-2 text-[11px] text-[var(--text-secondary)]">
+        <span className="truncate">{statusText}</span>
+        {!loading && limit > 0 && totalMatched > rows.length && (
+          <button
+            type="button"
+            onClick={() => setLimit(0)}
+            className="shrink-0 text-[var(--primary)] hover:underline cursor-pointer"
+          >
+            {t("windows.commerce.mfg.status.loadAll", { total: totalMatched })}
+          </button>
+        )}
       </div>
 
       {/* 弹窗集合 */}
@@ -502,6 +643,14 @@ export const ManufacturableWindow: React.FC = () => {
         onChange={setAddPlanTarget}
         onClose={() => setAddPlanTarget(null)}
         onSubmit={() => void submitAddPlan()}
+      />
+
+      <MfgBatchAddPlanDialog
+        target={batchAddTarget}
+        submitting={batchSubmitting}
+        onChange={setBatchAddTarget}
+        onClose={() => setBatchAddTarget(null)}
+        onSubmit={() => void submitBatchAddPlans()}
       />
     </div>
   );

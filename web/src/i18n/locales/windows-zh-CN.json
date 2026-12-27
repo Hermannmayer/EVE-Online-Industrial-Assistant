@@ -573,6 +573,8 @@
           "sellPrice": "卖价（{{hub}}）",
           "cost": "成本",
           "profitPerUnit": "利润/件",
+          "dailyProfit": "日利润/天",
+          "iskPerHour": "ISK/h",
           "runsPerDay": "产能/天",
           "dailyOrders": "日订单量(Jita)",
           "dailyVolume": "日成交量(Jita)"
@@ -602,7 +604,10 @@
           "addedToManufacturing": "已加入制造列表",
           "addToManufacturingFailed": "加入制造列表失败",
           "rowCopied": "已复制整行",
-          "readMaterialsFailed": "读取制造材料失败"
+          "readMaterialsFailed": "读取制造材料失败",
+          "batchAdded": "已批量加入制造计划",
+          "batchAddedMsg": "成功 {{ok}} 项",
+          "batchPartialMsg": "成功 {{ok}} 项，失败 {{failed}} 项"
         },
         "status": {
           "head": "共 {{total}} 条",
@@ -610,7 +615,8 @@
           "tailLoading": " | 计算评分中...",
           "tailReady": " | 评分已计算",
           "tailHistoryMissing": " | 市场历史为空：请点右上角「更新价格」",
-          "tailHistoryStale": " | 本地历史已过期（近 7 天无记录）：请点右上角「更新价格」"
+          "tailHistoryStale": " | 本地历史已过期（近 7 天无记录）：请点右上角「更新价格」",
+          "loadAll": "加载全部 ({{total}})"
         },
         "empty": {
           "loading": "正在加载可制造物品并计算评分...",
@@ -627,7 +633,11 @@
           "parallels": "并发线数 (Parallels)",
           "me": "蓝图 ME (0-10)",
           "te": "蓝图 TE (0-20)",
-          "confirmAdd": "确认加入"
+          "confirmAdd": "确认加入",
+          "batchAddTitle": "批量加入制造计划",
+          "batchAddSubtitle": "已选择 {{count}} 件物品，统一设置默认参数",
+          "batchAddMore": "等共 {{count}} 项",
+          "batchSubmitting": "正在批量加入..."
         },
         "toolbar": {
           "searchPlaceholder": "搜索物品名称 / ID…",
@@ -643,7 +653,12 @@
           "aiProposal": "AI 组合选品建单",
           "priceModeAria": "材料定价口径",
           "priceModeTitle": "切换材料定价口径（智能分级 / 直接扫货卖单 / 全买单）",
-          "sellBuyout": "卖单(扫货)"
+          "sellBuyout": "卖单(扫货)",
+          "limitLabel": "条数:",
+          "limitAll": "全部",
+          "batchAdd": "批量加入计划 ({{count}})",
+          "popOut": "独立窗口",
+          "popOutTitle": "弹出可置顶的独立可制造物品窗口"
         },
         "tree": {
           "title": "分类树",

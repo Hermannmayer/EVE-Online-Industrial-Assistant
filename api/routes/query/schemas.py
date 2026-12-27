@@ -52,7 +52,8 @@ class ManufacturableRequest(BaseModel):
     stock_filter: str = "all"
     sales_filter: str | float | int | None = "all"
     min_margin: float | None = None
-    limit: int = Field(default=200, ge=1, le=2000)
+    limit: int = Field(default=500, ge=1, le=2000)
+    fetch_all: bool = False
     score_params: ScoreParams = Field(default_factory=ScoreParams)
 
 

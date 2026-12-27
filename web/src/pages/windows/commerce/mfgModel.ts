@@ -8,6 +8,7 @@ import type { MfgCategoryOption, MfgFilterOption, MfgRow } from "./types";
 
 export const MFG_SETTINGS_KEY = "eve_mfg_browser_settings_v1";
 export const DASH = "—";
+export const DEFAULT_LIMIT_OPTIONS = [500, 2000, 0] as const;
 
 export const DEFAULT_CATEGORIES: MfgCategoryOption[] = [
   { key: "all", labelKey: "windows.common.all" },

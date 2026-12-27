@@ -163,7 +163,7 @@ export interface PlanColumnDef {
 }
 
 export type TableMode = "compact" | "full";
-export type IndustryView = "data" | "gantt" | "startable";
+export type IndustryView = "data" | "gantt" | "startable" | "manufacturable";
 export type PriceMode = "tiered" | "sell" | "buy";
 export type BpReuseStrategy = "slot_saver" | "speed" | "clear_scraps";
 

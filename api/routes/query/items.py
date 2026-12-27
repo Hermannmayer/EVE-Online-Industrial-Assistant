@@ -334,7 +334,8 @@ def list_manufacturable_get(
     tax: float = Query(default=0.0, ge=0.0, le=100.0),
     bp_me: int = Query(default=0, ge=0, le=10),
     bp_te: int = Query(default=0, ge=0, le=20),
-    limit: int = Query(default=200, ge=1, le=2000),
+    limit: int = Query(default=500, ge=1, le=2000),
+    fetch_all: bool = False,
 ) -> dict[str, Any]:
     """查询可制造清单 12 列（GET 简易版，支持市场树节点、5 维筛选与基础评分参数）。"""
     req = ManufacturableRequest(
@@ -345,6 +346,7 @@ def list_manufacturable_get(
         sales_filter=sales_filter,
         min_margin=min_margin,
         limit=limit,
+        fetch_all=fetch_all,
         score_params=ScoreParams(hub=hub, char_name=char_name, tax=tax, bp_me=bp_me, bp_te=bp_te),
     )
     return _run_manufacturable_query(req)

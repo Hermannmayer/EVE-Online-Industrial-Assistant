@@ -322,7 +322,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
             rows = [r for r in rows if r.get("ocv") is not None and float(r["ocv"]) >= sales_threshold]
 
     total_matched = len(rows)
-    target_rows = rows[: req.limit]
+    target_rows = rows if req.fetch_all else rows[: req.limit]
 
     char_cfg = char_config_resolver.get_character(sp.char_name) if sp.char_name else None
     system_id = sp.system_id if sp.system_id is not None else inventory_manager.get_default_mat_hangar_system_id()

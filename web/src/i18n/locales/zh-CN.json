@@ -379,7 +379,8 @@
       "title": "工业制造",
       "viewData": "计划工作台",
       "viewGantt": "甘特排期",
-      "viewStartable": "可开工反查"
+      "viewStartable": "可开工反查",
+      "viewManufacturable": "制造全物品"
     },
     "inline": {
       "approx": "约 {{duration}}",

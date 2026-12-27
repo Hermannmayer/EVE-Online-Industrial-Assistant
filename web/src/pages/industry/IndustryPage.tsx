@@ -10,6 +10,7 @@ import { isDesktopEnv, openToolWindow } from "../../lib/desktop";
 import { RhineSplitView } from "../../components/ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
 import { PlanWorkbenchDrawer } from "./PlanWorkbenchDrawer";
+import { ManufacturableWindow } from "../windows/commerce/ManufacturableWindow";
 import { EsiJobsReconcileBar, type EsiJobsResp } from "./components/EsiJobsReconcileBar";
 import { GanttView } from "./components/GanttView";
 import { IndustryDialogs } from "./components/IndustryDialogs";
@@ -187,38 +188,40 @@ export const IndustryPage: React.FC = () => {
         onOptimizeAll={actions.handleOptimizeAll}
       />
 
-      <IndustryPlanToolbar
-        quickQuery={actions.quickQuery}
-        onQuickQueryChange={actions.setQuickQuery}
-        quickHits={actions.quickHits}
-        onSuggest={actions.handleSuggestBlueprints}
-        onQuickAdd={actions.handleQuickAdd}
-        onPasteAdd={actions.handlePasteAdd}
-        moreAddOpen={moreAddOpen}
-        setMoreAddOpen={setMoreAddOpen}
-        onOpenAddDialog={() => dialogs.setAddOpen(true)}
-        onOpenResearch={() => dialogs.setResearchOpen(true)}
-        onOpenStartableFill={actions.handleOpenStartableFill}
-        statusFilter={plansState.statusFilter}
-        onStatusFilterChange={plansState.setStatusFilter}
-        categoryFilter={plansState.categoryFilter}
-        onCategoryFilterChange={plansState.setCategoryFilter}
-        tableMode={table.tableMode}
-        onToggleTableMode={() => table.setTableMode((m) => (m === "compact" ? "full" : "compact"))}
-        allExpandableGroupIdsLength={table.allExpandableGroupIds.length}
-        hasExpandedAny={table.hasExpandedAny}
-        onToggleExpandAll={table.toggleExpandAllGroups}
-        workbenchOpen={workbench.workbenchOpen}
-        onToggleWorkbenchOpen={() => workbench.setWorkbenchOpen((v) => !v)}
-        refreshing={price.refreshing}
-        onRefresh={() => void price.handleRefreshPrices()}
-        batchMenuOpen={batchMenuOpen}
-        setBatchMenuOpen={setBatchMenuOpen}
-        onAutoBindAll={actions.handleAutoBindAll}
-        onAutoAssignChars={actions.handleAutoAssignChars}
-        onBatchDecomposeMothers={actions.handleBatchDecomposeMothers}
-        onBatchParallel={actions.handleBatchParallel}
-      />
+      {view !== "manufacturable" && (
+        <IndustryPlanToolbar
+          quickQuery={actions.quickQuery}
+          onQuickQueryChange={actions.setQuickQuery}
+          quickHits={actions.quickHits}
+          onSuggest={actions.handleSuggestBlueprints}
+          onQuickAdd={actions.handleQuickAdd}
+          onPasteAdd={actions.handlePasteAdd}
+          moreAddOpen={moreAddOpen}
+          setMoreAddOpen={setMoreAddOpen}
+          onOpenAddDialog={() => dialogs.setAddOpen(true)}
+          onOpenResearch={() => dialogs.setResearchOpen(true)}
+          onOpenStartableFill={actions.handleOpenStartableFill}
+          statusFilter={plansState.statusFilter}
+          onStatusFilterChange={plansState.setStatusFilter}
+          categoryFilter={plansState.categoryFilter}
+          onCategoryFilterChange={plansState.setCategoryFilter}
+          tableMode={table.tableMode}
+          onToggleTableMode={() => table.setTableMode((m) => (m === "compact" ? "full" : "compact"))}
+          allExpandableGroupIdsLength={table.allExpandableGroupIds.length}
+          hasExpandedAny={table.hasExpandedAny}
+          onToggleExpandAll={table.toggleExpandAllGroups}
+          workbenchOpen={workbench.workbenchOpen}
+          onToggleWorkbenchOpen={() => workbench.setWorkbenchOpen((v) => !v)}
+          refreshing={price.refreshing}
+          onRefresh={() => void price.handleRefreshPrices()}
+          batchMenuOpen={batchMenuOpen}
+          setBatchMenuOpen={setBatchMenuOpen}
+          onAutoBindAll={actions.handleAutoBindAll}
+          onAutoAssignChars={actions.handleAutoAssignChars}
+          onBatchDecomposeMothers={actions.handleBatchDecomposeMothers}
+          onBatchParallel={actions.handleBatchParallel}
+        />
+      )}
 
       <EsiJobsReconcileBar
         open={esiReconcileOpen}
@@ -352,6 +355,22 @@ export const IndustryPage: React.FC = () => {
             onPxPerHourChange={gantt.setGanttPxPerHour}
             onReload={gantt.loadGantt}
           />
+        ) : view === "manufacturable" ? (
+          <ManufacturableWindow
+            embedded
+            onPlansAdded={() => plansState.loadPlans(true)}
+            onAskAi={(prompt) => askAi(prompt)}
+            onPopOut={() =>
+              void openToolWindow(
+                "manufacturable",
+                "/window/manufacturable",
+                t("industry.toolbar.manufacturableWindowTitle"),
+                1120,
+                720,
+                true
+              )
+            }
+          />
         ) : (
           <StartableView
             startableItems={startable.startableItems}
@@ -375,7 +394,7 @@ export const IndustryPage: React.FC = () => {
       </div>
 
       {/* 4. 纯信息底部状态栏（所有按钮已统一收拢至顶部 2 行指挥条） */}
-      {view !== "gantt" && (
+      {view !== "gantt" && view !== "manufacturable" && (
         <IndustryStatusBar
           stats={plansState.stats}
           readyCount={table.readyPlans.length}

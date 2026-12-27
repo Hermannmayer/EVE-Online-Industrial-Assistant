@@ -379,7 +379,8 @@
       "title": "Industry",
       "viewData": "Plan workbench",
       "viewGantt": "Gantt schedule",
-      "viewStartable": "Startable lookup"
+      "viewStartable": "Startable lookup",
+      "viewManufacturable": "Manufacturable"
     },
     "inline": {
       "approx": "approx. {{duration}}",

@@ -100,6 +100,14 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
             >
               {t("industry.header.viewStartable")}
             </RhineButton>
+            <RhineButton
+              size="compact"
+              variant={view === "manufacturable" ? "primary" : "default"}
+              onClick={() => onViewChange("manufacturable")}
+              title={t("industry.header.viewManufacturable")}
+            >
+              {t("industry.header.viewManufacturable")}
+            </RhineButton>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">

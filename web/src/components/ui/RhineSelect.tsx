@@ -44,6 +44,7 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
     position: "fixed",
     visibility: "hidden",
     zIndex: 9999,
+    pointerEvents: "auto",
   });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -52,10 +53,17 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
 
   const selectedOption = options.find((opt) => opt.value === value);
 
+  const portalTarget =
+    (triggerRef.current?.closest('[role="dialog"]') as HTMLElement | null) ??
+    (typeof document !== "undefined" ? document.body : null);
+
   const updateMenuPosition = useCallback(() => {
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
+    const host = (trigger.closest('[role="dialog"]') as HTMLElement | null) ?? document.body;
+    const isDialogHost = host !== document.body;
+    const hostRect = isDialogHost ? host.getBoundingClientRect() : null;
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
     const gap = 4;
@@ -67,17 +75,20 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
     const maxH = Math.max(88, Math.min(maxPreferred, openUp ? spaceAbove : spaceBelow));
     const minW = Math.max(rect.width, 96);
     const maxW = Math.min(320, viewportW - 16);
-    const left = Math.max(8, Math.min(rect.left, viewportW - Math.min(minW, maxW) - 8));
+    const clampedLeft = Math.max(8, Math.min(rect.left, viewportW - Math.min(minW, maxW) - 8));
 
     setMenuStyle({
       position: "fixed",
-      left,
+      left: hostRect ? clampedLeft - hostRect.left : clampedLeft,
       minWidth: minW,
       maxWidth: maxW,
       maxHeight: maxH,
       zIndex: 9999,
       visibility: "visible",
-      ...(openUp ? { bottom: viewportH - rect.top + gap } : { top: rect.bottom + gap }),
+      pointerEvents: "auto",
+      ...(openUp
+        ? { bottom: (hostRect ? hostRect.bottom : viewportH) - rect.top + gap }
+        : { top: rect.bottom + gap - (hostRect ? hostRect.top : 0) }),
     });
   }, [options.length]);
 
@@ -202,7 +213,7 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
               })
             )}
           </div>,
-          document.body
+          portalTarget ?? document.body
         )}
     </div>
   );
