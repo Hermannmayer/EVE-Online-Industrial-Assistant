@@ -4,6 +4,7 @@
 不强迁既有调用方；新增的默认机库设置等统一走这里。
 """
 
+import copy
 import os
 import threading
 from collections.abc import Callable
@@ -15,6 +16,7 @@ from services.infra.json_store import read_json_strict, write_json
 
 SETTINGS_PATH = os.path.join(data_dir(), "settings.json")
 _SETTINGS_LOCK = threading.RLock()
+_SETTINGS_CACHE: tuple[tuple[str, int, int], dict] | None = None
 
 # settings.json 结构版本：键结构变更时 +1，并在 _SETTINGS_MIGRATIONS 注册升级函数。
 # v0→v1：无实际结构变更，仅落 settings_version 键，为后续迁移留版本基准。
@@ -79,21 +81,56 @@ def _backup_corrupt() -> None:
         log.exception("备份损坏的 settings.json 失败")
 
 
+def _settings_cache_key() -> tuple[str, int, int] | None:
+    """settings.json 的缓存键 `(resolved_path, mtime_ns, size)`；文件不存在或不可 stat 返回 None。"""
+    try:
+        st = os.stat(SETTINGS_PATH)
+    except OSError:
+        return None
+    return (os.path.realpath(SETTINGS_PATH), st.st_mtime_ns, st.st_size)
+
+
+def _invalidate_settings_cache() -> None:
+    """清空进程内 settings 缓存。"""
+    global _SETTINGS_CACHE
+    _SETTINGS_CACHE = None
+
+
+def _refresh_settings_cache(data: dict) -> None:
+    """以当前文件 stat 为键刷新缓存；data 须与刚落盘的内容一致。"""
+    global _SETTINGS_CACHE
+    key = _settings_cache_key()
+    _SETTINGS_CACHE = (key, copy.deepcopy(data)) if key is not None else None
+
+
 def load_settings() -> dict:
-    """读取 settings.json，文件不存在或损坏时返回 {}；结构过期时先升级再返回。"""
+    """读取 settings.json，文件不存在或损坏时返回 {}；结构过期时先升级再返回。
+
+    以 `(resolved_path, mtime_ns, size)` 为键做进程内缓存，命中时返回深拷贝，
+    调用方修改返回值不会污染缓存；读失败的结果不缓存。
+    """
     with _SETTINGS_LOCK:
-        if not os.path.exists(SETTINGS_PATH):
+        key = _settings_cache_key()
+        if key is None:
+            _invalidate_settings_cache()
             return {}
+        cached = _SETTINGS_CACHE
+        if cached is not None and cached[0] == key:
+            return copy.deepcopy(cached[1])
         data = _read_raw()
         if data is None:
+            _invalidate_settings_cache()
             return {}
-        return _migrate_settings(data)
+        data = _migrate_settings(data)
+        _refresh_settings_cache(data)
+        return copy.deepcopy(data)
 
 
 def _write_all(data: dict) -> None:
     """全量写盘（含删除键），通过临时文件 + fsync + os.replace 原子替换。"""
     with _SETTINGS_LOCK:
         write_json(SETTINGS_PATH, data, indent=2, fsync=True)
+        _invalidate_settings_cache()
 
 
 def save_settings(data: dict) -> None:
@@ -109,6 +146,7 @@ def save_settings(data: dict) -> None:
             merged = {}
         merged.update(data or {})
         _write_all(merged)
+        _refresh_settings_cache(merged)
 
 
 def get_default_hangar_id(key: str) -> int | None:

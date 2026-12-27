@@ -246,11 +246,11 @@ def get_blueprint_product_info(blueprint_type_id: int, *, _db: DatabaseManager |
 
 def get_blueprint_product_info_batch(bp_ids: list[int], *, _db: DatabaseManager | None = None) -> dict[int, dict]:
     """批量获取蓝图产物信息，返回 {blueprint_type_id: {product_type_id, product_name, product_quantity, base_time}}。"""
-    from services.infra.name_resolver import resolve_item_name
+    from services.infra.name_resolver import resolve_item_names_batch
 
     if not bp_ids:
         return {}
-    result = {}
+    rows: dict[int, tuple[int, int, object]] = {}
     with (_db or _default_db()).connect("bp", "ref") as conn:
         c = conn.cursor()
         for batch in chunked(list(dict.fromkeys(bp_ids))):
@@ -266,14 +266,17 @@ def get_blueprint_product_info_batch(bp_ids: list[int], *, _db: DatabaseManager 
                 tuple(batch),
             )
             for bpid, prod_id, prod_qty, base_time in c.fetchall():
-                prod_name = resolve_item_name(c, prod_id)
-                result[bpid] = {
-                    "product_type_id": prod_id,
-                    "product_name": prod_name,
-                    "product_quantity": prod_qty or 1,
-                    "base_time": base_time,
-                }
-    return result
+                rows[bpid] = (prod_id, prod_qty, base_time)
+        names = resolve_item_names_batch(conn, [prod_id for prod_id, _, _ in rows.values()])
+    return {
+        bpid: {
+            "product_type_id": prod_id,
+            "product_name": names.get(prod_id, str(prod_id)),
+            "product_quantity": prod_qty or 1,
+            "base_time": base_time,
+        }
+        for bpid, (prod_id, prod_qty, base_time) in rows.items()
+    }
 
 
 def get_blueprint_materials_batch(
