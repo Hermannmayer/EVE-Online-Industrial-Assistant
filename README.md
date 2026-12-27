@@ -133,7 +133,7 @@ cd desktop-electron && npx tsc --noEmit && npm run build
 uv run python scripts/check_docs_links.py
 ```
 
-Python 兼容基线为 3.12，CI matrix 覆盖 3.12 / 3.13 / 3.14。仓库当前仍有 3 项基线遗留的过期测试断言（AI 工具注册数、DuckDB 限额、待产蓝图 blocked 旧契约）等待产品确认，不应将其描述为全绿。
+Python 兼容基线为 3.12，CI matrix 覆盖 3.12 / 3.13 / 3.14。
 
 ### 打包
 

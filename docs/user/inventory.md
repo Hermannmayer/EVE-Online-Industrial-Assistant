@@ -66,23 +66,23 @@
 
 ## 库存界面
 
-仓库页已迁到 QML（原 `ui_pyside6/views/inventory/` 目录随迁移整体移除），现在 `ui_qml/` 下：
+仓库页由 React + TypeScript 实现（`web/src/pages/storage/`）：
 
 | 文件 | 功能 |
 |------|------|
-| `ui_qml/qml/pages/StoragePage.qml` | 仓库管理页（机库管理 / 蓝图管理 两个 Tab） |
-| `ui_qml/bridge/inventory_bridge.py` | QML ↔ 既有服务 / worker 的通道（含多选与对话框编排） |
-| `ui_qml/models/inventory_qml_models.py` | QML 表适配（机库物品 9 列 / 蓝图 14 列，末列为「蓝图成本」） |
-| `ui_qml/models/inventory_helpers.py` | 公共表模型与常量（`InvTableModel` / `BlueprintTableModel`） |
-| `ui_qml/workers/blueprint_import_worker.py` | 蓝图剪贴板批量导入 Worker |
+| `StoragePage.tsx` | 仓库管理页（机库管理 / 蓝图管理 两个 Tab） |
+| `components/ItemsTab.tsx` | 机库物品表、导入与批量操作 |
+| `components/BlueprintsTab.tsx` | 蓝图库存表与蓝图导入 |
+| `components/itemColumns.tsx` / `blueprintColumns.tsx` | 两张表的列定义 |
+| `components/StorageDialogs.tsx` | 机库、库存与蓝图相关弹窗编排 |
 
 ### 排序
 
 两张表都支持点表头排序（再点同列反向，`▲`/`▼` 画在表头）。
 
-**排序状态归模型所有，刷新后照旧生效** —— 加入制造规划、改蓝图等级/流程数、移库、
-切机库、重新过滤等操作换掉整份行数据后，表格仍按当前列与方向排，不会悄悄跳回原始顺序
-（`set_rows` 里补 `reapply_sort()`）。换列时从升序开始，与 `QTableView` 的手感一致。
+**排序状态归页面状态所有，刷新后照旧生效** —— 加入制造规划、改蓝图等级/流程数、移库、
+切机库、重新过滤等操作换掉整份行数据后，表格仍按当前列与方向排，不会悄悄跳回原始顺序。
+换列时从升序开始。
 
 ## API 参考
 

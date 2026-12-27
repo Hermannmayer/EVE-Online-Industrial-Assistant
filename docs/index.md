@@ -3,7 +3,7 @@ layout: home
 hero:
   name: EVE 工业助手
   text: EVE Online 工业制造桌面应用
-  tagline: 多区域价格查询 · 制造利润计算 · 物流规划 · 贸易评分，基于 PySide6 的开源工具
+  tagline: 多区域价格查询 · 制造利润计算 · 物流规划 · 贸易评分，基于 Electron + React + FastAPI 的本地开源工具
   actions:
     - theme: brand
       text: 快速开始

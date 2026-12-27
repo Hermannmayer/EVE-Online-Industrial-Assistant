@@ -8,7 +8,7 @@ This policy describes how release artifacts for **EVE Online Industrial Assistan
 
 Signing may cover only build outputs derived from a tagged commit of `Hermannmayer/EVE-Online-Industrial-Assistant`:
 
-- Windows NSIS installer (`EVE Industrial Assistant-*-x64.exe`)
+- Windows NSIS installer (`EVE-Industrial-Assistant-*-x64.exe`)
 - MSIX/APPX package and associated update metadata (`latest.yml`, blockmaps)
 - Optional future binaries for this project only
 

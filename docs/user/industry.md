@@ -21,7 +21,7 @@ flowchart TD
 
 ## 添加生产计划
 
-1. 在工具栏点击 **蓝图导入**（`ui_qml/qml/pages/IndustryPage.qml` 的工具栏）
+1. 在工业制造页工具栏点击 **蓝图导入**（`web/src/pages/industry/IndustryPage.tsx`）
 2. 输入蓝图名称（支持中/英文模糊搜索候选）
 3. 选择蓝图后设置：
    - **数量**：要生产的数量
@@ -30,7 +30,7 @@ flowchart TD
 
 ## 价格来源设置
 
-通过工具栏的 **双行价格设置**（`ui_qml/qml/components/FPriceSourceRow.qml`）独立配置：
+通过工具栏的 **双行价格设置** 独立配置：
 
 | 设置项 | 说明 |
 |--------|------|
@@ -82,10 +82,11 @@ flowchart TD
 
 ## 计划表格列说明
 
-生产计划表格（`plan_table.py`）包含 19 列数据：
+生产计划表格（`web/src/pages/industry/components/PlanTable.tsx`）包含 20 列数据（含勾选/备料列）：
 
 | 列 | 含义 |
 |----|------|
+| 勾选 / 备料 | 选择计划或标记备料状态 |
 | 蓝图名 | 蓝图物品名称 |
 | 数量 | 计划生产数量 |
 | ME | 材料效率等级（0-10） |
@@ -164,7 +165,7 @@ flowchart TD
 
 ## 甘特图
 
-切换到 **📊 甘特图**（`ui_qml/qml/pages/FGanttChart.qml`）查看：
+切换到 **📊 甘特图**（`web/src/pages/industry/components/GanttView.tsx`）查看：
 
 - 各生产计划的时间线
 - 产线并行情况

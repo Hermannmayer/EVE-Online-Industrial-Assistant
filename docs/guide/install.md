@@ -2,87 +2,82 @@
 
 ## 环境要求
 
-- **Python 3.14+**
-- **Windows / macOS / Linux**（主开发和测试平台为 Windows）
+- **Python 3.12+**
+- **[uv](https://docs.astral.sh/uv/)**（Python 依赖管理）
+- **Node.js 22+ 与 npm**（前端、Electron 壳与文档站）
+- **Windows 10/11**（桌面发行目标；Python 后端、Web 前端和文档站可在 macOS/Linux 开发）
 
-## 1. 安装 uv（依赖管理器）
-
-[uv](https://docs.astral.sh/uv/) 是本项目的依赖管理器，替代传统 pip：
-
-::: code-group
-
-```powershell [Windows (PowerShell)]
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
-
-```bash [macOS / Linux]
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-:::
-
-::: tip
-安装完成后执行 `uv --version` 确认安装成功。
-:::
-
-## 2. 克隆仓库并安装依赖
+## 1. 安装依赖
 
 ```bash
 git clone https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant.git
 cd EVE-Online-Industrial-Assistant
 
-# 安装全部依赖（含开发测试工具）
+# Python 依赖（含开发测试工具）
 uv sync --dev
 
-# 激活虚拟环境（可选，uv run 会自动使用）
-# Windows:
-.venv\Scripts\activate
-# macOS / Linux:
-source .venv/bin/activate
+# Web 前端依赖与生产构建
+cd web
+npm ci
+npm run build
+cd ..
+
+# Electron 壳依赖与编译
+cd desktop-electron
+npm ci
+npm run build
+cd ..
 ```
 
-## 3. 启动应用
+## 2. 启动应用
+
+推荐使用联调脚本，它会启动 Vite Dev Server、Electron 主进程与本地 FastAPI Sidecar：
 
 ```bash
-# 正常启动
-python Main.py
-
-# 热重载开发模式（文件变更自动重启）
-python dev.py
-
-# 调试模式（开启详细日志）
-python Main.py --debug
+cd desktop-electron
+npm run dev
 ```
 
-::: info 首次启动
-首次启动会自动完成以下初始化：
-1. 创建 4 个 SQLite 数据库（`database/` 目录下）
-2. 从 SDE 拉取物品数据（名称、分类、体积等）
-3. 从 ESI 拉取吉他（The Forge）市场价格
-4. 缓存物品图标到 `data/caches/icons/`
+仅调试 Python 后端时：
+
+```bash
+# 动态端口；就绪后 stdout 输出 {"ready": true, "port": N}
+uv run python api/server.py --token dev-token
+
+# 指定端口便于浏览器调试
+uv run python api/server.py --port 8765
+```
+
+::: info 数据初始化
+首次启动会创建或迁移本地 SQLite 数据库。公共 SDE、市场价格与可选 AI 配置均由用户在应用内主动触发更新或配置；未登录也可使用本地计算与公共数据。
 :::
 
-## 4. 打包为 EXE（可选）
+## 3. 打包 Windows 安装包（可选）
 
 ```bash
-python build_release.py          # 完整打包
-python build_release.py --skip-zip  # 仅打包 exe，不压缩
+# 1. 构建前端
+cd web && npm ci && npm run build && cd ..
+
+# 2. 准备嵌入式 Python + 生产依赖 + 后端源码 + web/dist
+uv run python scripts/bundle_python_sidecar.py
+
+# 3. 产出 NSIS 安装包、MSIX/APPX 与 latest.yml
+cd desktop-electron
+npx electron-builder --win --config electron-builder.yml --publish never
 ```
 
-输出目录：`dist/EVE商人助手_v{version}/`
-
-> 版本号自动从 `core/version.py` 读取，由 python-semantic-release 自动维护。
+版本号以 `core/version.py` 为单一来源；可用 `uv run python scripts/sync_desktop_version.py` 同步桌面壳 `package.json` 与 `package-lock.json`。
 
 ## 故障排除
 
+### 前端或桌面壳启动失败
+
+确认 Node.js 为 22+，并在 `web/` 与 `desktop-electron/` 分别重新执行 `npm ci`；改完前端代码后先执行 `npm run build`，或使用 `npm run dev` 由联调脚本启动 Vite。
+
+### Python 依赖或类型检查失败
+
+执行 `uv sync --dev` 后重新运行命令。项目要求 Python 3.12+，不要在系统 Python 中混装依赖。
+
 ### 数据未初始化
 
-状态栏会显示具体哪项数据未初始化。通过 **设置 → 数据初始化** 手动触发。
-
-### PySide6 安装失败
-
-确保 Python 版本为 3.14+。Windows 上 PySide6 需要 Visual C++ Runtime（通常已预装）。
-
-### 蓝图数据缺失
-
-如果 `blueprint.db` 不存在，应用会从 reference.db 自动迁移蓝图表。
+在应用内打开数据同步中心或初始化向导，按提示拉取 SDE 与市场价格。`user.db` 保存用户数据，重置前请先备份。
