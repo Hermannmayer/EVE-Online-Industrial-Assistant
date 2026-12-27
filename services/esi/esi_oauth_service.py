@@ -119,7 +119,7 @@ def _decode_token_field(value: str | None) -> str:
     text = str(value or "")
     if not text:
         return ""
-    if text.startswith(("dpapi:", "b64:")):
+    if text.startswith(("dpapi:", "b64:", "keyring:")):
         return decrypt_secret(text)
     return text
 
@@ -176,8 +176,9 @@ def save_token_row(
     from services.ai.ai_settings import encrypt_secret
 
     _ensure_tokens_table()
-    enc_refresh = encrypt_secret(refresh_token)
-    enc_access = encrypt_secret(access_token)
+    char_key = int(character_id)
+    enc_refresh = encrypt_secret(refresh_token, account=f"esi_{char_key}_refresh")
+    enc_access = encrypt_secret(access_token, account=f"esi_{char_key}_access")
     get_db().execute_write(
         "user",
         "INSERT INTO esi_tokens"

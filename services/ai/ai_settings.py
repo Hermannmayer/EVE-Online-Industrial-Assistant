@@ -216,37 +216,40 @@ def _unprotect(blob: bytes) -> bytes | None:
         return None
 
 
-def _keyring_set(plain: str) -> bool:
+def _keyring_set(plain: str, account: str) -> bool:
     try:
         import keyring  # type: ignore[import-not-found]
 
-        keyring.set_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT, plain)
+        keyring.set_password(_KEYRING_SERVICE, account, plain)
         return True
     except Exception:
         log.debug("services/ai_settings.py:224 suppressed exception", exc_info=True)
         return False
 
 
-def _keyring_get() -> str:
+def _keyring_get(account: str) -> str:
     try:
         import keyring  # type: ignore[import-not-found]
 
-        return str(keyring.get_password(_KEYRING_SERVICE, _KEYRING_ACCOUNT) or "")
+        return str(keyring.get_password(_KEYRING_SERVICE, account) or "")
     except Exception:
         log.debug("services/ai_settings.py:233 suppressed exception", exc_info=True)
         return ""
 
 
-def encrypt_secret(plain: str) -> str:
-    """明文 → 可落盘字符串（DPAPI → keyring → base64 降级）。"""
+def encrypt_secret(plain: str, *, account: str = _KEYRING_ACCOUNT) -> str:
+    """明文 → 可落盘字符串（DPAPI → keyring → base64 降级）。
+
+    `account` 是 keyring 槽位名，调用方为每个密钥传独立值；落盘格式为 `"keyring:<account>"`。
+    """
     raw = (plain or "").encode("utf-8")
     if not raw:
         return ""
     protected = _protect(raw)
     if protected is not None:
         return "dpapi:" + base64.b64encode(protected).decode("ascii")
-    if _keyring_set(plain):
-        return "keyring:" + _KEYRING_ACCOUNT
+    if _keyring_set(plain, account):
+        return "keyring:" + account
     log.warning("AI 密钥以明文 base64 存储（当前环境无 DPAPI 与系统 keyring）")
     return "b64:" + base64.b64encode(raw).decode("ascii")
 
@@ -262,7 +265,8 @@ def decrypt_secret(token: str) -> str:
             plain = _unprotect(blob)
             return plain.decode("utf-8") if plain else ""
         if text.startswith("keyring:"):
-            return _keyring_get()
+            account = text[len("keyring:") :].strip()
+            return _keyring_get(account) if account else ""
         if text.startswith("b64:"):
             return base64.b64decode(text[len("b64:") :]).decode("utf-8")
         return ""
