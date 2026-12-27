@@ -80,6 +80,7 @@ export const MarketMonitorPage: React.FC = () => {
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const chainKeyRef = useRef<string>("");
   const chainReqSeqRef = useRef<number>(0);
+  const overviewReqRef = useRef<number>(0);
   const chainCacheRef = useRef<
     Map<string, { chain: Record<string, unknown>; catalog: Array<Record<string, unknown>> }>
   >(new Map());
@@ -116,6 +117,7 @@ export const MarketMonitorPage: React.FC = () => {
 
   const loadOverview = useCallback(
     async (opts?: { chain?: string; query?: string }) => {
+      const reqId = ++overviewReqRef.current;
       setOverviewLoading(true);
       try {
         const targetChain = opts?.chain ?? chainKeyRef.current;
@@ -126,6 +128,7 @@ export const MarketMonitorPage: React.FC = () => {
           catalog_query: opts?.query ?? catalogQuery,
         });
         const data = await apiGet<PulseOverviewData>(`/api/pulse/overview?${qs.toString()}`);
+        if (reqId !== overviewReqRef.current) return;
         setOverview(data);
         const selKey = String(data.selected_chain_key || targetChain || "");
         if (selKey && data.active_chain && !opts?.query && !catalogQuery.trim()) {
@@ -139,13 +142,20 @@ export const MarketMonitorPage: React.FC = () => {
           setChainKey(data.selected_chain_key);
         }
       } catch {
+        if (reqId !== overviewReqRef.current) return;
         setOverview(null);
       } finally {
-        setOverviewLoading(false);
+        if (reqId === overviewReqRef.current) setOverviewLoading(false);
       }
     },
     [regionId, days, catalogQuery],
   );
+
+  useEffect(() => {
+    return () => {
+      overviewReqRef.current += 1;
+    };
+  }, []);
 
   const handleSelectChain = useCallback(
     (k: string) => {

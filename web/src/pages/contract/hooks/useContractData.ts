@@ -99,6 +99,9 @@ export function useContractData(): ContractData {
   const prevTaskProgressTick = useRef(taskProgressTick);
   const wasBusyRef = useRef(false);
   const regionBoxRef = useRef<HTMLDivElement>(null);
+  const contractsReqRef = useRef(0);
+  const detailReqRef = useRef(0);
+  const regionSuggestReqRef = useRef(0);
 
   const [tab, setTab] = useState<ContractTabKey>("auction");
   const [regionId, setRegionId] = useState<number>(HUB_REGION_IDS.Jita);
@@ -153,6 +156,7 @@ export function useContractData(): ContractData {
       if (minHoursLeft.trim()) params.set("min_hours_left", minHoursLeft.trim());
       if (blueprintOnly && targetTab === "item_exchange") params.set("blueprint_only", "true");
 
+      const reqId = ++contractsReqRef.current;
       setLoading(true);
       try {
         const res = await apiGet<{
@@ -161,6 +165,7 @@ export function useContractData(): ContractData {
           region_label?: string;
         }>(`/api/commerce/contracts?${params.toString()}`);
 
+        if (reqId !== contractsReqRef.current) return;
         const nextItems = Array.isArray(res.items) ? res.items : [];
         setItems(nextItems);
         setCounts({
@@ -193,10 +198,11 @@ export function useContractData(): ContractData {
           return null;
         });
       } catch (err) {
+        if (reqId !== contractsReqRef.current) return;
         setStatusText(t("contract.status.dbQueryFailed", { error: String(err) }));
         pushToast(t("contract.toast.loadContractsFailed"), String(err), "error");
       } finally {
-        setLoading(false);
+        if (reqId === contractsReqRef.current) setLoading(false);
       }
     },
     [
@@ -266,6 +272,7 @@ export function useContractData(): ContractData {
 
   useEffect(() => {
     const q = regionQuery.trim();
+    const reqId = ++regionSuggestReqRef.current;
     if (!q) {
       setRegionSuggests([]);
       return;
@@ -275,14 +282,25 @@ export function useContractData(): ContractData {
         `/api/commerce/contracts/regions?q=${encodeURIComponent(q)}&limit=30`
       )
         .then((res) => {
+          if (reqId !== regionSuggestReqRef.current) return;
           const list = Array.isArray(res.items) ? res.items : [];
           setRegionSuggests(list);
           setSuggestOpen(list.length > 0);
         })
-        .catch(() => setRegionSuggests([]));
+        .catch(() => {
+          if (reqId === regionSuggestReqRef.current) setRegionSuggests([]);
+        });
     }, 120);
     return () => window.clearTimeout(timer);
   }, [regionQuery]);
+
+  useEffect(() => {
+    return () => {
+      contractsReqRef.current += 1;
+      detailReqRef.current += 1;
+      regionSuggestReqRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     if (!suggestOpen) return;
@@ -297,16 +315,19 @@ export function useContractData(): ContractData {
 
   const loadDetail = useCallback(
     async (row: Record<string, unknown>, idx: number) => {
+      const reqId = ++detailReqRef.current;
       setSelectedIndex(idx);
       setSelectedContract(row);
       setCheckedDetailIds(new Set());
       if (tab === "courier") {
         setDetailItems([]);
+        setDetailLoading(false);
         return;
       }
       const cid = Number(row.contract_id ?? 0);
       if (!cid) {
         setDetailItems([]);
+        setDetailLoading(false);
         return;
       }
       const rid = Number(row.region_id ?? regionId ?? HUB_REGION_IDS.Jita);
@@ -315,12 +336,14 @@ export function useContractData(): ContractData {
         const res = await apiGet<{ items?: Record<string, unknown>[] }>(
           `/api/commerce/contracts/${cid}/items?region_id=${rid}&price_type=${priceType}`
         );
+        if (reqId !== detailReqRef.current) return;
         setDetailItems(Array.isArray(res.items) ? res.items : []);
       } catch (err) {
+        if (reqId !== detailReqRef.current) return;
         setDetailItems([]);
         pushToast(t("contract.toast.loadDetailFailed"), String(err), "error");
       } finally {
-        setDetailLoading(false);
+        if (reqId === detailReqRef.current) setDetailLoading(false);
       }
     },
     [tab, regionId, priceType, pushToast, t]

@@ -60,8 +60,8 @@
     "language": "Language",
     "switchLanguage": "中文",
     "hangarShort": "Hangar",
-    "charShort": "Character",
-    "systemShort": "System",
+    "charShort": "Char",
+    "systemShort": "Sys",
     "pin": "Pin window on top (click to toggle)",
     "unpin": "Unpin window",
     "minimize": "Minimize",
@@ -1230,5 +1230,14 @@
       "itemPrompt": "Analyze {{name}} (type_id={{id}}) for me: current inventory cost ({{cost}} ISK each, {{quantity}} units in total), recent market conditions, and handling advice (keep, manufacture, or sell)."
     },
     "watchlistNote": "From hangar: {{hangar}}"
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "message": "The interface hit an unexpected error. Reload to restore the workspace.",
+    "reload": "Reload"
+  },
+  "backup": {
+    "failedTitle": "Backup failed",
+    "failedMessage": "Failed to create the backup: {{error}}"
   }
 }

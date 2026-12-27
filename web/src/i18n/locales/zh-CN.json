@@ -1230,5 +1230,14 @@
       "itemPrompt": "请帮我分析 {{name}} (type_id={{id}}) 的当前库存成本（{{cost}} ISK，共 {{quantity}} 个）、近期市场行情与处理建议（留用、制造还是出售）。"
     },
     "watchlistNote": "源自机库：{{hangar}}"
+  },
+  "errorBoundary": {
+    "title": "界面出现异常",
+    "message": "页面渲染遇到未预期的错误，重新加载即可恢复工作区。",
+    "reload": "重新加载"
+  },
+  "backup": {
+    "failedTitle": "备份失败",
+    "failedMessage": "创建即时备份失败：{{error}}"
   }
 }

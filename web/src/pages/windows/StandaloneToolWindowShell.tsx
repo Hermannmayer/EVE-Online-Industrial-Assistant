@@ -135,9 +135,14 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
   const handleToggleOnTop = async () => {
     const next = !onTop;
     setOnTop(next);
-    const ok = await setToolOnTop(toolKey, next);
+    let ok = false;
+    try {
+      ok = await setToolOnTop(toolKey, next);
+    } catch {
+      ok = false;
+    }
     if (!ok) {
-      setOnTop((cur) => cur);
+      setOnTop(!next);
     }
   };
 

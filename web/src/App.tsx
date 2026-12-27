@@ -11,6 +11,7 @@ import { useShellStore, type JobSnapshot, type PriceFreshness } from "./stores/u
 import { AppShell } from "./components/shell/AppShell";
 import { RhineToastOverlay } from "./components/shell/RhineOverlays";
 import { RhineConfirmHost } from "./components/ui/RhineConfirmHost";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 
 const SplashScreen = lazy(() => import("./components/shell/SplashScreen").then((m) => ({ default: m.SplashScreen })));
 const AiChatOverlay = lazy(() => import("./components/ai/AiChatOverlay").then((m) => ({ default: m.AiChatOverlay })));
@@ -55,15 +56,17 @@ const MainWorkspace: React.FC = () => {
           </Suspense>
         }
       >
-        <Suspense fallback={<RouteFallback />}>
-          {activeNav === "query" && <QueryPage />}
-          {activeNav === "estimate" && <EstimatePage />}
-          {activeNav === "industry" && <IndustryPage />}
-          {activeNav === "trade" && <TradePage />}
-          {activeNav === "watchlist" && <MarketMonitorPage />}
-          {activeNav === "contract" && <ContractPage />}
-          {activeNav === "storage" && <StoragePage />}
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense fallback={<RouteFallback />}>
+            {activeNav === "query" && <QueryPage />}
+            {activeNav === "estimate" && <EstimatePage />}
+            {activeNav === "industry" && <IndustryPage />}
+            {activeNav === "trade" && <TradePage />}
+            {activeNav === "watchlist" && <MarketMonitorPage />}
+            {activeNav === "contract" && <ContractPage />}
+            {activeNav === "storage" && <StoragePage />}
+          </Suspense>
+        </ErrorBoundary>
       </AppShell>
     </>
   );
@@ -71,7 +74,9 @@ const MainWorkspace: React.FC = () => {
 
 const ChildWindowFrame: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="relative w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)]">
-    <Suspense fallback={<RouteFallback />}>{children}</Suspense>
+    <ErrorBoundary>
+      <Suspense fallback={<RouteFallback />}>{children}</Suspense>
+    </ErrorBoundary>
     <RhineToastOverlay offsetTop={44} avoidAiDock={false} />
     <RhineConfirmHost />
   </div>

@@ -72,14 +72,22 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                       variant="primary"
                       size="compact"
                       onClick={async () => {
-                        await apiSend("POST", "/api/system/backups/create");
-                        pushToast(
-                          t("dialogs.settings.backupSettings.backupSuccessTitle"),
-                          t("dialogs.settings.backupSettings.backupSuccessMessage"),
-                          "success"
-                        );
-                        const res = await apiGet<{ backup_dir: string; items: BackupItem[] }>("/api/system/backups");
-                        setBackups(res.items || []);
+                        try {
+                          await apiSend("POST", "/api/system/backups/create");
+                          pushToast(
+                            t("dialogs.settings.backupSettings.backupSuccessTitle"),
+                            t("dialogs.settings.backupSettings.backupSuccessMessage"),
+                            "success"
+                          );
+                          const res = await apiGet<{ backup_dir: string; items: BackupItem[] }>("/api/system/backups");
+                          setBackups(res.items || []);
+                        } catch (err) {
+                          pushToast(
+                            t("backup.failedTitle"),
+                            t("backup.failedMessage", { error: String(err) }),
+                            "error"
+                          );
+                        }
                       }}
                     >
                       {t("dialogs.settings.backupSettings.backupNow")}

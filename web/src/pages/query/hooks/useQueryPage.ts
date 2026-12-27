@@ -28,6 +28,12 @@ export function useQueryPage() {
   const isSyncBusy = Object.values(activeJobs).some((j) => j.status === "running" && j.kind === "data_sync");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const suppressSuggestValueRef = useRef<string | null>(null);
+  const dashboardReqRef = useRef(0);
+  const detailReqRef = useRef(0);
+  const liveOrdersReqRef = useRef(0);
+  const refineReqRef = useRef(0);
+  const materialsReqRef = useRef(0);
+  const suggestReqRef = useRef(0);
 
   const queryEventTick = useShellStore(
     (s) =>
@@ -88,13 +94,27 @@ export function useQueryPage() {
   const [matHub, setMatHub] = useState("Jita");
   const [matData, setMatData] = useState<MaterialsResp | null>(null);
 
+  useEffect(() => {
+    return () => {
+      dashboardReqRef.current += 1;
+      detailReqRef.current += 1;
+      liveOrdersReqRef.current += 1;
+      refineReqRef.current += 1;
+      materialsReqRef.current += 1;
+      suggestReqRef.current += 1;
+    };
+  }, []);
+
   const loadDashboard = useCallback(
     async (rk: string = rangeKey) => {
+      const reqId = ++dashboardReqRef.current;
       try {
         const res = await apiGet<DashboardResp>(`/api/query/dashboard?range_key=${encodeURIComponent(rk)}`);
+        if (reqId !== dashboardReqRef.current) return;
         setDashboard(res);
         setWalletInput(res.wallet_balance ? formatWalletDisplay(res.wallet_balance) : "");
       } catch (err) {
+        if (reqId !== dashboardReqRef.current) return;
         setStatusText(t("query.status.dashboardLoadFailed", { error: String(err) }));
       }
     },
@@ -103,29 +123,35 @@ export function useQueryPage() {
 
   const loadItemDetail = useCallback(
     async (tid: number, hub: string) => {
+      const reqId = ++detailReqRef.current;
       setBusy(true);
       try {
         const res = await apiGet<ItemDetailResp>(`/api/query/item/${tid}?region=${encodeURIComponent(hub)}`);
+        if (reqId !== detailReqRef.current) return;
         setDetail(res);
         setStatusText(`${res.item.zh_name || res.item.en_name || tid} · ${hub}`);
       } catch (err) {
+        if (reqId !== detailReqRef.current) return;
         pushToast(t("query.toasts.queryFailed"), String(err), "error");
         setStatusText(t("query.status.queryFailed", { error: String(err) }));
       } finally {
-        setBusy(false);
+        if (reqId === detailReqRef.current) setBusy(false);
       }
     },
     [pushToast, t]
   );
 
   const loadLiveOrders = useCallback(async (tid: number, hub: string, force = false) => {
+    const reqId = ++liveOrdersReqRef.current;
     setLiveOrdersBusy(true);
     try {
       const res = await apiGet<LiveOrdersResp>(
         `/api/query/item/${tid}/orders?region=${encodeURIComponent(hub)}&force=${force ? "true" : "false"}`
       );
+      if (reqId !== liveOrdersReqRef.current) return;
       setLiveOrders(res);
     } catch (err) {
+      if (reqId !== liveOrdersReqRef.current) return;
       setLiveOrders({
         ok: false,
         type_id: tid,
@@ -141,12 +167,13 @@ export function useQueryPage() {
         sell_orders: [],
       });
     } finally {
-      setLiveOrdersBusy(false);
+      if (reqId === liveOrdersReqRef.current) setLiveOrdersBusy(false);
     }
   }, [t]);
 
   const loadRefine = useCallback(
     async (tid: number, hub: string, charName: string, qty: number, facility: boolean, effText: string) => {
+      const reqId = ++refineReqRef.current;
       const qs = new URLSearchParams({
         region: hub,
         char_name: charName,
@@ -159,9 +186,11 @@ export function useQueryPage() {
       }
       try {
         const res = await apiGet<RefineResp>(`/api/query/item/${tid}/refine?${qs.toString()}`);
+        if (reqId !== refineReqRef.current) return;
         setRefineData(res);
         if (!charName && res.char_name) setRefineChar(res.char_name);
       } catch {
+        if (reqId !== refineReqRef.current) return;
         setRefineData(null);
       }
     },
@@ -169,6 +198,7 @@ export function useQueryPage() {
   );
 
   const loadMaterials = useCallback(async (tid: number, hub: string, qty: number, bpMe: number) => {
+    const reqId = ++materialsReqRef.current;
     const qs = new URLSearchParams({
       region: hub,
       qty: String(Math.max(1, qty)),
@@ -176,8 +206,10 @@ export function useQueryPage() {
     });
     try {
       const res = await apiGet<MaterialsResp>(`/api/query/item/${tid}/materials?${qs.toString()}`);
+      if (reqId !== materialsReqRef.current) return;
       setMatData(res);
     } catch {
+      if (reqId !== materialsReqRef.current) return;
       setMatData(null);
     }
   }, []);
@@ -189,6 +221,7 @@ export function useQueryPage() {
       setSelectedId(item.type_id);
       setShowAllItems(false);
       setQueryText(display);
+      suggestReqRef.current += 1;
       setSuggestions([]);
       setShowHistoryDropdown(false);
       searchInputRef.current?.blur();
@@ -278,10 +311,13 @@ export function useQueryPage() {
       return;
     }
     if (!q.trim()) {
+      suggestReqRef.current += 1;
       setSuggestions((prev) => (prev.length === 0 ? prev : []));
       return;
     }
+    const reqId = ++suggestReqRef.current;
     const list = await apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(q)}&limit=30`);
+    if (reqId !== suggestReqRef.current) return;
     setSuggestions(list || []);
   };
 
@@ -306,6 +342,7 @@ export function useQueryPage() {
       setShowAllItems(false);
     } else {
       setQueryText("");
+      suggestReqRef.current += 1;
       setSuggestions([]);
       setSelectedId(null);
       setDetail(null);
