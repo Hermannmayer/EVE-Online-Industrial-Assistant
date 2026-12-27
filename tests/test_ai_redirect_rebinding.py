@@ -5,7 +5,7 @@ from __future__ import annotations
 import socket
 import urllib.error
 import urllib.request
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -26,7 +26,8 @@ def _redirect_error(monkeypatch: pytest.MonkeyPatch, resolver: Any) -> urllib.er
     req = urllib.request.Request(_ORIGIN, method="GET")
     with pytest.raises(urllib.error.HTTPError) as excinfo:
         handler.redirect_request(req, None, 302, "Found", {}, _TARGET)
-    return cast(urllib.error.HTTPError, excinfo.value)
+    assert isinstance(excinfo.value, urllib.error.HTTPError)
+    return excinfo.value
 
 
 def test_same_origin_redirect_rejects_dns_rebinding_to_private(monkeypatch: pytest.MonkeyPatch) -> None:
