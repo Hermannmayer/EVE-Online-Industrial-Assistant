@@ -6,6 +6,357 @@
 
 <!-- version list -->
 
+## v0.29.0 (2026-12-27)
+
+### Bug Fixes
+
+- 合并 v14 热修补丁 [skip ci]
+  ([`a755e3a`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/a755e3a3c6a1a9e76ad2a73bb59bc5620fc51e44))
+
+- 合并 v15 热修补丁 [skip ci]
+  ([`f187ce8`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/f187ce824bf07a0f15f6b5279b96228cce4e0a7b))
+
+- 合并 v16 热修补丁 [skip ci]
+  ([`8e6c1fe`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/8e6c1fe671ce0a765dc2c438916fd2a5d827a3fb))
+
+- 合并 v20 AI 聊天无响应修复 [skip ci]
+  ([`8ae1fd6`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/8ae1fd62c266746a89ff6e8b1bd2fef41f88a18e))
+
+- 清理业务代码 mypy 类型错误并修复两项测试失败及多处运行时隐患 [skip ci]
+  ([`d5474c4`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d5474c46d9e24e51f5fa4f30f5da4392a4e68b57))
+
+- **api**: Preserve explicit zero discount and validate estimate bounds
+  ([`3b17155`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/3b17155231241e8383b5eecfe6787d111ba29b27))
+
+- **api**: Validate request payloads and query bounds to prevent unhandled 500s
+  ([`1417400`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/1417400535795585c8c38c4b903cb225fac441ce))
+
+- **api,web**: Fix backup export token auth in Electron and wallet import route mismatch
+  ([`41915f5`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/41915f58b84bff84fed8129bff3aae0fe1e5c291))
+
+- **ci**: Isolate icon cache in web tests and refresh stale API doc links [skip release]
+  ([`144a804`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/144a8047d6b2b11913cb3befe091d933f8d797d2))
+
+- **concurrency,security**: Prevent ESI lock leak, AI session mixup, MCP SSRF and shutdown race
+  ([`b70eb13`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/b70eb13fe7e2fa647de3e16c09bf27f2657d539c))
+
+- **contract**: Exclude is_included=0 items and stop valuing BPCs at BPO market price
+  ([`93b9de9`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/93b9de911ece21293832f9c93cc33d79f88ef234))
+
+- **contract**: Value BPCs by recipe without requiring blueprint market price
+  ([`64a23f4`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/64a23f47a38e9be71b1bead06ef5bd365531c09c))
+
+- **desktop**: Enable frameless titlebar drag region and remove dead resize overlays
+  ([`74811c2`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/74811c2543f34dd50808fd83b6818511f21592d4))
+
+- **desktop**: Enable sandbox, guard will-navigate, harden path reveal and tree-kill sidecar
+  ([`0a11151`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/0a11151280996b2e225ce99085a0c2592a2d1dfa))
+
+- **desktop**: Separate pageUrl and apiBaseUrl so dev mode targets active sidecar
+  ([`9fb9557`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/9fb9557b3147595007ae530884ea032763b61cea))
+
+- **domain,industry**: Fix EVE ceiling rounding, refining float drift and edge-case guards
+  ([`e0635f1`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/e0635f1004d6bce2f032169deb60d3e48487270e))
+
+- **i18n**: Add tooltips to truncated English labels and localize document title
+  ([`cda0e03`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/cda0e036fe77166701cf0e78d55bcc84acce79ba))
+
+- **i18n**: Align English EVE terminology and unify plural/quote style
+  ([`d1f63c2`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d1f63c274aac98f9483570c85af5b1fb4bb786f5))
+
+- **i18n**: Complete tooltips for truncated plan cells, order columns and search inputs
+  ([`6498d83`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/6498d832dc9a7dbd2a1f418e002d1ee4846fef45))
+
+- **importers**: Fix EVE Ref archive URL 404 and UTC/empty-parse handling
+  ([`69294a0`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/69294a07e01bf9da0ed73e575ae95b526148acde))
+
+- **industry**: Align BOM EIV with ESI adjusted price
+  ([`2d170ba`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/2d170ba227eb4e15fa0ae882199ca1b702068c1e))
+
+- **industry**: Fix additive job fee, 4% SCC surcharge, 0% tax and ME0 EIV in BOM engines
+  ([`de9d69c`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/de9d69cbdb06eb777f18076aab3a810fe050d80a))
+
+- **industry**: Fix reaction job_cost, research TE level conversion and missing-column 500
+  ([`f4b428e`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/f4b428eb2be8a821d34e8c20f689d4d52eb6b6ef))
+
+- **industry**: Fix rig security multiplier, tiered unit cost, save_amount and BOM cycle guard
+  ([`87b9b92`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/87b9b92dfb702b61443e87ae5094feb1f61c410b))
+
+- **industry**: Guard missing max_production_limit in research cost paths
+  ([`24e4b8d`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/24e4b8dff0be9bc8db08deafe6809de1299d369e))
+
+- **market**: 拆分五条产业链并对齐前后端字段与K线/徽章展示 [skip ci]
+  ([`c067cc0`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/c067cc0087e05f172e28f66fde9b5d27876741b8))
+
+- **perf**: 修复前端搜索框死循环、DuckDB并发限额与SQLite线程连接泄漏
+  ([`d8c0e2d`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d8c0e2d774d4db934c3e7db32f2d844b8193f185))
+
+- **security**: Block path traversal in spa_fallback and restrict CORS to loopback
+  ([`c17cade`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/c17cade4a41f5d53c9fd136846c6500ef6081eb8))
+
+- **security**: Isolate keyring accounts per secret and decode keyring ESI tokens
+  ([`34511dd`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/34511dd923d8aeb2531586a5f9069483685040a3))
+
+- **security**: Recheck resolved hosts on same-origin redirects
+  ([`bbc04c4`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/bbc04c4aec8f714c9eb65531cd01996e3ed307a0))
+
+- **sidecar**: Emit ready signal after socket bind and verify health before window load
+  ([`6a075da`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/6a075dac0e83af0adb4190712a51fac14fcde67d))
+
+- **storage**: Release DuckDB handles before replace, escape SQL paths and fix buy valuation
+  ([`599b5f1`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/599b5f11e4e0a7ba1e233caa91594bcd20aabafb))
+
+- **web**: Add ErrorBoundary, guard async races and fix tool-pin rollback and sidebar overflow
+  ([`b0c9b9f`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/b0c9b9f50c5849deadc37240d53c4f064b223e99))
+
+- **web**: Delay backup blob URL cleanup and surface folder errors
+  ([`10933a4`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/10933a448f1e2087e0784491d791ef2e5e0c3731))
+
+- **web**: Guard query clear and all-items switches against stale responses
+  ([`28aa0dd`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/28aa0dd23095455af9a3b6dcc7f5b1a8c22b16ea))
+
+- **web**: 对齐QML残余样式、ESI角色同步、市场监测Tab与交互细节
+  ([`96fb59e`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/96fb59eb0205aea388336ad8d8f8c28c25121b49))
+
+- **web**: 阶段1止血全部P0契约缺陷并升级通用组件与Web专属测试基建
+  ([`3e02a79`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/3e02a7942f8543314b38ba2a8e62e8042b45c198))
+
+### Build System
+
+- Switch packaging to Electron + embedded Python Sidecar and drop pywebview/PyInstaller
+  ([`d71ba8c`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d71ba8c4def1825ccfded8e421e120536413c80a))
+
+- **sidecar**: Pin python-build-standalone release tag and support GITHUB_TOKEN
+  ([`eda1192`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/eda119246359596098d53e7f15f04c2ea25af4ba))
+
+### Chores
+
+- Drop legacy ui_qml stack and PySide6 dependency
+  ([`e32c2d4`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/e32c2d49f73847686840c99f75c165d59e0106b2))
+
+- Relax minimum Python version requirement for broader contributor compatibility
+  ([`cb51c35`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/cb51c359a165001eadc27f02c0c67664d55dff0f))
+
+- **cleanup,i18n**: Remove dead modules/pywebview remnants and polish frontend i18n
+  ([`8696535`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/86965355b90277329766f0baf1377469219ac9f4))
+
+- **desktop,web**: Localize contract count and remove obsolete drag/resize IPC
+  ([`d21fb11`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d21fb11fd8c04ae493648b7a65bf090358865aea))
+
+- **dev,release**: 清理dsh工作树配置、新增一键启动脚本并优化发版流水线 [skip release]
+  ([`917c775`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/917c775ca93d5a63a156d5b0492139c658d3d913))
+
+- **docs,web**: Sync web version and remove deleted-module references
+  ([`0d917e5`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/0d917e5741b75388204d045c272a3af41677f442))
+
+- **release**: Fix desktop packaging version and embedded sidecar asset matching
+  ([`ed41af6`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/ed41af67f9d59b1e0ccbff7d2af7b7df074ffab6))
+
+- **release**: Sync docs, add SECURITY.md and bump version to 0.28.4 [skip release]
+  ([`1fd440a`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/1fd440a3f1b535d291fba19a73898a3c3c092c00))
+
+### Continuous Integration
+
+- Add Electron typecheck gate and clear ruff/OpenAPI warnings
+  ([`629fedc`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/629fedc71c2b256c4054f2bb2900dd50c3e5f54f))
+
+- Remove Qt offscreen workarounds and add frontend typecheck/build gate
+  ([`b40d60e`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/b40d60e6ed72eb3cef93887c4dd9c8a436465fac))
+
+### Documentation
+
+- Refresh README for v1.0 architecture and add OSS governance templates
+  ([`030e662`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/030e66225892ef6e0f3723e902bf461de4ccfe40))
+
+### Features
+
+- 合并 QML 对齐全量补丁并修复两处路由调用错误 [skip release]
+  ([`b633951`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/b633951cd95fcb7680fab55dbcd047e2f48dc780))
+
+- 完善合同快递、统一同步中心、AI助手重构、估价台、驾驶舱、仓库军团ESI与更新检测
+  ([`65b8d24`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/65b8d2493ad0e4b079c6f4af502bfb1b9a418408))
+
+- 完成架构瘦身、DuckDB Parquet 历史引擎及 React 19 + WebView2 桌面端迁移 [skip ci]
+  ([`327ff6b`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/327ff6be413452744eb3da3591044a3dc9678c27))
+
+- **api**: Add dynamic port handshake, X-App-Token auth and parent-pid watchdog for Sidecar
+  ([`86f1802`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/86f180297c2abea6c08c17de40ea10c03511607d))
+
+- **desktop**: Scaffold zero-business Electron shell with Sidecar and multi-window manager
+  ([`d3287b2`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d3287b24b52d586528c1cf2dfd604d673a541970))
+
+- **desktop,ai,monitor**: 迁移10个OS级独立窗、打通AI全链路提案与撤销栈、修复产业链大盘与Win32缩放拖动 [skip release]
+  ([`0766d39`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/0766d39df558f574e53e68d18c7dd259b426bea1))
+
+- **i18n**: Bootstrap react-i18next and localize shell chrome
+  ([`e4e99d2`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/e4e99d260539430dec2720102ee680481cdada69))
+
+- **i18n**: Localize common UI controls, data table, AI chat and shell leftovers
+  ([`2f87450`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/2f874504073fd65ea313188945ae62a8ec391522))
+
+- **i18n**: Localize Contract page domain with zh-CN and en-US resources
+  ([`2320176`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/2320176a1531f64c32fd4addc611c61f2a52e8d4))
+
+- **i18n**: Localize Estimate page domain with zh-CN and en-US resources
+  ([`908b59a`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/908b59a39f3bf2c71645a8e78d3677532946985f))
+
+- **i18n**: Localize Industry page domain with zh-CN and en-US resources
+  ([`ab7aa65`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/ab7aa656189418e2927c87033b4396a0b5d70339))
+
+- **i18n**: Localize Market Monitor page domain with zh-CN and en-US resources
+  ([`ed3f9cd`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/ed3f9cd645fd5b608343ff4cb5110badb400fb6e))
+
+- **i18n**: Localize Query page domain including dashboard, details and all-items
+  ([`d99c6e7`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d99c6e7bd7ec667928c6d9084fcd7d8f844aef63))
+
+- **i18n**: Localize remaining backend dynamic text and move text helper into services
+  ([`ff9db20`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/ff9db208ad6c335fb96582b36d33b1b94a847061))
+
+- **i18n**: Localize shared dialog components with zh-CN and en-US resources
+  ([`e2acca8`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/e2acca891003b6240bee213fd37dbe34c0ab8cb2))
+
+- **i18n**: Localize splash, task events and shared pin controls
+  ([`49efe50`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/49efe504eeaef49454f21fc5bc8f331103ad7a22))
+
+- **i18n**: Localize standalone tool windows with zh-CN and en-US resources
+  ([`d823ea8`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d823ea8bf53a0dd5237a19014e936f87d31d6710))
+
+- **i18n**: Localize Storage page domain including inventory and blueprint panels
+  ([`f27d1a0`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/f27d1a09c0bd88c11509777cad117df8dc51a058))
+
+- **i18n**: Localize Trade page domain with zh-CN and en-US resources
+  ([`897b244`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/897b244eded5a29c0094653538de4ca8227b2a33))
+
+- **i18n**: Return language-aware dynamic labels and messages from backend routes
+  ([`a4345bc`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/a4345bc105f81646cc284ad48f06c876654e64b3))
+
+- **i18n**: Split locale resources per domain and localize remaining shell defaults
+  ([`6456b82`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/6456b8249b4c2688c52a95a2f94f759924ed3a25))
+
+- **i18n**: Sync SDE item display names with the persisted language setting
+  ([`b98cecc`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/b98cecc065f6cda56dbd783cc1f78d4f10817def))
+
+- **industry,web**: 新增单计划决策工作台、BOM决策树与蓝图齐套检查，优化分级定价与排线复用 [skip release]
+  ([`5503bff`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/5503bff58232af173a25f94e9eca539d52b396a1))
+
+- **market**: 全面重构市场监控大盘、LP商店、宏观矩阵与AI投研工作台 (v4) [skip ci]
+  ([`8e5e138`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/8e5e13828035ba97b200431334c80bc6a259b794))
+
+- **market**: 合并市场大盘 v11（AI 投研面板、图表与异动榜增强）[skip ci]
+  ([`4114def`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/4114def5ff6c51350200eb9cc237588b35148a4a))
+
+- **market**: 合并市场大盘 v9+v10（BOM 成本引擎、LP/宏观矩阵与 AI 投研升级）[skip ci]
+  ([`3fb4ccb`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/3fb4ccb1047b96e4efa6adee0f7210d5ebf9aaba))
+
+- **market**: 市场大盘 v7（统一数据同步服务、LP/宏观矩阵与 AI 投研增强）[skip ci]
+  ([`b6c7857`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/b6c7857d39df032a0c6abf52df0faa09ef6306fd))
+
+- **market**: 市场大盘 v8 迭代并修复两处运行时 NameError [skip ci]
+  ([`68654e3`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/68654e31d18667d23a28e1af9f0a3f2fca7fbc98))
+
+- **market**: 市场大盘交互与图表细节打磨 (v3) [skip ci]
+  ([`d91fba3`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/d91fba3e6bb1a841d0e5a687eb41d8537677dfd6))
+
+- **market**: 市场大盘升级股票级图表与盘口联动 [skip ci]
+  ([`cf1ebf5`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/cf1ebf573d9d56b7f1ab0954c328db22e3337bcd))
+
+- **market**: 市场监控 v5 迭代（EVE Ref 历史导入、AI 投研与 LP/关注清单联动）[skip ci]
+  ([`63b7011`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/63b7011b66b9d8b9993684d28e09a0d47133105f))
+
+- **market**: 市场监控 v6 重构（计划成本影响、高流动性异动与关注清单增强）[skip ci]
+  ([`1505843`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/15058438e83f933c81cd17dad022c4a0f6efb029))
+
+- **market**: 重构市场大盘为动态产业链剪刀差、升级无Canvas图表并打通AI联动 [skip ci]
+  ([`8a24f9a`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/8a24f9aaf85e24bd84cf451236579f0e526c822c))
+
+- **trade,courier**: 完成0.29.x蹲站做市、跨区跑商、公开快递与滞销清仓重构 [skip release]
+  ([`fb8c2b7`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/fb8c2b7c167219a0c442bc7716717bca0a472cc7))
+
+- **web**: Make desktop bridge and drag regions compatible with Electron
+  ([`84c5f87`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/84c5f87da3470c80f867d5d335e45387bc8ce57a))
+
+- **web**: 部分启动弹窗人物改为下拉并增加线数快捷选择与预览 [skip release]
+  ([`cf62c77`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/cf62c77b8d89ae78c3ba6cfbfbed822a8dc0bf5e))
+
+- **web**: 阶段2对齐壳层/设置/人物机库/初始化向导与AI助手全闭环
+  ([`9e2ba61`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/9e2ba61e098b37046b87cb6588bdd65a12de9583))
+
+- **web**: 阶段3完成工业生产页与仓储管理页1:1像素级复刻及测试
+  ([`fd673da`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/fd673dad4d0b7716a39c78a6eb7bf68ab3733028))
+
+- **web**: 阶段4完成估价/查询/贸易/合同页1:1像素级复刻及测试
+  ([`9f3795b`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/9f3795bd9a79dabcf839c4ff421a62d7e1913aa1))
+
+- **web**: 阶段5完成市场监测与脉搏9子面板1:1像素级复刻及测试
+  ([`78ef2ba`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/78ef2bac6aeb80964b015421a5cbaa7a0768ffcb))
+
+### Performance Improvements
+
+- **backend**: Cache load_settings by file stat and batch blueprint item name lookups
+  ([`02019c6`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/02019c680e2f4a962cac2135d7b64471a34e13ca))
+
+- **ui**: 合并 v12 性能优化与设置对话框/主题系统重构 [skip ci]
+  ([`c4f144b`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/c4f144b0b9243fc01914331bf5cc3e521d89e80a))
+
+### Refactoring
+
+- 合并 v13 重构补丁 [skip ci]
+  ([`a20f6b6`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/a20f6b6cc44b00cb063921b49e0b3c2d3e6b930f))
+
+- 合并 v18 重构补丁 [skip ci]
+  ([`fbfc723`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/fbfc7234e62caf7bb1c93f94221f1a81a5e0503f))
+
+- 合并 v19 模块化与并发重构 [skip ci]
+  ([`ab9a152`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/ab9a1523b42e110b3cb6f866c3efde80dd3d765e))
+
+- **api**: Split 4824-line industry route into domain sub-routers
+  ([`1a5284c`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/1a5284cf6d4c634d9524eb2732ed8449b1eef27e))
+
+- **api**: Split oversized route modules into modular packages
+  ([`71b6358`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/71b635899f3ed2a01f9f90676e2ed8c532d00247))
+
+- **core**: Remove remaining PySide6 and QML references from backend modules
+  ([`8d8a9b8`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/8d8a9b84996f8ee384a724c2516631c2dd0a0d23))
+
+- **services**: Group AI services into services/ai subpackage
+  ([`3c20b9d`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/3c20b9d7cd7e1235e70840aab08111bba0459aba))
+
+- **services**: Group asset, blueprint and inventory services into services/storage
+  ([`1e70394`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/1e70394fbea2261736d867fa308974f93ad04f91))
+
+- **services**: Group ESI OAuth, character and sync services into services/esi
+  ([`4c90faa`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/4c90faa3ef623a3353259a3f65606a800c3d321a))
+
+- **services**: Group industry and planning services into services/industry
+  ([`4934b7c`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/4934b7c7b21d733aa40b7a31c25449208a62da76))
+
+- **services**: Group market, pulse, contract and trade services into services/market
+  ([`98bb7b2`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/98bb7b2317adcc24481a5bf20308c8b86358bd0b))
+
+- **services**: Modularize top 5 oversized service modules
+  ([`19c27fc`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/19c27fcbc461b1db21d7e6666c56e723cfc13535))
+
+- **services**: Move remaining infra services to services/infra and enforce subpackage layout
+  ([`2144fb2`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/2144fb29dddf5642bfe6fc6bef4c36f8415d231f))
+
+- **web**: Split monolithic dialog and tool-window files into one-component-per-file
+  ([`397ac23`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/397ac23bf2ac01660d6074e98d8c18d8b3694b92))
+
+- **web**: Split oversized page components into hooks and sub-components
+  ([`34de056`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/34de056cf6a26329ba330d20523ad767c0ae980b))
+
+### Testing
+
+- Align three outdated assertions with current contracts
+  ([`2feccf6`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/2feccf6ff5733e806109ad6aa1bd233ca74a97de))
+
+- Remove legacy QML UI tests and decouple test fixtures from PySide6
+  ([`14851e2`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/14851e2a9d84520e4a85148adc14fabbde43ea8d))
+
+- **security**: Narrow redirect regression exception type for mypy
+  ([`8b5471a`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/commit/8b5471a247c702ded1cf5252426e4086028d8c99))
+
+
 ## v0.28.4 (2026-12-27)
 
 ### Bug Fixes
