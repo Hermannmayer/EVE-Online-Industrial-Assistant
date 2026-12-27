@@ -56,7 +56,14 @@ def _serialize_cart() -> dict[str, Any]:
                 "qty": qty,
                 "amount": amount,
                 "amount_text": str(row.get("amountText") or f"{amount:,.2f}"),
-                "purchased": bool(row.get("purchased") or raw.get("purchased")),
+                "purchased": bool(row.get("purchased") or raw.get("purchased") or raw.get("checked")),
+                "checked": bool(row.get("checked") or raw.get("checked") or raw.get("purchased")),
+                "list_type": str(raw.get("list_type") or row.get("listType") or "procurement"),
+                "target_price": float(raw.get("target_price") or price_a),
+                "cost_basis": float(raw.get("cost_basis") or price_a),
+                "breakeven_price": float(raw.get("breakeven_price") or price_b),
+                "jumps": int(raw.get("jumps") or 0),
+                "net_profit": float(raw["net_profit"]) if raw.get("net_profit") is not None else spread,
             }
             norm_rows.append(entry)
             flat.append(entry)
@@ -103,6 +110,12 @@ def add_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
             "pb": dst_price,
             "spread": spread,
             "v": float(payload.get("volume") or payload.get("v") or 0.0),
+            "list_type": str(payload.get("list_type") or "procurement"),
+            "target_price": float(payload.get("target_price") or src_price),
+            "cost_basis": float(payload.get("cost_basis") or src_price),
+            "breakeven_price": float(payload.get("breakeven_price") or dst_price),
+            "jumps": int(payload.get("jumps") or 0),
+            "net_profit": float(payload["net_profit"]) if payload.get("net_profit") is not None else spread,
         }
     ok, msg = _cart.add(row)
     if ok and "qty" in payload:
@@ -150,12 +163,20 @@ def patch_trade_cart_item(payload: dict[str, Any]) -> dict[str, Any]:
     changed = False
     if "qty" in payload and payload["qty"] is not None:
         changed = _cart.set_qty(gi_int, ri_int, int(payload["qty"])) or changed
-    if payload.get("toggle_purchased"):
+    if payload.get("toggle_purchased") or payload.get("toggle_checked"):
         changed = _cart.toggle_purchased(gi_int, ri_int) or changed
-    elif "purchased" in payload:
+    elif "checked" in payload or "purchased" in payload:
+        target_flag = bool(payload["checked"]) if "checked" in payload else bool(payload["purchased"])
         item = _cart.locate(gi_int, ri_int)
-        if item is not None and bool(item.get("purchased")) != bool(payload["purchased"]):
+        if item is not None and bool(item.get("checked", item.get("purchased"))) != target_flag:
             changed = _cart.toggle_purchased(gi_int, ri_int) or changed
+    extra_fields = {
+        k: payload[k]
+        for k in ("list_type", "target_price", "cost_basis", "breakeven_price", "jumps", "net_profit")
+        if k in payload
+    }
+    if extra_fields:
+        changed = _cart.update_fields(gi_int, ri_int, **extra_fields) or changed
     if not changed and _cart.locate(gi_int, ri_int) is None:
         raise HTTPException(status_code=404, detail=t("购物车条目不存在", "Cart item not found"))
     if changed:

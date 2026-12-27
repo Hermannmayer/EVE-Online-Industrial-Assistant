@@ -203,7 +203,7 @@ const buildCourierColumns = (t: TFunction): ColumnDef<Record<string, unknown>, u
   { header: t("contract.columns.remaining"), accessorKey: "remaining_seconds", size: 92, cell: (c) => fmtRemaining(c.getValue(), t) },
 ];
 
-export function buildMainColumns(t: TFunction): Record<ContractTabKey, ColumnDef<Record<string, unknown>, unknown>[]> {
+export function buildMainColumns(t: TFunction): Record<Exclude<ContractTabKey, "public_courier">, ColumnDef<Record<string, unknown>, unknown>[]> {
   return {
     auction: buildAuctionColumns(t),
     item_exchange: buildItemExchangeColumns(t),

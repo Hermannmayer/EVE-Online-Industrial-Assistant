@@ -1,0 +1,295 @@
+"""ESI 滞销清仓与盈亏比核算服务 — 识别被压价/滞销/破发卖单，输出三档透明报价与 7/30 日 KPI。"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from core.logger import log
+from services.esi.character_trade_profile import resolve_character_trade_profile
+from services.esi.client import APIClient
+from services.esi.esi_oauth_service import (
+    ESI_BASE,
+    EsiAuthRevoked,
+    EsiScopeMissing,
+    _get_json,
+    get_valid_access_token,
+    list_token_rows,
+)
+from services.infra import name_resolver
+from services.infra.database_manager import get_db
+from services.market.trade_math import calc_breakeven_sell_price, next_sell_price
+
+
+async def _fetch_character_orders_and_wallet(
+    character_id: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """拉取角色活跃订单、成交流水与钱包日志；403/离线优雅降级。"""
+    orders: list[dict[str, Any]] = []
+    txns: list[dict[str, Any]] = []
+    journal: list[dict[str, Any]] = []
+    needs_reauth = False
+
+    try:
+        access, cid, _name = await get_valid_access_token(character_id)
+        async with APIClient(timeout=20) as client:
+            try:
+                raw_orders = await _get_json(client, f"{ESI_BASE}/characters/{cid}/orders/", access, scope_hint="挂单")
+                orders = [o for o in (raw_orders or []) if isinstance(o, dict)]
+            except (EsiScopeMissing, EsiAuthRevoked):
+                needs_reauth = True
+            try:
+                raw_txns = await _get_json(
+                    client, f"{ESI_BASE}/characters/{cid}/wallet/transactions/", access, scope_hint="钱包流水"
+                )
+                txns = [t for t in (raw_txns or []) if isinstance(t, dict)]
+            except (EsiScopeMissing, EsiAuthRevoked):
+                needs_reauth = True
+            try:
+                raw_journal = await _get_json(
+                    client, f"{ESI_BASE}/characters/{cid}/wallet/journal/", access, scope_hint="钱包日志"
+                )
+                journal = [j for j in (raw_journal or []) if isinstance(j, dict)]
+            except (EsiScopeMissing, EsiAuthRevoked):
+                needs_reauth = True
+    except (EsiAuthRevoked, EsiScopeMissing):
+        needs_reauth = True
+    except Exception:
+        log.warning("拉取角色 %s 滞销清仓 ESI 数据失败，回退本地缓存", character_id, exc_info=True)
+
+    return orders, txns, journal, needs_reauth
+
+
+def _fallback_local_orders(character_id: int) -> list[dict[str, Any]]:
+    rows = get_db().query_all(
+        "user",
+        "SELECT order_id, is_buy, price, volume_total, volume_remain, location_id, type_id, issued, duration "
+        "FROM open_orders WHERE char_id = ? AND is_buy = 0",
+        (int(character_id),),
+    )
+    return [
+        {
+            "order_id": int(r["order_id"]),
+            "is_buy_order": bool(r["is_buy"]),
+            "price": float(r["price"] or 0.0),
+            "volume_total": int(r["volume_total"] or 0),
+            "volume_remain": int(r["volume_remain"] or 0),
+            "location_id": int(r["location_id"] or 0),
+            "type_id": int(r["type_id"] or 0),
+            "issued": str(r["issued"] or ""),
+            "duration": int(r["duration"] or 90),
+            "region_id": 10000002,
+        }
+        for r in rows
+    ]
+
+
+async def analyze_liquidation(
+    character_id: int | None = None,
+    *,
+    stale_days: int = 7,
+    period_days: int = 30,
+) -> dict[str, Any]:
+    """分析指定角色滞销卖单与近 `period_days` 天盈亏比。"""
+    resolved_cid = int(character_id) if character_id else None
+    if resolved_cid is None:
+        tokens = list_token_rows()
+        if tokens:
+            resolved_cid = int(tokens[0]["character_name"] and tokens[0]["character_id"])
+
+    if resolved_cid is None:
+        return {
+            "character_id": None,
+            "needs_reauth": True,
+            "source": "none",
+            "kpi": {
+                "period_days": period_days,
+                "realized_net_profit": 0.0,
+                "avg_roi_pct": 0.0,
+                "total_sales": 0.0,
+                "total_purchases": 0.0,
+                "total_broker_fees": 0.0,
+                "total_sales_taxes": 0.0,
+                "relist_fee_to_gross_pct": 0.0,
+                "over_competitive_warning": False,
+            },
+            "items": [],
+        }
+
+    profile = await resolve_character_trade_profile(character_id=resolved_cid)
+    sales_tax = float(profile["sales_tax_rate"])
+    sell_broker = float(profile["npc_broker_rate"])
+
+    orders, txns, journal, needs_reauth = await _fetch_character_orders_and_wallet(resolved_cid)
+    source = "esi"
+    if not orders:
+        orders = _fallback_local_orders(resolved_cid)
+        source = "local_cache" if orders else "empty"
+
+    # 从历史买单成交估算买入均价（加权平均）
+    buy_cost_sum: dict[int, float] = {}
+    buy_qty_sum: dict[int, int] = {}
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(days=max(1, period_days))
+    total_sales = 0.0
+    total_purchases = 0.0
+    for tx in txns:
+        tid = int(tx.get("type_id") or 0)
+        qty = int(tx.get("quantity") or 0)
+        price = float(tx.get("unit_price") or 0.0)
+        if tid <= 0 or qty <= 0:
+            continue
+        is_buy = bool(tx.get("is_buy"))
+        if is_buy:
+            buy_cost_sum[tid] = buy_cost_sum.get(tid, 0.0) + qty * price
+            buy_qty_sum[tid] = buy_qty_sum.get(tid, 0) + qty
+        dt_str = str(tx.get("date") or "")
+        in_period = True
+        if dt_str:
+            try:
+                dt = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+                in_period = dt >= cutoff
+            except ValueError:
+                in_period = True
+        if in_period:
+            if is_buy:
+                total_purchases += qty * price
+            else:
+                total_sales += qty * price
+
+    total_broker_fees = 0.0
+    total_sales_taxes = 0.0
+    for j in journal:
+        dt_str = str(j.get("date") or "")
+        if dt_str:
+            try:
+                dt = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+                if dt < cutoff:
+                    continue
+            except ValueError:
+                pass
+        rtype = str(j.get("ref_type") or "")
+        amt = abs(float(j.get("amount") or 0.0))
+        if rtype == "brokers_fee":
+            total_broker_fees += amt
+        elif rtype == "transaction_tax":
+            total_sales_taxes += amt
+
+    gross_profit = total_sales - total_purchases
+    realized_net = gross_profit - total_broker_fees - total_sales_taxes
+    avg_roi = (realized_net / total_purchases * 100.0) if total_purchases > 0 else 0.0
+    relist_ratio = (
+        (total_broker_fees / gross_profit * 100.0) if gross_profit > 0 else (100.0 if total_broker_fees > 0 else 0.0)
+    )
+
+    sell_orders = [o for o in orders if not o.get("is_buy_order")]
+    tids = sorted({int(o.get("type_id") or 0) for o in sell_orders if int(o.get("type_id") or 0) > 0})
+    name_map: dict[int, tuple[str, str]] = {}
+    price_map: dict[tuple[int, int], tuple[float, float]] = {}
+    if tids:
+        for row in get_db().query_by_ids(
+            "ref",
+            "SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})",
+            tids,
+        ):
+            name_map[int(row["type_id"])] = (str(row["zh_name"] or ""), str(row["en_name"] or ""))
+        for row in get_db().query_by_ids(
+            "mkt",
+            "SELECT type_id, region_id, buy_price, sell_price FROM market_prices WHERE type_id IN ({placeholders})",
+            tids,
+        ):
+            price_map[(int(row["type_id"]), int(row["region_id"]))] = (
+                float(row["buy_price"] or 0.0),
+                float(row["sell_price"] or 0.0),
+            )
+
+    lang = name_resolver.current_item_language()
+    items: list[dict[str, Any]] = []
+    for o in sell_orders:
+        tid = int(o.get("type_id") or 0)
+        rid = int(o.get("region_id") or 10000002)
+        my_price = float(o.get("price") or 0.0)
+        remain = int(o.get("volume_remain") or 0)
+        zh, en = name_map.get(tid, ("", ""))
+        best_buy, best_sell = price_map.get((tid, rid), price_map.get((tid, 10000002), (0.0, 0.0)))
+
+        issued_str = str(o.get("issued") or "")
+        age_days = 0.0
+        if issued_str:
+            try:
+                dt = datetime.fromisoformat(issued_str.replace("Z", "+00:00"))
+                age_days = max(0.0, (now - dt).total_seconds() / 86400.0)
+            except ValueError:
+                age_days = 0.0
+
+        has_cost = tid in buy_qty_sum and buy_qty_sum[tid] > 0
+        cost_basis = (buy_cost_sum[tid] / buy_qty_sum[tid]) if has_cost else 0.0
+        breakeven_price = (
+            calc_breakeven_sell_price(cost_basis, sales_tax=sales_tax, sell_broker_rate=sell_broker)
+            if has_cost
+            else 0.0
+        )
+        match_sell_price = next_sell_price(best_sell) if best_sell > 0 else my_price
+        dump_buy_price = best_buy
+
+        match_sell_net_pnl = (
+            (match_sell_price * (1.0 - sales_tax - sell_broker) - cost_basis) * remain
+            if (has_cost and match_sell_price > 0)
+            else 0.0
+        )
+        dump_buy_net_pnl = (
+            (dump_buy_price * (1.0 - sales_tax) - cost_basis) * remain if (has_cost and dump_buy_price > 0) else 0.0
+        )
+
+        flags: list[str] = []
+        if best_sell > 0 and best_sell < my_price - 0.01:
+            flags.append("undercut")
+        if age_days >= stale_days:
+            flags.append("stale")
+        if has_cost and best_sell > 0 and best_sell < breakeven_price:
+            flags.append("underwater")
+
+        items.append(
+            {
+                "order_id": int(o.get("order_id") or 0),
+                "type_id": tid,
+                "region_id": rid,
+                "zh_name": zh,
+                "en_name": en,
+                "name": name_resolver.pick_item_name(zh, en, language=lang) or str(tid),
+                "icon_url": f"/api/icons/{tid}.png" if tid > 0 else "",
+                "my_price": my_price,
+                "volume_remain": remain,
+                "age_days": round(age_days, 1),
+                "best_buy": best_buy,
+                "best_sell": best_sell,
+                "cost_basis": round(cost_basis, 2),
+                "cost_basis_source": "wallet_transactions" if has_cost else "unknown",
+                "breakeven_price": breakeven_price,
+                "match_sell_price": match_sell_price,
+                "match_sell_net_pnl": round(match_sell_net_pnl, 0),
+                "dump_buy_price": dump_buy_price,
+                "dump_buy_net_pnl": round(dump_buy_net_pnl, 0),
+                "flags": flags,
+            }
+        )
+
+    items.sort(key=lambda x: (len(x["flags"]) > 0, x["age_days"], x["my_price"] * x["volume_remain"]), reverse=True)
+    return {
+        "character_id": resolved_cid,
+        "character_name": profile["character_name"],
+        "needs_reauth": needs_reauth,
+        "source": source,
+        "kpi": {
+            "period_days": period_days,
+            "realized_net_profit": round(realized_net, 0),
+            "avg_roi_pct": round(avg_roi, 2),
+            "total_sales": round(total_sales, 0),
+            "total_purchases": round(total_purchases, 0),
+            "total_broker_fees": round(total_broker_fees, 0),
+            "total_sales_taxes": round(total_sales_taxes, 0),
+            "relist_fee_to_gross_pct": round(relist_ratio, 1),
+            "over_competitive_warning": relist_ratio > 30.0,
+        },
+        "items": items,
+    }

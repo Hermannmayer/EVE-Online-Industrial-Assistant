@@ -1,4 +1,22 @@
 {
+  "commerce": {
+    "meta": {
+      "t1": "T1",
+      "t2": "T2",
+      "t3": "T3",
+      "faction": "势力",
+      "deadspace": "死亡",
+      "officer": "官员",
+      "storyline": "故事线",
+      "clear": "清除"
+    },
+    "tree": {
+      "title": "市场分类树",
+      "close": "收起",
+      "search": "过滤分类…",
+      "all": "全部"
+    }
+  },
   "trade": {
     "hubs": {
       "jita": "吉他 (Jita)",

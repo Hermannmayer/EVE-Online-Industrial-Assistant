@@ -10,6 +10,7 @@ import { ContractMainPane } from "./components/ContractMainPane";
 import { ContractStatusBar } from "./components/ContractStatusBar";
 import { ContractTabsBar } from "./components/ContractTabsBar";
 import { ContractToolbar } from "./components/ContractToolbar";
+import { CourierTabPane } from "./components/CourierTabPane";
 import { buildDetailColumns } from "./components/detailColumns";
 import { buildMainColumns } from "./components/mainColumns";
 import { useContractActions } from "./hooks/useContractActions";
@@ -67,44 +68,50 @@ export const ContractPage: React.FC = () => {
         setSearch={data.setSearch}
         loadContracts={data.loadContracts}
       />
-      <ContractFilters
-        tab={data.tab}
-        priceMin={data.priceMin}
-        setPriceMin={data.setPriceMin}
-        priceMax={data.priceMax}
-        setPriceMax={data.setPriceMax}
-        blueprintOnly={data.blueprintOnly}
-        setBlueprintOnly={data.setBlueprintOnly}
-        minHoursLeft={data.minHoursLeft}
-        setMinHoursLeft={data.setMinHoursLeft}
-        hideExpired={data.hideExpired}
-        setHideExpired={data.setHideExpired}
-        jumpMode={data.jumpMode}
-        setJumpMode={data.setJumpMode}
-        minSecurity={data.minSecurity}
-        setMinSecurity={data.setMinSecurity}
-        loadContracts={data.loadContracts}
-        resetFilters={actions.resetFilters}
-      />
-      <ContractMainPane
-        tab={data.tab}
-        items={data.items}
-        mainColumns={mainColumns[data.tab]}
-        detailColumns={detailColumns}
-        selectedIndex={data.selectedIndex}
-        selectedContract={data.selectedContract}
-        detailItems={data.detailItems}
-        detailLoading={data.detailLoading}
-        checkedDetailIds={data.checkedDetailIds}
-        setSelectedIndex={data.setSelectedIndex}
-        setSelectedContract={data.setSelectedContract}
-        loadDetail={data.loadDetail}
-        batchAddWatchlist={actions.batchAddWatchlist}
-        addContractWholeToWatchlist={actions.addContractWholeToWatchlist}
-        copySelectedIssuer={actions.copySelectedIssuer}
-        handleAskAiContract={actions.handleAskAiContract}
-        pushToast={pushToast}
-      />
+      {data.tab === "public_courier" ? (
+        <CourierTabPane regionId={data.regionId} />
+      ) : (
+        <>
+          <ContractFilters
+            tab={data.tab}
+            priceMin={data.priceMin}
+            setPriceMin={data.setPriceMin}
+            priceMax={data.priceMax}
+            setPriceMax={data.setPriceMax}
+            blueprintOnly={data.blueprintOnly}
+            setBlueprintOnly={data.setBlueprintOnly}
+            minHoursLeft={data.minHoursLeft}
+            setMinHoursLeft={data.setMinHoursLeft}
+            hideExpired={data.hideExpired}
+            setHideExpired={data.setHideExpired}
+            jumpMode={data.jumpMode}
+            setJumpMode={data.setJumpMode}
+            minSecurity={data.minSecurity}
+            setMinSecurity={data.setMinSecurity}
+            loadContracts={data.loadContracts}
+            resetFilters={actions.resetFilters}
+          />
+          <ContractMainPane
+            tab={data.tab}
+            items={data.items}
+            mainColumns={mainColumns[data.tab]}
+            detailColumns={detailColumns}
+            selectedIndex={data.selectedIndex}
+            selectedContract={data.selectedContract}
+            detailItems={data.detailItems}
+            detailLoading={data.detailLoading}
+            checkedDetailIds={data.checkedDetailIds}
+            setSelectedIndex={data.setSelectedIndex}
+            setSelectedContract={data.setSelectedContract}
+            loadDetail={data.loadDetail}
+            batchAddWatchlist={actions.batchAddWatchlist}
+            addContractWholeToWatchlist={actions.addContractWholeToWatchlist}
+            copySelectedIssuer={actions.copySelectedIssuer}
+            handleAskAiContract={actions.handleAskAiContract}
+            pushToast={pushToast}
+          />
+        </>
+      )}
     </div>
   );
 };

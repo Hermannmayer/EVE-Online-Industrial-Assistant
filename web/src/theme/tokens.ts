@@ -43,7 +43,7 @@ export const ACCENT_PRESETS: AccentPreset[] = [
   { id: "crimson", nameZh: "绯红", dark: "#ff4d6d", light: "#d62849", textDark: "#0d1015", textLight: "#ffffff" },
 ];
 
-export type NavKey = "query" | "estimate" | "industry" | "trade" | "watchlist" | "contract" | "storage";
+export type NavKey = "query" | "estimate" | "industry" | "stationTrading" | "trade" | "watchlist" | "contract" | "storage";
 
 export interface NavItem {
   key: NavKey;
@@ -56,7 +56,8 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "query", label: "物品查询", icon: "magnifying-glass", accentVar: "var(--primary)" },
   { key: "estimate", label: "估价", icon: "coins", accentVar: "var(--accent-yellow)" },
   { key: "industry", label: "工业制造", icon: "factory", accentVar: "var(--accent-orange)" },
-  { key: "trade", label: "市场贸易", icon: "chart-line", accentVar: "var(--accent-green)" },
+  { key: "stationTrading", label: "蹲站做市", icon: "coins", accentVar: "var(--accent-cyan)" },
+  { key: "trade", label: "跨区跑商", icon: "chart-line", accentVar: "var(--accent-green)" },
   { key: "watchlist", label: "市场监控", icon: "trend-up", accentVar: "var(--accent-red)" },
   { key: "contract", label: "合同市场", icon: "file-text", accentVar: "var(--accent-purple)" },
   { key: "storage", label: "仓库管理", icon: "package", accentVar: "var(--accent-cyan)" },

@@ -6,7 +6,7 @@ from fastapi import APIRouter
 
 from api.events import publish_event
 
-from . import contracts, trade_arbitrage, trade_cart
+from . import contracts, courier, hauling, liquidation, station_trading, trade_arbitrage, trade_cart
 from .contract_queries import (
     _attach_icon_fields,
     _attach_places_and_issuers,
@@ -58,6 +58,10 @@ router = APIRouter()
 router.include_router(contracts.router)
 router.include_router(trade_arbitrage.router)
 router.include_router(trade_cart.router)
+router.include_router(station_trading.router)
+router.include_router(hauling.router)
+router.include_router(courier.router)
+router.include_router(liquidation.router)
 
 __all__ = [
     "router",

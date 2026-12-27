@@ -26,6 +26,11 @@ export const QUICK_PROMPTS_BY_PAGE: Record<string, string[]> = {
     "common.ai.quickPrompts.injectorSpread",
     "common.ai.quickPrompts.plexArbitrage",
   ],
+  stationTrading: [
+    "common.ai.quickPrompts.shipSpread",
+    "common.ai.quickPrompts.injectorSpread",
+    "common.ai.quickPrompts.ordersVsMarket",
+  ],
   contract: [
     "common.ai.quickPrompts.jitaContracts",
     "common.ai.quickPrompts.courierContracts",

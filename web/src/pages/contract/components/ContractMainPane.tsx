@@ -13,7 +13,7 @@ import { ContractDetailPane } from "./ContractDetailPane";
 import type { ContractTabKey } from "../types";
 
 export interface ContractMainPaneProps {
-  tab: ContractTabKey;
+  tab: Exclude<ContractTabKey, "public_courier">;
   items: Record<string, unknown>[];
   mainColumns: ColumnDef<Record<string, unknown>, unknown>[];
   detailColumns: ColumnDef<Record<string, unknown>, unknown>[];

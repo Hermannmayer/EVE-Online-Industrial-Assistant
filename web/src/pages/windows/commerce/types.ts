@@ -22,6 +22,13 @@ export interface CartRow {
   amount?: number;
   amount_text?: string;
   purchased: boolean;
+  checked?: boolean;
+  list_type?: "procurement" | "buy_order" | "sell_order";
+  target_price?: number;
+  cost_basis?: number;
+  breakeven_price?: number;
+  jumps?: number;
+  net_profit?: number;
 }
 
 export interface CartGroup {
@@ -36,6 +43,11 @@ export interface CartSummary {
   amount: number;
   volume: number;
   profit: number;
+  total_jumps?: number;
+  total_isk_per_jump?: number;
+  total_net_profit?: number;
+  cargo_used_m3?: number;
+  collateral_total_isk?: number;
 }
 
 export interface MfgTreeNode {

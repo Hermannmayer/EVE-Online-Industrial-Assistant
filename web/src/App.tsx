@@ -20,6 +20,7 @@ const AllItemsBrowser = lazy(() => import("./pages/query/QueryPage").then((m) =>
 const InitWizardWindow = lazy(() => import("./components/dialogs/ExtendedDialogs").then((m) => ({ default: m.InitWizardWindow })));
 const EstimatePage = lazy(() => import("./pages/estimate/EstimatePage").then((m) => ({ default: m.EstimatePage })));
 const IndustryPage = lazy(() => import("./pages/industry/IndustryPage").then((m) => ({ default: m.IndustryPage })));
+const StationTradingPage = lazy(() => import("./pages/stationTrading/StationTradingPage").then((m) => ({ default: m.StationTradingPage })));
 const TradePage = lazy(() => import("./pages/trade/TradePage").then((m) => ({ default: m.TradePage })));
 const ContractPage = lazy(() => import("./pages/contract/ContractPage").then((m) => ({ default: m.ContractPage })));
 const MarketMonitorPage = lazy(() => import("./pages/monitor/MarketMonitorPage").then((m) => ({ default: m.MarketMonitorPage })));
@@ -61,6 +62,7 @@ const MainWorkspace: React.FC = () => {
             {activeNav === "query" && <QueryPage />}
             {activeNav === "estimate" && <EstimatePage />}
             {activeNav === "industry" && <IndustryPage />}
+            {activeNav === "stationTrading" && <StationTradingPage />}
             {activeNav === "trade" && <TradePage />}
             {activeNav === "watchlist" && <MarketMonitorPage />}
             {activeNav === "contract" && <ContractPage />}

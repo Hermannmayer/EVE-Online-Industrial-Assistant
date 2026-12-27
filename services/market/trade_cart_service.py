@@ -15,14 +15,39 @@ from services.infra.ui_text import text
 __all__ = [
     "CART_VERSION",
     "MODE_LABELS",
+    "VALID_LIST_TYPES",
     "TradeCartService",
     "group_key_of",
     "group_label_of",
     "summarize_items",
 ]
 
-CART_VERSION = 1
+CART_VERSION = 2
 MODE_LABELS = {"buy": "买单", "sell": "卖单"}
+VALID_LIST_TYPES = frozenset({"procurement", "buy_order", "sell_order"})
+
+
+def _read_list_type(value: Any) -> str:
+    s = _read_text(value).strip().lower()
+    return s if s in VALID_LIST_TYPES else "procurement"
+
+
+def _normalize_cart_item(item: dict[str, Any]) -> dict[str, Any]:
+    """补齐 v2 执行单字段并兼容 v1 老条目。"""
+    out = dict(item)
+    checked = bool(out.get("checked") if "checked" in out else out.get("purchased", False))
+    price_a = _read_float(out.get("price_a"))
+    price_b = _read_float(out.get("price_b"))
+    spread = _read_float(out.get("spread"))
+    out["list_type"] = _read_list_type(out.get("list_type"))
+    out["target_price"] = _read_float(out.get("target_price")) or price_a
+    out["cost_basis"] = _read_float(out.get("cost_basis")) or price_a
+    out["breakeven_price"] = _read_float(out.get("breakeven_price")) or price_b
+    out["jumps"] = max(0, int(out.get("jumps") or 0))
+    out["net_profit"] = _read_float(out.get("net_profit")) if "net_profit" in out else spread
+    out["checked"] = checked
+    out["purchased"] = checked
+    return out
 
 
 def _read_text(value: Any) -> str:
@@ -48,15 +73,30 @@ def group_label_of(item: dict) -> str:
 
 
 def summarize_items(items: list[dict]) -> dict[str, int | float]:
-    """汇总条目数、金额、体积与预计利润。"""
+    """汇总条目数、金额、体积、预计利润、总跳数、ISK/跳与抵押货值。"""
     amount = sum(_read_float(i.get("price_a")) * int(i.get("qty") or 0) for i in items)
     volume = sum(_read_float(i.get("volume")) * int(i.get("qty") or 0) for i in items)
     profit = sum(_read_float(i.get("spread")) * int(i.get("qty") or 0) for i in items)
+    total_net_profit = sum(
+        (_read_float(i.get("net_profit")) if "net_profit" in i else _read_float(i.get("spread")))
+        * int(i.get("qty") or 0)
+        for i in items
+    )
+    total_jumps = max((int(i.get("jumps") or 0) for i in items), default=0)
+    total_isk_per_jump = (total_net_profit / total_jumps) if total_jumps > 0 else total_net_profit
+    collateral_total_isk = sum(
+        (_read_float(i.get("cost_basis")) or _read_float(i.get("price_a"))) * int(i.get("qty") or 0) for i in items
+    )
     return {
         "count": len(items),
         "amount": amount,
         "volume": volume,
         "profit": profit,
+        "total_jumps": total_jumps,
+        "total_isk_per_jump": total_isk_per_jump,
+        "total_net_profit": total_net_profit,
+        "cargo_used_m3": volume,
+        "collateral_total_isk": collateral_total_isk,
     }
 
 
@@ -73,20 +113,24 @@ class TradeCartService:
         return self._path or trade_cart_file()
 
     def load(self) -> None:
-        """从磁盘加载购物车条目；版本不符或损坏时保留空列表。"""
+        """从磁盘加载购物车条目；自动无缝迁移 v1 旧文件到 v2，不丢数据。"""
         data = read_json(self._file_path(), default=None)
         if data is None:
             return
-        if not isinstance(data, dict) or data.get("version") != CART_VERSION:
-            log.warning(
-                "购物车文件版本不符（%r），按空车启动",
-                data.get("version") if isinstance(data, dict) else data,
-            )
+        if not isinstance(data, dict):
+            log.warning("购物车文件格式无效，按空车启动")
+            return
+        ver = data.get("version")
+        if ver not in (1, CART_VERSION):
+            log.warning("购物车文件版本不符（%r），按空车启动", ver)
             return
         items = data.get("items")
         if isinstance(items, list):
-            self._items = [i for i in items if isinstance(i, dict) and i.get("type_id")]
+            self._items = [_normalize_cart_item(i) for i in items if isinstance(i, dict) and i.get("type_id")]
         self.rebuild()
+        if ver == 1:
+            log.info("已将贸易购物车从 v1 自动迁移至 v2（%d 项）", len(self._items))
+            self.save()
 
     def save(self) -> None:
         """将当前购物车原子写回磁盘。"""
@@ -120,7 +164,9 @@ class TradeCartService:
                         "spreadText": f"{_read_float(it.get('spread')):,.2f}",
                         "qty": qty,
                         "amountText": f"{price_a * qty:,.2f}",
-                        "purchased": bool(it.get("purchased")),
+                        "purchased": bool(it.get("checked") if "checked" in it else it.get("purchased")),
+                        "checked": bool(it.get("checked") if "checked" in it else it.get("purchased")),
+                        "listType": _read_list_type(it.get("list_type")),
                     }
                 )
             s = summarize_items(items)
@@ -174,6 +220,12 @@ class TradeCartService:
         if not type_id or not from_hub or not to_hub:
             return False, text("这一行没有可用的价格数据，未加入", "No usable price data for this row; not added")
 
+        list_type = _read_list_type(row.get("list_type"))
+        target_price = _read_float(row.get("target_price")) or _read_float(row.get("pa"))
+        cost_basis = _read_float(row.get("cost_basis")) or _read_float(row.get("pa"))
+        breakeven_price = _read_float(row.get("breakeven_price")) or _read_float(row.get("pb"))
+        jumps = max(0, int(row.get("jumps") or 0))
+        net_profit = _read_float(row.get("net_profit")) if "net_profit" in row else _read_float(row.get("spread"))
         for it in self._items:
             if (
                 int(it.get("type_id") or 0) == type_id
@@ -181,11 +233,17 @@ class TradeCartService:
                 and it.get("to_hub") == to_hub
                 and it.get("from_mode") == from_mode
                 and it.get("to_mode") == to_mode
+                and _read_list_type(it.get("list_type")) == list_type
             ):
                 it["qty"] = int(it.get("qty") or 0) + 1
                 it["price_a"] = _read_float(row.get("pa"))
                 it["price_b"] = _read_float(row.get("pb"))
                 it["spread"] = _read_float(row.get("spread"))
+                it["target_price"] = target_price
+                it["cost_basis"] = cost_basis
+                it["breakeven_price"] = breakeven_price
+                it["jumps"] = jumps
+                it["net_profit"] = net_profit
                 self.rebuild()
                 self.save()
                 display_name = pick_item_name(it.get("zh"), it.get("en")) or str(type_id)
@@ -195,22 +253,31 @@ class TradeCartService:
 
         name = pick_item_name(_read_text(row.get("z")), _read_text(row.get("e"))) or str(type_id)
         self._items.append(
-            {
-                "type_id": type_id,
-                "zh": _read_text(row.get("z")),
-                "en": _read_text(row.get("e")),
-                "from_hub": from_hub,
-                "from_mode": from_mode,
-                "to_hub": to_hub,
-                "to_mode": to_mode,
-                "price_a": _read_float(row.get("pa")),
-                "price_b": _read_float(row.get("pb")),
-                "spread": _read_float(row.get("spread")),
-                "volume": _read_float(row.get("v")),
-                "qty": 1,
-                "purchased": False,
-                "added_at": datetime.now().isoformat(timespec="seconds"),
-            }
+            _normalize_cart_item(
+                {
+                    "type_id": type_id,
+                    "zh": _read_text(row.get("z")),
+                    "en": _read_text(row.get("e")),
+                    "from_hub": from_hub,
+                    "from_mode": from_mode,
+                    "to_hub": to_hub,
+                    "to_mode": to_mode,
+                    "price_a": _read_float(row.get("pa")),
+                    "price_b": _read_float(row.get("pb")),
+                    "spread": _read_float(row.get("spread")),
+                    "volume": _read_float(row.get("v")),
+                    "qty": 1,
+                    "purchased": False,
+                    "checked": False,
+                    "list_type": list_type,
+                    "target_price": target_price,
+                    "cost_basis": cost_basis,
+                    "breakeven_price": breakeven_price,
+                    "jumps": jumps,
+                    "net_profit": net_profit,
+                    "added_at": datetime.now().isoformat(timespec="seconds"),
+                }
+            )
         )
         self.rebuild()
         self.save()
@@ -227,14 +294,43 @@ class TradeCartService:
         return True
 
     def toggle_purchased(self, group_index: int, row_index: int) -> bool:
-        """切换指定条目已购买标记，返回是否变更。"""
+        """切换指定条目已购买/已勾选标记（checked 与 purchased 同步），返回是否变更。"""
         item = self.locate(group_index, row_index)
         if item is None:
             return False
-        item["purchased"] = not bool(item.get("purchased"))
+        next_val = not bool(item.get("checked") if "checked" in item else item.get("purchased"))
+        item["purchased"] = next_val
+        item["checked"] = next_val
         self.rebuild()
         self.save()
         return True
+
+    def update_fields(self, group_index: int, row_index: int, **fields: Any) -> bool:
+        """更新指定条目的 v2 执行单字段（target_price/cost_basis/breakeven_price/jumps/net_profit/list_type）。"""
+        item = self.locate(group_index, row_index)
+        if item is None:
+            return False
+        changed = False
+        if "list_type" in fields and fields["list_type"] is not None:
+            lt = _read_list_type(fields["list_type"])
+            if item.get("list_type") != lt:
+                item["list_type"] = lt
+                changed = True
+        for key in ("target_price", "cost_basis", "breakeven_price", "net_profit"):
+            if key in fields and fields[key] is not None:
+                val = float(fields[key])
+                if item.get(key) != val:
+                    item[key] = val
+                    changed = True
+        if "jumps" in fields and fields["jumps"] is not None:
+            jv = max(0, int(fields["jumps"]))
+            if item.get("jumps") != jv:
+                item["jumps"] = jv
+                changed = True
+        if changed:
+            self.rebuild()
+            self.save()
+        return changed
 
     def remove(self, group_index: int, row_index: int) -> str | None:
         """移除指定条目并返回显示名；未命中返回 None。"""

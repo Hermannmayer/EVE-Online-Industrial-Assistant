@@ -4,7 +4,7 @@
 
 import type { TFunction } from "i18next";
 
-export type ContractTabKey = "auction" | "item_exchange" | "courier";
+export type ContractTabKey = "auction" | "item_exchange" | "courier" | "public_courier";
 
 export interface RegionSuggestItem {
   region_id: number;
@@ -27,6 +27,7 @@ export interface ContractCounts {
   auction: number;
   item_exchange: number;
   courier: number;
+  public_courier?: number;
 }
 
 export const HUB_REGION_IDS: Record<string, number> = {
@@ -60,6 +61,7 @@ export const TAB_DEFS: { key: ContractTabKey; labelKey: string }[] = [
   { key: "auction", labelKey: "contract.tabs.auction" },
   { key: "item_exchange", labelKey: "contract.tabs.itemExchange" },
   { key: "courier", labelKey: "contract.tabs.courier" },
+  { key: "public_courier", labelKey: "contract.tabs.publicCourier" },
 ];
 
 export function isValued(row: Record<string, unknown>): boolean {

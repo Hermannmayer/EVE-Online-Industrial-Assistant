@@ -7,7 +7,8 @@
     "query": "Item Query",
     "estimate": "Appraisal",
     "industry": "Industry",
-    "trade": "Trade",
+    "stationTrading": "Station Trading",
+    "trade": "Hauling",
     "watchlist": "Market Monitor",
     "contract": "Contracts",
     "storage": "Storage"

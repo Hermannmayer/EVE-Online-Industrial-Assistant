@@ -1,4 +1,22 @@
 {
+  "commerce": {
+    "meta": {
+      "t1": "T1",
+      "t2": "T2",
+      "t3": "T3",
+      "faction": "Faction",
+      "deadspace": "Deadspace",
+      "officer": "Officer",
+      "storyline": "Storyline",
+      "clear": "Clear"
+    },
+    "tree": {
+      "title": "Market Tree",
+      "close": "Collapse",
+      "search": "Filter groups…",
+      "all": "All"
+    }
+  },
   "trade": {
     "hubs": {
       "jita": "Jita",

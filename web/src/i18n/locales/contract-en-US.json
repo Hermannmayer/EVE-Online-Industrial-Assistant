@@ -21,7 +21,8 @@
     "tabs": {
       "auction": "Auction",
       "itemExchange": "Item exchange",
-      "courier": "Courier"
+      "courier": "Courier",
+      "publicCourier": "Public Courier"
     },
     "jumpMode": {
       "none": "None",

@@ -21,7 +21,8 @@
     "tabs": {
       "auction": "拍卖",
       "itemExchange": "物品交换",
-      "courier": "运输"
+      "courier": "运输",
+      "publicCourier": "公开跑快递"
     },
     "jumpMode": {
       "none": "不计算",

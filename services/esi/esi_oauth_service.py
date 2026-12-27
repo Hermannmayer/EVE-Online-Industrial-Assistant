@@ -37,6 +37,9 @@ SCOPES = (
     "esi-clones.read_implants.v1",
     "esi-wallet.read_character_wallet.v1",
     "esi-markets.read_character_orders.v1",
+    "esi-characters.read_standings.v1",
+    "esi-universe.read_structures.v1",
+    "esi-contracts.read_character_contracts.v1",
 )
 CORP_WALLET_SCOPE = "esi-wallet.read_corporation_wallets.v1"
 
@@ -507,6 +510,22 @@ def _resolve_skill_names(skill_ids: list[int]) -> dict[int, str]:
         return resolve_item_names_batch(conn, skill_ids)
     finally:
         conn.close()
+
+
+async def get_valid_access_token(character_id: int) -> tuple[str, int, str]:
+    """按 character_id 静默获取有效 access_token（不弹浏览器）。
+
+    返回 `(access_token, character_id, character_name)`。
+    无绑定记录、token 已撤销时抛 `EsiAuthRevoked`。
+    """
+    from services.esi.client import APIClient
+
+    row = load_token_row_by_id(int(character_id))
+    if row is None:
+        raise EsiAuthRevoked(f"角色 {character_id} 尚未绑定 ESI 授权")
+    name = str(row.get("character_name") or "")
+    async with APIClient(timeout=30) as client:
+        return await _obtain_token(client, name, force_browser=False, allow_browser=False)
 
 
 async def _import_async(character_name: str | None, *, force_browser: bool) -> dict[str, Any]:
