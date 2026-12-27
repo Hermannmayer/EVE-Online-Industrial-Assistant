@@ -2,7 +2,7 @@
  * 系统设置对话框「常规」分组的状态与保存逻辑。
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   applyAppLanguage,
   getStoredLanguagePreference,
@@ -26,8 +26,15 @@ interface UpdateStatusResult {
   current_version?: string;
   status?: string;
   progress?: number;
+  progress_pct?: number;
   downloaded_path?: string;
+  file_path?: string;
   path?: string;
+  mirror_label?: string;
+  attempt?: number;
+  total_attempts?: number;
+  sha256_verified?: boolean | null;
+  unverified?: boolean;
   message?: string;
   error?: string;
 }
@@ -63,9 +70,20 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [downloadCompleted, setDownloadCompleted] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const [downloadMessage, setDownloadMessage] = useState("");
   const [downloadedPath, setDownloadedPath] = useState("");
+  const pollTimerRef = useRef<number | null>(null);
+
+  const stopPolling = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopPolling(), [stopPolling]);
 
   const generalDirty =
     intervalDraft !== updateInterval ||
@@ -149,9 +167,54 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     }
   };
 
+  const startPollingDownload = useCallback(() => {
+    stopPolling();
+    const pollOnce = () => {
+      void apiGet<UpdateStatusResult>("/api/system/update/download/status")
+        .then((st) => {
+          const pct = typeof st?.progress_pct === "number" ? st.progress_pct : st?.progress;
+          if (typeof pct === "number") {
+            setDownloadProgress(Math.max(0, Math.min(100, Math.round(pct))));
+          }
+          const line = st?.mirror_label
+            ? `${st.mirror_label}${st.attempt && st.total_attempts ? ` (${st.attempt}/${st.total_attempts})` : ""}`
+            : "";
+          const p = st?.file_path || st?.downloaded_path || st?.path || "";
+          if (p) setDownloadedPath(p);
+
+          if (st?.status === "downloading") {
+            setDownloadMessage(line ? `正在通过 ${line} 下载...` : "正在下载更新...");
+          } else if (st?.status === "completed") {
+            stopPolling();
+            setDownloadingUpdate(false);
+            setDownloadCompleted(true);
+            setDownloadProgress(100);
+            const verifiedHint =
+              st.sha256_verified === true ? "SHA-256 校验通过" : "Release 未提供 SHA-256";
+            const msg = `${st.mirror_label || "默认线路"} · ${verifiedHint}${p ? ` · ${p}` : ""}`;
+            setDownloadMessage(`下载完成：${msg}`);
+            pushToast("更新下载完成", msg, "success");
+          } else if (st?.status === "failed") {
+            stopPolling();
+            setDownloadingUpdate(false);
+            setDownloadCompleted(false);
+            const errMsg = st.error || "所有下载线路均失败，请手动打开 Release 页面下载";
+            setDownloadMessage(errMsg);
+            pushToast("下载更新失败", errMsg, "error");
+          }
+        })
+        .catch(() => {
+          // 瞬时轮询异常不中断后台下载
+        });
+    };
+    pollOnce();
+    pollTimerRef.current = window.setInterval(pollOnce, 600);
+  }, [pushToast, stopPolling]);
+
   const startDownloadUpdate = async () => {
     if (downloadingUpdate) return;
     setDownloadingUpdate(true);
+    setDownloadCompleted(false);
     setDownloadProgress(0);
     setDownloadMessage("正在请求下载更新...");
     try {
@@ -166,20 +229,22 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
         setDownloadingUpdate(false);
         return;
       }
-      if (typeof res?.progress === "number") {
-        setDownloadProgress(Math.max(0, Math.min(100, Math.round(res.progress))));
-      } else {
-        setDownloadProgress(100);
-      }
-      const p = res?.downloaded_path || res?.path || "";
-      if (p) setDownloadedPath(p);
-      setDownloadMessage(res?.message || (p ? `已下载至 ${p}` : "下载任务已启动/完成"));
-      pushToast("更新下载", res?.message || "已完成下载", "success");
+      startPollingDownload();
     } catch (err) {
       setDownloadMessage(String(err));
       pushToast("下载更新失败", String(err), "error");
-    } finally {
       setDownloadingUpdate(false);
+    }
+  };
+
+  const openInstaller = async () => {
+    try {
+      const res = await apiSend<UpdateStatusResult>("POST", "/api/system/update/open-installer");
+      if (res?.unverified && res.message) {
+        pushToast("安全提示", res.message, "warning");
+      }
+    } catch (err) {
+      pushToast("打开安装包失败", String(err), "error");
     }
   };
 
@@ -209,11 +274,13 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     checkingUpdate,
     updateInfo,
     downloadingUpdate,
+    downloadCompleted,
     downloadProgress,
     downloadMessage,
     downloadedPath,
     checkForUpdates,
     startDownloadUpdate,
+    openInstaller,
     openUpdateDir,
     aboutVisible,
     setAboutVisible,

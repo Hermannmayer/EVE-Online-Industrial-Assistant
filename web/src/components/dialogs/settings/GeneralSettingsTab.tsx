@@ -27,11 +27,13 @@ export const GeneralSettingsTab: React.FC<{
     checkingUpdate,
     updateInfo,
     downloadingUpdate,
+    downloadCompleted,
     downloadProgress,
     downloadMessage,
     downloadedPath,
     checkForUpdates,
     startDownloadUpdate,
+    openInstaller,
     openUpdateDir,
     aboutVisible,
     setAboutVisible,
@@ -115,13 +117,13 @@ export const GeneralSettingsTab: React.FC<{
 
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
-                      加速镜像前缀（可选）
+                      下载加速镜像（可选）
                     </span>
                     <RhineInput
-                      aria-label="加速镜像前缀"
+                      aria-label="下载加速镜像"
                       value={updateMirrorDraft}
                       onChange={(e) => setUpdateMirrorDraft(e.target.value)}
-                      placeholder="例如 https://ghproxy.net/"
+                      placeholder="留空默认内置 6 条国内加速源 + GitHub 直连；多条用逗号分隔，填 none 仅直连"
                       className="flex-1 min-w-[200px]"
                     />
                   </div>
@@ -152,8 +154,11 @@ export const GeneralSettingsTab: React.FC<{
                         打开 Release 页
                       </RhineButton>
                     )}
-                    <RhineButton size="compact" onClick={() => void openUpdateDir()}>
-                      打开安装包/目录
+                    <RhineButton
+                      size="compact"
+                      onClick={() => void (downloadCompleted ? openInstaller() : openUpdateDir())}
+                    >
+                      {downloadCompleted ? "立即安装" : "打开安装包/目录"}
                     </RhineButton>
                   </div>
 

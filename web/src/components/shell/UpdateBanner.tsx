@@ -2,7 +2,7 @@
  * 主壳层顶部自动更新提示条：启动后按 12h 节流检查更新，发现新版本时提供下载、查看与忽略操作。
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiSend } from "../../lib/api";
 import { useShellStore } from "../../stores/useShellStore";
 import { RhineButton } from "../ui/RhineControls";
@@ -31,6 +31,10 @@ interface UpdateDownloadResponse {
   dir?: string;
   progress?: number;
   progress_pct?: number;
+  mirror_label?: string;
+  attempt?: number;
+  total_attempts?: number;
+  sha256_verified?: boolean | null;
   message?: string;
   error?: string;
   unverified?: boolean;
@@ -64,6 +68,17 @@ export const UpdateBanner: React.FC = () => {
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const [mirrorLabel, setMirrorLabel] = useState("");
+  const pollTimerRef = useRef<number | null>(null);
+
+  const stopPolling = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopPolling(), [stopPolling]);
 
   useEffect(() => {
     if (autoUpdateCheck === false) return;
@@ -106,30 +121,88 @@ export const UpdateBanner: React.FC = () => {
     .replace(/^#+\s*/g, "")
     .trim();
 
+  const startPollingStatus = useCallback(() => {
+    stopPolling();
+    const pollOnce = () => {
+      void apiGet<UpdateDownloadResponse>("/api/system/update/download/status")
+        .then((st) => {
+          const pct = typeof st?.progress_pct === "number" ? st.progress_pct : st?.progress;
+          if (typeof pct === "number") {
+            setProgress(Math.max(0, Math.min(100, Math.round(pct))));
+          }
+          if (st?.mirror_label) {
+            const suffix =
+              st.attempt && st.total_attempts ? ` (${st.attempt}/${st.total_attempts})` : "";
+            setMirrorLabel(`${st.mirror_label}${suffix}`);
+          }
+          if (st?.status === "completed") {
+            stopPolling();
+            setDownloading(false);
+            setDownloaded(true);
+            setProgress(100);
+            const verifiedHint =
+              st.sha256_verified === true ? "SHA-256 校验通过" : "Release 未提供 SHA-256";
+            pushToast(
+              "更新下载完成",
+              `${st.mirror_label || "默认线路"} · ${verifiedHint}`,
+              "success"
+            );
+          } else if (st?.status === "failed") {
+            stopPolling();
+            setDownloading(false);
+            setDownloaded(false);
+            pushToast(
+              "下载更新失败",
+              st.error || "所有下载线路均失败，请打开 Release 页面手动下载",
+              "error"
+            );
+          }
+        })
+        .catch(() => {
+          // 瞬时轮询异常不中断任务
+        });
+    };
+    pollOnce();
+    pollTimerRef.current = window.setInterval(pollOnce, 600);
+  }, [pushToast, stopPolling]);
+
   const handleDownload = async () => {
     if (downloading) return;
     setDownloading(true);
-    setProgress(null);
+    setDownloaded(false);
+    setProgress(0);
+    setMirrorLabel("");
     try {
       const res = await apiSend<UpdateDownloadResponse>("POST", "/api/system/update/download", {
         mirror: updateMirror.trim() || undefined,
         download_url: info.download_url || undefined,
         version: latestVersion || undefined,
       });
-      const pct = typeof res?.progress === "number" ? res.progress : res?.progress_pct;
-      if (typeof pct === "number") {
-        setProgress(Math.max(0, Math.min(100, Math.round(pct))));
-      }
       if (res?.ok === false) {
+        setDownloading(false);
         pushToast("下载更新失败", res.error || res.message || "请尝试打开 Release 页面手动下载", "error");
-      } else {
-        setDownloaded(true);
-        pushToast("更新已开始/完成下载", res?.message || res?.path || res?.file_path || `新版本 ${latestVersion}`, "success");
+        return;
+      }
+      if (res?.mirror_label) {
+        const suffix =
+          res.attempt && res.total_attempts ? ` (${res.attempt}/${res.total_attempts})` : "";
+        setMirrorLabel(`${res.mirror_label}${suffix}`);
+      }
+      startPollingStatus();
+    } catch (err) {
+      setDownloading(false);
+      pushToast("下载更新失败", String(err), "error");
+    }
+  };
+
+  const handleOpenInstaller = async () => {
+    try {
+      const res = await apiSend<UpdateDownloadResponse>("POST", "/api/system/update/open-installer");
+      if (res?.unverified && res.message) {
+        pushToast("安全提示", res.message, "warning");
       }
     } catch (err) {
-      pushToast("下载更新失败", String(err), "error");
-    } finally {
-      setDownloading(false);
+      pushToast("打开安装包失败", String(err), "error");
     }
   };
 
@@ -171,9 +244,9 @@ export const UpdateBanner: React.FC = () => {
         </span>
       )}
       {!summary && <span className="flex-1" />}
-      {progress !== null && (
+      {(progress !== null || mirrorLabel) && (
         <span className="shrink-0 text-[var(--primary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
-          {progress}%
+          {[mirrorLabel, progress !== null ? `${progress}%` : ""].filter(Boolean).join(" · ")}
         </span>
       )}
       <div className="shrink-0 flex items-center gap-1.5">
@@ -182,9 +255,14 @@ export const UpdateBanner: React.FC = () => {
             {downloading ? "下载中..." : "一键下载"}
           </RhineButton>
         ) : (
-          <RhineButton size="compact" variant="primary" onClick={() => void handleOpenDir()}>
-            打开目录
-          </RhineButton>
+          <>
+            <RhineButton size="compact" variant="primary" onClick={() => void handleOpenInstaller()}>
+              立即安装
+            </RhineButton>
+            <RhineButton size="compact" onClick={() => void handleOpenDir()}>
+              打开目录
+            </RhineButton>
+          </>
         )}
         {info.release_url && (
           <RhineButton size="compact" onClick={handleOpenRelease}>
