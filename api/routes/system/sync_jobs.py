@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from api.events import publish_event
 from api.jobs import get_job_manager
@@ -85,7 +85,7 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
 
 
 @router.get("/jobs")
-def list_jobs(limit: int = 30) -> list[dict[str, Any]]:
+def list_jobs(limit: int = Query(default=30, ge=1, le=2000)) -> list[dict[str, Any]]:
     """列出最近后台任务状态。"""
     return get_job_manager().list_recent(limit=limit)
 

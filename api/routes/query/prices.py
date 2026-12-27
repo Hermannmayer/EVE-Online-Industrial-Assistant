@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Path, Query
 
 from core.constants import TRADE_HUB_IDS
 from core.container import get_container
@@ -46,7 +46,7 @@ _ADVICE_TOKENS: dict[str, str] = {
 
 
 @router.get("/item/{type_id}")
-def get_item_detail(type_id: int, region: str = "Jita") -> dict[str, Any]:
+def get_item_detail(type_id: int = Path(..., ge=1), region: str = "Jita") -> dict[str, Any]:
     """返回单个物品四宫格详情：基础属性、5 大中心最新报价（含最优标识）、精炼/BOM 材料与 90 日历史。"""
     db = get_db()
     item = db.query_one("ref", "SELECT * FROM item WHERE type_id = ?", (type_id,))
@@ -185,7 +185,9 @@ def get_item_detail(type_id: int, region: str = "Jita") -> dict[str, Any]:
 
 
 @router.get("/item/{type_id}/orders")
-async def get_item_live_orders(type_id: int, region: str = "Jita", force: bool = False) -> dict[str, Any]:
+async def get_item_live_orders(
+    type_id: int = Path(..., ge=1), region: str = "Jita", force: bool = False
+) -> dict[str, Any]:
     """实时 10 档买卖 ESI 挂单（5 分钟内存缓存；离线或失败时优雅降级返回 ``ok: false``，不抛 500）。"""
     region_id = int(TRADE_HUB_IDS.get(region, _JITA_RID))
     cache_key = f"{int(type_id)}:{region_id}"
@@ -263,7 +265,7 @@ async def get_item_live_orders(type_id: int, region: str = "Jita", force: bool =
 
 @router.get("/item/{type_id}/refine")
 def get_item_refine(
-    type_id: int,
+    type_id: int = Path(..., ge=1),
     region: str = "Jita",
     char_name: str = "",
     qty: int = Query(default=1, ge=1),
@@ -374,7 +376,7 @@ def get_item_refine(
 
 @router.get("/item/{type_id}/materials")
 def get_item_materials(
-    type_id: int,
+    type_id: int = Path(..., ge=1),
     region: str = "Jita",
     qty: int = Query(default=1, ge=1),
     bp_me: int = Query(default=0, ge=0, le=10),
@@ -460,7 +462,7 @@ def get_item_materials(
 
 @router.get("/item/{type_id}/advice")
 def get_item_market_advice(
-    type_id: int,
+    type_id: int = Path(..., ge=1),
     region: str = "Jita",
     trend_30d: float | None = None,
     broker_pct: float | None = None,

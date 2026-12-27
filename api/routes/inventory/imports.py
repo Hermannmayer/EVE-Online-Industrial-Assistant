@@ -263,7 +263,10 @@ def apply_inventory_import(payload: dict[str, Any]) -> dict[str, Any]:
 def preview_wallet_import(payload: dict[str, Any]) -> dict[str, Any]:
     """解析 EVE 钱包交易记录负 ISK 买入行并返回入库预览。"""
     _ensure_tables()
-    hangar_id = int(payload.get("hangar_id") or 0)
+    try:
+        hangar_id = int(payload.get("hangar_id") or 0)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="请指定有效的 hangar_id") from exc
     text = str(payload.get("text") or "")
     rows, stats = inventory_clipboard_service.parse_purchase_clipboard(text)
 

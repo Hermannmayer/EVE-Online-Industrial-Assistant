@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Path, Query
 
 from services.market import item_valuation_service
 from services.market.trade_cart_service import TradeCartService
 from services.storage import history_parquet_store
+
+from ._i18n_text import text
 
 router = APIRouter()
 
@@ -26,7 +28,7 @@ def get_prices(
 
 @router.get("/history/{type_id}")
 def get_item_history(
-    type_id: int,
+    type_id: int = Path(..., ge=1),
     region_id: int = Query(default=10000002, ge=1),
     days: int | None = Query(default=180, ge=1, le=730),
 ) -> dict[str, Any]:
@@ -63,10 +65,32 @@ def get_weighted_index(
 @router.post("/estimate")
 def estimate_batch(payload: dict[str, Any]) -> dict[str, Any]:
     """批量物品估价接口（直接复用 `item_valuation_service.evaluate_estimate_batch`）。"""
+    raw_items = payload.get("items")
+    if raw_items is None:
+        raw_items = []
+    if not isinstance(raw_items, list):
+        raise HTTPException(status_code=400, detail=text("items 必须为对象数组", "items must be an array of objects"))
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            raise HTTPException(
+                status_code=400, detail=text("items 必须为对象数组", "items must be an array of objects")
+            )
+        try:
+            int(entry.get("type_id") or 0)
+            float(entry.get("quantity") or 0)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=text("items 的 type_id/quantity 必须为数字", "type_id/quantity must be numeric"),
+            ) from exc
+    try:
+        discount = float(payload.get("discount") or 1.0)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=text("discount 必须为数字", "discount must be a number")) from exc
     return item_valuation_service.evaluate_estimate_batch(
-        list(payload.get("items") or []),
+        raw_items,
         hub=str(payload.get("hub") or "Jita"),
-        discount=float(payload.get("discount") or 1.0),
+        discount=discount,
         price_type=str(payload.get("price_type") or "sell"),
     )
 

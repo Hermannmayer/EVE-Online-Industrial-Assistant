@@ -11,10 +11,15 @@ from collections.abc import Callable
 from typing import Any
 
 from .base import _AiClientBase
-from .errors import _cancelled_error
+from .errors import _cancelled_error, _sanitize_error_detail
 from .models import AiClientError, AiResponse, AiUsage, _decode_tool_calls, _ThinkStreamSplitter
 from .parsing import _int_or_zero, _parse_usage_openai
 from .transport import _build_opener
+
+
+def _stream_error(prefix: str, detail: Any) -> AiClientError:
+    clean = _sanitize_error_detail(str(detail))
+    return AiClientError(f"{prefix}：{clean}" if clean else prefix)
 
 
 class _OpenAIStreamMixin(_AiClientBase):
@@ -47,7 +52,7 @@ class _OpenAIStreamMixin(_AiClientBase):
         except urllib.error.HTTPError as exc:
             raise self._http_error(exc) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
-            error = AiClientError(f"连不上模型服务：{exc}")
+            error = _stream_error("连不上模型服务", exc)
             error.retryable = True  # type: ignore[attr-defined]
             raise error from exc
 
@@ -98,7 +103,7 @@ class _OpenAIStreamMixin(_AiClientBase):
                 if chunk.get("error"):
                     err_obj = chunk["error"]
                     msg = err_obj.get("message") or err_obj if isinstance(err_obj, dict) else err_obj
-                    err = AiClientError(f"模型报错：{msg}")
+                    err = _stream_error("模型报错", msg)
                     err.retryable = False  # type: ignore[attr-defined]
                     raise err
                 if chunk.get("model"):
@@ -166,7 +171,7 @@ class _OpenAIStreamMixin(_AiClientBase):
                     finish_reason=finish_reason,
                 )
                 raise err from exc
-            err = AiClientError(f"流式传输中断：{exc}")
+            err = _stream_error("流式传输中断", exc)
             err.retryable = not emitted_any  # type: ignore[attr-defined]
             raise err from exc
         finally:
@@ -208,7 +213,7 @@ class _OpenAIStreamMixin(_AiClientBase):
         except urllib.error.HTTPError as exc:
             raise self._http_error(exc) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
-            error = AiClientError(f"连不上模型服务：{exc}")
+            error = _stream_error("连不上模型服务", exc)
             error.retryable = True  # type: ignore[attr-defined]
             raise error from exc
 
@@ -292,11 +297,11 @@ class _OpenAIStreamMixin(_AiClientBase):
                             )
                 elif ev_type == "error":
                     msg = (ev.get("error") or {}).get("message") if isinstance(ev.get("error"), dict) else ev
-                    err = AiClientError(f"模型报错：{msg}")
+                    err = _stream_error("模型报错", msg)
                     err.retryable = False  # type: ignore[attr-defined]
                     raise err
         except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
-            err = AiClientError(f"流式传输中断：{exc}")
+            err = _stream_error("流式传输中断", exc)
             err.retryable = not emitted_any  # type: ignore[attr-defined]
             raise err from exc
         finally:

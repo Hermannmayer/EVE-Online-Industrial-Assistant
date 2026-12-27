@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from services.infra import name_resolver
 from services.infra.database_manager import get_db
@@ -13,7 +13,7 @@ router = APIRouter()
 
 
 @router.get("/search/systems")
-def search_systems(q: str = "", limit: int = 40) -> list[dict[str, Any]]:
+def search_systems(q: str = "", limit: int = Query(default=40, ge=1, le=2000)) -> list[dict[str, Any]]:
     """模糊搜索 reference.db 星系表。"""
     kw = q.strip()
     if not kw:
@@ -37,7 +37,7 @@ def search_systems(q: str = "", limit: int = 40) -> list[dict[str, Any]]:
 
 
 @router.get("/search/items")
-def search_items(q: str = "", limit: int = 40) -> list[dict[str, Any]]:
+def search_items(q: str = "", limit: int = Query(default=40, ge=1, le=2000)) -> list[dict[str, Any]]:
     """模糊搜索 reference.db 物品表（中英文名或 type_id）。"""
     kw = q.strip()
     if not kw:

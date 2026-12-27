@@ -52,14 +52,14 @@ class ManufacturableRequest(BaseModel):
     stock_filter: str = "all"
     sales_filter: str | float | int | None = "all"
     min_margin: float | None = None
-    limit: int = Field(default=200, ge=1, le=1000)
+    limit: int = Field(default=200, ge=1, le=2000)
     score_params: ScoreParams = Field(default_factory=ScoreParams)
 
 
 class CompareItemInput(BaseModel):
     """对比物品条目。"""
 
-    type_id: int
+    type_id: int = Field(ge=1)
     name: str | None = None
 
 

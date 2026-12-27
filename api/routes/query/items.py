@@ -75,7 +75,7 @@ _COMPARE_COLUMN_EN: dict[str, str] = {
 
 
 @router.get("/suggest")
-def suggest_items(q: str = "", limit: int = 50) -> list[dict[str, Any]]:
+def suggest_items(q: str = "", limit: int = Query(default=50, ge=1, le=2000)) -> list[dict[str, Any]]:
     """前缀匹配物品候选（非数字无前缀结果时回退包含匹配）、排除无用类别并同名去重。"""
     kw = q.strip()
     if not kw:
@@ -175,7 +175,7 @@ def list_all_items(
     category_index: int | None = None,
     group_id: int | None = None,
     region: str = "Jita",
-    limit: int = 500,
+    limit: int = Query(default=500, ge=1, le=2000),
 ) -> dict[str, Any]:
     """查询全物品目录（支持市场树节点、7 大生产分类筛选与兼容中文 group_name，返回 7 列完整数据）。"""
     hub = region if region in TRADE_HUB_IDS else "Jita"
@@ -334,7 +334,7 @@ def list_manufacturable_get(
     tax: float = Query(default=0.0, ge=0.0, le=100.0),
     bp_me: int = Query(default=0, ge=0, le=10),
     bp_te: int = Query(default=0, ge=0, le=20),
-    limit: int = Query(default=200, ge=1, le=1000),
+    limit: int = Query(default=200, ge=1, le=2000),
 ) -> dict[str, Any]:
     """查询可制造清单 12 列（GET 简易版，支持市场树节点、5 维筛选与基础评分参数）。"""
     req = ManufacturableRequest(

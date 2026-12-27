@@ -14,7 +14,7 @@ from core.logger import log
 from services.ai.ai_settings import validate_base_url
 
 from .base import _AiClientBase
-from .errors import _http_message
+from .errors import _http_message, _sanitize_error_detail
 from .models import MAX_RESPONSE_BYTES, AiClientError
 
 
@@ -130,6 +130,7 @@ class _TransportMixin(_AiClientBase):
                 error = AiClientError(f"模型响应超时（超过 {timeout:g}s），请重试或降低输出上限")
                 error.retryable = False  # type: ignore[attr-defined]
             else:
-                error = AiClientError(f"连不上模型服务：{exc}")
+                detail = _sanitize_error_detail(str(exc))
+                error = AiClientError(f"连不上模型服务：{detail}" if detail else "连不上模型服务")
                 error.retryable = True  # type: ignore[attr-defined]
             raise error from exc

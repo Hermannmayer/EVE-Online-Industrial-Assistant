@@ -11,10 +11,15 @@ from collections.abc import Callable
 from typing import Any
 
 from .base import _AiClientBase
-from .errors import _cancelled_error
+from .errors import _cancelled_error, _sanitize_error_detail
 from .models import AiClientError, AiResponse, AiUsage, _decode_tool_calls, _ThinkStreamSplitter
 from .parsing import _int_or_zero
 from .transport import _build_opener
+
+
+def _stream_error(prefix: str, detail: Any) -> AiClientError:
+    clean = _sanitize_error_detail(str(detail))
+    return AiClientError(f"{prefix}：{clean}" if clean else prefix)
 
 
 class _NativeStreamMixin(_AiClientBase):
@@ -46,7 +51,7 @@ class _NativeStreamMixin(_AiClientBase):
         except urllib.error.HTTPError as exc:
             raise self._http_error(exc) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
-            error = AiClientError(f"连不上模型服务：{exc}")
+            error = _stream_error("连不上模型服务", exc)
             error.retryable = True  # type: ignore[attr-defined]
             raise error from exc
 
@@ -126,11 +131,11 @@ class _NativeStreamMixin(_AiClientBase):
                 elif ev_type == "error":
                     err_obj = ev.get("error") or {}
                     msg = err_obj.get("message") if isinstance(err_obj, dict) else err_obj
-                    err = AiClientError(f"模型报错：{msg}")
+                    err = _stream_error("模型报错", msg)
                     err.retryable = False  # type: ignore[attr-defined]
                     raise err
         except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
-            err = AiClientError(f"流式传输中断：{exc}")
+            err = _stream_error("流式传输中断", exc)
             err.retryable = not emitted_any  # type: ignore[attr-defined]
             raise err from exc
         finally:
@@ -172,7 +177,7 @@ class _NativeStreamMixin(_AiClientBase):
         except urllib.error.HTTPError as exc:
             raise self._http_error(exc) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
-            error = AiClientError(f"连不上本地 Ollama 服务：{exc}")
+            error = _stream_error("连不上本地 Ollama 服务", exc)
             error.retryable = True  # type: ignore[attr-defined]
             raise error from exc
 
@@ -254,7 +259,7 @@ class _NativeStreamMixin(_AiClientBase):
                 if on_delta is not None:
                     on_delta(k, p)
         except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
-            err = AiClientError(f"本地流式传输中断：{exc}")
+            err = _stream_error("本地流式传输中断", exc)
             err.retryable = not emitted_any  # type: ignore[attr-defined]
             raise err from exc
         finally:
