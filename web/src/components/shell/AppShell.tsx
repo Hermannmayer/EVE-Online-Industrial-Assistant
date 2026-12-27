@@ -226,14 +226,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
     }
   };
 
-  const handleHeaderMouseDown = (e: React.MouseEvent<HTMLElement>) => {
-    if (e.button !== 0) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest(".no-drag, button, input, select, a")) return;
-    if (e.detail >= 2) return;
-    void getDesktopApi()?.window_begin_move?.();
-  };
-
   const toggleMaximize = async () => {
     const res = await getDesktopApi()?.window_toggle_maximize?.();
     if (res && typeof res.maximized === "boolean") setMaximized(res.maximized);
@@ -321,7 +313,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
         onMinimize={minimizeWindow}
         onMaximize={maximizeWindow}
         onClose={closeWindow}
-        onMouseDown={handleHeaderMouseDown}
         onDoubleClick={handleHeaderDoubleClick}
       />
 

@@ -3,22 +3,10 @@
  * 浏览器模式下自动平滑降级为 window.open 与应用内提示。
  */
 
-export type WindowResizeEdge =
-  | "left"
-  | "right"
-  | "top"
-  | "bottom"
-  | "top-left"
-  | "top-right"
-  | "bottom-left"
-  | "bottom-right";
-
 export interface DesktopBridgeApi {
   is_desktop?: () => Promise<boolean>;
   window_minimize?: () => Promise<{ ok: boolean }>;
   window_toggle_maximize?: () => Promise<{ ok: boolean; maximized: boolean }>;
-  window_begin_move?: () => Promise<{ ok: boolean; native?: boolean }>;
-  window_begin_resize?: (edge: WindowResizeEdge) => Promise<{ ok: boolean }>;
   window_get_state?: () => Promise<{ ok: boolean; maximized: boolean; on_top: boolean }>;
   window_set_on_top?: (onTop: boolean) => Promise<{ ok: boolean; on_top: boolean }>;
   window_hide_to_tray?: () => Promise<{ ok: boolean }>;

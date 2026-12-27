@@ -20,8 +20,6 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
     quit();
     return { ok: true };
   });
-  ipcMain.handle("window_begin_move", () => ({ ok: true, native: true }));
-  ipcMain.handle("window_begin_resize", () => ({ ok: true, native: true }));
   ipcMain.handle(
     "open_tool_window",
     (_event, key: string, targetPath: string, title: string, width?: number, height?: number, onTop?: boolean) =>
@@ -72,8 +70,6 @@ export function unregisterIpcHandlers(): void {
     "window_set_on_top",
     "window_hide_to_tray",
     "window_close",
-    "window_begin_move",
-    "window_begin_resize",
     "open_tool_window",
     "set_tool_on_top",
     "get_tool_on_top",

@@ -13,7 +13,7 @@ import {
   type SetStateAction,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { apiGet, apiSend } from "../../../lib/api";
+import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import {
   HUB_REGION_IDS,
@@ -180,7 +180,7 @@ export function useContractData(): ContractData {
           setStatusText(
             t("contract.status.count", {
               tab: tabLabel,
-              count: nextItems.length.toLocaleString("zh-CN"),
+              count: fmtNum(nextItems.length),
             })
           );
         }

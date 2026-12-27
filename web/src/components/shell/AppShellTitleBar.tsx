@@ -14,7 +14,6 @@ interface AppShellTitleBarProps {
   onMinimize: () => void;
   onMaximize: () => void;
   onClose: () => void;
-  onMouseDown: (e: React.MouseEvent<HTMLElement>) => void;
   onDoubleClick: (e: React.MouseEvent<HTMLElement>) => void;
 }
 
@@ -25,13 +24,11 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
   onMinimize,
   onMaximize,
   onClose,
-  onMouseDown,
   onDoubleClick,
 }) => {
   const { t } = useTranslation();
   return (
   <header
-    onMouseDown={onMouseDown}
     onDoubleClick={onDoubleClick}
     style={{ height: "max(32px, calc(var(--fs-md) + 16px))" }}
     className="desktop-drag-region relative shrink-0 flex items-center justify-between bg-[var(--bg-surface)]/90 select-none"
