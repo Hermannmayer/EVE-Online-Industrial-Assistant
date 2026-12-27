@@ -837,7 +837,12 @@ def start_download(
 
 def _open_path(target: Path) -> None:
     if os.name == "nt":
-        os.startfile(str(target))  # type: ignore[attr-defined]
+        creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen(
+            ["explorer.exe", str(target)],
+            creationflags=creationflags,
+            close_fds=True,
+        )
     elif sys.platform == "darwin":
         subprocess.Popen(["open", str(target)])
     else:

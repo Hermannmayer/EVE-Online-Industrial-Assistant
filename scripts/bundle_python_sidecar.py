@@ -181,6 +181,46 @@ def _ignore_for(source_root: Path, *, is_database: bool, is_data: bool) -> Any:
     return _ignore
 
 
+def _prune_embedded_runtime(python_dir: Path, site_packages: Path) -> None:
+    """裁剪嵌入式 Python 中运行时不需要的调试符号、GUI/测试标准库与预装 pip。"""
+    prune_dirs = (
+        python_dir / "tcl",
+        python_dir / "include",
+        python_dir / "libs",
+        python_dir / "Scripts",
+        python_dir / "Lib" / "site-packages",
+        python_dir / "Lib" / "idlelib",
+        python_dir / "Lib" / "tkinter",
+        python_dir / "Lib" / "turtledemo",
+        python_dir / "Lib" / "ensurepip",
+        python_dir / "Lib" / "lib2to3",
+        python_dir / "Lib" / "pydoc_data",
+        python_dir / "Lib" / "test",
+        python_dir / "Lib" / "unittest",
+    )
+    for target in prune_dirs:
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+
+    dlls_dir = python_dir / "DLLs"
+    if dlls_dir.is_dir():
+        for pattern in ("tcl86t.dll", "tk86t.dll", "_tkinter.pyd", "*_test*.pyd", "xxlimited*.pyd"):
+            for item in dlls_dir.glob(pattern):
+                if item.is_file():
+                    item.unlink(missing_ok=True)
+
+    for root in (python_dir, site_packages):
+        if not root.is_dir():
+            continue
+        for cache_dir in list(root.rglob("__pycache__")):
+            if cache_dir.is_dir():
+                shutil.rmtree(cache_dir, ignore_errors=True)
+        for pattern in ("*.pdb", "*.pyc", "*.pyo"):
+            for item in list(root.rglob(pattern)):
+                if item.is_file():
+                    item.unlink(missing_ok=True)
+
+
 def _copy_sources(app_dir: Path) -> int:
     """复制后端包与前端构建产物，返回复制文件数。"""
     copied = 0
@@ -244,6 +284,7 @@ def bundle(
         python_exe = output / "python" / python_exe_in_source.relative_to(source_python_dir)
         if not skip_deps:
             _install_dependencies(python_exe, output / "site-packages")
+        _prune_embedded_runtime(output / "python", output / "site-packages")
         copied = _copy_sources(output / "app")
     total_files = sum(1 for path in output.rglob("*") if path.is_file())
     total_bytes = sum(path.stat().st_size for path in output.rglob("*") if path.is_file())
