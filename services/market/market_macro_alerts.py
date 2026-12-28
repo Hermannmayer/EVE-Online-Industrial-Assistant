@@ -35,6 +35,7 @@ from services.market.market_chain_core import (
     _table_exists_in,
     get_dynamic_chains,
 )
+from services.market.market_macro_sql import query_sector_history_stats as _query_sector_history_stats
 
 
 def get_affected_plan_alerts(
@@ -337,42 +338,10 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
                         all_tids.add(tid_i)
             sector_items[skey] = tids_for_sec
 
-        start_180 = (anchor - timedelta(days=179)).isoformat()
-        start_30 = (anchor - timedelta(days=29)).isoformat()
-        end_s = anchor.isoformat()
-
-        hist_map: dict[int, list[tuple[str, float, float]]] = {}
-        turn_30_map: dict[int, float] = {}
-        for chunk in _chunks(sorted(all_tids)):
-            ph = ",".join("?" * len(chunk))
-            for tid_raw, day_raw, avg_raw, vol_raw in conn.execute(
-                f"""SELECT type_id, date, average, volume FROM price_history
-                    WHERE region_id = ? AND type_id IN ({ph}) AND date BETWEEN ? AND ? AND average > 0
-                    ORDER BY type_id, date""",
-                (region_id, *chunk, start_180, end_s),
-            ).fetchall():
-                tid_i = int(tid_raw)
-                day_s = str(day_raw)[:10]
-                avg_f = float(avg_raw or 0.0)
-                vol_f = float(vol_raw or 0.0)
-                hist_map.setdefault(tid_i, []).append((day_s, avg_f, vol_f))
-                if day_s >= start_30:
-                    turn_30_map[tid_i] = turn_30_map.get(tid_i, 0.0) + avg_f * vol_f
-
+        stats_map = _query_sector_history_stats(conn, region_id, sorted(all_tids), anchor)
         # PLEX 全域市场兜底
-        if PLEX_TYPE_ID not in hist_map and region_id != PLEX_REGION_ID:
-            for day_raw, avg_raw, vol_raw in conn.execute(
-                """SELECT date, average, volume FROM price_history
-                   WHERE region_id = ? AND type_id = ? AND date BETWEEN ? AND ? AND average > 0
-                   ORDER BY date""",
-                (PLEX_REGION_ID, PLEX_TYPE_ID, start_180, end_s),
-            ).fetchall():
-                day_s = str(day_raw)[:10]
-                avg_f = float(avg_raw or 0.0)
-                vol_f = float(vol_raw or 0.0)
-                hist_map.setdefault(PLEX_TYPE_ID, []).append((day_s, avg_f, vol_f))
-                if day_s >= start_30:
-                    turn_30_map[PLEX_TYPE_ID] = turn_30_map.get(PLEX_TYPE_ID, 0.0) + avg_f * vol_f
+        if PLEX_TYPE_ID not in stats_map and region_id != PLEX_REGION_ID:
+            stats_map.update(_query_sector_history_stats(conn, PLEX_REGION_ID, [PLEX_TYPE_ID], anchor))
 
         sectors_out: list[dict[str, Any]] = []
         for sec in _MACRO_SECTOR_DEFS:
@@ -385,19 +354,13 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
             total_daily_isk = 0.0
 
             for tid in tids_for_sec:
-                pts = hist_map.get(tid)
-                if not pts:
+                st = stats_map.get(tid)
+                if not st:
                     continue
-                d_isk = turn_30_map.get(tid, 0.0) / 30.0
+                latest_p, turn_30, c1, c7, c30, c90 = st
+                d_isk = turn_30 / 30.0
                 total_daily_isk += d_isk
                 weight = d_isk if d_isk > 0 else 1.0
-                dp_map = {d: p for d, p, _ in pts}
-                c1: float | None = None
-                if len(pts) >= 2 and pts[-2][1] > 0:
-                    c1 = round((pts[-1][1] / pts[-2][1] - 1.0) * 100.0, 2)
-                c7 = _pct_change_from_series(dp_map, anchor, 7)
-                c30 = _pct_change_from_series(dp_map, anchor, 30)
-                c90 = _pct_change_from_series(dp_map, anchor, 90)
                 for win, val in ((1, c1), (7, c7), (30, c30), (90, c90)):
                     if val is not None:
                         w_num[win] += weight * val
@@ -406,7 +369,7 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
                     {
                         "type_id": tid,
                         "name": sector_names.get(tid, str(tid)),
-                        "price": round(pts[-1][1], 2),
+                        "price": round(latest_p, 2),
                         "chg_1d": c1,
                         "chg_7d": c7,
                         "chg_30d": c30,

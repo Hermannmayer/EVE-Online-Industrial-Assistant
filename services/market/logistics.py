@@ -95,6 +95,9 @@ from .logistics_routing import (
     compute_safe_route as compute_safe_route,
 )
 from .logistics_routing import (
+    compute_safe_routes_batch as compute_safe_routes_batch,
+)
+from .logistics_routing import (
     get_distance_jumps as get_distance_jumps,
 )
 from .logistics_routing import (

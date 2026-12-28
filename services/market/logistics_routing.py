@@ -402,3 +402,116 @@ def compute_safe_route(
         gank_penalty=float(gank_penalty),
     )
     return res_map[dst]
+
+
+def compute_safe_routes_batch(
+    pairs: list[tuple[int, int]] | set[tuple[int, int]],
+    *,
+    highsec_only: bool = True,
+    avoid_systems: set[int] | None = None,
+    gank_kill_threshold: int = 5,
+    kill_map: dict[int, tuple[int, int]] | None = None,
+    gank_penalty: float = 50.0,
+    route_mode: str | None = None,
+    safe_whitelist: set[int] | None = None,
+    shortcut_max_kills: int = 1,
+) -> dict[tuple[int, int], dict[str, Any]]:
+    """按起点分组批量执行带权避险 Dijkstra，与逐对调用 `compute_safe_route` 结果严格等价。"""
+    from . import logistics as _mod
+
+    effective_mode = _mod._resolve_route_mode(route_mode, highsec_only)
+    unique_pairs = [(int(s or 0), int(d or 0)) for s, d in dict.fromkeys(pairs)]
+    out: dict[tuple[int, int], dict[str, Any]] = {}
+    if not unique_pairs:
+        return out
+
+    graph, security = _mod._load_gate_graph()
+    if not graph:
+        for src, dst in unique_pairs:
+            out[(src, dst)] = _mod.compute_safe_route(
+                src,
+                dst,
+                highsec_only=highsec_only,
+                avoid_systems=avoid_systems,
+                gank_kill_threshold=gank_kill_threshold,
+                kill_map=kill_map,
+                gank_penalty=gank_penalty,
+                route_mode=effective_mode,
+                safe_whitelist=safe_whitelist,
+                shortcut_max_kills=shortcut_max_kills,
+            )
+        return out
+
+    avoid_set = {int(x) for x in (avoid_systems or set())}
+    whitelist = {int(x) for x in (safe_whitelist or set())}
+    kills = kill_map or {}
+    gank_thr = int(gank_kill_threshold)
+    sc_max_kills = max(0, int(shortcut_max_kills))
+    highsec_min_sec = _mod.HIGHSEC_MIN_SECURITY
+
+    grouped: dict[int, set[int]] = {}
+    for src, dst in unique_pairs:
+        if not src or not dst:
+            out[(src, dst)] = {
+                "jumps": None,
+                "path": [],
+                "high_risk_systems": [],
+                "lowsec_systems": [],
+                "route_mode": effective_mode,
+            }
+        elif src == dst:
+            out[(src, dst)] = {
+                "jumps": 0,
+                "path": [src],
+                "high_risk_systems": [],
+                "lowsec_systems": [],
+                "route_mode": effective_mode,
+            }
+        else:
+            grouped.setdefault(src, set()).add(dst)
+
+    for src, dsts in grouped.items():
+        batch_dsts: set[int] = set()
+        single_dsts: list[int] = []
+        for dst in dsts:
+            safe_for_batch = (
+                dst not in avoid_set
+                and (gank_thr <= 0 or kills.get(dst, (0, 0))[0] < gank_thr)
+                and (effective_mode != "safe_shortcut" or security.get(dst, 0.0) >= highsec_min_sec or dst in whitelist)
+            )
+            if safe_for_batch:
+                batch_dsts.add(dst)
+            else:
+                single_dsts.append(dst)
+
+        if batch_dsts:
+            res_map = _mod._dijkstra_targets(
+                src,
+                batch_dsts,
+                graph,
+                security,
+                effective_mode=effective_mode,
+                blocked=avoid_set - {src},
+                whitelist=whitelist,
+                shortcut_max_kills=sc_max_kills,
+                gank_kill_threshold=gank_thr,
+                kills=kills,
+                gank_penalty=float(gank_penalty),
+            )
+            for dst, info in res_map.items():
+                out[(src, dst)] = info
+
+        for dst in single_dsts:
+            out[(src, dst)] = _mod.compute_safe_route(
+                src,
+                dst,
+                highsec_only=highsec_only,
+                avoid_systems=avoid_systems,
+                gank_kill_threshold=gank_thr,
+                kill_map=kills,
+                gank_penalty=gank_penalty,
+                route_mode=effective_mode,
+                safe_whitelist=whitelist,
+                shortcut_max_kills=sc_max_kills,
+            )
+    return out

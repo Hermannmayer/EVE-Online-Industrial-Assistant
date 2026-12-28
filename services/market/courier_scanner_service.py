@@ -484,6 +484,9 @@ def scan_courier_contracts(
             "lowsec_systems": base_route.get("lowsec_systems") or [],
         }
 
+    candidates: list[tuple[Any, int, int, bool, bool, str, int, str, float, str, int, str, float, list[str]]] = []
+    pair_order: list[tuple[int, int]] = []
+    pair_seen: set[tuple[int, int]] = set()
     for r in rows:
         sl = int(r["start_location_id"] or 0)
         el = int(r["end_location_id"] or 0)
@@ -530,6 +533,114 @@ def scan_courier_contracts(
         ):
             continue
 
+        if s_sys and e_sys:
+            jk = (s_sys, e_sys)
+            if jk not in pair_seen and len(pair_order) < 2500:
+                pair_seen.add(jk)
+                pair_order.append(jk)
+        candidates.append(
+            (
+                r,
+                sl,
+                el,
+                s_is_struct,
+                e_is_struct,
+                s_name,
+                s_sys,
+                s_sys_name,
+                s_sec,
+                e_name,
+                e_sys,
+                e_sys_name,
+                e_sec,
+                risk_flags,
+            )
+        )
+
+    gank_thr = 5 if avoid_gank_systems else 0
+    if pair_order:
+        jump_cache.update(
+            logistics.compute_safe_routes_batch(
+                pair_order,
+                highsec_only=eff_highsec,
+                avoid_systems=avoid_systems,
+                gank_kill_threshold=gank_thr,
+                kill_map=kill_map,
+                route_mode=effective_mode,
+                safe_whitelist=whitelist,
+                shortcut_max_kills=sc_max_kills,
+            )
+        )
+        if effective_mode == "safe_shortcut":
+            hs_pairs = [jk for jk in pair_order if (jump_cache.get(jk) or {}).get("jumps") is not None]
+            if hs_pairs:
+                hs_res = logistics.compute_safe_routes_batch(
+                    hs_pairs,
+                    route_mode="highsec",
+                    avoid_systems=avoid_systems,
+                    gank_kill_threshold=gank_thr,
+                    kill_map=kill_map,
+                )
+                for jk, info in hs_res.items():
+                    hs_jump_cache[jk] = info["jumps"]
+
+    if start_sys > 0 or (corridor is not None and corridor_base_jumps is not None):
+        aux_pairs: list[tuple[int, int]] = []
+        aux_seen = set(_route_dist_cache.keys())
+        budget = 3500 - len(_route_dist_cache)
+        for _r, _sl, _el, _ss, _es, _sn, s_sys, _ssn, _ssec, _en, e_sys, _esn, _esec, _rf in candidates:
+            if budget <= 0:
+                break
+            if start_sys > 0 and s_sys > 0 and start_sys != s_sys:
+                ak = (start_sys, s_sys)
+                if ak not in aux_seen:
+                    aux_seen.add(ak)
+                    aux_pairs.append(ak)
+                    budget -= 1
+            if (
+                budget > 0
+                and corridor is not None
+                and corridor_base_jumps is not None
+                and s_sys > 0
+                and e_sys > 0
+                and (jump_cache.get((s_sys, e_sys)) or {}).get("jumps") is not None
+                and e_sys != dest_sys
+            ):
+                tk = (e_sys, dest_sys)
+                if tk not in aux_seen:
+                    aux_seen.add(tk)
+                    aux_pairs.append(tk)
+                    budget -= 1
+        if aux_pairs:
+            aux_res = logistics.compute_safe_routes_batch(
+                aux_pairs,
+                highsec_only=eff_highsec,
+                avoid_systems=avoid_systems,
+                gank_kill_threshold=gank_thr,
+                kill_map=kill_map,
+                route_mode=effective_mode,
+                safe_whitelist=whitelist,
+                shortcut_max_kills=sc_max_kills,
+            )
+            for ak, info in aux_res.items():
+                _route_dist_cache[ak] = info["jumps"]
+
+    for (
+        r,
+        sl,
+        el,
+        s_is_struct,
+        e_is_struct,
+        s_name,
+        s_sys,
+        s_sys_name,
+        s_sec,
+        e_name,
+        e_sys,
+        e_sys_name,
+        e_sec,
+        risk_flags,
+    ) in candidates:
         jumps: int | None = None
         high_risk: list[dict[str, Any]] = []
         lowsec_systems: list[dict[str, Any]] = []
