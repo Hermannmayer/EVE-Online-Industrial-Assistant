@@ -182,7 +182,6 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
             log.warning(f"  区域 {region_id} 合同请求失败: HTTP {status}")
             return [], False
         total_pages = _parse_x_pages(headers)
-        all_contracts.extend(data)
     elif has_fetch_raw:
         headers = await session.get_headers(f"{url}?page=1")
         if headers is None:
@@ -190,9 +189,6 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
             return [], False
         total_pages = _parse_x_pages(headers)
         data = await session.fetch_raw(f"{url}?page=1")
-        if data is None:
-            return [], False
-        all_contracts.extend(data)
     else:
         await GLOBAL_ESI_LIMITER.acquire()
         async with session.get(url, params={"page": 1}) as resp:
@@ -201,7 +197,9 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
                 return [], False
             total_pages = _parse_x_pages(resp.headers)
             data = await resp.json()
-            all_contracts.extend(data)
+    if not isinstance(data, list):
+        return [], False
+    all_contracts.extend(c for c in data if isinstance(c, dict) and "contract_id" in c)
 
     if total_pages <= 1:
         return all_contracts, complete
@@ -215,15 +213,13 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
             try:
                 if is_api_client:
                     data = await session.fetch_raw(f"{url}?page={p}")
-                    if data is None:
-                        complete = False
-                        return []
-                    return data
-                await GLOBAL_ESI_LIMITER.acquire()
-                async with session.get(url, params={"page": p}) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    complete = False
+                else:
+                    await GLOBAL_ESI_LIMITER.acquire()
+                    async with session.get(url, params={"page": p}) as resp:
+                        data = await resp.json() if resp.status == 200 else None
+                if isinstance(data, list):
+                    return [c for c in data if isinstance(c, dict) and "contract_id" in c]
+                complete = False
             except Exception:
                 log.exception("拉取合同页 %d 失败", p)
                 complete = False
@@ -275,7 +271,7 @@ async def _fetch_contract_items_detailed(session, contract_ids: list[int]) -> tu
                 async with session.get(url) as resp:
                     if resp.status == 200:
                         data = await resp.json()
-                        result[cid] = data
+                        result[cid] = data if isinstance(data, list) else []
                     else:
                         result[cid] = []
                         failed_ids.add(cid)
@@ -333,6 +329,7 @@ async def save_contract_list(region_id: int, contracts: list[dict], complete: bo
             fetch_time,
         )
         for c in contracts
+        if isinstance(c, dict) and c.get("contract_id") is not None
     ]
 
     async with aiosqlite.connect(_db_path(), timeout=30) as db:
@@ -626,7 +623,9 @@ async def _fetch_auction_bids_async(contract_id: int) -> dict[str, object]:
     url = f"{ESI_BASE_URL}/contracts/public/bids/{cid}/"
     try:
         async with APIClient(timeout=20) as session:
-            data = await session.get(url)
+            data = await session.fetch_raw(url)
+        if data is None:
+            raise RuntimeError("ESI auction bids request failed or returned empty response")
     except Exception as exc:
         log.warning("拉取拍卖合同 #%d 出价失败: %s", cid, exc)
         return {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -65,11 +66,15 @@ def has_db_meta_groups() -> bool:
     return val
 
 
+_ST_CACHE_LOCK = threading.RLock()
+
+
 def _put_scan_cache(key: tuple[Any, ...], meta: dict[str, Any], rows: list[dict[str, Any]]) -> None:
-    if len(_SCAN_CACHE) >= _SCAN_CACHE_MAX:
-        oldest_key = min(_SCAN_CACHE.items(), key=lambda kv: kv[1][0])[0]
-        _SCAN_CACHE.pop(oldest_key, None)
-    _SCAN_CACHE[key] = (time.monotonic(), meta, rows)
+    with _ST_CACHE_LOCK:
+        if len(_SCAN_CACHE) >= _SCAN_CACHE_MAX:
+            oldest_key = min(_SCAN_CACHE.items(), key=lambda kv: kv[1][0])[0]
+            _SCAN_CACHE.pop(oldest_key, None)
+        _SCAN_CACHE[key] = (time.monotonic(), meta, rows)
 
 
 def get_region_7d_history_cached(region_id: int) -> dict[int, tuple[float, float, float, float, float, int]]:
@@ -90,7 +95,8 @@ def get_region_7d_history_cached(region_id: int) -> dict[int, tuple[float, float
         str(max_row["max_d"])[:10] if (max_row and max_row["max_d"]) else datetime.now(UTC).strftime("%Y-%m-%d")
     )
     key = (rid, gen, anchor_str)
-    cached = _HISTORY_7D_CACHE.get(key)
+    with _ST_CACHE_LOCK:
+        cached = _HISTORY_7D_CACHE.get(key)
     if cached and now - cached[0] < _HISTORY_7D_TTL_S:
         return cached[1]
 
@@ -130,10 +136,11 @@ def get_region_7d_history_cached(region_id: int) -> dict[int, tuple[float, float
     # 先加载近 30 天作为回退底表（除以 30），再以近 7 天覆盖（除以 7）
     out = _agg(since_30d, 30)
     out.update(_agg(since_7d, 7))
-    if len(_HISTORY_7D_CACHE) >= _HISTORY_7D_CACHE_MAX:
-        oldest_key = min(_HISTORY_7D_CACHE.items(), key=lambda kv: kv[1][0])[0]
-        _HISTORY_7D_CACHE.pop(oldest_key, None)
-    _HISTORY_7D_CACHE[key] = (now, out)
+    with _ST_CACHE_LOCK:
+        if len(_HISTORY_7D_CACHE) >= _HISTORY_7D_CACHE_MAX:
+            oldest_key = min(_HISTORY_7D_CACHE.items(), key=lambda kv: kv[1][0])[0]
+            _HISTORY_7D_CACHE.pop(oldest_key, None)
+        _HISTORY_7D_CACHE[key] = (now, out)
     return out
 
 
@@ -291,7 +298,8 @@ async def scan_station_trading(
         bf,
         kw,
     )
-    cached_hit = _SCAN_CACHE.get(cache_key)
+    with _ST_CACHE_LOCK:
+        cached_hit = _SCAN_CACHE.get(cache_key)
     if cached_hit and (time.monotonic() - cached_hit[0]) < _SCAN_CACHE_TTL_S:
         sorted_rows = sorted(cached_hit[2], key=lambda x: float(x.get(sk) or 0.0), reverse=reverse)
         return {

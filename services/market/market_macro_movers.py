@@ -331,8 +331,8 @@ def get_plan_cost_impacts(
             prod_tid = int(prod_raw)
             runs_f = max(1.0, float(runs_raw or 1))
             me_lvl = max(0.0, min(10.0, float(me_raw or 0)))
-            me_factor = 1.0 - me_lvl / 100.0
             act = str(act_raw or "manufacturing").strip() or "manufacturing"
+            me_factor = 1.0 if act == "reaction" else 1.0 - me_lvl / 100.0
             bp_info_opt = bp_lookup.get((prod_tid, act))
             if not bp_info_opt:
                 continue

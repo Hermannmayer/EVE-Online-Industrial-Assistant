@@ -348,7 +348,7 @@ def _build_contract_where(
                         ).fetchall():
                             matched_cids.add(int(r[0]))
                 if matched_cids:
-                    cids_sorted = sorted(matched_cids)
+                    cids_sorted = sorted(matched_cids)[:2000]
                     if len(cids_sorted) <= 500:
                         ph = in_placeholders(len(cids_sorted))
                         or_clauses.append(f"contract_id IN ({ph})")

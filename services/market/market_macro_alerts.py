@@ -247,13 +247,15 @@ _MACRO_SECTOR_DEFS: tuple[dict[str, Any], ...] = (
 )
 
 _MACRO_MATRIX_CACHE: OrderedDict[tuple[int, str, str], tuple[float, dict[str, Any]]] = OrderedDict()
+_MACRO_MATRIX_LOCK = threading.Lock()
 _MACRO_MATRIX_TTL_SEC = 600.0
 _MACRO_MATRIX_MAX_SIZE = 16
 
 
 def clear_market_chain_caches() -> None:
     """清空市场产业链服务的进程级只读缓存（同步新行情后调用）。"""
-    _MACRO_MATRIX_CACHE.clear()
+    with _MACRO_MATRIX_LOCK:
+        _MACRO_MATRIX_CACHE.clear()
     clear_accel_type_cache()
 
 
@@ -273,12 +275,15 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
             return {"region_id": region_id, "updated_date": None, "sectors": []}
 
         cache_key = (int(region_id), anchor.isoformat(), language())
-        if _db is None and cache_key in _MACRO_MATRIX_CACHE:
-            cached_ts, cached_val = _MACRO_MATRIX_CACHE[cache_key]
-            if (time.monotonic() - cached_ts) < _MACRO_MATRIX_TTL_SEC:
-                _MACRO_MATRIX_CACHE.move_to_end(cache_key)
-                return cached_val
-            _MACRO_MATRIX_CACHE.pop(cache_key, None)
+        if _db is None:
+            with _MACRO_MATRIX_LOCK:
+                cached_entry = _MACRO_MATRIX_CACHE.get(cache_key)
+                if cached_entry is not None:
+                    cached_ts, cached_val = cached_entry
+                    if (time.monotonic() - cached_ts) < _MACRO_MATRIX_TTL_SEC:
+                        _MACRO_MATRIX_CACHE.move_to_end(cache_key)
+                        return cached_val
+                    _MACRO_MATRIX_CACHE.pop(cache_key, None)
 
         cols = _item_columns(conn)
         has_zh = "zh_name" in cols
@@ -436,10 +441,11 @@ def get_macro_sector_matrix(region_id: int = JITA_RID, _db=None) -> dict[str, An
             "sectors": sectors_out,
         }
         if _db is None:
-            _MACRO_MATRIX_CACHE[cache_key] = (time.monotonic(), result)
-            _MACRO_MATRIX_CACHE.move_to_end(cache_key)
-            while len(_MACRO_MATRIX_CACHE) > _MACRO_MATRIX_MAX_SIZE:
-                _MACRO_MATRIX_CACHE.popitem(last=False)
+            with _MACRO_MATRIX_LOCK:
+                _MACRO_MATRIX_CACHE[cache_key] = (time.monotonic(), result)
+                _MACRO_MATRIX_CACHE.move_to_end(cache_key)
+                while len(_MACRO_MATRIX_CACHE) > _MACRO_MATRIX_MAX_SIZE:
+                    _MACRO_MATRIX_CACHE.popitem(last=False)
         return result
 
 
@@ -598,8 +604,9 @@ def compute_ai_alert_triggers(
         if sp_net is not None:
             sp_val = float(sp_net)
             cur_sign = 1 if sp_val > 0 else (-1 if sp_val < 0 else 0)
-            prev_sign = _LAST_SP_SIGN.get(rid)
-            _LAST_SP_SIGN[rid] = cur_sign
+            with _TRIGGER_LOCK:
+                prev_sign = _LAST_SP_SIGN.get(rid)
+                _LAST_SP_SIGN[rid] = cur_sign
             if prev_sign is not None and prev_sign != cur_sign:
                 direction = (
                     t("转正盈利", "turned profitable")

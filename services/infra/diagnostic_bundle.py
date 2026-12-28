@@ -11,9 +11,16 @@ from typing import Any
 
 from core import diagnostics, paths
 
+_MAX_LOG_BYTES_PER_FILE = 4 * 1024 * 1024
+
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"sk-[A-Za-z0-9_-]+"), "[REDACTED_API_KEY]"),
-    (re.compile(r"Bearer\s+\S+", re.IGNORECASE), "Bearer [REDACTED]"),
+    (re.compile(r"AIza[0-9A-Za-z_-]{20,}"), "[REDACTED_API_KEY]"),
+    (re.compile(r"(Bearer|Basic)\s+\S+", re.IGNORECASE), r"\1 [REDACTED]"),
+    (
+        re.compile(r'(?i)(access_token|refresh_token|api_key|client_secret|password)\s*([=:])\s*("?)[^\s&",}]+\3'),
+        r"\1\2\3[REDACTED]\3",
+    ),
 )
 
 _SENSITIVE_KEY_EXACT = frozenset(
@@ -131,7 +138,14 @@ def export_diagnostic_bundle(
         zf.writestr("env.json", env_payload)
         zf.writestr("settings.json", settings_payload)
         for log_file in _collect_recent_logs(resolved_log_dir):
-            raw_text = log_file.read_text(encoding="utf-8", errors="replace")
+            with log_file.open("rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                size = fh.tell()
+                if size > _MAX_LOG_BYTES_PER_FILE:
+                    fh.seek(size - _MAX_LOG_BYTES_PER_FILE)
+                else:
+                    fh.seek(0)
+                raw_text = fh.read().decode("utf-8", errors="replace")
             zf.writestr(f"logs/{log_file.name}", _sanitize_text(raw_text))
 
     return dest

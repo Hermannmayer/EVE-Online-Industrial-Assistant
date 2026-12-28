@@ -160,7 +160,8 @@ class _ContractTaskTracker:
             ) from exc
 
         with self._lock:
-            self._active_job_id = rec.id
+            if self._state.get("busy"):
+                self._active_job_id = rec.id
             self._state["task_id"] = rec.id
             snap = dict(self._state)
         publish_event("contracts_task_progress", snap)
@@ -197,18 +198,28 @@ def start_contracts_smart_sync(payload: dict[str, Any] | None = None) -> dict[st
     """一键智能同步：优先走 EVE Ref 全服快照（支持 `force`），失败或指定 `esi` 时回退 ESI 并同时补齐交换与拍卖。"""
     from . import contracts as _facade
 
+    def _safe_int(val: Any, name: str) -> int:
+        if isinstance(val, bool):
+            raise HTTPException(status_code=400, detail=f"{name} must be an integer")
+        try:
+            return int(val)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"{name} must be an integer") from exc
+
     body = payload or {}
     raw_ids = body.get("region_ids")
     target_region_ids: list[int] = []
     if isinstance(raw_ids, list):
-        target_region_ids = sorted({int(r) for r in raw_ids if r is not None and int(r) > 0})
+        target_region_ids = sorted({v for r in raw_ids if r is not None and (v := _safe_int(r, "region_ids")) > 0})
     raw_rid = body.get("region_id")
     if not target_region_ids:
-        rid_single = int(raw_rid) if raw_rid is not None and int(raw_rid) > 0 else int(TRADE_HUB_IDS["Jita"])
+        rid_val = _safe_int(raw_rid, "region_id") if raw_rid is not None else 0
+        rid_single = rid_val if rid_val > 0 else int(TRADE_HUB_IDS["Jita"])
         target_region_ids = [rid_single]
     region_id = target_region_ids[0]
     contract_type = _facade._normalize_contract_type(str(body.get("contract_type") or "item_exchange"))
-    max_fill = max(1, min(int(body.get("max_fill") or 600), 5000))
+    raw_mf = body.get("max_fill")
+    max_fill = max(1, min(_safe_int(raw_mf, "max_fill") if raw_mf is not None else 600, 5000))
     source = str(body.get("source") or "auto").strip().lower()
     if source not in ("auto", "everef", "esi"):
         source = "auto"
@@ -232,6 +243,15 @@ def start_contracts_smart_sync(payload: dict[str, Any] | None = None) -> dict[st
                 update_state(current=0, total=1, message=msg_ev)
                 report(0, 1, msg_ev)
                 ev_res = sync_fn(force=force, should_stop=stopped)
+                if stopped():
+                    return {
+                        "source": "everef",
+                        "skipped": True,
+                        "cancelled": True,
+                        "message": t("同步已取消", "Sync cancelled"),
+                    }
+                if isinstance(ev_res, dict) and ev_res.get("ok") is False:
+                    raise RuntimeError(str(ev_res.get("error") or ev_res.get("message") or "EVE Ref sync failed"))
                 _facade._invalidate_contract_cache()
                 skipped = bool(ev_res.get("skipped")) if isinstance(ev_res, dict) else False
                 fetched_cnt = (
@@ -395,12 +415,18 @@ def start_contracts_fetch(payload: dict[str, Any] | None = None) -> dict[str, An
 
     body = payload or {}
     raw_ids = body.get("region_ids")
-    if isinstance(raw_ids, list) and raw_ids:
-        region_ids = [int(r) for r in raw_ids if r is not None and int(r) > 0]
-    elif body.get("region_id"):
-        region_ids = [int(body["region_id"])]
-    else:
-        region_ids = [int(rid) for rid in TRADE_HUB_IDS.values()]
+    try:
+        if isinstance(raw_ids, list) and raw_ids:
+            region_ids = [int(r) for r in raw_ids if r is not None and not isinstance(r, bool) and int(r) > 0]
+        elif body.get("region_id") is not None and not isinstance(body.get("region_id"), bool):
+            rid_v = int(body["region_id"])
+            region_ids = [rid_v] if rid_v > 0 else []
+        elif body.get("region_id") is None:
+            region_ids = [int(rid) for rid in TRADE_HUB_IDS.values()]
+        else:
+            raise ValueError("invalid region_id")
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=t("region_id 必须为整数", "region_id must be an integer")) from exc
 
     if not region_ids:
         raise HTTPException(
@@ -480,20 +506,30 @@ def start_contracts_fill_items(payload: dict[str, Any]) -> dict[str, Any]:
     """启动合同发布者名字与物品明细后台补齐任务（协作式可取消）。"""
     from . import contracts as _facade
 
-    raw_rid = payload.get("region_id")
-    region_id = int(raw_rid) if raw_rid is not None and int(raw_rid) > 0 else int(TRADE_HUB_IDS["Jita"])
-    contract_type = _facade._normalize_contract_type(str(payload.get("contract_type") or "item_exchange"))
-
-    raw_cids = payload.get("contract_ids")
-    contract_ids: list[int] | None = None
-    if isinstance(raw_cids, list):
-        contract_ids = [int(c) for c in raw_cids if c is not None and int(c) > 0]
-
-    raw_iids = payload.get("issuer_ids")
-    issuer_ids: list[int] = (
-        sorted({int(i) for i in raw_iids if i is not None and int(i) > 0}) if isinstance(raw_iids, list) else []
-    )
-    limit = max(1, min(int(payload.get("limit") or 50000), 50000))
+    try:
+        raw_rid = payload.get("region_id")
+        if isinstance(raw_rid, bool):
+            raise ValueError("bool")
+        region_id = int(raw_rid) if raw_rid is not None and int(raw_rid) > 0 else int(TRADE_HUB_IDS["Jita"])
+        contract_type = _facade._normalize_contract_type(str(payload.get("contract_type") or "item_exchange"))
+        raw_cids = payload.get("contract_ids")
+        contract_ids: list[int] | None = None
+        if isinstance(raw_cids, list):
+            if any(isinstance(c, bool) for c in raw_cids):
+                raise ValueError("bool")
+            contract_ids = [int(c) for c in raw_cids if c is not None and int(c) > 0]
+        raw_iids = payload.get("issuer_ids")
+        if isinstance(raw_iids, list) and any(isinstance(i, bool) for i in raw_iids):
+            raise ValueError("bool")
+        issuer_ids: list[int] = (
+            sorted({int(i) for i in raw_iids if i is not None and int(i) > 0}) if isinstance(raw_iids, list) else []
+        )
+        raw_lim = payload.get("limit")
+        if isinstance(raw_lim, bool):
+            raise ValueError("bool")
+        limit = max(1, min(int(raw_lim) if raw_lim is not None else 50000, 50000))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=t("参数必须为整数", "Numeric parameters must be integers")) from exc
 
     if contract_type == "courier" and not issuer_ids:
         return {

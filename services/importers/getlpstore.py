@@ -303,19 +303,18 @@ def sync_lp_store_offers(
 
 
 def _load_latest_prices(conn: sqlite3.Connection, region_id: int) -> dict[int, dict[str, Any]]:
-    """读取指定星域最新 `market_prices` 行（只读）。"""
+    """读取指定星域最新 `market_prices` 行（只读，含 EIV 用 adjusted_price）。"""
     if not _table_exists(conn, "market_prices"):
         return {}
+    cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(market_prices)").fetchall()}
+    adj_col = "adjusted_price" if "adjusted_price" in cols else "0.0"
+    sql = f"SELECT type_id, buy_price, sell_price, {adj_col}, buy_volume, sell_volume FROM market_prices WHERE region_id = ?"
     prices: dict[int, dict[str, Any]] = {}
-    for type_id, buy_p, sell_p, buy_v, sell_v in conn.execute(
-        """SELECT type_id, buy_price, sell_price, buy_volume, sell_volume
-           FROM market_prices
-           WHERE region_id = ?""",
-        (region_id,),
-    ).fetchall():
+    for type_id, buy_p, sell_p, adj_p, buy_v, sell_v in conn.execute(sql, (region_id,)).fetchall():
         prices[int(type_id)] = {
             "buy_price": float(buy_p or 0.0),
             "sell_price": float(sell_p or 0.0),
+            "adjusted_price": float(adj_p or 0.0),
             "buy_volume": float(buy_v or 0.0),
             "sell_volume": float(sell_v or 0.0),
         }
@@ -501,7 +500,7 @@ def get_lp_exchange_rates(
             except Exception:
                 log.debug("services/importers/getlpstore.py:370 suppressed exception", exc_info=True)
 
-        system_cost_idx = _resolve_system_cost_index(conn, solar_system_id, activity="manufacturing", schema="main")
+        system_cost_idx = _resolve_system_cost_index(conn, solar_system_id, activity="manufacturing", schema="ref")
 
         bp_product_map: dict[int, tuple[int, int]] = {}
         bp_materials_map: dict[int, list[tuple[int, float]]] = {}
@@ -566,7 +565,7 @@ def get_lp_exchange_rates(
                     eff_qty = _calc_effective_qty(mat_qty, runs=qty, me=0.0)
                     unit_mp = float(mp_mat["sell_price"])
                     build_cost += unit_mp * eff_qty
-                    eiv += unit_mp * mat_qty * qty
+                    eiv += (float(mp_mat.get("adjusted_price") or 0.0) or unit_mp) * mat_qty * qty
                 if mat_missing:
                     continue
                 install_fee = eiv * max(0.0, system_cost_idx) * 1.01

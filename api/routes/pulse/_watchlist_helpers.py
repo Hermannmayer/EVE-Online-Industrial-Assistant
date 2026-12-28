@@ -36,9 +36,6 @@ def _resolve_added_price(type_id: int, region_id: int) -> float | None:
 
 def _find_watchlist_row(db: Any, table: str, item_id: int) -> dict[str, Any] | None:
     row = db.query_one("user", f"SELECT * FROM {table} WHERE id = ? LIMIT 1", (int(item_id),))
-    if row is not None:
-        return dict(row)
-    row = db.query_one("user", f"SELECT * FROM {table} WHERE type_id = ? LIMIT 1", (int(item_id),))
     return dict(row) if row is not None else None
 
 

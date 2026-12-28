@@ -67,9 +67,10 @@ def _emit_init_snapshot(*, force: bool = False) -> None:
     """将当前初始化状态通过 SSE init_progress 事件推送给前端（默认 120ms 节流）。"""
     global _INIT_LAST_PUSH_TS
     now = time.monotonic()
-    if not force and (now - _INIT_LAST_PUSH_TS) < 0.12:
-        return
-    _INIT_LAST_PUSH_TS = now
+    with _INIT_STATE_LOCK:
+        if not force and (now - _INIT_LAST_PUSH_TS) < 0.12:
+            return
+        _INIT_LAST_PUSH_TS = now
     try:
         publish_event("init_progress", get_init_status(probe_esi=False))
     except Exception:
@@ -448,6 +449,9 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         svc.step_progress.connect(_on_progress)
         svc.step_completed.connect(_on_completed)
 
+        run_started_at = time.monotonic()
+        with _INIT_STATE_LOCK:
+            _INIT_STATE["started_at"] = run_started_at
         stop_watch = threading.Event()
 
         def _watch_cancel() -> None:
@@ -473,8 +477,9 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             stop_watch.set()
             watcher.join(timeout=1.0)
             with _INIT_STATE_LOCK:
-                _INIT_STATE["running"] = False
-                _INIT_STATE["eta_sec"] = None
+                if _INIT_STATE.get("started_at") == run_started_at:
+                    _INIT_STATE["running"] = False
+                    _INIT_STATE["eta_sec"] = None
             _emit_init_snapshot(force=True)
 
         if "price_baseline" in targets and results.get("price_baseline", {}).get("ok"):

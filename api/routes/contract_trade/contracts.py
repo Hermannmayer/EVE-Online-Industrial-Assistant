@@ -221,24 +221,40 @@ def get_contract_categories() -> dict[str, Any]:
 @router.post("/contracts/watchlist-batch")
 def batch_add_contract_items_to_watchlist(payload: dict[str, Any]) -> dict[str, Any]:
     """将合同中的多个物品批量加入关注列表并发布 `EVENT_WATCHLIST_CHANGED`。"""
-    raw_region = payload.get("region_id")
-    region_id = int(raw_region) if raw_region is not None and int(raw_region) > 0 else int(TRADE_HUB_IDS["Jita"])
-    contract_id = payload.get("contract_id")
-    default_note = str(
-        payload.get("note") or (t(f"来自合同 #{contract_id}", f"From contract #{contract_id}") if contract_id else "")
-    )
-
-    raw_ids = payload.get("type_ids")
-    type_ids: list[int] = []
-    if isinstance(raw_ids, list):
-        type_ids.extend(int(t) for t in raw_ids if t is not None and int(t) > 0)
-    raw_items = payload.get("items")
-    if isinstance(raw_items, list):
-        for it in raw_items:
-            if isinstance(it, dict) and it.get("type_id"):
-                tid = int(it["type_id"])
+    try:
+        raw_region = payload.get("region_id")
+        if isinstance(raw_region, bool):
+            raise ValueError("bool")
+        region_id = int(raw_region) if raw_region is not None and int(raw_region) > 0 else int(TRADE_HUB_IDS["Jita"])
+        contract_id = payload.get("contract_id")
+        default_note = str(
+            payload.get("note")
+            or (t(f"来自合同 #{contract_id}", f"From contract #{contract_id}") if contract_id else "")
+        )
+        raw_ids = payload.get("type_ids")
+        type_ids: list[int] = []
+        if isinstance(raw_ids, list):
+            for raw_t in raw_ids:
+                if raw_t is None:
+                    continue
+                if isinstance(raw_t, bool):
+                    raise ValueError("bool")
+                tid = int(raw_t)
                 if tid > 0:
                     type_ids.append(tid)
+        raw_items = payload.get("items")
+        if isinstance(raw_items, list):
+            for it in raw_items:
+                if isinstance(it, dict) and it.get("type_id") is not None:
+                    if isinstance(it["type_id"], bool):
+                        raise ValueError("bool")
+                    tid = int(it["type_id"])
+                    if tid > 0:
+                        type_ids.append(tid)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=400, detail=t("region_id / type_id 必须为整数", "region_id / type_id must be integers")
+        ) from exc
 
     unique_ids = list(dict.fromkeys(type_ids))
     if not unique_ids:
@@ -400,7 +416,7 @@ def list_contracts(
         "hide_expired": hide_expired,
     }
 
-    query_limit = min(max(int(limit) * 3, 200), 500) if norm_type in ("item_exchange", "auction") else int(limit)
+    query_limit = min(max(int(limit) * 2, 500), 5000) if norm_type in ("item_exchange", "auction") else int(limit)
     if single_rid is not None and not kw:
         rid = single_rid
         if norm_type == "courier":

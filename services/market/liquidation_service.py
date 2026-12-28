@@ -225,6 +225,8 @@ async def analyze_liquidation(
         if dt_str:
             try:
                 dt = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
                 in_period = dt >= cutoff
             except ValueError:
                 in_period = True
@@ -251,6 +253,8 @@ async def analyze_liquidation(
         if dt_str:
             try:
                 dt = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
                 if dt < cutoff:
                     continue
             except ValueError:
@@ -265,7 +269,8 @@ async def analyze_liquidation(
     net_cash_flow = (total_sales - total_purchases) - total_broker_fees - total_sales_taxes
     if matched_cogs > 0:
         gross_profit = matched_sales_rev - matched_cogs
-        realized_net = gross_profit - total_broker_fees - total_sales_taxes
+        matched_ratio = min(1.0, matched_sales_rev / total_sales) if total_sales > 0 else 1.0
+        realized_net = gross_profit - (total_broker_fees + total_sales_taxes) * matched_ratio
         avg_roi = realized_net / matched_cogs * 100.0
         profit_basis = "weighted_avg_cost"
     else:
@@ -313,12 +318,18 @@ async def analyze_liquidation(
         if issued_str:
             try:
                 dt = datetime.fromisoformat(issued_str.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
                 age_days = max(0.0, (now - dt).total_seconds() / 86400.0)
             except ValueError:
                 age_days = 0.0
 
-        has_cost = tid in buy_qty_sum and buy_qty_sum[tid] > 0
-        cost_basis = (buy_cost_sum[tid] / buy_qty_sum[tid]) if has_cost else 0.0
+        if pool_qty.get(tid, 0) > 0:
+            has_cost = True
+            cost_basis = pool_cost[tid] / pool_qty[tid]
+        else:
+            has_cost = tid in buy_qty_sum and buy_qty_sum[tid] > 0
+            cost_basis = (buy_cost_sum[tid] / buy_qty_sum[tid]) if has_cost else 0.0
         breakeven_price = (
             calc_breakeven_sell_price(cost_basis, sales_tax=sales_tax, sell_broker_rate=sell_broker)
             if has_cost

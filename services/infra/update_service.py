@@ -779,10 +779,10 @@ def start_download(
 
     expected_sha = _extract_sha256(selected_asset.get("sha256"))
     expected_size = max(0, int(selected_asset.get("size") or 0))
-    target_name = str(filename or selected_asset.get("name") or "").strip()
+    target_name = str(selected_asset.get("name") or "").strip()
     parsed = urllib.parse.urlparse(raw_asset_url)
     safe_name = Path(target_name or Path(parsed.path).name or "EVE-Industrial-Assistant-Setup.exe").name
-    if not safe_name or safe_name in (".", ".."):
+    if not safe_name or safe_name in (".", "..") or Path(safe_name).suffix.lower() not in _ALLOWED_INSTALLER_EXTENSIONS:
         safe_name = "EVE-Industrial-Assistant-Setup.exe"
     target_path = downloads_dir() / safe_name
 

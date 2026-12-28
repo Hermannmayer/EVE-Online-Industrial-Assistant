@@ -158,9 +158,9 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
 
                 def _idx_chg(series: list[float | None], step: int) -> float | None:
                     valid = [v for v in series if v is not None]
-                    if len(valid) < 2:
+                    if len(valid) <= step:
                         return None
-                    base_val = valid[max(0, len(valid) - 1 - step)]
+                    base_val = valid[len(valid) - 1 - step]
                     if not base_val or base_val <= 0:
                         return None
                     return round((valid[-1] / base_val - 1.0) * 100.0, 2)

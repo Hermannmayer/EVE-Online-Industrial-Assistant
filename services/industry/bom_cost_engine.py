@@ -57,16 +57,22 @@ def _resolve_system_cost_index(
     solar_system_id: int | None,
     activity: str = "manufacturing",
     *,
-    schema: str = "mkt",
+    schema: str = "ref",
 ) -> float:
-    """可选读取 `industry_system_indices`（若表存在）；缺失时安全返回 0.0。"""
-    if not solar_system_id or not _table_exists(conn, "industry_system_indices", schema=schema):
+    """读取 `industry_system_costs`（兼容旧名 `industry_system_indices`）；缺失时安全返回 0.0。"""
+    if not solar_system_id:
+        return 0.0
+    table = (
+        "industry_system_costs"
+        if _table_exists(conn, "industry_system_costs", schema=schema)
+        else ("industry_system_indices" if _table_exists(conn, "industry_system_indices", schema=schema) else "")
+    )
+    if not table:
         return 0.0
     prefix = "" if schema == "main" else f"{schema}."
     try:
         row = conn.execute(
-            f"SELECT cost_index FROM {prefix}industry_system_indices "
-            "WHERE solar_system_id = ? AND activity = ? LIMIT 1",
+            f"SELECT cost_index FROM {prefix}{table} WHERE solar_system_id = ? AND activity = ? LIMIT 1",
             (int(solar_system_id), str(activity)),
         ).fetchone()
         if row and row[0] is not None:
@@ -335,7 +341,7 @@ def batch_compute_bom_costs(
 
         cost_idx = float(system_cost_index or 0.0)
         if cost_idx <= 0.0 and solar_system_id:
-            cost_idx = _resolve_system_cost_index(conn, solar_system_id, activity=activity, schema="mkt")
+            cost_idx = _resolve_system_cost_index(conn, solar_system_id, activity=activity, schema="ref")
 
         pid_to_bp = batch_load_blueprint_products(
             conn, unique_pids, activity=activity, bp_schema="main", ref_schema="ref"

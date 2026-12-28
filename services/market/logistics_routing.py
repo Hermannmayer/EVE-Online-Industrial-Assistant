@@ -132,6 +132,8 @@ def compute_jumps(
                 queue.append((nxt, dist + 1))
 
     with _mod._CACHE_LOCK:
+        if len(_mod._JUMP_CACHE) >= 50000:
+            _mod._JUMP_CACHE.pop(next(iter(_mod._JUMP_CACHE)), None)
         _mod._JUMP_CACHE[key] = jumps
     return jumps
 

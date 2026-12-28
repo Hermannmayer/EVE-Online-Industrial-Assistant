@@ -16,6 +16,7 @@ from core.char_settings_common import (
 from core.char_settings_common import (
     TRADE_HUBS as CHAR_TRADE_HUBS,
 )
+from core.logger import log
 from services.esi import char_config_resolver, esi_oauth_service
 from services.esi.implant_loader import load_implants
 from services.infra.database_manager import get_db
@@ -49,6 +50,8 @@ def _collect_esi_meta(characters: dict[str, Any]) -> dict[str, dict[str, Any]]:
                 tokens_by_name[cname] = row
     except Exception:
         # 单元测试或无 user.db 时降级为空映射，仅使用 char_config 内字段
+        log.debug("读取 esi_tokens 元信息失败，降级使用 char_config", exc_info=True)
+        tokens_by_id = {}
         tokens_by_name = {}
 
     meta: dict[str, dict[str, Any]] = {}

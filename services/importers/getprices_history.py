@@ -133,15 +133,19 @@ async def _save_histories(entries: dict[tuple[int, int], tuple[list[tuple], str 
                 "DELETE FROM price_history WHERE type_id = ? AND region_id = ? AND date < ?",
                 (type_id, region_id, date_cutoff),
             )
-            await db.executemany(
-                """
-                INSERT OR REPLACE INTO price_history
-                (type_id, region_id, date, average, highest, lowest, volume, order_count, fetched_at, etag)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [(*row, etag) for row in rows],
-            )
-            written += len(rows)
+            kept_rows = [(*row, etag) for row in rows if str(row[2]) >= date_cutoff]
+            if not kept_rows and rows:
+                kept_rows = [(*max(rows, key=lambda r: str(r[2])), etag)]
+            if kept_rows:
+                await db.executemany(
+                    """
+                    INSERT OR REPLACE INTO price_history
+                    (type_id, region_id, date, average, highest, lowest, volume, order_count, fetched_at, etag)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    kept_rows,
+                )
+            written += len(kept_rows)
         await db.commit()
     return written
 
@@ -356,12 +360,19 @@ def _core_priority_type_ids(region_ids: list[int], all_type_ids: set[int]) -> se
     db_mgr = _mod.get_container().db
     try:
         with db_mgr.connect("user", "bp") as conn:
-            has_watch = (
-                conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watchlist'").fetchone()
+            watch_tbl = (
+                "watchlist_items"
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watchlist_items'").fetchone()
                 is not None
+                else (
+                    "watchlist"
+                    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watchlist'").fetchone()
+                    is not None
+                    else ""
+                )
             )
-            if has_watch:
-                for (tid,) in conn.execute("SELECT type_id FROM watchlist").fetchall():
+            if watch_tbl:
+                for (tid,) in conn.execute(f"SELECT type_id FROM {watch_tbl}").fetchall():
                     _add(tid)
             has_plans = (
                 conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_plans'").fetchone()

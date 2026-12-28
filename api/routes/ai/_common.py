@@ -13,6 +13,7 @@ import time
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
 
@@ -400,7 +401,11 @@ def _parse_tool_call(tool_call: Any) -> tuple[str, dict[str, Any], str]:
 
 def _build_config_from_payload(cur: AiConfig, body: dict[str, Any]) -> AiConfig:
     raw_key = body.get("api_key")
-    api_key = str(raw_key).strip() if isinstance(raw_key, str) and raw_key.strip() else cur.api_key
+    has_new_key = isinstance(raw_key, str) and bool(raw_key.strip())
+    new_base = str(body["base_url"]).strip() if "base_url" in body and body["base_url"] is not None else cur.base_url
+    cur_p, new_p = urlparse(cur.base_url or ""), urlparse(new_base or "")
+    origin_changed = bool(new_base and cur.base_url) and (cur_p.scheme, cur_p.netloc) != (new_p.scheme, new_p.netloc)
+    api_key = str(raw_key).strip() if has_new_key else ("" if origin_changed else cur.api_key)
     if body.get("clear_api_key") is True:
         api_key = ""
     fast_model = str(body["fast_model"]).strip() if "fast_model" in body else cur.fast_model

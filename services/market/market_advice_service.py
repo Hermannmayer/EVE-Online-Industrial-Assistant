@@ -379,14 +379,14 @@ def get_trade_advice(
                 t(
                     f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK，挂单比吃单各让 1 个点"
                     f"（{_isk(buy_order)} / {_isk(sell_order)}）",
-                    f"Best buy {_isk(buy)} / lowest sell {_isk(sell)} ISK; quoting improves on taking by 1 tick "
+                    f"Best buy {_isk(buy)} / lowest sell {_isk(sell)} ISK; quoting improves on taking by 1% "
                     f"on each side ({_isk(buy_order)} / {_isk(sell_order)})",
                 )
             )
             buy_advice = t(
                 f"挂买单：买价 × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK（贴着现有最高买价往上 1 个点，别直接吃卖单）",
                 f"Place buy order: buy price × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK "
-                "(1 tick above the current best buy; do not take the sell order directly)",
+                "(1% above the current best buy; do not take the sell order directly)",
             )
             sell_advice = t(
                 f"挂卖单：卖价 × {SELL_ORDER_MULT} = {_isk(sell_order)} ISK（压过现有最低卖价）",

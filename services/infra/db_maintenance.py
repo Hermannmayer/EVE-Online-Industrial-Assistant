@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 import sqlite3
 import time
@@ -145,44 +146,63 @@ def prune_market_history(
     snapshot_cutoff = (datetime.now(UTC) - timedelta(days=max(1, int(snapshot_keep_days)))).strftime("%Y-%m-%d")
     size_before = market_db_path.stat().st_size
 
-    conn = sqlite3.connect(str(market_db_path), timeout=10.0)
-    try:
-        conn.execute("PRAGMA busy_timeout = 5000")
-        if prune_history and _table_exists(conn, "price_history"):
-            cur = conn.execute("DELETE FROM price_history WHERE date < ?", (history_cutoff,))
-            stats["pruned_price_history"] = max(0, cur.rowcount or 0)
-        if prune_snapshots and _table_exists(conn, "market_volume_snapshots"):
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(market_volume_snapshots)").fetchall()}
-            date_col = "snapshot_date" if "snapshot_date" in cols else ("date" if "date" in cols else "")
-            if date_col:
-                cur = conn.execute(f'DELETE FROM market_volume_snapshots WHERE "{date_col}" < ?', (snapshot_cutoff,))
-                stats["pruned_volume_snapshots"] = max(0, cur.rowcount or 0)
-        if prune_old_prices:
-            stats["pruned_old_market_prices"] = _prune_old_market_prices(conn)
-        conn.commit()
-
+    def _db_write_lock(alias: str, target_path: Path):
         try:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        except sqlite3.DatabaseError:
-            log.debug("market.db wal_checkpoint 跳过", exc_info=True)
+            from services.infra.database_manager import get_db
 
-        if vacuum:
-            page_count = int((conn.execute("PRAGMA page_count").fetchone() or (0,))[0] or 0)
-            freelist_count = int((conn.execute("PRAGMA freelist_count").fetchone() or (0,))[0] or 0)
-            page_size = int((conn.execute("PRAGMA page_size").fetchone() or (4096,))[0] or 4096)
-            free_bytes = freelist_count * page_size
-            free_ratio = (freelist_count / page_count) if page_count > 0 else 0.0
+            db_mgr = get_db()
+            mapped = db_mgr._paths.get(alias) if hasattr(db_mgr, "_paths") else None
+            if mapped is not None and Path(mapped).resolve() == target_path.resolve():
+                lock = db_mgr._write_locks.get(alias)
+                if lock is not None:
+                    return lock
+        except Exception:
+            log.debug("获取 DatabaseManager 写锁失败，降级无锁执行", exc_info=True)
+        return contextlib.nullcontext()
 
-            if force_vacuum or (free_ratio >= _VACUUM_MIN_FREE_RATIO and free_bytes >= vacuum_min_free_bytes):
-                conn.execute("VACUUM")
-                stats["vacuumed"] = True
-
+    with _db_write_lock("mkt", market_db_path):
+        conn = sqlite3.connect(str(market_db_path), timeout=10.0)
         try:
-            conn.execute("PRAGMA optimize")
-        except sqlite3.DatabaseError:
-            log.debug("market.db PRAGMA optimize 跳过", exc_info=True)
-    finally:
-        conn.close()
+            conn.execute("PRAGMA busy_timeout = 5000")
+            if prune_history and _table_exists(conn, "price_history"):
+                cur = conn.execute("DELETE FROM price_history WHERE date < ?", (history_cutoff,))
+                stats["pruned_price_history"] = max(0, cur.rowcount or 0)
+            if prune_snapshots and _table_exists(conn, "market_volume_snapshots"):
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(market_volume_snapshots)").fetchall()}
+                date_col = "snapshot_date" if "snapshot_date" in cols else ("date" if "date" in cols else "")
+                if date_col:
+                    cur = conn.execute(
+                        f'DELETE FROM market_volume_snapshots WHERE "{date_col}" < ?', (snapshot_cutoff,)
+                    )
+                    stats["pruned_volume_snapshots"] = max(0, cur.rowcount or 0)
+            if prune_old_prices:
+                stats["pruned_old_market_prices"] = _prune_old_market_prices(conn)
+            conn.commit()
+
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.DatabaseError:
+                log.debug("market.db wal_checkpoint 跳过", exc_info=True)
+
+            if vacuum:
+                page_count = int((conn.execute("PRAGMA page_count").fetchone() or (0,))[0] or 0)
+                freelist_count = int((conn.execute("PRAGMA freelist_count").fetchone() or (0,))[0] or 0)
+                page_size = int((conn.execute("PRAGMA page_size").fetchone() or (4096,))[0] or 4096)
+                free_bytes = freelist_count * page_size
+                free_ratio = (freelist_count / page_count) if page_count > 0 else 0.0
+
+                if force_vacuum or (free_ratio >= _VACUUM_MIN_FREE_RATIO and free_bytes >= vacuum_min_free_bytes):
+                    conn.execute("VACUUM")
+                    stats["vacuumed"] = True
+
+            try:
+                conn.execute("PRAGMA optimize")
+            except sqlite3.DatabaseError:
+                log.debug("market.db PRAGMA optimize 跳过", exc_info=True)
+        except sqlite3.OperationalError:
+            log.warning("market.db 维护因锁冲突跳过", exc_info=True)
+        finally:
+            conn.close()
 
     size_after = market_db_path.stat().st_size if market_db_path.exists() else size_before
     stats["reclaimed_bytes"] = max(0, size_before - size_after)
@@ -488,22 +508,33 @@ def _cleanup_legacy_files(db_dir: Path) -> dict[str, int]:
     # 4. 清理 reference.db 中遗留未用的 blueprint_* 表
     ref_db = db_dir / "reference.db"
     if ref_db.is_file():
-        conn = sqlite3.connect(str(ref_db), timeout=5.0)
+        ref_lock: Any = contextlib.nullcontext()
         try:
-            rows = conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'blueprint_%'"
-            ).fetchall()
-            if rows:
-                for (tbl,) in rows:
-                    safe_tbl = str(tbl).replace('"', '""')
-                    conn.execute(f'DROP TABLE IF EXISTS "{safe_tbl}"')
-                    cleaned["dropped_ref_bp_tables"] += 1
-                conn.commit()
-                conn.execute("VACUUM")
-        except sqlite3.DatabaseError:
-            log.debug("清理 reference.db 遗留蓝图表失败", exc_info=True)
-        finally:
-            conn.close()
+            from services.infra.database_manager import get_db
+
+            db_mgr = get_db()
+            mapped = db_mgr._paths.get("ref") if hasattr(db_mgr, "_paths") else None
+            if mapped is not None and Path(mapped).resolve() == ref_db.resolve():
+                ref_lock = db_mgr._write_locks.get("ref") or ref_lock
+        except Exception:
+            log.debug("获取 reference.db 写锁失败，降级无锁执行", exc_info=True)
+        with ref_lock:
+            conn = sqlite3.connect(str(ref_db), timeout=5.0)
+            try:
+                rows = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'blueprint_%'"
+                ).fetchall()
+                if rows:
+                    for (tbl,) in rows:
+                        safe_tbl = str(tbl).replace('"', '""')
+                        conn.execute(f'DROP TABLE IF EXISTS "{safe_tbl}"')
+                        cleaned["dropped_ref_bp_tables"] += 1
+                    conn.commit()
+                    conn.execute("VACUUM")
+            except sqlite3.DatabaseError:
+                log.debug("清理 reference.db 遗留蓝图表失败", exc_info=True)
+            finally:
+                conn.close()
 
     return cleaned
 

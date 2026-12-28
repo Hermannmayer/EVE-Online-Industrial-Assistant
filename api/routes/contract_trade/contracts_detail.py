@@ -255,6 +255,12 @@ def open_contract_in_game_route(contract_id: int, payload: dict[str, Any] | None
             except Exception:
                 target_row = None
     if target_row is None:
+        if char_name:
+            return {
+                "ok": False,
+                "code": "character_not_found",
+                "message": t(f"未找到已授权角色：{char_name}", f"Authorized character not found: {char_name}"),
+            }
         target_row = tokens[0]
 
     char_id = int(target_row.get("character_id") or 0)
@@ -440,13 +446,15 @@ def get_contract_items(
                 sales_tax_rate=float(tax_profile["sales_tax_rate"]),
                 broker_fee_rate=float(tax_profile["broker_fee_rate"]),
             )
-        if is_bpc and tid in recipes:
+        if is_bpc and bp_breakdown is not None:
+            bpc_mfg_p = round(float(bp_breakdown["mfg_profit_sell"]) * qty, 2)
+        elif is_bpc and tid in recipes:
             bpc_mfg_p = round(
                 ca.manufacturing_profit(
                     r,
                     recipes[tid],
                     sell_price_map,
-                    market_tax_rate=float(tax_profile["sales_tax_rate"]),
+                    market_tax_rate=float(tax_profile["sales_tax_rate"]) + float(tax_profile["broker_fee_rate"]),
                 )
                 * qty,
                 2,

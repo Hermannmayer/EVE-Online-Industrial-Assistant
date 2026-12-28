@@ -155,9 +155,13 @@ export function useContractData(): ContractData {
   const [openingInGame, setOpeningInGame] = useState(false);
   const [checkedDetailIds, setCheckedDetailIds] = useState<Set<number>>(() => new Set());
 
+  const taskStatusReqRef = useRef(0);
+
   useEffect(() => {
+    let cancelled = false;
     void apiGet<CharactersApiResponse>("/api/system/characters")
       .then((res) => {
+        if (cancelled) return;
         const cmap = res.data?.characters ?? res.characters ?? {};
         const names = Array.isArray(res.names) && res.names.length > 0 ? res.names : Object.keys(cmap);
         const preferred = res.data?.current ?? res.current;
@@ -173,12 +177,16 @@ export function useContractData(): ContractData {
 
     void apiGet<CategoriesApiResponse>("/api/commerce/contracts/categories")
       .then((res) => {
+        if (cancelled) return;
         if (Array.isArray(res.categories)) setCategories(res.categories);
         if (Array.isArray(res.tech_levels) && res.tech_levels.length > 0) {
           setTechLevelOptions(res.tech_levels);
         }
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const toggleTechLevel = useCallback((level: string) => {
@@ -373,8 +381,10 @@ export function useContractData(): ContractData {
   );
 
   const fetchTaskStatus = useCallback(async () => {
+    const reqId = ++taskStatusReqRef.current;
     try {
       const st = await apiGet<ContractTaskState>("/api/commerce/contracts/task-status");
+      if (reqId !== taskStatusReqRef.current) return;
       setTaskState(st);
       if (st.message) setStatusText(st.message);
       const finished = wasBusyRef.current && !st.busy;

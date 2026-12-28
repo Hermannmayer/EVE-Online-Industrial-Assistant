@@ -3,7 +3,7 @@
  * 对接 GET /api/pulse/macro，展示 6 大 EVE 经济板块 8 列可排序收益矩阵与代表/全部成分物品明细表。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -149,7 +149,10 @@ export const MacroMatrixPane: React.FC<{
     }
   }, []);
 
+  const macroReqRef = useRef(0);
+
   const loadMacro = useCallback(async () => {
+    const reqId = ++macroReqRef.current;
     setLoading(true);
     try {
       const qs = new URLSearchParams({
@@ -159,6 +162,7 @@ export const MacroMatrixPane: React.FC<{
         sort_desc: String(sortDesc),
       });
       const res = await apiGet<MacroResponse>(`/api/pulse/macro?${qs.toString()}`);
+      if (reqId !== macroReqRef.current) return;
       setSectors(res.sectors ?? []);
       setUpdatedDate(res.updated_date ?? null);
       setSelectedSectorKey((prev) => {
@@ -166,9 +170,10 @@ export const MacroMatrixPane: React.FC<{
         return res.sectors?.[0]?.key ?? "";
       });
     } catch (err) {
+      if (reqId !== macroReqRef.current) return;
       pushToast(t("monitor.page.tabMacro"), t("monitor.common.loadFailed", { error: String(err) }), "error");
     } finally {
-      setLoading(false);
+      if (reqId === macroReqRef.current) setLoading(false);
     }
   }, [regionId, includeComponents, sortBy, sortDesc, pushToast, t]);
 

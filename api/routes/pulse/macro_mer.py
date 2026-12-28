@@ -217,8 +217,8 @@ def pulse_mer(
             ):
                 divergence_flag = True
                 divergence_msg = text(
-                    f"量价背离：指数 {active_chg:+.2f}% 而成交额环比 {turnover_chg_pct:+.1f}%",
-                    f"Price-volume divergence: index {active_chg:+.2f}% while turnover is {turnover_chg_pct:+.1f}% MoM",
+                    f"量价背离：指数 {active_chg:+.2f}% 而成交额日环比 {turnover_chg_pct:+.1f}%",
+                    f"Price-volume divergence: index {active_chg:+.2f}% while turnover is {turnover_chg_pct:+.1f}% DoD",
                 )
 
     qualified_movers: list[dict[str, Any]] = []

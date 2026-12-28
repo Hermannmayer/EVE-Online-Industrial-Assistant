@@ -211,10 +211,10 @@ def trade_rank(
     if sort_alias in _TRADE_SORT_STR_KEYS:
         filtered_rows.sort(key=lambda r: str(r.get(sort_alias) or ""), reverse=sort_desc)
     else:
-        filtered_rows.sort(
-            key=lambda r: float(v) if isinstance((v := r.get(sort_alias)), int | float) else _SORT_NONE,
-            reverse=sort_desc,
-        )
+        valid_rows = [r for r in filtered_rows if isinstance(r.get(sort_alias), int | float)]
+        missing_rows = [r for r in filtered_rows if not isinstance(r.get(sort_alias), int | float)]
+        valid_rows.sort(key=lambda r: float(r[sort_alias]), reverse=sort_desc)
+        filtered_rows = valid_rows + missing_rows
 
     total_filtered = len(filtered_rows)
     selected_rows = filtered_rows[:limit]

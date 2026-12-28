@@ -107,19 +107,12 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
     name = str(payload.get("name") or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail=t("机库名称不能为空", "Hangar name cannot be empty"))
-    hangar_id = inventory_manager.create_hangar(
-        name,
-        solar_system_id=payload.get("system_id") if "system_id" in payload else payload.get("solar_system_id"),
-    )
-    if hangar_id <= 0:
-        raise HTTPException(
-            status_code=400,
-            detail=t("创建机库失败（名称可能已存在）", "Failed to create hangar (the name may already exist)"),
-        )
     has_config = any(k in payload for k in ("facility_tax", "facility_type", "rigs"))
+    tax_val: float | None = None
+    facility_type = "npc"
+    rigs: list[int] = []
     if has_config:
         raw_tax = payload.get("facility_tax")
-        tax_val: float | None = None
         if raw_tax is not None and raw_tax != "":
             try:
                 tax_val = float(raw_tax)
@@ -129,10 +122,27 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
                 ) from exc
         facility_type = str(payload["facility_type"]).strip() if payload.get("facility_type") else "npc"
         raw_rigs = payload.get("rigs")
-        rigs = [int(r) for r in raw_rigs] if isinstance(raw_rigs, list) else []
+        try:
+            rigs = [int(r) for r in raw_rigs if not isinstance(r, bool)] if isinstance(raw_rigs, list) else []
+            if isinstance(raw_rigs, list) and any(isinstance(r, bool) for r in raw_rigs):
+                raise ValueError("bool")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400, detail=t("rigs 必须为整数列表", "rigs must be a list of integers")
+            ) from exc
         problems = validate_rig_set(rigs, facility_type)
         if problems:
             raise HTTPException(status_code=400, detail="；".join(problems))
+    hangar_id = inventory_manager.create_hangar(
+        name,
+        solar_system_id=payload.get("system_id") if "system_id" in payload else payload.get("solar_system_id"),
+    )
+    if hangar_id <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=t("创建机库失败（名称可能已存在）", "Failed to create hangar (the name may already exist)"),
+        )
+    if has_config:
         inventory_manager.update_hangar_config(hangar_id, facility_type, tax_val, rigs)
     if "esi_binding" in payload:
         hangar_service.save_hangar_esi_binding(hangar_id, payload.get("esi_binding"))

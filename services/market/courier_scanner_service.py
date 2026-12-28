@@ -196,7 +196,10 @@ async def sync_region_courier_contracts(region_id: int) -> dict[str, Any]:
             if resp.status != 200:
                 log.warning("拉取公开合同第 1 页失败 region=%s status=%s", rid, resp.status)
                 return {"ok": False, "region_id": rid, "count": 0, "status": resp.status}
-            pages = max(1, int(resp.headers.get("X-Pages") or "1"))
+            try:
+                pages = max(1, int(resp.headers.get("X-Pages") or "1"))
+            except (TypeError, ValueError):
+                pages = 1
             p1 = await resp.json()
             if isinstance(p1, list):
                 courier_rows.extend(c for c in p1 if isinstance(c, dict) and c.get("type") == "courier")
@@ -590,9 +593,13 @@ def scan_courier_contracts(
         collateral = float(r["collateral"] or 0.0)
         volume = float(r["volume"] or 0.0)
         isk_per_jump = round(reward / max(1, jumps), 0) if jumps is not None else 0.0
-        total_j = (approach_jumps or 0) + jumps if jumps is not None else None
+        total_j = (
+            ((approach_jumps or 0) + jumps)
+            if (jumps is not None and (start_sys <= 0 or approach_jumps is not None))
+            else None
+        )
         total_isk_per_jump = round(reward / max(1, total_j), 0) if total_j is not None else 0.0
-        isk_per_m3_jump = round(reward / max(0.01, volume * max(1, jumps)), 2) if jumps is not None else 0.0
+        isk_per_m3_jump = round(reward / (volume * max(1, jumps)), 2) if (jumps is not None and volume > 0) else 0.0
         if min_isk_per_jump > 0 and isk_per_jump < min_isk_per_jump:
             continue
 

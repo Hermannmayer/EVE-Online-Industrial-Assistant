@@ -111,7 +111,8 @@ def pulse_overview(
                 dict(r)
                 for r in get_db().query_all(
                     "mkt",
-                    "SELECT * FROM market_index_daily ORDER BY date DESC LIMIT 60",
+                    "SELECT * FROM market_index_daily WHERE region_id = ? ORDER BY date DESC LIMIT 60",
+                    (rid,),
                 )
             ]
         except Exception:
