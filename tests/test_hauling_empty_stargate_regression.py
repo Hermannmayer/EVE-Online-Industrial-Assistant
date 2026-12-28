@@ -103,3 +103,71 @@ def test_try_repair_incomplete_ref_from_local_seed_restores_stargate(
         assert conn.execute("SELECT COUNT(*) FROM region").fetchone()[0] == 60
     finally:
         conn.close()
+
+
+def test_ensure_universe_cache_and_write_universe_persist_regions_and_stargates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    import aiosqlite
+
+    from services.importers import sde_cache, sde_loader
+
+    zip_path = tmp_path / "sde.zip"
+    cache_path = tmp_path / "universe_data.json"
+    db_path = tmp_path / "reference.db"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("universe/eve/TheForge/region.yaml", "regionID: 10000002\n")
+        zf.writestr("universe/eve/TheForge/Kimotoro/constellation.yaml", "constellationID: 20000020\n")
+        zf.writestr(
+            "universe/eve/TheForge/Kimotoro/Jita/solarsystem.yaml",
+            "solarSystemID: 30000142\nsecurity: 0.9459\nstargates:\n  50001248:\n    destination: 50001249\n",
+        )
+        zf.writestr(
+            "universe/eve/TheForge/Kimotoro/Perimeter/solarsystem.yaml",
+            "solarSystemID: 30000144\nsecurity: 0.9074\nstargates:\n  50001249:\n    destination: 50001248\n",
+        )
+
+    async def _noop_cache(_progress_cb=None) -> None:
+        return None
+
+    monkeypatch.setattr(sde_cache, "SDE_ZIP_PATH", str(zip_path))
+    monkeypatch.setattr(sde_cache, "UNIVERSE_CACHE_PATH", str(cache_path))
+    monkeypatch.setattr(sde_cache, "ensure_sde_cache", _noop_cache)
+    monkeypatch.setattr(
+        sde_cache,
+        "_build_name_map",
+        lambda _p: {10000002: "The Forge", 30000142: "Jita", 30000144: "Perimeter"},
+    )
+
+    @asynccontextmanager
+    async def _fake_ref_db():
+        async with aiosqlite.connect(str(db_path)) as conn:
+            await conn.execute("CREATE TABLE IF NOT EXISTS region (region_id INTEGER PRIMARY KEY, region_name TEXT)")
+            await conn.execute(
+                "CREATE TABLE IF NOT EXISTS solar_system (solar_system_id INTEGER PRIMARY KEY, solar_system_name TEXT, region_id INTEGER, constellation_id INTEGER, security REAL)"
+            )
+            await conn.execute(
+                "CREATE TABLE IF NOT EXISTS stargate (stargate_id INTEGER PRIMARY KEY, solar_system_id INTEGER, destination_system_id INTEGER)"
+            )
+            yield conn
+
+    monkeypatch.setattr(sde_loader, "_ref_db", _fake_ref_db)
+    monkeypatch.setattr(sde_loader, "ensure_universe_cache", sde_cache.ensure_universe_cache)
+
+    regions, _const, systems, stargates = asyncio.run(sde_cache.ensure_universe_cache())
+    assert len(regions) == 1 and regions[0]["region_id"] == 10000002
+    assert len(systems) == 2
+    assert len(stargates) == 2
+
+    asyncio.run(sde_loader.write_universe())
+    conn = sqlite3.connect(str(db_path))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM region").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM solar_system").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM stargate").fetchone()[0] == 2
+    finally:
+        conn.close()

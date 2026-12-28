@@ -83,6 +83,65 @@ def _flat_zip_systems(zf: zipfile.ZipFile) -> list[dict]:
     return systems
 
 
+def _flat_zip_regions(zf: zipfile.ZipFile) -> list[dict]:
+    """新源（扁平布局）`mapRegions.yaml` → regions 列表。"""
+    from . import sde_cache as _mod
+
+    loader = getattr(_mod.yaml, "CSafeLoader", _mod.yaml.SafeLoader)
+    regions: list[dict] = []
+    try:
+        data = _mod.yaml.load(zf.read("mapRegions.yaml").decode("utf-8"), Loader=loader) or {}
+    except (KeyError, yaml.YAMLError, UnicodeDecodeError):
+        return regions
+    if not isinstance(data, dict):
+        return regions
+    for raw_id, item in data.items():
+        if not isinstance(item, dict):
+            continue
+        try:
+            region_id = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        regions.append({"region_id": region_id, "region_name": _localized_name(item)})
+    return regions
+
+
+def _flat_zip_stargates(zf: zipfile.ZipFile) -> list[dict]:
+    """新源（扁平布局）`mapStargates.yaml` → stargates 列表。"""
+    from . import sde_cache as _mod
+
+    loader = getattr(_mod.yaml, "CSafeLoader", _mod.yaml.SafeLoader)
+    stargates: list[dict] = []
+    try:
+        data = _mod.yaml.load(zf.read("mapStargates.yaml").decode("utf-8"), Loader=loader) or {}
+    except (KeyError, yaml.YAMLError, UnicodeDecodeError):
+        return stargates
+    if not isinstance(data, dict):
+        return stargates
+    for raw_id, item in data.items():
+        if not isinstance(item, dict):
+            continue
+        try:
+            sg_id = int(raw_id)
+            sys_id = int(item.get("solarSystemID") or 0)
+            dest_raw = item.get("destination")
+            if isinstance(dest_raw, dict):
+                dest_id = int(dest_raw.get("stargateID") or dest_raw.get("solarSystemID") or 0)
+            else:
+                dest_id = int(dest_raw or 0)
+        except (TypeError, ValueError):
+            continue
+        if sg_id and sys_id and dest_id:
+            stargates.append(
+                {
+                    "stargate_id": sg_id,
+                    "solar_system_id": sys_id,
+                    "destination_system_id": dest_id,
+                }
+            )
+    return stargates
+
+
 def _flat_name_map(zf: zipfile.ZipFile) -> dict[int, str]:
     """新源：从 mapRegions/mapConstellations/mapSolarSystems 的名称内联字段建 `{id: en名}`。"""
     from . import sde_cache as _mod
@@ -523,6 +582,8 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
             with open(universe_cache_path, encoding="utf-8") as f:
                 data = json.load(f)
             cached_systems = data.get("systems", [])
+            cached_regions = data.get("regions", [])
+            cached_stargates = data.get("stargates", [])
             cached_source = data.get("source")
             if cached_source not in (None, _mod.sde_source()) and cached_source != _mod.SDE_SOURCE_LEGACY:
                 # 换源（legacy ↔ static-data）→ 旧缓存不可复用（名称/归属口径可能不同）
@@ -531,6 +592,8 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
             if not _universe_cache_has_names(cached_systems):
                 # 旧缓存星系名全空（写入会污染 solar_system 表）→ 丢弃缓存重新解析
                 log.warning("universe 缓存星系名为空，丢弃并重新解析")
+            elif cached_systems and (not cached_stargates or not cached_regions) and os.path.exists(sde_zip_path):
+                log.info("universe 缓存缺少 regions/stargates，重新解析以补齐星门图")
             else:
                 # 旧缓存（task-15 之前生成的）systems 里没有 region_id/constellation_id：
                 # 用路径层级便宜地补上（只读 1,288 个小 YAML，不重解 8,437 个星系文件）。
@@ -556,8 +619,13 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
                                 log.debug("写回补齐后的 universe 缓存失败（不影响本次使用）", exc_info=True)
                     except (OSError, zipfile.BadZipFile) as e:
                         log.warning("universe 缓存区域归属补齐失败（zip 不可用，保留原缓存）: %s", e)
-                log.info(f"Universe JSON 缓存已加载: {len(cached_systems)} systems")
-                return [], [], cached_systems, []
+                log.info(
+                    "Universe JSON 缓存已加载: %s systems / %s regions / %s stargates",
+                    len(cached_systems),
+                    len(cached_regions),
+                    len(cached_stargates),
+                )
+                return cached_regions, [], cached_systems, cached_stargates
         except Exception as e:
             log.warning(f"Universe JSON 缓存读取失败，重新解析: {e}")
 
@@ -566,12 +634,24 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
         with zipfile.ZipFile(sde_zip_path, "r") as zf:
             if _mod._zip_layout_source(zf) == _mod.SDE_SOURCE_STATIC_DATA:
                 flat_systems = _mod._flat_zip_systems(zf)
-                log.info("新源扁平布局：从 mapSolarSystems.yaml 解析 %s 个星系", len(flat_systems))
+                flat_regions = _flat_zip_regions(zf)
+                flat_stargates = _flat_zip_stargates(zf)
+                log.info(
+                    "新源扁平布局：解析 %s 个星系 / %s 个星域 / %s 条星门",
+                    len(flat_systems),
+                    len(flat_regions),
+                    len(flat_stargates),
+                )
                 try:
                     tmp_path = universe_cache_path + ".tmp"
                     with open(tmp_path, "w", encoding="utf-8") as f:
                         json.dump(
-                            {"systems": flat_systems, "source": _mod.SDE_SOURCE_STATIC_DATA},
+                            {
+                                "regions": flat_regions,
+                                "systems": flat_systems,
+                                "stargates": flat_stargates,
+                                "source": _mod.SDE_SOURCE_STATIC_DATA,
+                            },
                             f,
                             ensure_ascii=False,
                         )
@@ -579,7 +659,7 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
                     log.info("Universe 数据已缓存至: %s（source=static-data）", universe_cache_path)
                 except Exception as e:
                     log.warning("Universe JSON 缓存写入失败（不影响使用）: %s", e)
-                return [], [], flat_systems, []
+                return flat_regions, [], flat_systems, flat_stargates
     except (zipfile.BadZipFile, OSError):
         pass
 
@@ -593,7 +673,7 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
     # invnames.pkl（首次 ~28s，之后秒级；子进程 worker 各自从 pkl 加载）。
     # 同步解析会阻塞事件循环（进度停在 10% 的观感），移入默认线程池执行。
     # 返回值丢弃：主进程只需预热 invnames.pkl 缓存（子进程/线程从磁盘各加载各的）。
-    await loop.run_in_executor(None, _mod._build_name_map, sde_zip_path)
+    name_map = await loop.run_in_executor(None, _mod._build_name_map, sde_zip_path)
     with zipfile.ZipFile(sde_zip_path, "r") as zf:
         # 只解析星系文件（stargates 无业务使用，跳过；region/constellation 已由
         # geo_maps 从路径层级读好，不单独解析为表）
@@ -613,6 +693,12 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
 
     t0 = time.time()
     systems: list[dict] = []
+    stargates: list[dict] = []
+    regions_seen: dict[int, str] = {}
+    for (_cluster, region_dir), rid in (geo_maps[0] or {}).items():
+        if rid not in regions_seen:
+            regions_seen[int(rid)] = name_map.get(int(rid)) or region_dir
+    regions: list[dict] = [{"region_id": rid, "region_name": rname} for rid, rname in sorted(regions_seen.items())]
 
     # PyYAML C loader 的构造阶段持有 GIL，线程并行无效（8 线程 ≈ 单线程 ~168s），
     # 多进程真并行是唯一出路。文件量小（<200）时进程池启动开销不划算，直接线程池。
@@ -641,11 +727,14 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
                     for chunk in chunks
                 ]
             )
-    for _r_regions, _r_const, r_sys, _r_sg in results:
+    for _r_regions, _r_const, r_sys, r_sg in results:
         systems.extend(r_sys)
+        stargates.extend(r_sg)
 
     elapsed = time.time() - t0
-    log.info(f"Universe 星系解析完成: {len(systems)} systems（耗时 {elapsed:.0f}s, {workers} workers）")
+    log.info(
+        f"Universe 解析完成: {len(systems)} systems / {len(regions)} regions / {len(stargates)} stargates（耗时 {elapsed:.0f}s, {workers} workers）"
+    )
     if progress_cb:
         progress_cb(70, "星系数据解析完成")
 
@@ -653,10 +742,10 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
     try:
         tmp_path = universe_cache_path + ".tmp"
         with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump({"systems": systems}, f, ensure_ascii=False)
+            json.dump({"regions": regions, "systems": systems, "stargates": stargates}, f, ensure_ascii=False)
         os.replace(tmp_path, universe_cache_path)
         log.info(f"Universe 数据已缓存至: {universe_cache_path}")
     except Exception as e:
         log.warning(f"Universe JSON 缓存写入失败（不影响使用）: {e}")
 
-    return [], [], systems, []
+    return regions, [], systems, stargates

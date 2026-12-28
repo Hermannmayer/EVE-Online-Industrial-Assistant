@@ -301,6 +301,18 @@ def _compact_stdlib_to_zip(python_dir: Path, python_exe: Path | None = None) -> 
         return
     zip_path = python_dir / f"{dll_match.stem}.zip"
     skip_top = {"site-packages", "encodings", "importlib", "ctypes", "venv", "distutils", "config"}
+    candidates = [
+        entry
+        for entry in sorted(lib_dir.iterdir())
+        if entry.name not in skip_top and ((entry.is_file() and entry.suffix == ".py") or entry.is_dir())
+    ]
+    if zip_path.is_file() and not any(
+        (e.is_file() and e.suffix == ".py")
+        or (e.is_dir() and any(f.suffix == ".py" for f in e.rglob("*") if f.is_file()))
+        for e in candidates
+    ):
+        print(f"[bundle] 保留已压缩的标准库归档 {zip_path.name}")
+        return
     use_pyc = python_exe is not None and python_exe.is_file()
     if use_pyc:
         subprocess.run(
@@ -310,9 +322,7 @@ def _compact_stdlib_to_zip(python_dir: Path, python_exe: Path | None = None) -> 
     packed_files: list[Path] = []
     packed_dirs: list[Path] = []
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for entry in sorted(lib_dir.iterdir()):
-            if entry.name in skip_top:
-                continue
+        for entry in candidates:
             if entry.is_file() and entry.suffix == ".py":
                 pyc = entry.with_suffix(".pyc")
                 if use_pyc and pyc.is_file():

@@ -280,20 +280,36 @@ async def _backfill_universe_region_ids(progress_cb=None) -> int:
 
 
 async def write_universe(progress_cb=None):
-    """写入 solar_system 表（星系名/安全等级/区域归属）。"""
+    """写入 solar_system / region / stargate 表（星系名、安全等级、区域归属与星门图）。"""
     sl = _facade()
+    has_region_table = False
+    has_stargate_table = False
+    region_count = 0
+    stargate_count = 0
     async with sl._ref_db() as db:
         columns = await _solar_system_columns(db)
         c = await db.execute(
             "SELECT COUNT(*) FROM solar_system WHERE solar_system_name IS NOT NULL AND solar_system_name != ''"
         )
         named = (await c.fetchone())[0]
-        if named and "region_id" not in columns:
+        tbl_rows = await (
+            await db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('region', 'stargate')")
+        ).fetchall()
+        existing_tables = {str(r[0]) for r in tbl_rows}
+        has_region_table = "region" in existing_tables
+        has_stargate_table = "stargate" in existing_tables
+        if has_region_table:
+            region_count = (await (await db.execute("SELECT COUNT(*) FROM region")).fetchone())[0]
+        if has_stargate_table:
+            stargate_count = (await (await db.execute("SELECT COUNT(*) FROM stargate")).fetchone())[0]
+        missing_regions = has_region_table and region_count == 0
+        missing_stargates = has_stargate_table and stargate_count == 0
+        if named and "region_id" not in columns and not missing_regions and not missing_stargates:
             log.info("universe 相关表已就绪（该库无 region_id 列，跳过区域回填）")
             return
         region_null = 0
         const_null = 0
-        if named:
+        if named and "region_id" in columns:
             region_null = (
                 await (await db.execute("SELECT COUNT(*) FROM solar_system WHERE region_id IS NULL")).fetchone()
             )[0]
@@ -303,44 +319,77 @@ async def write_universe(progress_cb=None):
                         await db.execute("SELECT COUNT(*) FROM solar_system WHERE constellation_id IS NULL")
                     ).fetchone()
                 )[0]
-    if named and region_null == 0 and const_null == 0:
-        log.info("universe 相关表已就绪（含区域归属），跳过")
+    if named and region_null == 0 and const_null == 0 and not missing_regions and not missing_stargates:
+        log.info("universe 相关表已就绪（含区域归属与星门），跳过")
         return
-    if named:
+    if named and not missing_regions and not missing_stargates:
         await _backfill_universe_region_ids(progress_cb)
         return
 
-    _, _, systems, _ = await sl.ensure_universe_cache(progress_cb)
-    if not systems:
+    regions, _, systems, stargates = await sl.ensure_universe_cache(progress_cb)
+    if not systems and not regions and not stargates:
         log.warning("universe 数据为空，跳过")
         return
 
+    r_rows = [
+        (int(r["region_id"]), str(r.get("region_name") or ""))
+        for r in (regions or [])
+        if r.get("region_id") is not None
+    ]
     s_rows = []
-    for s in systems:
-        sid = s.get("solar_system_id") or s.get("solarSystemID")
-        name = s.get("solar_system_name") or s.get("solarSystemName", "") or ""
-        rid = s.get("region_id") or s.get("regionID")
-        cid = s.get("constellation_id") or s.get("constellationID")
-        sec = s.get("security", s.get("securityStatus", 0.0))
-        if sid is not None:
-            s_rows.append(
-                (
-                    int(sid),
-                    name,
-                    int(rid) if rid is not None else None,
-                    int(cid) if cid is not None else None,
-                    float(sec) if sec is not None else 0.0,
+    if not named or region_null > 0 or const_null > 0:
+        for s in systems or []:
+            sid = s.get("solar_system_id") or s.get("solarSystemID")
+            name = s.get("solar_system_name") or s.get("solarSystemName", "") or ""
+            rid = s.get("region_id") or s.get("regionID")
+            cid = s.get("constellation_id") or s.get("constellationID")
+            sec = s.get("security", s.get("securityStatus", 0.0))
+            if sid is not None:
+                s_rows.append(
+                    (
+                        int(sid),
+                        name,
+                        int(rid) if rid is not None else None,
+                        int(cid) if cid is not None else None,
+                        float(sec) if sec is not None else 0.0,
+                    )
                 )
-            )
-    if s_rows:
-        async with sl._ref_db() as db:
+    sg_rows = [
+        (int(sg["stargate_id"]), int(sg["solar_system_id"]), int(sg["destination_system_id"]))
+        for sg in (stargates or [])
+        if sg.get("stargate_id") and sg.get("solar_system_id") and sg.get("destination_system_id")
+    ]
+    async with sl._ref_db() as db:
+        if r_rows:
+            await db.execute("CREATE TABLE IF NOT EXISTS region (region_id INTEGER PRIMARY KEY, region_name TEXT)")
+            for i in range(0, len(r_rows), sl.BATCH_SIZE):
+                await db.executemany(
+                    "INSERT OR REPLACE INTO region (region_id, region_name) VALUES (?, ?)",
+                    r_rows[i : i + sl.BATCH_SIZE],
+                )
+            log.info(f"region 写入完成 ({len(r_rows)} 条)")
+        if s_rows:
             for i in range(0, len(s_rows), sl.BATCH_SIZE):
                 await db.executemany(
                     "INSERT OR REPLACE INTO solar_system (solar_system_id, solar_system_name, region_id, constellation_id, security) VALUES (?, ?, ?, ?, ?)",
                     s_rows[i : i + sl.BATCH_SIZE],
                 )
-            await db.commit()
-        log.info(f"solar_system 写入完成 ({len(s_rows)} 条)")
+            log.info(f"solar_system 写入完成 ({len(s_rows)} 条)")
+        if sg_rows:
+            await db.execute(
+                "CREATE TABLE IF NOT EXISTS stargate (stargate_id INTEGER PRIMARY KEY, solar_system_id INTEGER, destination_system_id INTEGER)"
+            )
+            for i in range(0, len(sg_rows), sl.BATCH_SIZE):
+                await db.executemany(
+                    "INSERT OR REPLACE INTO stargate (stargate_id, solar_system_id, destination_system_id) VALUES (?, ?, ?)",
+                    sg_rows[i : i + sl.BATCH_SIZE],
+                )
+            log.info(f"stargate 写入完成 ({len(sg_rows)} 条)")
+        await db.commit()
+    if sg_rows:
+        from services.market.logistics import clear_gate_cache
+
+        clear_gate_cache()
 
 
 async def write_research():
