@@ -20,6 +20,8 @@ import { AppShellToolbar } from "./AppShellToolbar";
 import { AppShellSidebar } from "./AppShellSidebar";
 import { AppShellStatusBar } from "./AppShellStatusBar";
 import { UpdateBanner } from "./UpdateBanner";
+import { OnboardingTourOverlay } from "../onboarding/OnboardingTourOverlay";
+import { ShortcutHelpDialog } from "../onboarding/ShortcutHelpDialog";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -60,6 +62,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
 
   const [regionMenuOpen, setRegionMenuOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [bodyWidth, setBodyWidth] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth : 1280
@@ -360,6 +363,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
           setSyncMenuOpen(false);
           openDialog("sync-config");
         }}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
       {/* 3. 主体区：左侧导航 + 中间内容区 + 右侧 AI 停靠栏 */}
@@ -416,6 +420,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
 
       {/* 4. 状态栏（对齐 ShellStatusBar.qml） */}
       <AppShellStatusBar activeJob={activeJob} statusText={statusText} />
+
+      <OnboardingTourOverlay />
+      <ShortcutHelpDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
       {/* 全局弹窗 */}
       <SettingsDialog />

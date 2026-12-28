@@ -139,13 +139,14 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
     </button>
 
     {/* 7 个主导航项（图标常驻各自强调色 + 选中指示条恒为主色） */}
-    <nav className="flex-1 flex flex-col gap-0 px-1 overflow-y-auto">
+    <nav data-tour-id="tour-sidebar-nav" className="flex-1 flex flex-col gap-0 px-1 overflow-y-auto">
       {NAV_ITEMS.map((item) => {
         const active = activeNav === item.key;
         return (
           <button
             key={item.key}
             type="button"
+            data-tour-id={item.key === "industry" ? "tour-primary-entry" : undefined}
             onClick={() => onSelectNav(item.key)}
             title={navCollapsed ? t(`nav.${item.key}`) : undefined}
             style={{

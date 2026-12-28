@@ -1,0 +1,119 @@
+{
+  "onboarding": {
+    "checklist": {
+      "title": "3 分钟上手清单",
+      "subtitle": "完成以下准备即可顺畅开始 EVE 决策工作流",
+      "progress": "已完成 {{done}} / {{total}}",
+      "collapse": "收起",
+      "expand": "展开",
+      "dismiss": "不再显示",
+      "startTour": "开始 5 步导览",
+      "personaLabel": "选择你的主要玩法：",
+      "persona": {
+        "industry": "工业制造",
+        "trade": "跨区贸易·倒卖",
+        "contract": "合同·快递"
+      },
+      "steps": {
+        "sync": {
+          "title": "数据基线与价格新鲜度",
+          "desc": "同步四大贸易中心行情与市场历史，确保利润与价差准确",
+          "action": "打开同步中心"
+        },
+        "char": {
+          "title": "角色与 ESI 授权",
+          "desc": "配置交易/制造技能与声望，自动计算经纪费、销售税与产线槽位",
+          "action": "配置人物"
+        },
+        "hangar": {
+          "title": "生产机库与建筑加成",
+          "desc": "绑定原料/产出机库与建筑改装件加成（仅工业制造必配）",
+          "action": "配置机库"
+        },
+        "first_action": {
+          "title": "跑通第一条业务",
+          "desc": {
+            "industry": "前往全物品制造挑选高利润蓝图并加入生产计划",
+            "trade": "前往市场贸易扫描吉他-阿玛高周转搬砖物品",
+            "contract": "前往合同/快递筛选高安 NPC 空间站安全标的",
+            "default": "执行一次查询、加入计划、加入购物车或向 AI 提问"
+          },
+          "action": {
+            "industry": "前往全物品制造",
+            "trade": "前往市场贸易",
+            "contract": "前往合同/快递",
+            "default": "打开工作台"
+          }
+        }
+      },
+      "doneBadge": "已完成"
+    },
+    "tour": {
+      "stepCounter": "步骤 {{current}} / {{total}}",
+      "prev": "上一步",
+      "next": "下一步",
+      "finish": "完成导览",
+      "skip": "跳过导览",
+      "steps": {
+        "sidebar": {
+          "title": "左侧模块与基础设置",
+          "body": "在 7 大业务模块间快速切换；底部随时打开机库、人物与系统设置。"
+        },
+        "sync": {
+          "title": "数据同步中心",
+          "body": "查看 7 个数据域新鲜度，一键补齐过期行情或自定义自动同步周期。"
+        },
+        "primary": {
+          "title": "你的核心业务入口",
+          "body": "根据你选择的玩法，从这里直达工业制造、市场贸易或合同快递工作台。"
+        },
+        "ai": {
+          "title": "AI 决策助手（Ctrl+/）",
+          "body": "随时唤起侧栏 AI，结合本地实盘行情做选品、对账与建单提案。"
+        },
+        "help": {
+          "title": "帮助与引导入口",
+          "body": "随时在此重新播放导览、恢复上手清单或查看快捷键速查表。"
+        }
+      }
+    },
+    "help": {
+      "buttonTitle": "帮助与引导",
+      "replayTour": "重新播放 5 步导览",
+      "reopenChecklist": "打开/恢复上手清单",
+      "shortcuts": "快捷键速查",
+      "dialogTitle": "快捷键速查",
+      "dialogSubtitle": "常用键盘与鼠标快捷操作",
+      "close": "关闭",
+      "items": {
+        "toggleAi": "展开 / 收起 AI 助手侧栏",
+        "copyTsv": "复制当前表格选中行（TSV）",
+        "escape": "关闭当前弹窗或菜单",
+        "resetOverride": "重置单个材料价格覆盖为智能分级",
+        "tourNav": "聚光灯导览切换上一步 / 下一步 / 跳过"
+      }
+    },
+    "tips": {
+      "highsec": "高安阈值 0.45：安全等级 ≥ 0.45（显示为 0.5 及以上）视为高安，规避低安伏击风险。",
+      "npcOnly": "仅 NPC 空间站防骗：避免接取玩家私人堡垒合同，防止撤权/高额进站费与封锁风险。",
+      "evePrice": "EVE 4 位有效数字：市场报价按 CCP 规则保留 4 位有效数字（最低 0.01 ISK）。",
+      "tiered": "智能分级定价（tiered）：大宗原料按买单计价、薄盘口/组件按卖单计价，贴近真实采购成本。",
+      "bpOccupancy": "BPO/BPC 产线占用：BPO 可无限复用但受产线数限制，BPC 按剩余流程数计入可用容量。",
+      "readyReserve": "ready 计划库存预扣减：待交付（ready）计划的原料已在库存占用口径中预先扣减，避免重复采购。"
+    },
+    "empty": {
+      "industryTitle": "还没有生产计划",
+      "industryFind": "去全物品制造找高利润品",
+      "industryNew": "新建第一条计划",
+      "syncFirst": "一键同步市场数据",
+      "resetFilters": "一键重置筛选",
+      "esiSync": "ESI 一键同步",
+      "pasteImport": "粘贴清单导入"
+    },
+    "aiPrompts": {
+      "mfg": "查吉他 T2 制造利润最高的 5 个蓝图",
+      "trade": "对比吉他-阿玛搬砖高周转选品",
+      "plans": "检查当前可开工的生产计划与缺料"
+    }
+  }
+}

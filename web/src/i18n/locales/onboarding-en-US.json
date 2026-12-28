@@ -1,0 +1,119 @@
+{
+  "onboarding": {
+    "checklist": {
+      "title": "3-Minute Quick Start",
+      "subtitle": "Complete these steps to launch your EVE decision workflow",
+      "progress": "{{done}} / {{total}} completed",
+      "collapse": "Collapse",
+      "expand": "Expand",
+      "dismiss": "Don't show again",
+      "startTour": "Start 5-step tour",
+      "personaLabel": "Choose your main playstyle:",
+      "persona": {
+        "industry": "Industry",
+        "trade": "Trade & Flipping",
+        "contract": "Contracts & Courier"
+      },
+      "steps": {
+        "sync": {
+          "title": "Data baseline & price freshness",
+          "desc": "Sync trade hub prices and market history for accurate margins and spreads",
+          "action": "Open Sync Center"
+        },
+        "char": {
+          "title": "Characters & ESI authorization",
+          "desc": "Configure trading/industry skills and standings to compute fees and slots",
+          "action": "Configure Characters"
+        },
+        "hangar": {
+          "title": "Production hangars & rig bonuses",
+          "desc": "Link material/output hangars and structure rig bonuses (required for industry)",
+          "action": "Configure Hangars"
+        },
+        "first_action": {
+          "title": "Run your first workflow",
+          "desc": {
+            "industry": "Browse manufacturable items and add a profitable blueprint to your plans",
+            "trade": "Scan Jita-Amarr hauling items with fast turnover",
+            "contract": "Filter safe highsec NPC station contracts",
+            "default": "Run a query, add a plan, add to cart, or ask the AI assistant"
+          },
+          "action": {
+            "industry": "Open Manufacturable",
+            "trade": "Open Trade",
+            "contract": "Open Contracts",
+            "default": "Open Workspace"
+          }
+        }
+      },
+      "doneBadge": "Done"
+    },
+    "tour": {
+      "stepCounter": "Step {{current}} / {{total}}",
+      "prev": "Back",
+      "next": "Next",
+      "finish": "Finish",
+      "skip": "Skip tour",
+      "steps": {
+        "sidebar": {
+          "title": "Navigation & Settings",
+          "body": "Switch between 7 modules here; open hangars, characters, and settings from the bottom."
+        },
+        "sync": {
+          "title": "Data Sync Center",
+          "body": "Monitor freshness across 7 data domains, catch up stale prices, or customize schedules."
+        },
+        "primary": {
+          "title": "Your Primary Workspace",
+          "body": "Jump straight to Industry, Trade, or Contracts based on your selected playstyle."
+        },
+        "ai": {
+          "title": "AI Assistant (Ctrl+/)",
+          "body": "Open the AI sidebar anytime for sourcing advice, reconciliation, and order proposals."
+        },
+        "help": {
+          "title": "Help & Onboarding",
+          "body": "Replay the tour, reopen the checklist, or view keyboard shortcuts anytime."
+        }
+      }
+    },
+    "help": {
+      "buttonTitle": "Help & Onboarding",
+      "replayTour": "Replay 5-step tour",
+      "reopenChecklist": "Show quick start checklist",
+      "shortcuts": "Keyboard shortcuts",
+      "dialogTitle": "Keyboard Shortcuts",
+      "dialogSubtitle": "Common keyboard and mouse actions",
+      "close": "Close",
+      "items": {
+        "toggleAi": "Toggle AI assistant sidebar",
+        "copyTsv": "Copy selected table rows (TSV)",
+        "escape": "Close active dialog or menu",
+        "resetOverride": "Reset material price override to smart tiered",
+        "tourNav": "Navigate spotlight tour Back / Next / Skip"
+      }
+    },
+    "tips": {
+      "highsec": "Highsec threshold 0.45: Systems >= 0.45 (displayed as 0.5+) are treated as highsec to avoid lowsec ambushes.",
+      "npcOnly": "NPC stations only: Avoid private player structures to prevent docking revocation and scam traps.",
+      "evePrice": "EVE 4 significant digits: Market prices round to 4 significant figures (minimum 0.01 ISK).",
+      "tiered": "Smart tiered pricing: Bulk materials use buy orders while thin/component items use sell orders.",
+      "bpOccupancy": "BPO/BPC slot occupancy: BPOs are reusable up to slot limits; BPCs count remaining runs.",
+      "readyReserve": "Ready-plan reservation: Materials for ready plans are pre-deducted to avoid double-buying."
+    },
+    "empty": {
+      "industryTitle": "No production plans yet",
+      "industryFind": "Find profitable items in Manufacturable",
+      "industryNew": "Create first plan",
+      "syncFirst": "Sync market data",
+      "resetFilters": "Reset filters",
+      "esiSync": "Sync via ESI",
+      "pasteImport": "Paste list to import"
+    },
+    "aiPrompts": {
+      "mfg": "Find the top 5 most profitable T2 manufacturing blueprints in Jita",
+      "trade": "Compare fast-turnover hauling picks from Jita to Amarr",
+      "plans": "Check ready-to-start plans and material shortages"
+    }
+  }
+}

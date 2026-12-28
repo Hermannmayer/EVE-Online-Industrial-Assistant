@@ -5,6 +5,7 @@
 import React from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { useOnboardingStore } from "../../stores/useOnboardingStore";
 import { RhineIcon } from "../ui/RhineIcon";
 import type { JobSnapshot, PriceFreshness, SyncDomain } from "../../stores/useShellStore";
 
@@ -45,6 +46,7 @@ interface AppShellToolbarProps {
   onRunSync: (domain: string, force?: boolean) => void | Promise<void>;
   onToggleAutoUpdate: () => void;
   onOpenSyncConfig: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
@@ -64,8 +66,31 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
   onRunSync,
   onToggleAutoUpdate,
   onOpenSyncConfig,
+  onOpenShortcuts,
 }) => {
   const { t } = useTranslation();
+  const [helpMenuOpen, setHelpMenuOpen] = React.useState(false);
+  const helpMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const startTour = useOnboardingStore((s) => s.startTour);
+  const reopenChecklist = useOnboardingStore((s) => s.reopenChecklist);
+
+  React.useEffect(() => {
+    if (!helpMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (helpMenuRef.current && !helpMenuRef.current.contains(e.target as Node)) {
+        setHelpMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setHelpMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [helpMenuOpen]);
 
   const staleCount = syncDomains.filter((d) => !getDomainFresh(d)).length;
   const hasDomains = syncDomains.length > 0;
@@ -96,8 +121,58 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
       style={{ height: "max(36px, calc(var(--fs-base) + 24px))", fontSize: "var(--fs-base)" }}
       className="shrink-0 flex items-center justify-end gap-2 px-3 bg-[var(--bg-surface)]/90 border-b border-[var(--border)]"
     >
+      <div ref={helpMenuRef} className="relative">
+        <button
+          type="button"
+          data-tour-id="tour-help-entry"
+          aria-label={t("onboarding.help.buttonTitle")}
+          title={t("onboarding.help.buttonTitle")}
+          onClick={() => setHelpMenuOpen((v) => !v)}
+          className="flex items-center justify-center w-7 h-7 rounded-[2px] bg-transparent border border-transparent hover:border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer transition-colors"
+        >
+          <span className="text-[13px] font-semibold leading-none">?</span>
+        </button>
+        {helpMenuOpen && (
+          <div className="absolute right-0 top-full mt-1 z-50 w-52 rounded-[2px] border border-[var(--border)] bg-[var(--bg-elevated)] shadow-2xl p-1 text-[12px]">
+            <button
+              type="button"
+              onClick={() => {
+                setHelpMenuOpen(false);
+                startTour(0);
+              }}
+              className="w-full text-left px-2.5 py-1.5 rounded-[2px] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+            >
+              {t("onboarding.help.replayTour")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHelpMenuOpen(false);
+                reopenChecklist();
+              }}
+              className="w-full text-left px-2.5 py-1.5 rounded-[2px] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+            >
+              {t("onboarding.help.reopenChecklist")}
+            </button>
+            {onOpenShortcuts && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHelpMenuOpen(false);
+                  onOpenShortcuts();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[2px] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+              >
+                {t("onboarding.help.shortcuts")}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       <button
         type="button"
+        data-tour-id="tour-ai-toggle"
         onClick={onToggleAi}
         title={aiConfigured ? t("shell.aiTitleConfigured") : t("shell.aiTitleUnconfigured")}
         style={{
@@ -113,6 +188,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
       <div ref={syncMenuRef} className="relative">
         <button
           type="button"
+          data-tour-id="tour-sync-center"
           title={t("shell.syncCenter")}
           onClick={onToggleSyncMenu}
           style={{

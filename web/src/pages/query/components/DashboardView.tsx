@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RhineSplitView } from "../../../components/ui/RhineControls";
+import { OnboardingChecklistCard } from "../../../components/onboarding/OnboardingChecklistCard";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { NavKey } from "../../../theme/tokens";
 import { formatAxisMoney } from "../format";
@@ -99,6 +100,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="flex flex-col h-full gap-1.5 min-h-0">
+      <OnboardingChecklistCard
+        hasCharacters={(dashboard?.occupancy?.by_char?.length ?? 0) > 0}
+        onOpenSyncCenter={() => useShellStore.getState().openDialog("sync-config")}
+      />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 shrink-0">
         <button
           type="button"
