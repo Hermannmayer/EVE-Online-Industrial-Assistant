@@ -90,3 +90,19 @@
 ## 8. 并行协作纪律
 
 当存在 2 个以上互不依赖且单块预计 > 10 分钟的工作单元时，默认并行拆分；派活必须写清「写作用域 / 禁区 / 验证标准 / 先写文件后验证」四要素。注意 WSL 与 Windows `C:/...` 路径差异，脚本中一律使用仓库相对路径。主代理独占 `tests/test_architecture_gates.py`、路由注册、公共测试 setup 与最终集成复核，严禁直接采信子代理自报结果。
+
+## 9. 打包、运行态与发版防呆硬红线（强制）
+
+源码级单测与 Ubuntu CI 无法覆盖 Windows 打包态、权限、覆盖升级与国内无代理网络。涉及打包、更新、初始化或发版前审计时，**禁止仅凭单元测试通过即宣称“没有问题”**，必须执行以下三道防线：
+
+1. **机械不变量（由 `tests/test_architecture_gates.py::test_release_and_packaged_runtime_invariants` 强制校验）**：
+   - `desktop-electron/src/sidecar.ts` 打包态必须将 `EVE_ASSISTANT_APP_ROOT` 指向 `app.getPath("userData")` 并保留老安装目录数据自动迁移，绝不将 `user.db` / `downloads/` 写入安装目录。
+   - `desktop-electron/src/main.ts` 禁止同时启用 `electron-updater`，更新统一收口到带国内镜像的 `UpdateBanner` + `update_service`。
+   - `.github/workflows/release.yml` 仅允许 `tags: ["v*.*.*"]` 与 `workflow_dispatch` 触发；`pyproject.toml` 必须保持 `upload_to_vcs_release = false`，禁止普通 `push main` 自动建空 Release。
+2. **三层审计清单（对外发版前必须逐层核查）**：
+   - **源码与测试层**：业务公式、缓存失效、竞态守卫、无空壳/纯正则假测试。
+   - **打包与运行态层**：安装目录只读权限（`Program Files`）、`userData` 持久化、NSIS 覆盖升级不丢数据、无残留 `python.exe`、冷启动 Splash 反馈、纯国内无代理网络的更新检测/种子库/图标包镜像回退。
+   - **分发与首屏层**：`release.yml` 产物与 `SHA256SUMS.txt`、`README.md` 普通玩家一键下载入口与 SmartScreen 说明。
+3. **发版前 5 分钟 `dry_run` + Windows Sandbox 实机闭环**：
+   - 推送正式 `v*.*.*` tag 前，先手动触发一次 `Release (dry_run=true)` 下载试打安装包；
+   - 在 Win10/11 自带 **Windows Sandbox** 中完成 5 步验收：① 干净安装并记录耗时 → ② 断代理冷启动完成 SDE 与去重图标包初始化 → ③ 新建 1 条制造计划后退出 → ④ 覆盖安装并确认数据完好无损、无残留进程 → ⑤ 断代理点击「检查更新」确认走镜像成功。

@@ -82,3 +82,34 @@ def test_electron_shell_line_budget() -> None:
             continue
         total += len(p.read_text(encoding="utf-8", errors="ignore").splitlines())
     assert total <= 1000, f"desktop-electron/src/*.ts 总行数超标：{total} > 1000"
+
+
+def test_release_and_packaged_runtime_invariants() -> None:
+    """锁死打包运行态与发版防呆不变量，防止老坑回归。"""
+    import yaml
+
+    sidecar_src = (REPO_ROOT / "desktop-electron" / "src" / "sidecar.ts").read_text(encoding="utf-8")
+    assert "EVE_ASSISTANT_APP_ROOT" in sidecar_src, (
+        "desktop-electron/src/sidecar.ts 打包态必须传入 EVE_ASSISTANT_APP_ROOT（指向 userData），"
+        "禁止把 user.db 写进安装目录"
+    )
+
+    main_src = (REPO_ROOT / "desktop-electron" / "src" / "main.ts").read_text(encoding="utf-8")
+    assert "setupAutoUpdater(" not in main_src, (
+        "desktop-electron/src/main.ts 禁止启用与 UpdateBanner 冲突的 electron-updater"
+    )
+
+    release_doc = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
+    on_block = release_doc.get("on") or release_doc.get(True) or {}
+    push_block = on_block.get("push") or {}
+    assert "branches" not in push_block, (
+        ".github/workflows/release.yml 禁止在 push branches 时自动发版，必须仅由 v*.*.* tag 或 workflow_dispatch 触发"
+    )
+    assert any("v*" in str(tag) for tag in (push_block.get("tags") or [])), (
+        ".github/workflows/release.yml 必须显式配置 v*.*.* tag 触发发版"
+    )
+
+    pyproject_src = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "upload_to_vcs_release = false" in pyproject_src, (
+        "pyproject.toml 必须保持 upload_to_vcs_release = false，禁止 semantic-release 自动建无安装包的空 Release"
+    )
