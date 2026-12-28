@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from datetime import UTC, datetime, timedelta, timezone
@@ -22,7 +23,14 @@ _STARTUP_CHECK_DELAY_SEC = 10.0
 
 def get_price_freshness() -> dict[str, Any]:
     """查询最新行情抓取时间与红黄绿状态（<10m 绿 / <30m 黄 / >=30m 红）。"""
-    row = get_db().query_one("mkt", "SELECT MAX(fetch_time) AS last_ts FROM market_prices")
+    try:
+        row = get_db().query_one("mkt", "SELECT MAX(fetch_time) AS last_ts FROM market_prices")
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc).lower():
+            log.debug("market_prices 表尚未初始化，价格时效降级为空", exc_info=True)
+            row = None
+        else:
+            raise
     raw = row["last_ts"] if row else None
     last_ts = 0.0
     if isinstance(raw, (int, float)):

@@ -38,22 +38,30 @@ def _default_db() -> DatabaseManager:
 
 
 def get_hangars(*, _db: DatabaseManager | None = None) -> list[dict]:
-    """获取全部机库列表，按 id 升序返回。"""
-    with (_db or _default_db()).connect("user") as conn:
-        c = conn.cursor()
-        c.execute("SELECT id, name, notes, solar_system_id, facility_type, facility_tax, rigs FROM hangars ORDER BY id")
-        return [
-            {
-                "id": r[0],
-                "name": r[1],
-                "notes": r[2],
-                "solar_system_id": r[3],
-                "facility_type": r[4],
-                "facility_tax": r[5],
-                "rigs": r[6],
-            }
-            for r in c.fetchall()
-        ]
+    """获取全部机库列表，按 id 升序返回；空库无表时降级返回空列表。"""
+    try:
+        with (_db or _default_db()).connect("user") as conn:
+            c = conn.cursor()
+            c.execute(
+                "SELECT id, name, notes, solar_system_id, facility_type, facility_tax, rigs FROM hangars ORDER BY id"
+            )
+            return [
+                {
+                    "id": r[0],
+                    "name": r[1],
+                    "notes": r[2],
+                    "solar_system_id": r[3],
+                    "facility_type": r[4],
+                    "facility_tax": r[5],
+                    "rigs": r[6],
+                }
+                for r in c.fetchall()
+            ]
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc).lower():
+            log.debug("hangars 表尚未初始化，返回空列表", exc_info=True)
+            return []
+        raise
 
 
 def create_hangar(name: str, solar_system_id: int | None = None, *, _db: DatabaseManager | None = None) -> int:

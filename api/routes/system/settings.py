@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 
 from api.events import publish_event
 from api.scheduler import get_price_freshness
-from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
+from core.paths import blueprint_db_path, market_db_path, reference_db_path, user_db_path
 from services.esi import char_config_resolver, data_sync_service
 from services.infra import user_settings
 from services.storage import hangar_service, history_parquet_store
@@ -53,11 +53,15 @@ _PATCHABLE_SETTINGS_KEYS: frozenset[str] = frozenset(
 @router.get("/status")
 def get_system_status() -> dict[str, Any]:
     """返回各数据库存在性、Parquet 状态、价格时效、角色列表与贸易中心常量。"""
+    ref_path = reference_db_path()
+    mkt_path = market_db_path()
+    usr_path = user_db_path()
+    bp_path = blueprint_db_path()
     dbs = {
-        "ref": {"exists": Path(REF_DB_PATH).exists(), "size_mb": _size_mb(REF_DB_PATH)},
-        "mkt": {"exists": Path(MKT_DB_PATH).exists(), "size_mb": _size_mb(MKT_DB_PATH)},
-        "user": {"exists": Path(USR_DB_PATH).exists(), "size_mb": _size_mb(USR_DB_PATH)},
-        "bp": {"exists": Path(BP_DB_PATH).exists(), "size_mb": _size_mb(BP_DB_PATH)},
+        "ref": {"exists": Path(ref_path).exists(), "size_mb": _size_mb(ref_path)},
+        "mkt": {"exists": Path(mkt_path).exists(), "size_mb": _size_mb(mkt_path)},
+        "user": {"exists": Path(usr_path).exists(), "size_mb": _size_mb(usr_path)},
+        "bp": {"exists": Path(bp_path).exists(), "size_mb": _size_mb(bp_path)},
     }
     pq_ready = history_parquet_store.has_parquet_history()
     return {

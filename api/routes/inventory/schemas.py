@@ -152,14 +152,22 @@ def _load_hangars_enriched() -> tuple[list[dict[str, Any]], dict[int, str], dict
 
 
 def _fetch_item_volumes(type_ids: list[int]) -> dict[int, float]:
+    import sqlite3
+
     if not type_ids:
         return {}
     db = get_db()
-    rows = db.query_by_ids(
-        "ref",
-        "SELECT type_id, volume FROM item WHERE type_id IN ({placeholders})",
-        list(dict.fromkeys(type_ids)),
-    )
+    try:
+        rows = db.query_by_ids(
+            "ref",
+            "SELECT type_id, volume FROM item WHERE type_id IN ({placeholders})",
+            list(dict.fromkeys(type_ids)),
+        )
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc).lower():
+            log.debug("item 表尚未初始化，体积查询降级为空", exc_info=True)
+            return {}
+        raise
     return {int(r["type_id"]): float(r["volume"] or 0.0) for r in rows}
 
 

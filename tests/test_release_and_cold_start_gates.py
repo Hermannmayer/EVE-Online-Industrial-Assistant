@@ -93,6 +93,14 @@ def test_cold_start_empty_app_root_api_smoke(tmp_path: Path, monkeypatch: pytest
     empty_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(empty_root))
 
+    from services.infra.database_manager import DB_PATH_MAP
+
+    resolved_root = empty_root.resolve()
+    for alias in ("ref", "mkt", "user", "bp"):
+        assert Path(DB_PATH_MAP[alias]).resolve().is_relative_to(resolved_root), (
+            f"DB_PATH_MAP[{alias!r}] 未响应 EVE_ASSISTANT_APP_ROOT: {DB_PATH_MAP[alias]}"
+        )
+
     app = create_app()
     endpoints = (
         "/api/health",

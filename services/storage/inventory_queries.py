@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 from core.constants import PLAN_LOCKED_STATUSES
+from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from services.infra.database_manager import DatabaseManager
 from services.infra.terminology import term
@@ -49,40 +52,72 @@ def get_items(
                 AND mp.region_id = 10000002
             WHERE ii.hangar_id = ?
             """
-        if need_ids:
-            rows = []
-            for batch in chunked(sorted(need_ids)):
-                placeholders = in_placeholders(len(batch))
-                c.execute(f"{base_sql} AND ii.type_id IN ({placeholders})", [hangar_id, *batch])
-                rows.extend(c.fetchall())
-        else:
-            c.execute(base_sql, [hangar_id])
-            rows = c.fetchall()
+        try:
+            if need_ids:
+                rows = []
+                for batch in chunked(sorted(need_ids)):
+                    placeholders = in_placeholders(len(batch))
+                    c.execute(f"{base_sql} AND ii.type_id IN ({placeholders})", [hangar_id, *batch])
+                    rows.extend(c.fetchall())
+            else:
+                c.execute(base_sql, [hangar_id])
+                rows = c.fetchall()
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc).lower():
+                raise
+            log.debug("跨库库存联查缺表，降级为仅查 inventory_items", exc_info=True)
+            fallback_sql = """
+                SELECT ii.id, ii.type_id, ii.quantity, ii.cost_price,
+                       NULL, NULL, NULL, NULL, NULL, NULL
+                FROM inventory_items ii
+                WHERE ii.hangar_id = ?
+            """
+            try:
+                if need_ids:
+                    rows = []
+                    for batch in chunked(sorted(need_ids)):
+                        placeholders = in_placeholders(len(batch))
+                        c.execute(f"{fallback_sql} AND ii.type_id IN ({placeholders})", [hangar_id, *batch])
+                        rows.extend(c.fetchall())
+                else:
+                    c.execute(fallback_sql, [hangar_id])
+                    rows = c.fetchall()
+            except sqlite3.OperationalError as fb_exc:
+                if "no such table" in str(fb_exc).lower():
+                    log.debug("inventory_items 表尚未初始化，返回空列表", exc_info=True)
+                    return []
+                raise
         type_ids = list(dict.fromkeys(r[1] for r in rows))
         usage_map: dict[int, tuple[int, int]] = {}
         if include_derived and type_ids:
             locked_placeholders = in_placeholders(len(PLAN_LOCKED_STATUSES))
-            for batch in chunked(type_ids):
-                placeholders = in_placeholders(len(batch))
-                c.execute(
-                    f"""
-                    SELECT bm.material_type_id,
-                        COALESCE(SUM(CASE WHEN pp.status = 'pending'
-                                         THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN pp.status IN ({locked_placeholders})
-                                         THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0)
-                    FROM production_plans pp
-                    JOIN (SELECT product_type_id, activity, MIN(blueprint_type_id) AS blueprint_type_id
-                          FROM bp.blueprint_products GROUP BY product_type_id, activity) bp
-                        ON bp.product_type_id = pp.product_type_id AND bp.activity = COALESCE(NULLIF(pp.activity, ''), 'manufacturing')
-                    JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = bp.blueprint_type_id AND bm.activity = bp.activity
-                    WHERE bm.material_type_id IN ({placeholders})
-                    GROUP BY bm.material_type_id
-                """,
-                    (*PLAN_LOCKED_STATUSES, *batch),
-                )
-                for row in c.fetchall():
-                    usage_map[int(row[0])] = (int(row[1] or 0), int(row[2] or 0))
+            try:
+                for batch in chunked(type_ids):
+                    placeholders = in_placeholders(len(batch))
+                    c.execute(
+                        f"""
+                        SELECT bm.material_type_id,
+                            COALESCE(SUM(CASE WHEN pp.status = 'pending'
+                                             THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0),
+                            COALESCE(SUM(CASE WHEN pp.status IN ({locked_placeholders})
+                                             THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0)
+                        FROM production_plans pp
+                        JOIN (SELECT product_type_id, activity, MIN(blueprint_type_id) AS blueprint_type_id
+                              FROM bp.blueprint_products GROUP BY product_type_id, activity) bp
+                            ON bp.product_type_id = pp.product_type_id AND bp.activity = COALESCE(NULLIF(pp.activity, ''), 'manufacturing')
+                        JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = bp.blueprint_type_id AND bm.activity = bp.activity
+                        WHERE bm.material_type_id IN ({placeholders})
+                        GROUP BY bm.material_type_id
+                    """,
+                        (*PLAN_LOCKED_STATUSES, *batch),
+                    )
+                    for row in c.fetchall():
+                        usage_map[int(row[0])] = (int(row[1] or 0), int(row[2] or 0))
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc).lower():
+                    raise
+                log.debug("蓝图或计划表尚未初始化，跳过库存占用聚合", exc_info=True)
+                usage_map = {}
 
         items = []
         for r in rows:
@@ -301,50 +336,64 @@ def get_total_value(
         `unreliable_total` / `unreliable_count`。
     """
     col = "sell_price" if price_type == "sell" else "buy_price"
-    with _resolve_db(_db).connect("user", "mkt") as conn:
-        c = conn.cursor()
-        c.execute(
-            f"""
-            SELECT ii.quantity, mkt.market_prices.{col},
-                   mkt.market_prices.buy_price, mkt.market_prices.buy_volume,
-                   mkt.market_prices.sell_volume
-            FROM inventory_items ii
-            LEFT JOIN mkt.market_prices ON mkt.market_prices.type_id = ii.type_id
-            AND mkt.market_prices.region_id = 10000002
-            WHERE ii.hangar_id = ?
-        """,
-            (hangar_id,),
-        )
-        total = 0.0
-        count = 0
-        unreliable_total = 0.0
-        unreliable_count = 0
-        for qty, price, buy_price, buy_volume, sell_volume in c.fetchall():
-            if not price:
-                continue
-            count += 1
-            if price_type == "sell":
-                credible = _sell_price_reliable(
-                    {
-                        "sell_price": price,
-                        "buy_price": buy_price,
-                        "buy_volume": buy_volume,
-                        "sell_volume": sell_volume,
-                    }
-                )
-            else:
-                credible = bool(buy_volume and buy_volume > 0)
-            if credible is False:
-                unreliable_total += qty * price
-                unreliable_count += 1
-                continue
-            total += qty * price
-        factor = (100 - discount) / 100
-        return {
-            "market_total": round(total, 2),
-            "discounted_total": round(total * factor, 2),
-            "discount": discount,
-            "items_with_price": count,
-            "unreliable_total": round(unreliable_total, 2),
-            "unreliable_count": unreliable_count,
-        }
+    try:
+        with _resolve_db(_db).connect("user", "mkt") as conn:
+            c = conn.cursor()
+            c.execute(
+                f"""
+                SELECT ii.quantity, mkt.market_prices.{col},
+                       mkt.market_prices.buy_price, mkt.market_prices.buy_volume,
+                       mkt.market_prices.sell_volume
+                FROM inventory_items ii
+                LEFT JOIN mkt.market_prices ON mkt.market_prices.type_id = ii.type_id
+                AND mkt.market_prices.region_id = 10000002
+                WHERE ii.hangar_id = ?
+            """,
+                (hangar_id,),
+            )
+            rows = c.fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc).lower():
+            log.debug("库存或行情表尚未初始化，估值降级为 0", exc_info=True)
+            return {
+                "market_total": 0.0,
+                "discounted_total": 0.0,
+                "discount": discount,
+                "items_with_price": 0,
+                "unreliable_total": 0.0,
+                "unreliable_count": 0,
+            }
+        raise
+    total = 0.0
+    count = 0
+    unreliable_total = 0.0
+    unreliable_count = 0
+    for qty, price, buy_price, buy_volume, sell_volume in rows:
+        if not price:
+            continue
+        count += 1
+        if price_type == "sell":
+            credible = _sell_price_reliable(
+                {
+                    "sell_price": price,
+                    "buy_price": buy_price,
+                    "buy_volume": buy_volume,
+                    "sell_volume": sell_volume,
+                }
+            )
+        else:
+            credible = bool(buy_volume and buy_volume > 0)
+        if credible is False:
+            unreliable_total += qty * price
+            unreliable_count += 1
+            continue
+        total += qty * price
+    factor = (100 - discount) / 100
+    return {
+        "market_total": round(total, 2),
+        "discounted_total": round(total * factor, 2),
+        "discount": discount,
+        "items_with_price": count,
+        "unreliable_total": round(unreliable_total, 2),
+        "unreliable_count": unreliable_count,
+    }

@@ -30,6 +30,7 @@ from typing import Any, Literal
 
 from core.logger import log
 from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
+from core.paths import db_path as resolve_db_path
 from core.sql_utils import SQLITE_IN_CHUNK, chunked, in_placeholders
 
 # 数据库标识符
@@ -37,12 +38,87 @@ DB_ALIAS = Literal["ref", "mkt", "user", "bp"]
 CHECKPOINT_MODE = Literal["PASSIVE", "FULL", "RESTART", "TRUNCATE"]
 _VALID_CHECKPOINT_MODES = frozenset({"PASSIVE", "FULL", "RESTART", "TRUNCATE"})
 
-DB_PATH_MAP = {
+_INITIAL_DB_DEFAULTS: dict[str, str] = {
     "ref": REF_DB_PATH,
     "mkt": MKT_DB_PATH,
     "user": USR_DB_PATH,
     "bp": BP_DB_PATH,
 }
+
+
+class _DynamicDbPathMap(dict[str, str]):
+    """兼容 dict API 的动态数据库路径映射：未显式覆写时实时读取 core.paths.db_path。"""
+
+    def __init__(self, defaults: dict[str, str]) -> None:
+        super().__init__(defaults)
+        self._defaults = dict(defaults)
+        self._overrides: dict[str, str] = {}
+
+    def _resolve(self, alias: str) -> str:
+        if alias in self._overrides:
+            return self._overrides[alias]
+        if alias in self._defaults:
+            return resolve_db_path(alias)
+        raise KeyError(alias)
+
+    def __getitem__(self, key: str) -> str:
+        return self._resolve(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        try:
+            return self._resolve(key)
+        except KeyError:
+            return default
+
+    def __setitem__(self, key: str, value: str) -> None:
+        if key in self._defaults and value == self._defaults[key]:
+            self._overrides.pop(key, None)
+        else:
+            self._overrides[key] = value
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key: str) -> None:
+        self._overrides.pop(key, None)
+        super().__delitem__(key)
+
+    def pop(self, key: str, *args: Any) -> Any:
+        self._overrides.pop(key, None)
+        if key in self:
+            val = self._resolve(key)
+            super().__delitem__(key)
+            return val
+        if args:
+            return args[0]
+        raise KeyError(key)
+
+    def clear(self) -> None:
+        self._overrides.clear()
+        super().clear()
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        for k, v in dict(*args, **kwargs).items():
+            self[k] = v
+
+    def __contains__(self, key: object) -> bool:
+        return isinstance(key, str) and (key in self._overrides or super().__contains__(key))
+
+    def __iter__(self):
+        return super().__iter__()
+
+    def keys(self):
+        return super().keys()
+
+    def values(self):
+        return [self._resolve(k) for k in super().__iter__()]
+
+    def items(self):
+        return [(k, self._resolve(k)) for k in super().__iter__()]
+
+    def copy(self) -> dict[str, str]:
+        return {k: self._resolve(k) for k in super().__iter__()}
+
+
+DB_PATH_MAP: dict[str, str] = _DynamicDbPathMap(_INITIAL_DB_DEFAULTS)
 
 _BUSY_TIMEOUT_MS = 30000
 _JOURNAL_SIZE_LIMIT_BYTES = 67108864  # 64 MB
@@ -103,6 +179,7 @@ class DatabaseManager:
         self._closing: bool = False
         self._all_connections: list[sqlite3.Connection] = []
         self._thread_caches: list[tuple[int, dict[str, sqlite3.Connection]]] = []
+        self._thread_paths: list[tuple[int, dict[str, tuple[str, ...]]]] = []
         self._thread_depths: list[tuple[int, dict[str, int]]] = []
 
     def _reap_dead_threads_locked(self) -> None:
@@ -119,6 +196,7 @@ class DatabaseManager:
                 dead_conns.extend(cache.values())
                 cache.clear()
         self._thread_caches = surviving_caches
+        self._thread_paths = [(tid, paths) for tid, paths in self._thread_paths if tid in alive]
         self._thread_depths = [(tid, depths) for tid, depths in self._thread_depths if tid in alive]
         if dead_conns:
             dead_ids = {id(c) for c in dead_conns}
@@ -142,6 +220,17 @@ class DatabaseManager:
                 self._thread_caches.append((tid, cache))
         caches: dict[str, sqlite3.Connection] = self._local.connections
         return caches
+
+    def _get_conn_paths(self) -> dict[str, tuple[str, ...]]:
+        """获取当前线程按连接 key 记录的物理路径元组字典。"""
+        if not hasattr(self._local, "conn_paths"):
+            conn_paths: dict[str, tuple[str, ...]] = {}
+            self._local.conn_paths = conn_paths
+            tid = threading.get_ident()
+            with self._registry_lock:
+                self._thread_paths.append((tid, conn_paths))
+        paths_map: dict[str, tuple[str, ...]] = self._local.conn_paths
+        return paths_map
 
     def _get_depths(self) -> dict[str, int]:
         """获取当前线程按连接 key 维护的事务嵌套深度字典。"""
@@ -171,11 +260,23 @@ class DatabaseManager:
                 raise ValueError(f"Unknown database alias: {alias}")
 
         key = self._cache_key(primary, attach)
+        unique_attach = tuple(sorted({a for a in attach if a != primary}))
+        target_paths = (DB_PATH_MAP[primary], *(DB_PATH_MAP[a] for a in unique_attach))
+        conn_paths = self._get_conn_paths()
 
         if key in cache:
-            conn = cache.pop(key)
-            cache[key] = conn
-            return conn
+            if conn_paths.get(key) == target_paths:
+                conn = cache.pop(key)
+                cache[key] = conn
+                return conn
+            stale_conn = cache.pop(key)
+            conn_paths.pop(key, None)
+            with self._registry_lock:
+                self._all_connections = [c for c in self._all_connections if c is not stale_conn]
+            try:
+                stale_conn.close()
+            except Exception:
+                log.debug("路径变更关闭旧 SQLite 连接失败 key=%s", key, exc_info=True)
 
         depths = self._get_depths()
         while len(cache) >= _MAX_CONNS_PER_THREAD:
@@ -183,6 +284,7 @@ class DatabaseManager:
             if evict_key is None:
                 break
             old_conn = cache.pop(evict_key)
+            conn_paths.pop(evict_key, None)
             with self._registry_lock:
                 self._all_connections = [c for c in self._all_connections if c is not old_conn]
             try:
@@ -212,6 +314,7 @@ class DatabaseManager:
 
         conn.row_factory = sqlite3.Row
         cache[key] = conn
+        conn_paths[key] = target_paths
         with self._registry_lock:
             self._all_connections.append(conn)
         return conn
@@ -400,12 +503,15 @@ class DatabaseManager:
     def close_thread_connections(self) -> None:
         """关闭并清理当前线程的缓存连接（Worker 线程退出时调用，防止 FD 泄漏）。"""
         cache = getattr(self._local, "connections", None)
+        conn_paths = getattr(self._local, "conn_paths", None)
         depths = getattr(self._local, "depths", None)
         if not cache:
             return
         conns = list(cache.values())
         with self._registry_lock:
             cache.clear()
+            if conn_paths is not None:
+                conn_paths.clear()
             if depths is not None:
                 depths.clear()
             conn_ids = {id(c) for c in conns}
@@ -437,6 +543,8 @@ class DatabaseManager:
             self._all_connections.clear()
             for _tid, cache in self._thread_caches:
                 cache.clear()
+            for _tid, paths in self._thread_paths:
+                paths.clear()
             for _tid, depths in self._thread_depths:
                 depths.clear()
             self._reap_dead_threads_locked()
