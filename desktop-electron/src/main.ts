@@ -1,6 +1,7 @@
 import { app, dialog, Menu, nativeImage, Tray } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { APP_URL, registerAppProtocol, registerAppScheme } from "./app-protocol";
 import { registerIpcHandlers, unregisterIpcHandlers } from "./ipc-handlers";
 import { Sidecar, type SidecarInfo } from "./sidecar";
 import { WindowManager } from "./window-manager";
@@ -12,6 +13,7 @@ const DEV_WEB_URL = "http://127.0.0.1:5173";
 if (!hasLock) {
   app.quit();
 } else {
+  registerAppScheme();
   if (process.platform === "win32") {
     app.setAppUserModelId("com.eveindustrialassistant.desktop");
   }
@@ -39,11 +41,12 @@ if (!hasLock) {
 
   const buildManager = (info?: SidecarInfo): WindowManager => {
     return new WindowManager({
-      pageUrl: info ? (isDev ? DEV_WEB_URL : info.url) : "",
+      pageUrl: isDev ? DEV_WEB_URL : APP_URL,
       apiBaseUrl: info?.url ?? "",
       token: info?.token ?? "",
       preload: preloadPath(),
       stateFile: stateFile(),
+      userDataDir: app.getPath("userData"),
       icon: appIconPath() || undefined,
     });
   };
@@ -66,33 +69,34 @@ if (!hasLock) {
   };
 
   const boot = async (): Promise<void> => {
-    await app.whenReady();
-    manager = buildManager();
-    manager.createBootWindow(app.getPath("userData"));
     sidecar = new Sidecar({
       onRestart: (info) => {
         if (quitting) return;
         console.log(`[sidecar] 已重启，本地 API 端口 ${info.port}`);
-        unregisterIpcHandlers();
-        manager?.destroyAll();
-        manager = buildManager(info);
-        registerIpcHandlers(manager, quit);
-        manager.createMain();
+        manager?.updateBackend({ apiBaseUrl: info.url, token: info.token });
       },
       onFatal: () => quit(),
     });
+    const sidecarPromise = sidecar.start();
+    await app.whenReady();
+    if (!isDev) {
+      const appDir = app.isPackaged ? path.join(process.resourcesPath, "backend", "app") : path.resolve(__dirname, "..", "..");
+      registerAppProtocol(path.join(appDir, "web", "dist"), app.getPath("userData"), () => manager?.getApiAuth().apiBaseUrl ?? "", appDir);
+    }
+    manager = buildManager();
+    registerIpcHandlers(manager, quit);
+    manager.createMain();
+    createTray();
     let info: SidecarInfo;
     try {
-      info = await sidecar.start((msg) => manager?.setBootStatus(msg));
+      info = await sidecarPromise;
     } catch (error) {
       manager.destroyAll();
       dialog.showErrorBox("启动失败", error instanceof Error ? error.message : String(error));
       quit();
       return;
     }
-    manager.attachBackend({ pageUrl: isDev ? DEV_WEB_URL : info.url, apiBaseUrl: info.url, token: info.token });
-    registerIpcHandlers(manager, quit);
-    createTray();
+    manager.updateBackend({ apiBaseUrl: info.url, token: info.token });
   };
 
   app.on("second-instance", () => manager?.showMain());

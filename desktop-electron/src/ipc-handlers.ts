@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, ipcMain, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { safeOrigin } from "./app-protocol";
 import type { WindowManager } from "./window-manager";
 
 export function registerIpcHandlers(manager: WindowManager, quit: () => void): void {
@@ -8,12 +9,10 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
     const auth = manager.getApiAuth();
     const senderUrl = event.senderFrame?.url || "";
     const isMainFrame = event.senderFrame === event.sender.mainFrame;
-    let sameOrigin = false;
-    try {
-      sameOrigin = Boolean(auth.apiBaseUrl && senderUrl && new URL(senderUrl).origin === new URL(auth.apiBaseUrl).origin);
-    } catch {
-      sameOrigin = false;
-    }
+    const origin = senderUrl ? safeOrigin(senderUrl) : "";
+    const apiOrigin = auth.apiBaseUrl ? safeOrigin(auth.apiBaseUrl) : "";
+    const pageOrigin = manager.getPageOrigin();
+    const sameOrigin = Boolean(origin && ((pageOrigin && origin === pageOrigin) || (apiOrigin && origin === apiOrigin)));
     event.returnValue = isMainFrame && sameOrigin ? auth : { apiBaseUrl: "", apiToken: "" };
   });
   ipcMain.handle("is_desktop", () => true);
@@ -99,29 +98,12 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
 export function unregisterIpcHandlers(): void {
   ipcMain.removeAllListeners("get_api_auth");
   for (const name of [
-    "is_desktop",
-    "window_minimize",
-    "window_toggle_maximize",
-    "window_get_state",
-    "window_set_on_top",
-    "window_hide_to_tray",
-    "window_close",
-    "open_tool_window",
-    "set_tool_on_top",
-    "get_tool_on_top",
-    "close_tool_window",
-    "current_window_minimize",
-    "current_window_toggle_maximize",
-    "current_window_get_state",
-    "current_window_set_on_top",
-    "current_window_close",
-    "open_external_url",
-    "open_path_in_explorer",
-    "read_clipboard",
-    "write_clipboard",
-  ]) {
-    ipcMain.removeHandler(name);
-  }
+    "is_desktop", "window_minimize", "window_toggle_maximize", "window_get_state", "window_set_on_top",
+    "window_hide_to_tray", "window_close", "open_tool_window", "set_tool_on_top", "get_tool_on_top",
+    "close_tool_window", "current_window_minimize", "current_window_toggle_maximize", "current_window_get_state",
+    "current_window_set_on_top", "current_window_close", "open_external_url", "open_path_in_explorer",
+    "read_clipboard", "write_clipboard",
+  ]) ipcMain.removeHandler(name);
 }
 
 export function quitApplication(): void {

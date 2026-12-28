@@ -130,19 +130,17 @@ describe("Sidecar packaged app root, legacy migration, and health polling", () =
     sidecar.stop();
   });
 
-  it("fails startup when /api/health never returns 200 after ready announcement", async () => {
+  it("fails startup when sidecar exits unexpectedly before announcing ready", async () => {
     const child = makeFakeChild();
     spawnMock.mockImplementation(() => {
-      setTimeout(() => child.stdout.emit("data", '{"ready":true,"port":18767}\n'), 5);
+      setTimeout(() => {
+        child.stderr.emit("data", "boom error");
+        child.emit("exit", 1, null);
+      }, 5);
       return child;
     });
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      status: 503,
-      text: async () => "unavailable",
-    }) as unknown as typeof globalThis.fetch;
 
     const sidecar = new Sidecar();
-    await expect(sidecar.start()).rejects.toThrow("/api/health");
-    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(10);
+    await expect(sidecar.start()).rejects.toThrow("boom error");
   });
 });

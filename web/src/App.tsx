@@ -7,7 +7,7 @@ import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import i18n from "./i18n";
 import { apiEventSourceUrl, apiGet } from "./lib/api";
-import { openToolWindow } from "./lib/desktop";
+import { getApiBaseUrl, isDesktopEnv, openToolWindow, subscribeBackendReady, waitForBackendReady } from "./lib/desktop";
 import { subscribeAiBridge } from "./lib/aiBridge";
 import { useShellStore, type JobSnapshot, type PriceFreshness } from "./stores/useShellStore";
 import type { NavKey } from "./theme/tokens";
@@ -341,46 +341,64 @@ export default function App() {
       pollTimer = window.setInterval(() => { if (!document.hidden) void syncJobs(); }, 5000);
     };
 
-    const es = new EventSource(apiEventSourceUrl("/api/events/stream"));
-    es.onopen = () => {
-      stopPoll();
-      syncJobs();
-    };
-    es.onerror = () => {
-      startPoll();
-    };
-    es.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as { event: string; data: Record<string, unknown> };
-        if (msg.event === "price_freshness") {
-          setPriceFreshness(msg.data as unknown as PriceFreshness);
-        } else if (msg.event === "job_progress") {
-          upsertActiveJob(msg.data as unknown as JobSnapshot);
-        } else if (msg.event === "job_done") {
-          const job = msg.data as unknown as JobSnapshot;
-          if (job?.id) removeActiveJob(job.id);
-          setStatusText(`${job.title}: ${job.status === "completed" ? i18n.t("events.done") : job.message || job.status}`);
-          pushToast(
-            job.title,
-            job.status === "completed" ? i18n.t("events.backgroundDone") : job.error || job.message || job.status,
-            job.status === "completed" ? "success" : job.status === "failed" ? "error" : "info"
-          );
-        } else if (msg.event === "prices_updated") {
-          bumpEvent("prices_updated");
-          pushToast(i18n.t("events.pricesTitle"), i18n.t("events.pricesMessage"), "success");
-        } else if (msg.event === "query_orders_updated") {
-          bumpEvent("query_orders_updated");
-        } else if (msg.event !== "connected") {
-          bumpEvent(msg.event);
+    let es: EventSource | null = null;
+    const connectSse = () => {
+      if (cancelled) return;
+      if (es) es.close();
+      es = new EventSource(apiEventSourceUrl("/api/events/stream"));
+      es.onopen = () => {
+        stopPoll();
+        syncJobs();
+      };
+      es.onerror = () => {
+        startPoll();
+      };
+      es.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data) as { event: string; data: Record<string, unknown> };
+          if (msg.event === "price_freshness") {
+            setPriceFreshness(msg.data as unknown as PriceFreshness);
+          } else if (msg.event === "job_progress") {
+            upsertActiveJob(msg.data as unknown as JobSnapshot);
+          } else if (msg.event === "job_done") {
+            const job = msg.data as unknown as JobSnapshot;
+            if (job?.id) removeActiveJob(job.id);
+            setStatusText(`${job.title}: ${job.status === "completed" ? i18n.t("events.done") : job.message || job.status}`);
+            pushToast(
+              job.title,
+              job.status === "completed" ? i18n.t("events.backgroundDone") : job.error || job.message || job.status,
+              job.status === "completed" ? "success" : job.status === "failed" ? "error" : "info"
+            );
+          } else if (msg.event === "prices_updated") {
+            bumpEvent("prices_updated");
+            pushToast(i18n.t("events.pricesTitle"), i18n.t("events.pricesMessage"), "success");
+          } else if (msg.event === "query_orders_updated") {
+            bumpEvent("query_orders_updated");
+          } else if (msg.event !== "connected") {
+            bumpEvent(msg.event);
+          }
+        } catch {
+          // ignore keep-alive or malformed frame
         }
-      } catch {
-        // ignore keep-alive or malformed frame
-      }
+      };
     };
+
+    const unsubBackend = subscribeBackendReady(() => {
+      connectSse();
+    });
+    if (isDesktopEnv() && !getApiBaseUrl()) {
+      void waitForBackendReady()
+        .then(() => connectSse())
+        .catch(() => startPoll());
+    } else {
+      connectSse();
+    }
+
     return () => {
       cancelled = true;
+      unsubBackend();
       stopPoll();
-      es.close();
+      if (es) es.close();
     };
   }, [setPriceFreshness, upsertActiveJob, removeActiveJob, reconcileActiveJobs, setStatusText, pushToast, bumpEvent]);
 

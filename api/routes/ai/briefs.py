@@ -6,8 +6,6 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from services.ai.tools import TOOLS, build_system_prompt, call
-
 from ._common import _PAGE_NAV_LABELS
 
 router = APIRouter()
@@ -16,6 +14,8 @@ router = APIRouter()
 @router.get("/prompt-preview")
 def get_prompt_preview(page: str = "") -> dict[str, Any]:
     """返回当前系统提示词预览与已注册工具摘要列表。"""
+    from services.ai.tools import TOOLS, build_system_prompt
+
     extra = ""
     if page.strip():
         label = _PAGE_NAV_LABELS.get(page.strip(), page.strip())
@@ -36,6 +36,8 @@ def get_prompt_preview(page: str = "") -> dict[str, Any]:
 @router.get("/tools")
 def list_ai_tools() -> dict[str, Any]:
     """返回当前注册的只读 AI 工具元信息。"""
+    from services.ai.tools import TOOLS
+
     items = [
         {
             "name": spec.name,
@@ -52,6 +54,8 @@ def list_ai_tools() -> dict[str, Any]:
 @router.post("/tools/{tool_name}")
 def invoke_ai_tool(tool_name: str, payload: dict[str, Any]) -> dict[str, Any]:
     """调用单个只读 AI 工具并返回信封结果。"""
+    from services.ai.tools import TOOLS, call
+
     if tool_name not in TOOLS:
         raise HTTPException(status_code=404, detail=f"未知工具: {tool_name}")
     return dict(call(tool_name, payload or {}))

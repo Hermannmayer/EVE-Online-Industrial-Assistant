@@ -18,6 +18,7 @@ const { mockState, openExternal, invokeMock, FakeBrowserWindow } = vi.hoisted(()
       on: vi.fn((ev: string, cb: (event: { preventDefault: () => void }, url: string) => void) => {
         if (ev === "will-navigate") mockState.lastWillNavigate = cb;
       }),
+      send: vi.fn(),
       openDevTools: vi.fn(),
     };
     constructor(opts: Record<string, unknown>) {
@@ -64,6 +65,8 @@ vi.mock("electron", () => ({
   ipcRenderer: {
     invoke: invokeMock,
     sendSync: vi.fn(() => ({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" })),
+    on: vi.fn(),
+    removeListener: vi.fn(),
   },
   app: { isPackaged: false, getPath: vi.fn(() => "/tmp") },
   dialog: { showErrorBox: vi.fn() },
@@ -120,8 +123,9 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(bridge).toBeDefined();
     expect(bridge.apiBaseUrl).toBe("http://127.0.0.1:19999");
     expect(bridge.apiToken).toBe("tok-xyz");
-    const fnKeys = Object.keys(bridge).filter((k) => typeof bridge[k] === "function");
+    const fnKeys = Object.keys(bridge).filter((k) => typeof bridge[k] === "function" && k !== "on_backend_ready");
     expect(fnKeys.length).toBe(20);
+    expect(typeof bridge.on_backend_ready).toBe("function");
 
     for (const key of fnKeys) {
       invokeMock.mockClear();
@@ -164,32 +168,30 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(toolWin.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it("reuses the single boot BrowserWindow on attachBackend and enforces navigation guard", () => {
+  it("broadcasts backend_ready to main and tool windows on updateBackend without recreating windows", () => {
     const wm = new WindowManager({
-      pageUrl: "",
+      pageUrl: "app://eve/",
       apiBaseUrl: "",
       token: "",
       preload: "/tmp/preload.js",
       stateFile: "/tmp/nonexistent-window-state.json",
     });
 
-    const bootWin = wm.createBootWindow("/tmp/nonexistent-user-data") as unknown as FakeBrowserWindow;
-    expect(mockState.createdWindowOpts.length).toBe(1);
-    expect(mockState.createdWindowOpts[0].show).toBe(false);
-    expect(bootWin.loadURL).toHaveBeenCalledTimes(1);
+    const mainWin = wm.createMain() as unknown as FakeBrowserWindow;
+    wm.openToolWindow("procurement", "/window/procurement", "Procurement");
+    const toolWin = (wm as unknown as { tools: Map<string, { window: FakeBrowserWindow }> }).tools.get("procurement")!.window;
 
-    const attached = wm.attachBackend({
-      pageUrl: "http://127.0.0.1:18889/",
+    wm.updateBackend({ apiBaseUrl: "http://127.0.0.1:18889", token: "tok-update" });
+    expect(wm.getApiAuth()).toEqual({ apiBaseUrl: "http://127.0.0.1:18889", apiToken: "tok-update" });
+    expect(wm.getPageOrigin()).toBe("app://eve");
+    expect(mainWin.webContents.send).toHaveBeenCalledWith("backend_ready", {
       apiBaseUrl: "http://127.0.0.1:18889",
-      token: "tok-attach",
-    }) as unknown as FakeBrowserWindow;
-    expect(attached).toBe(bootWin);
-    expect(mockState.createdWindowOpts.length).toBe(1);
-    expect(wm.getApiAuth()).toEqual({ apiBaseUrl: "http://127.0.0.1:18889", apiToken: "tok-attach" });
-    expect(bootWin.loadURL).toHaveBeenLastCalledWith("http://127.0.0.1:18889/");
-    expect(mockState.lastWillNavigate).not.toBeNull();
-    const prevent = vi.fn();
-    mockState.lastWillNavigate!({ preventDefault: prevent }, "file:///etc/passwd");
-    expect(prevent).toHaveBeenCalledTimes(1);
+      apiToken: "tok-update",
+    });
+    expect(toolWin.webContents.send).toHaveBeenCalledWith("backend_ready", {
+      apiBaseUrl: "http://127.0.0.1:18889",
+      apiToken: "tok-update",
+    });
+    expect(mockState.createdWindowOpts.length).toBe(2);
   });
 });

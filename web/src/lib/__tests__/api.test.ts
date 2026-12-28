@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { apiUrl, apiEventSourceUrl, apiGet, apiSend, fmtEvePrice, fmtIsk, fmtNum } from "../api";
+import { _resetBackendAuthForTest } from "../desktop";
 
 describe("api utilities & EVE 4-sig-fig price formatting", () => {
   beforeEach(() => {
+    _resetBackendAuthForTest();
     delete (window as unknown as Record<string, unknown>).electronDesktop;
   });
 
@@ -83,5 +85,42 @@ describe("api utilities & EVE 4-sig-fig price formatting", () => {
       apiGet("/api/test/dedup", { signal: ac.signal }),
     ]);
     expect(fetchSpy).toHaveBeenCalledTimes(4);
+  });
+
+  it("queues requests until backend_ready arrives, supports AbortSignal, and switches port on restart", async () => {
+    let pushReady: ((auth: { apiBaseUrl: string; apiToken: string }) => void) | null = null;
+    (window as unknown as Record<string, unknown>).electronDesktop = {
+      apiBaseUrl: "",
+      apiToken: "",
+      on_backend_ready: (cb: (auth: { apiBaseUrl: string; apiToken: string }) => void) => {
+        pushReady = cb;
+        return () => {
+          if (pushReady === cb) pushReady = null;
+        };
+      },
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 200 })
+    );
+
+    const ac = new AbortController();
+    const abortedPromise = apiGet("/api/aborted", { signal: ac.signal });
+    ac.abort();
+    await expect(abortedPromise).rejects.toThrow();
+
+    const pending = apiGet("/api/queued");
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    pushReady!({ apiBaseUrl: "http://127.0.0.1:18111", apiToken: "tok-a" });
+    await pending;
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]![0]).toBe("http://127.0.0.1:18111/api/queued");
+    expect((fetchSpy.mock.calls[0]![1]?.headers as Headers).get("X-App-Token")).toBe("tok-a");
+
+    pushReady!({ apiBaseUrl: "http://127.0.0.1:18222", apiToken: "tok-b" });
+    await apiGet("/api/after-restart");
+    expect(fetchSpy.mock.calls[1]![0]).toBe("http://127.0.0.1:18222/api/after-restart");
+    expect((fetchSpy.mock.calls[1]![1]?.headers as Headers).get("X-App-Token")).toBe("tok-b");
   });
 });

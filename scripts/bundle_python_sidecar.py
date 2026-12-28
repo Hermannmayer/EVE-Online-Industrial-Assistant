@@ -226,7 +226,7 @@ def _ignore_for(source_root: Path, *, is_database: bool, is_data: bool) -> Any:
     return _ignore
 
 
-def _prune_embedded_runtime(python_dir: Path, site_packages: Path) -> None:
+def _prune_embedded_runtime(python_dir: Path, site_packages: Path, python_exe: Path | None = None) -> None:
     """裁剪嵌入式 Python 中运行时不需要的调试符号、GUI/测试标准库与预装 pip。"""
     prune_dirs = (
         python_dir / "tcl",
@@ -276,11 +276,23 @@ def _prune_embedded_runtime(python_dir: Path, site_packages: Path) -> None:
                 if item.is_file():
                     item.unlink(missing_ok=True)
 
-    _compact_stdlib_to_zip(python_dir)
+    _compact_stdlib_to_zip(python_dir, python_exe)
 
 
-def _compact_stdlib_to_zip(python_dir: Path) -> None:
-    """将纯 .py 标准库模块/包压入 python3XX.zip（CPython Windows 原生支持），把数千个小文件合并为 1 个文件。"""
+def _precompile_bytecode(python_exe: Path, *roots: Path) -> None:
+    """使用目标嵌入式 Python 预编译 .pyc 字节码，消除首次启动与只读目录重复编译开销。"""
+    targets = [str(p) for p in roots if p.is_dir()]
+    if not targets:
+        return
+    print(f"[bundle] 预编译字节码: {', '.join(Path(t).name for t in targets)}")
+    subprocess.run(
+        [str(python_exe), "-m", "compileall", "-q", "-j", "0", *targets],
+        check=True,
+    )
+
+
+def _compact_stdlib_to_zip(python_dir: Path, python_exe: Path | None = None) -> None:
+    """将纯 .py 标准库模块/包编译为 .pyc 后压入 python3XX.zip，兼顾零散文件合并与零冷启编译。"""
     lib_dir = python_dir / "Lib"
     if not lib_dir.is_dir():
         return
@@ -289,6 +301,12 @@ def _compact_stdlib_to_zip(python_dir: Path) -> None:
         return
     zip_path = python_dir / f"{dll_match.stem}.zip"
     skip_top = {"site-packages", "encodings", "importlib", "ctypes", "venv", "distutils", "config"}
+    use_pyc = python_exe is not None and python_exe.is_file()
+    if use_pyc:
+        subprocess.run(
+            [str(python_exe), "-m", "compileall", "-q", "-b", "-j", "0", str(lib_dir)],
+            check=True,
+        )
     packed_files: list[Path] = []
     packed_dirs: list[Path] = []
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
@@ -296,12 +314,19 @@ def _compact_stdlib_to_zip(python_dir: Path) -> None:
             if entry.name in skip_top:
                 continue
             if entry.is_file() and entry.suffix == ".py":
-                zf.write(entry, arcname=entry.name)
+                pyc = entry.with_suffix(".pyc")
+                if use_pyc and pyc.is_file():
+                    zf.write(pyc, arcname=pyc.name)
+                    packed_files.append(pyc)
+                else:
+                    zf.write(entry, arcname=entry.name)
                 packed_files.append(entry)
             elif entry.is_dir():
                 all_files = [f for f in entry.rglob("*") if f.is_file()]
-                if all_files and all(f.suffix == ".py" for f in all_files):
+                if all_files and all(f.suffix in {".py", ".pyc"} for f in all_files):
                     for f in all_files:
+                        if use_pyc and f.suffix == ".py" and f.with_suffix(".pyc").is_file():
+                            continue
                         zf.write(f, arcname=f.relative_to(lib_dir).as_posix())
                     packed_dirs.append(entry)
     for f in packed_files:
@@ -384,8 +409,9 @@ def bundle(
             python_exe = output / "python" / python_exe_in_source.relative_to(source_python_dir)
             if not skip_deps:
                 _install_dependencies(python_exe, output / "site-packages")
-            _prune_embedded_runtime(output / "python", output / "site-packages")
+            _prune_embedded_runtime(output / "python", output / "site-packages", python_exe)
             copied = _copy_sources(output / "app")
+            _precompile_bytecode(python_exe, output / "site-packages", output / "app")
         if staged_seed is not None and staged_seed.is_file():
             seed_dest = output / "seed" / "sde-seed.zip"
             seed_dest.parent.mkdir(parents=True, exist_ok=True)

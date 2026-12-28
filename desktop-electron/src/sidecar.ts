@@ -16,28 +16,6 @@ interface SidecarOptions {
 }
 
 /**
- * 探测 Sidecar 健康检查端点：最多 10 次、每次间隔 100ms、单次请求 1s 超时。
- * 返回是否收到 HTTP 200。
- */
-async function waitForHealth(port: number): Promise<boolean> {
-  const url = `http://127.0.0.1:${port}/api/health`;
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const controller = new AbortController();
-    const requestTimer = setTimeout(() => controller.abort(), 1000);
-    try {
-      const response = await fetch(url, { signal: controller.signal });
-      await response.text();
-      if (response.status === 200) return true;
-    } catch {
-    } finally {
-      clearTimeout(requestTimer);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return false;
-}
-
-/**
  * 终止 Sidecar 及其子进程树：Windows 通过 taskkill /T /F 同步清理；
  * POSIX 先发 SIGTERM，500ms 后仍未退出再发 SIGKILL。无返回值，副作用为向进程发送终止信号。
  */
@@ -152,20 +130,6 @@ export class Sidecar {
         reject(error);
       };
 
-      const confirmReady = async (port: number): Promise<void> => {
-        const healthy = await waitForHealth(port);
-        if (settled) return;
-        if (!healthy) {
-          this.stopping = true;
-          terminateTree(child);
-          fail(new Error(`Sidecar 已报告就绪但 /api/health 未返回 200（port=${port}）${stderrTail ? `: ${stderrTail}` : ""}`));
-          return;
-        }
-        settled = true;
-        clearTimeout(timer);
-        resolve({ url: `http://127.0.0.1:${port}`, port, token });
-      };
-
       child.on("error", (error) => fail(new Error(`无法启动 Python Sidecar: ${error.message}`)));
       child.stderr.on("data", (chunk: string) => {
         stderrTail = (stderrTail + chunk).slice(-4000);
@@ -183,7 +147,9 @@ export class Sidecar {
             if (message.ready === true && Number.isInteger(message.port) && !readyReported && !settled) {
               const port = Number(message.port);
               readyReported = true;
-              void confirmReady(port);
+              settled = true;
+              clearTimeout(timer);
+              resolve({ url: `http://127.0.0.1:${port}`, port, token });
             }
           } catch {
             console.log(`[sidecar] ${line}`);

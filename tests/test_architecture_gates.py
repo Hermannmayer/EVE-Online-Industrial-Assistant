@@ -178,3 +178,14 @@ def test_no_native_select_in_web_src() -> None:
         if re.search(r"<select\b", cleaned):
             offenders.append(str(p.relative_to(REPO_ROOT)))
     assert not offenders, f"禁止在 web/src/**/*.tsx 中使用原生 <select>（请改用 RhineSelect）：{offenders}"
+
+
+def test_cold_start_packaging_and_cors_invariants() -> None:
+    """校验冷启动优化不变量：打包预编译字节码、CORS 仅放行本地环回与 app://eve。"""
+    bundler = (REPO_ROOT / "scripts" / "bundle_python_sidecar.py").read_text(encoding="utf-8")
+    assert "compileall" in bundler, "bundle_python_sidecar.py 必须使用 compileall 预编译 .pyc 字节码"
+    assert "_precompile_bytecode(" in bundler, "bundle_python_sidecar.py 必须在复制源码后预编译字节码"
+
+    app_py = (REPO_ROOT / "api" / "app.py").read_text(encoding="utf-8")
+    assert 'allow_origins=["*"]' not in app_py, "api/app.py 禁止将 CORS 放宽为通配符 *"
+    assert "app://eve" in app_py, "api/app.py CORS 必须显式放行 app://eve 桌面协议源"

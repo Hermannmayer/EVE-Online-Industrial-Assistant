@@ -3,7 +3,7 @@
  */
 
 import i18n, { normalizeLanguage } from "../i18n";
-import { getApiBaseUrl, getApiToken } from "./desktop";
+import { getApiBaseUrl, getApiToken, isDesktopEnv, waitForBackendReady } from "./desktop";
 
 export function apiUrl(path: string): string {
   const base = getApiBaseUrl();
@@ -19,6 +19,9 @@ function withAuthHeaders(headers?: HeadersInit): Headers {
 }
 
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  if (!/^https?:\/\//i.test(path) && isDesktopEnv() && !getApiBaseUrl()) {
+    await waitForBackendReady(init?.signal ?? undefined);
+  }
   return fetch(apiUrl(path), { ...init, headers: withAuthHeaders(init?.headers) });
 }
 

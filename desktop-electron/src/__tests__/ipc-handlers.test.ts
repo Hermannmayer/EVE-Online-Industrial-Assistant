@@ -60,6 +60,7 @@ function makeFakeManager() {
     setWindowOnTop: vi.fn(() => ({ onTop: true })),
     closeWindow: vi.fn(() => ({ ok: true })),
     getApiAuth: vi.fn(() => ({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" })),
+    getPageOrigin: vi.fn(() => "app://eve"),
   } as unknown as Parameters<typeof registerIpcHandlers>[0];
 }
 
@@ -154,8 +155,13 @@ describe("ipc-handlers runtime security & channel contract", () => {
     registerIpcHandlers(makeFakeManager(), vi.fn());
     const getApiAuth = syncHandlers.get("get_api_auth")!;
 
-    const mainFrame = { url: "http://127.0.0.1:19999/dashboard" };
-    const sameOriginEvent = { senderFrame: mainFrame, sender: { mainFrame }, returnValue: null as unknown };
+    const mainFrame = { url: "app://eve/dashboard" };
+    const appOriginEvent = { senderFrame: mainFrame, sender: { mainFrame }, returnValue: null as unknown };
+    getApiAuth(appOriginEvent);
+    expect(appOriginEvent.returnValue).toEqual({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" });
+
+    const sidecarMainFrame = { url: "http://127.0.0.1:19999/dashboard" };
+    const sameOriginEvent = { senderFrame: sidecarMainFrame, sender: { mainFrame: sidecarMainFrame }, returnValue: null as unknown };
     getApiAuth(sameOriginEvent);
     expect(sameOriginEvent.returnValue).toEqual({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" });
 
@@ -168,7 +174,7 @@ describe("ipc-handlers runtime security & channel contract", () => {
     getApiAuth(crossOriginEvent);
     expect(crossOriginEvent.returnValue).toEqual({ apiBaseUrl: "", apiToken: "" });
 
-    const subFrame = { url: "http://127.0.0.1:19999/iframe" };
+    const subFrame = { url: "app://eve/iframe" };
     const subFrameEvent = { senderFrame: subFrame, sender: { mainFrame }, returnValue: null as unknown };
     getApiAuth(subFrameEvent);
     expect(subFrameEvent.returnValue).toEqual({ apiBaseUrl: "", apiToken: "" });

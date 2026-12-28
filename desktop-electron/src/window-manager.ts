@@ -1,6 +1,7 @@
 import { BrowserWindow, screen, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { readThemeStyle, safeOrigin } from "./app-protocol";
 
 interface SavedToolWindowState {
   width: number;
@@ -32,6 +33,7 @@ export interface WindowManagerOptions {
   token: string;
   preload: string;
   stateFile: string;
+  userDataDir?: string;
   icon?: string;
 }
 
@@ -53,6 +55,7 @@ export class WindowManager {
 
   constructor(private readonly options: WindowManagerOptions) {
     this.state = this.readState();
+    if (options.userDataDir) this.bootBg = readThemeStyle(options.userDataDir).bg;
   }
 
   private readState(): SavedState {
@@ -69,6 +72,10 @@ export class WindowManager {
     return { apiBaseUrl: this.options.apiBaseUrl, apiToken: this.options.token };
   }
 
+  getPageOrigin(): string {
+    return this.options.pageUrl ? safeOrigin(this.options.pageUrl) : "";
+  }
+
   private prefs(): Electron.WebPreferences {
     return {
       preload: this.options.preload,
@@ -83,18 +90,13 @@ export class WindowManager {
    * 其余协议或无法解析的地址直接阻止。
    */
   private guardNavigation(win: BrowserWindow): void {
-    const allowedOrigin = new URL(this.options.pageUrl).origin;
+    const allowedOrigin = safeOrigin(this.options.pageUrl);
     const handle = (event: Electron.Event, url: string): void => {
-      let target: URL;
-      try {
-        target = new URL(url);
-      } catch {
-        event.preventDefault();
-        return;
-      }
-      if (target.origin === allowedOrigin) return;
+      const targetOrigin = safeOrigin(url);
+      if (!targetOrigin) { event.preventDefault(); return; }
+      if (allowedOrigin && targetOrigin === allowedOrigin) return;
       event.preventDefault();
-      if (target.protocol === "http:" || target.protocol === "https:") void shell.openExternal(target.toString());
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     };
     win.webContents.on("will-navigate", handle);
     win.webContents.on("will-redirect", handle);
@@ -149,55 +151,14 @@ export class WindowManager {
     return win;
   }
 
-  /** 启动前按持久化主题打开唯一主窗口并展示轻量启动页，避免独立小弹窗与双加载界面。 */
-  createBootWindow(userDataDir: string): BrowserWindow {
-    let light = false;
-    let accent = "orange";
-    const candidates = [
-      process.env.EVE_ASSISTANT_APP_ROOT ? path.join(process.env.EVE_ASSISTANT_APP_ROOT, "data", "settings.json") : "",
-      path.join(userDataDir, "data", "settings.json"),
-      path.resolve(__dirname, "..", "..", "data", "settings.json"),
-      path.join(userDataDir, "settings.json"),
-    ].filter(Boolean);
-    const settingsPath = candidates.find((p) => fs.existsSync(p));
-    if (settingsPath) {
-      try {
-        const s = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as { theme?: string; rhine?: { accent?: string } };
-        light = String(s.theme ?? "").includes("light");
-        accent = String(s.rhine?.accent ?? "orange");
-      } catch { /* 读取失败时回退默认暗色 */ }
-    }
-    const bg = (this.bootBg = light ? "#f3f0e8" : "#0d1015");
-    const fg = light ? "#26282e" : "#e6edf3";
-    const muted = light ? "#6c7079" : "#8b949e";
-    const primary = accent === "green" ? "#16a34a" : accent === "blue" ? "#2563eb" : accent === "crimson" ? "#dc2626" : "#ff6b2b";
-    const win = this.createMainShell(bg);
-    win.once("ready-to-show", () => {
-      if (this.state.maximized) win.maximize();
-      win.show();
-    });
-    const html = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:${bg};color:${fg};font:13px/1.5 'Microsoft YaHei UI',system-ui,sans-serif;user-select:none;-webkit-app-region:drag}.s{height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}.b{width:180px;height:2px;background:rgba(128,128,128,.22);overflow:hidden;border-radius:1px}.b>span{display:block;width:40%;height:100%;background:${primary};animation:l 1.1s ease-in-out infinite}.t{font-size:11px;color:${muted};letter-spacing:.08em}@keyframes l{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}</style><div class="s"><div style="font-weight:700;letter-spacing:.06em">EVE Online 工业助手</div><div class="b"><span></span></div><div id="boot-sub" class="t">正在启动本地数据引擎…</div></div>`;
-    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    return win;
-  }
-
-  /** 在启动阶段安全更新主窗口启动页状态文案。 */
-  setBootStatus(text: string): void {
-    const win = this.mainWindow;
-    if (!win) return;
-    void win.webContents.executeJavaScript(`var el=document.getElementById('boot-sub');if(el)el.textContent=${JSON.stringify(text)};`).catch(() => undefined);
-  }
-
-  /** Sidecar 就绪后注入鉴权配置并在同一主窗口无缝切换至工作台。 */
-  attachBackend(next: { pageUrl: string; apiBaseUrl: string; token: string }): BrowserWindow {
-    this.options.pageUrl = next.pageUrl;
+  /** Sidecar 就绪或重启换端口后更新凭据，并向所有已打开窗口广播 backend_ready。 */
+  updateBackend(next: { apiBaseUrl: string; token: string }): void {
     this.options.apiBaseUrl = next.apiBaseUrl;
     this.options.token = next.token;
-    const win = this.mainWindow;
-    if (!win) return this.createMain();
-    this.guardNavigation(win);
-    void win.loadURL(this.options.pageUrl);
-    return win;
+    const payload = { apiBaseUrl: next.apiBaseUrl, apiToken: next.token };
+    for (const win of [this.main, ...Array.from(this.tools.values(), (e) => e.window)]) {
+      if (win && !win.isDestroyed()) win.webContents.send("backend_ready", payload);
+    }
   }
 
   createMain(onShown?: () => void): BrowserWindow {
@@ -254,7 +215,7 @@ export class WindowManager {
     const base = new URL(this.options.pageUrl);
     const safePath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
     const target = new URL(safePath, base);
-    if (target.origin !== base.origin) return { ok: false, error: "禁止打开站外工具地址" };
+    if (safeOrigin(target.toString()) !== safeOrigin(base.toString())) return { ok: false, error: "禁止打开站外工具地址" };
     const url = target.toString();
     const existing = this.tools.get(key);
     if (existing && !existing.window.isDestroyed()) {

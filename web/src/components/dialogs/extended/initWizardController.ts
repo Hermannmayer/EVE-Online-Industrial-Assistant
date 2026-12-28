@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiEventSourceUrl, apiGet, apiSend } from "../../../lib/api";
+import { getApiBaseUrl, isDesktopEnv, waitForBackendReady } from "../../../lib/desktop";
 import i18n from "../../../i18n";
 
 /* ============================================================================
@@ -193,7 +194,7 @@ export function useInitWizardController(opts: {
       }
     });
 
-    const es = new EventSource(apiEventSourceUrl("/api/events/stream"));
+    let es: EventSource | null = null;
     const onProgress = (ev: MessageEvent) => {
       try {
         const payload = JSON.parse(ev.data) as InitStatusResp;
@@ -205,7 +206,16 @@ export function useInitWizardController(opts: {
         // ignore malformed sse frame
       }
     };
-    es.addEventListener("init_progress", onProgress as EventListener);
+    const startSse = () => {
+      if (!alive) return;
+      es = new EventSource(apiEventSourceUrl("/api/events/stream"));
+      es.addEventListener("init_progress", onProgress as EventListener);
+    };
+    if (isDesktopEnv() && !getApiBaseUrl()) {
+      void waitForBackendReady().then(startSse).catch(() => undefined);
+    } else {
+      startSse();
+    }
 
     const fallbackTimer = window.setInterval(() => {
       if (document.hidden) return;
@@ -216,8 +226,10 @@ export function useInitWizardController(opts: {
       alive = false;
       aliveRef.current = false;
       statusReqIdRef.current += 1;
-      es.removeEventListener("init_progress", onProgress as EventListener);
-      es.close();
+      if (es) {
+        es.removeEventListener("init_progress", onProgress as EventListener);
+        es.close();
+      }
       window.clearInterval(fallbackTimer);
     };
   }, [enabled, autoStart, applySnapshot, fetchStatus, runAction]);

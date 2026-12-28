@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import importlib
 import secrets
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,12 +17,22 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from api import events
-from api.routes import ai, contract_trade, estimate, industry, inventory, market, pulse, query, system
+from api.routes import pulse, system
 from api.scheduler import get_scheduler
 from core.paths import ICON_DIR
 from services.infra.user_settings import load_settings
 
 _VALID_ACCENTS = {"orange", "green", "blue", "crimson"}
+_EAGER_API_PREFIXES = ("/api/health", "/api/events", "/api/system", "/api/pulse", "/api/icons/")
+_DEFERRED_ROUTERS: tuple[tuple[str, str, str], ...] = (
+    ("api.routes.query", "/api/query", "query"),
+    ("api.routes.estimate", "/api/estimate", "estimate"),
+    ("api.routes.inventory", "/api/inventory", "inventory"),
+    ("api.routes.industry", "/api/industry", "industry"),
+    ("api.routes.market", "/api/market", "market"),
+    ("api.routes.contract_trade", "/api/commerce", "commerce"),
+    ("api.routes.ai", "/api/ai", "ai"),
+)
 
 
 def _render_themed_index_html(index_path: Path) -> str:
@@ -52,13 +65,49 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_WEB_DIST = _REPO_ROOT / "web" / "dist"
 
 
+def _attach_deferred_loader(app: FastAPI) -> Any:
+    """为 FastAPI 实例绑定线程安全、幂等的延迟路由挂载函数，并确保 spa_fallback 始终位于末尾。"""
+    lock = threading.Lock()
+    state = {"loaded": False}
+
+    def ensure_deferred_routes() -> None:
+        if state["loaded"]:
+            return
+        with lock:
+            if state["loaded"]:
+                return
+            for mod_name, prefix, tag in _DEFERRED_ROUTERS:
+                mod = importlib.import_module(mod_name)
+                app.include_router(mod.router, prefix=prefix, tags=[tag])
+            fallback_routes = [r for r in app.router.routes if getattr(r, "name", "") == "spa_fallback"]
+            if fallback_routes:
+                app.router.routes = [r for r in app.router.routes if getattr(r, "name", "") != "spa_fallback"]
+                app.router.routes.extend(fallback_routes)
+            app.openapi_schema = None
+            state["loaded"] = True
+
+    app.state.ensure_deferred_routes = ensure_deferred_routes
+    app.state.deferred_routes_loaded = lambda: state["loaded"]
+    orig_openapi = app.openapi
+
+    def _openapi_with_all_routes() -> dict[str, Any]:
+        ensure_deferred_routes()
+        return dict(orig_openapi())
+
+    app.openapi = _openapi_with_all_routes  # type: ignore[method-assign]
+    return ensure_deferred_routes
+
+
 @asynccontextmanager
-async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     import anyio
 
     anyio.to_thread.current_default_thread_limiter().total_tokens = 40
     events.get_broadcaster().ensure_wired()
     get_scheduler().start()
+    ensure_deferred = getattr(app.state, "ensure_deferred_routes", None)
+    if callable(ensure_deferred):
+        threading.Thread(target=ensure_deferred, daemon=True, name="eve-deferred-routes").start()
     from services.infra.startup_warmup import start_background_warmup
 
     start_background_warmup()
@@ -81,38 +130,42 @@ def create_app(
         description="面向 React 19 + Electron 桌面壳的极薄本地 Web API，直接复用纯 Python services/ 层。",
         lifespan=_lifespan,
     )
+    ensure_deferred = _attach_deferred_loader(app)
     app.add_middleware(
         CORSMiddleware,
-        allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
+        allow_origin_regex=r"^(https?://(127\.0\.0\.1|localhost)(:\d+)?|app://eve)$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    if app_token:
 
-        @app.middleware("http")
-        async def _require_app_token(request: Request, call_next: Any) -> Any:
-            if request.method == "OPTIONS":
-                return await call_next(request)
-            path = request.url.path
-            if path.startswith("/api/") and path not in {"/api/health"} and not path.startswith("/api/icons/"):
-                supplied = request.headers.get("X-App-Token")
-                if not supplied and path == "/api/events/stream":
-                    supplied = request.query_params.get("token")
-                if not supplied or not secrets.compare_digest(supplied, app_token):
-                    return JSONResponse(status_code=403, content={"detail": "无效或缺少 X-App-Token"})
+    @app.middleware("http")
+    async def _guard_and_load_routes(request: Request, call_next: Any) -> Any:
+        if request.method == "OPTIONS":
             return await call_next(request)
+        path = request.url.path
+        if (
+            app_token
+            and path.startswith("/api/")
+            and path not in {"/api/health"}
+            and not path.startswith("/api/icons/")
+        ):
+            supplied = request.headers.get("X-App-Token")
+            if not supplied and path == "/api/events/stream":
+                supplied = request.query_params.get("token")
+            if not supplied or not secrets.compare_digest(supplied, app_token):
+                return JSONResponse(status_code=403, content={"detail": "无效或缺少 X-App-Token"})
+        if (
+            not app.state.deferred_routes_loaded()
+            and path.startswith("/api/")
+            and not any(path == p or path.startswith(p) for p in _EAGER_API_PREFIXES)
+        ):
+            await asyncio.to_thread(ensure_deferred)
+        return await call_next(request)
 
     app.include_router(events.router, prefix="/api/events", tags=["events"])
     app.include_router(system.router, prefix="/api/system", tags=["system"])
-    app.include_router(query.router, prefix="/api/query", tags=["query"])
-    app.include_router(estimate.router, prefix="/api/estimate", tags=["estimate"])
-    app.include_router(inventory.router, prefix="/api/inventory", tags=["inventory"])
-    app.include_router(industry.router, prefix="/api/industry", tags=["industry"])
-    app.include_router(market.router, prefix="/api/market", tags=["market"])
-    app.include_router(contract_trade.router, prefix="/api/commerce", tags=["commerce"])
     app.include_router(pulse.router, prefix="/api/pulse", tags=["pulse"])
-    app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -163,4 +216,14 @@ def create_app(
     return app
 
 
-app = create_app()
+_cached_app: FastAPI | None = None
+
+
+def __getattr__(name: str) -> Any:
+    """按需创建并缓存默认 FastAPI 实例，避免 api/server.py 导入期重复实例化。"""
+    global _cached_app
+    if name == "app":
+        if _cached_app is None:
+            _cached_app = create_app()
+        return _cached_app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

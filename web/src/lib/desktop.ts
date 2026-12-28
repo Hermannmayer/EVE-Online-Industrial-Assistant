@@ -35,6 +35,8 @@ export interface DesktopBridgeApi {
   readonly apiBaseUrl?: string;
   /** preload 注入的 Sidecar 鉴权令牌（Electron 专用，可为空）。 */
   readonly apiToken?: string;
+  /** Sidecar 就绪或重启换端口时推送最新地址与令牌，返回取消订阅函数。 */
+  on_backend_ready?: (cb: (auth: { apiBaseUrl: string; apiToken: string }) => void) => () => void;
 }
 
 export interface ElectronPreloadEnv {
@@ -57,14 +59,95 @@ export function isDesktopEnv(): boolean {
   return Boolean(window.electronDesktop);
 }
 
+let _liveApiBaseUrl = "";
+let _liveApiToken = "";
+let _backendSubscribed = false;
+const _backendListeners = new Set<(auth: { apiBaseUrl: string; apiToken: string }) => void>();
+
+function ensureBackendSubscription(): void {
+  if (_backendSubscribed || typeof window === "undefined") return;
+  const sub = window.electronDesktop?.on_backend_ready;
+  if (!sub) return;
+  _backendSubscribed = true;
+  sub((auth) => {
+    const nextUrl = String(auth?.apiBaseUrl ?? "").trim().replace(/\/+$/, "");
+    const nextToken = String(auth?.apiToken ?? "");
+    if (!nextUrl) return;
+    _liveApiBaseUrl = nextUrl;
+    _liveApiToken = nextToken;
+    for (const listener of Array.from(_backendListeners)) {
+      listener({ apiBaseUrl: nextUrl, apiToken: nextToken });
+    }
+  });
+}
+
+/** 仅用于单测重置动态后端凭据缓存。 */
+export function _resetBackendAuthForTest(): void {
+  _liveApiBaseUrl = "";
+  _liveApiToken = "";
+  _backendSubscribed = false;
+  _backendListeners.clear();
+}
+
 export function getApiBaseUrl(): string {
+  ensureBackendSubscription();
+  if (_liveApiBaseUrl) return _liveApiBaseUrl;
   const raw = window.electronDesktop?.apiBaseUrl ?? window.electronEnv?.apiBaseUrl ?? "";
   return String(raw || "").trim().replace(/\/+$/, "");
 }
 
 export function getApiToken(): string {
+  ensureBackendSubscription();
+  if (_liveApiToken) return _liveApiToken;
   const raw = window.electronDesktop?.apiToken ?? window.electronEnv?.apiToken ?? "";
   return String(raw || "");
+}
+
+/** 订阅 Sidecar 就绪与重启换端口事件，返回取消订阅函数。 */
+export function subscribeBackendReady(cb: (auth: { apiBaseUrl: string; apiToken: string }) => void): () => void {
+  ensureBackendSubscription();
+  _backendListeners.add(cb);
+  return () => {
+    _backendListeners.delete(cb);
+  };
+}
+
+/** 桌面态若 Sidecar 尚未就绪则异步等待 backend_ready；支持 AbortSignal 与超时保护。 */
+export function waitForBackendReady(signal?: AbortSignal, timeoutMs = 35_000): Promise<void> {
+  if (typeof window === "undefined" || !isDesktopEnv() || getApiBaseUrl()) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      unsub();
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    const unsub = subscribeBackendReady(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("Backend startup timed out"));
+    }, timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 export function subscribeDesktopReady(cb: () => void): () => void {

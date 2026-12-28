@@ -28,6 +28,11 @@ const bridge = {
   open_path_in_explorer: (targetPath: string) => ipcRenderer.invoke("open_path_in_explorer", targetPath),
   read_clipboard: () => ipcRenderer.invoke("read_clipboard"),
   write_clipboard: (text: string) => ipcRenderer.invoke("write_clipboard", text),
+  on_backend_ready: (cb: (auth: { apiBaseUrl: string; apiToken: string }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, auth: { apiBaseUrl: string; apiToken: string }) => cb(auth);
+    ipcRenderer.on("backend_ready", listener);
+    return () => ipcRenderer.removeListener("backend_ready", listener);
+  },
 };
 
 contextBridge.exposeInMainWorld("electronDesktop", bridge);

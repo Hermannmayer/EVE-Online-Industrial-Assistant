@@ -8,8 +8,6 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
-import aiohttp
-
 from core.char_settings_common import apply_skill_queue_finished
 from core.logger import log
 
@@ -374,6 +372,8 @@ async def _open_contract_in_game_async(character_id: int, contract_id: int) -> d
     url = f"{_svc.ESI_BASE}/ui/openwindow/contract/?contract_id={cid}"
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
+        import aiohttp
+
         from services.esi.client import GLOBAL_ESI_LIMITER
 
         await GLOBAL_ESI_LIMITER.acquire()
@@ -437,6 +437,8 @@ async def _open_market_in_game_async(character_id: int, type_id: int) -> dict[st
     url = f"{_svc.ESI_BASE}/ui/openwindow/marketdetails/?type_id={tid}"
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
+        import aiohttp
+
         from services.esi.client import GLOBAL_ESI_LIMITER
 
         await GLOBAL_ESI_LIMITER.acquire()
@@ -498,6 +500,8 @@ async def _set_autopilot_waypoint_async(
     }
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
+        import aiohttp
+
         from services.esi.client import GLOBAL_ESI_LIMITER
 
         await GLOBAL_ESI_LIMITER.acquire()
@@ -572,6 +576,8 @@ async def _get_character_location_async(character_id: int) -> dict[str, Any]:
     url = f"{_svc.ESI_BASE}/characters/{cid}/location/"
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
+        import aiohttp
+
         from services.esi.client import GLOBAL_ESI_LIMITER
 
         await GLOBAL_ESI_LIMITER.acquire()
