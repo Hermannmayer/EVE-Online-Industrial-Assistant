@@ -6,6 +6,22 @@
 
 <!-- version list -->
 
+## v1.0.4 (2026-12-29)
+
+### Performance
+
+- **冷启动与运行态提速**: 修复 Windows Vite 拆包路径归一化（主入口 `index-*.js` 保持精简、`vendor-echarts` 独立拆包）；`app://` 协议改为 `fs.promises` 全异步文件 I/O 并缓存主题样式读取；Windows Sidecar 支持环回 + Token 保护的 `/api/system/shutdown` 优雅退出（超时 `taskkill` 兜底）；后台预热改为默认延迟 5s、间隔 2.5s、前台活跃让出 GIL
+- **切页缓存与全量表格虚拟化**: 渐进接入 `@tanstack/react-query` 分层缓存与写操作精确失效（覆盖工业计划、市场监控、合同扫描及独立窗）；累计 16 处高频大表（首批 6 张 + 第二批 10 处共 11 张 `<tbody>`）统一接入 `@tanstack/react-virtual` 与共享 `useTableVirtualizer` Hook（含 jsdom/首帧 50 行安全回退）
+- **后端重算力批处理与 SQL 下推**: 快递合同安全路由新增 `compute_safe_routes_batch` 按起点分组批量 Dijkstra（实测 `551.3ms → 152.9ms`）；宏观板块矩阵改为无窗口函数纯 `GROUP BY` 单趟聚合 + 精确主键点查并拆分 `market_macro_sql.py`（实测 `211.7ms → 158.1ms`），附黄金向量数值等价回归测试
+
+### Bug Fixes
+
+- **空库冷启动与稳定性加固**: 修复空库冷启动 500 并让 `DB_PATH_MAP` 动态响应 `EVE_ASSISTANT_APP_ROOT`；补齐 `services/` 下全部 `sqlite3.connect(..., timeout=30.0)` 与 AST 静态门禁；`window-manager` / `db_maintenance` 改为同目录临时文件原子写盘；新增 `safeStorage` 兜底替换裸 `localStorage` 并为 `AiAssistantWindow` 心跳补齐 `document.hidden` 守卫；消除蓝图绑定循环内 N+1 SQL；瘦身 CI/Docs 工作流
+
+### Refactors
+
+- **跨窗通信收口至 Electron IPC**: 将独立工具窗跨窗心跳与事件协同收口至 Electron 主进程 IPC 广播（`window_bus_emit` / `get_open_tool_windows` / `tool_window_state` 生命周期推送），浏览器开发态平滑降级不报错；Electron 薄壳总行数保持 `983 / 1,000`
+
 ## v1.0.3 (2026-12-28)
 
 ### Features
