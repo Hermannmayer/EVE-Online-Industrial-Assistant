@@ -41,27 +41,21 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
             f"SELECT {select_cols} FROM production_plans "
             "WHERE sub_level > 0 AND status NOT IN ('completed', 'done', 'cancelled')",
         ).fetchall()
-        bp_counts: dict[int, int] = {}
-        bp_avail_runs: dict[int, int] = {}
-        bp_has_bpo: dict[int, bool] = {}
+        bp_rows_by_plan: dict[int, list[tuple[bool, int, int, int]]] = {}
         try:
             for pid_r, is_bpo_r, r_used, bp_r, bp_q in conn.execute(
                 "SELECT b.plan_id, COALESCE(ub.is_bpo, 0), COALESCE(b.runs_used, 0), "
                 "COALESCE(ub.runs, 0), COALESCE(ub.quantity, 1) "
                 "FROM plan_blueprint_bindings b "
-                "LEFT JOIN user_blueprints ub ON ub.id = b.blueprint_id"
+                "LEFT JOIN user_blueprints ub ON ub.id = b.blueprint_id "
+                "ORDER BY b.blueprint_id"
             ).fetchall():
-                pi = int(pid_r)
-                bp_counts[pi] = bp_counts.get(pi, 0) + max(1, int(bp_q or 1))
-                if bool(is_bpo_r):
-                    bp_has_bpo[pi] = True
-                else:
-                    avail_i = max(0, int(bp_r or 0) * max(1, int(bp_q or 1)))
-                    used_i = int(r_used or 0)
-                    bp_avail_runs[pi] = bp_avail_runs.get(pi, 0) + (min(avail_i, used_i) if used_i > 0 else avail_i)
+                bp_rows_by_plan.setdefault(int(pid_r), []).append(
+                    (bool(is_bpo_r), int(r_used or 0), max(0, int(bp_r or 0)), max(1, int(bp_q or 1)))
+                )
         except Exception:
             log.debug("读取子计划蓝图绑定失败", exc_info=True)
-            bp_counts = {}
+            bp_rows_by_plan = {}
     for cid, tid, c_gid, status, c_runs, c_par, src_raw, started_at, calc_sec in rows:
         if not tid:
             continue
@@ -79,13 +73,30 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
         runs_i = max(1, int(c_runs or 1))
         par_i = max(1, int(c_par or 1))
         total_need_r = runs_i * par_i
-        bound_cnt = bp_counts.get(cid_i, 0)
-        if bp_has_bpo.get(cid_i):
-            bound_r = total_need_r
-            miss_r = 0
-        else:
-            bound_r = bp_avail_runs.get(cid_i, 0)
-            miss_r = max(0, total_need_r - bound_r)
+        bound_cnt = 0
+        lines_left = par_i
+        bound_r = 0
+        bpc_per_copy_ok = True
+        for is_bpo_r, r_used, bp_r, bp_q in bp_rows_by_plan.get(cid_i, []):
+            bound_cnt += min(bp_q, par_i)
+            covered = min(lines_left, bp_q) if lines_left > 0 else 0
+            lines_left -= covered
+            raw_used = max(1, r_used) if r_used > 0 else runs_i
+            if covered > 1 and raw_used > runs_i:
+                per_line_need = (raw_used + covered - 1) // covered
+                stack_need = raw_used
+            else:
+                per_line_need = raw_used
+                stack_need = per_line_need * covered
+            if is_bpo_r:
+                bound_r += stack_need
+            else:
+                if bp_r < per_line_need:
+                    bpc_per_copy_ok = False
+                if covered > 0:
+                    bound_r += min(bp_r * bp_q, stack_need)
+        bound_r = min(bound_r, total_need_r)
+        miss_r = max(0, total_need_r - bound_r)
         entry = {
             "plan_id": cid_i,
             "status": str(status or "pending"),
@@ -97,7 +108,7 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
             "bound_runs": bound_r,
             "total_runs_needed": total_need_r,
             "missing_runs": miss_r,
-            "bp_ready": bound_cnt >= par_i and miss_r == 0,
+            "bp_ready": bound_cnt >= par_i and miss_r == 0 and bpc_per_copy_ok,
             "is_shared": is_shared,
             "shared_mother_count": len(sources) if is_shared else 1,
             "remaining_sec": int(rem) if rem is not None else None,
@@ -624,7 +635,7 @@ def build_plan_decision_tree(
 
         try:
             st = plan_execution.get_plan_binding_state(root_plan_id)
-            root_bound_count = len(st.get("bound") or [])
+            root_bound_count = int(st.get("capacity") or 0)
             root_need_count = max(1, int(st.get("need") or root_need_count))
             root_total_runs = max(1, int(st.get("total_runs_needed") or root_total_runs))
             root_bound_runs = int(st.get("total_bound_runs") or 0)

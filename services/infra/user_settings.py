@@ -194,6 +194,22 @@ def save_settings(data: dict) -> None:
         _refresh_settings_cache(merged)
 
 
+def update_settings(mutator: Callable[[dict], dict | None]) -> dict:
+    """在 `_SETTINGS_LOCK` 内原子执行读-改-写，避免并发请求互相覆盖丢失更新。"""
+    with _SETTINGS_LOCK:
+        current = _read_raw()
+        if current is None:
+            _backup_corrupt()
+            current = {}
+        current = _migrate_settings(current)
+        result = mutator(current)
+        if isinstance(result, dict):
+            current = result
+        _write_all(current)
+        _refresh_settings_cache(current)
+        return copy.deepcopy(current)
+
+
 def get_default_hangar_id(key: str) -> int | None:
     """读取默认机库设置（default_*_hangar_id 键）。"""
     value = load_settings().get(key)

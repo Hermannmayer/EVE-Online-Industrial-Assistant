@@ -61,22 +61,54 @@ class _BridgedAsyncWriteLock:
     def __init__(self, async_lock: asyncio.Lock, base_lock: threading.Lock) -> None:
         self._async_lock = async_lock
         self._base = base_lock
+        self._base_held = False
 
     def locked(self) -> bool:
         return self._async_lock.locked() or self._base.locked()
 
     async def acquire(self) -> bool:
         await self._async_lock.acquire()
+        if self._base.acquire(blocking=False):
+            self._base_held = True
+            return True
+        loop = asyncio.get_running_loop()
+        acquired_event = asyncio.Event()
+        state = {"abandoned": False, "acquired": False}
+        state_guard = threading.Lock()
+
+        def _acquire_in_thread() -> None:
+            self._base.acquire()
+            with state_guard:
+                if state["abandoned"]:
+                    self._base.release()
+                    return
+                state["acquired"] = True
+            try:
+                loop.call_soon_threadsafe(acquired_event.set)
+            except RuntimeError:
+                with state_guard:
+                    if state["acquired"]:
+                        state["acquired"] = False
+                        self._base.release()
+
+        threading.Thread(target=_acquire_in_thread, daemon=True, name="db-write-lock").start()
         try:
-            await asyncio.to_thread(self._base.acquire)
+            await acquired_event.wait()
         except BaseException:
+            with state_guard:
+                state["abandoned"] = True
+                if state["acquired"]:
+                    state["acquired"] = False
+                    self._base.release()
             self._async_lock.release()
             raise
+        self._base_held = True
         return True
 
     def release(self) -> None:
         try:
-            if self._base.locked():
+            if self._base_held:
+                self._base_held = False
                 self._base.release()
         finally:
             if self._async_lock.locked():

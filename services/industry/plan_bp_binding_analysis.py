@@ -219,39 +219,96 @@ def _binding_shortfall(
 
     if mismatch:
         return mismatch
-    need = binding_line_need(activity, parallels)
-    capacity = 0
-    for bid in bound_ids:
-        capacity += min(_binding_line_capacity(conn, bid), need)
-    if capacity < need:
+    cov = evaluate_binding_coverage(conn, bound_ids, parallels, runs, activity=activity, runs_map=runs_map)
+    if cov["capacity"] < cov["need"]:
         return t(
-            f"绑定蓝图可覆盖 {capacity} 条产线，不足 {need} 条（还差 {need - capacity} 张）",
-            f"Bound blueprints cover {capacity} lines, short of {need} (need {need - capacity} more)",
+            f"绑定蓝图可覆盖 {cov['capacity']} 条产线，不足 {cov['need']} 条（还差 {cov['need'] - cov['capacity']} 张）",
+            f"Bound blueprints cover {cov['capacity']} lines, short of {cov['need']} (need {cov['need'] - cov['capacity']} more)",
         )
-    total_runs_needed = max(1, parallels * runs)
-    total_avail = 0
-    has_bpo = False
-    for bid in bound_ids:
-        avail_r = _bp_available_runs(conn, bid)
-        if avail_r >= 10**14:
-            has_bpo = True
-            break
-        total_avail += min(int(avail_r), total_runs_needed)
-    if not has_bpo and total_avail < total_runs_needed:
+    if cov["missing_runs"] > 0:
         return t(
-            f"绑定蓝图总流程不足（已凑 {total_avail}/{total_runs_needed} 流程，还缺 {total_runs_needed - total_avail} 流程）",
-            f"Bound blueprints have too few total runs ({total_avail}/{total_runs_needed} runs, "
-            f"missing {total_runs_needed - total_avail} runs)",
+            f"绑定蓝图总流程不足（已凑 {cov['total_bound_runs']}/{cov['total_runs_needed']} 流程，还缺 {cov['missing_runs']} 流程）",
+            f"Bound blueprints have too few total runs ({cov['total_bound_runs']}/{cov['total_runs_needed']} runs, "
+            f"missing {cov['missing_runs']} runs)",
         )
-    if not has_bpo:
-        for i, bid in enumerate(bound_ids, 1):
-            need_r = max(1, int(runs_map[bid])) if (runs_map and bid in runs_map) else runs
-            if _bp_per_copy_runs(conn, bid) < need_r:
-                return t(
-                    f"第 {i} 张绑定蓝图流程不足（每份需 ≥ {need_r} 流程，当前产线分配了 {need_r} 轮）",
-                    f"Bound blueprint #{i} has too few runs (each copy needs ≥ {need_r} runs; this line is assigned {need_r} runs)",
-                )
+    if cov["per_copy_short"] is not None:
+        idx, need_r = cov["per_copy_short"]
+        return t(
+            f"第 {idx} 张绑定蓝图流程不足（每份需 ≥ {need_r} 流程，当前产线分配了 {need_r} 轮）",
+            f"Bound blueprint #{idx} has too few runs (each copy needs ≥ {need_r} runs; this line is assigned {need_r} runs)",
+        )
     return None
+
+
+def evaluate_binding_coverage(
+    conn,
+    bound_ids: list[int],
+    parallels: int,
+    runs: int,
+    *,
+    activity: str = "",
+    runs_map: dict[int, int] | None = None,
+) -> dict:
+    """逐张/逐产线核算绑定覆盖度与流程缺口（单一真源：支持叠放 BPC 与 BPO+BPC 混绑）。"""
+    from services.industry.plan_job_kinds import RULE_BPO_ONLY, input_blueprint_rule
+
+    need = binding_line_need(activity, parallels)
+    total_runs_needed = max(1, max(1, int(parallels or 1)) * max(1, int(runs or 1)))
+    is_bpo_only = input_blueprint_rule(activity) == RULE_BPO_ONLY
+    capacity = 0
+    lines_left = need
+    total_bound_runs = 0
+    has_bpo = False
+    per_copy_short: tuple[int, int] | None = None
+
+    for idx, bid in enumerate(bound_ids, 1):
+        row = conn.execute(
+            "SELECT is_bpo, COALESCE(runs, 0), COALESCE(quantity, 1) FROM user_blueprints WHERE id=?",
+            (bid,),
+        ).fetchone()
+        if not row:
+            continue
+        is_bpo = bool(row[0])
+        bp_runs = max(0, int(row[1] or 0))
+        qty_i = max(1, int(row[2] or 1))
+        line_cap = blueprint_line_capacity(qty_i)
+        capacity += min(line_cap, need)
+        covered = min(lines_left, line_cap) if lines_left > 0 else 0
+        lines_left -= covered
+        base_runs = max(1, int(runs or 1))
+        raw_used = max(1, int(runs_map[bid])) if (runs_map and bid in runs_map) else base_runs
+        if covered > 1 and raw_used > base_runs:
+            per_line_need = (raw_used + covered - 1) // covered
+            stack_need = raw_used
+        else:
+            per_line_need = raw_used
+            stack_need = per_line_need * covered
+        if is_bpo:
+            has_bpo = True
+            if is_bpo_only:
+                total_bound_runs = total_runs_needed
+            else:
+                total_bound_runs += stack_need
+        else:
+            if bp_runs < per_line_need and per_copy_short is None:
+                per_copy_short = (idx, per_line_need)
+            avail_i = bp_runs * qty_i
+            if covered > 0:
+                total_bound_runs += min(avail_i, stack_need)
+
+    total_bound_runs = min(total_bound_runs, total_runs_needed)
+    missing_runs = max(0, total_runs_needed - total_bound_runs)
+    ready = capacity >= need and missing_runs == 0 and per_copy_short is None
+    return {
+        "need": need,
+        "capacity": capacity,
+        "total_runs_needed": total_runs_needed,
+        "total_bound_runs": total_bound_runs,
+        "missing_runs": missing_runs,
+        "has_bpo": has_bpo,
+        "per_copy_short": per_copy_short,
+        "ready": ready,
+    }
 
 
 def misplaced_bound_blueprints(plan_ids: list[int], mat_hangar_id: int | None) -> list[dict]:

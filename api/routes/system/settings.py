@@ -18,6 +18,35 @@ from .common import _RHINE_DEFAULTS, _format_sync_domain, _localized_trade_hubs,
 
 router = APIRouter()
 
+_PATCHABLE_SETTINGS_KEYS: frozenset[str] = frozenset(
+    {
+        "theme",
+        "rhine",
+        "ui_layout",
+        "font_size",
+        "language",
+        "auto_update_enabled",
+        "update_interval",
+        "update_regions",
+        "backup_enabled",
+        "backup_keep",
+        "update_check_enabled",
+        "update_manifest_url",
+        "update_mirror_prefix",
+        "price_settings",
+        "mfg_score_params",
+        "decompose_outsource_blacklist",
+        "default_material_hangar_id",
+        "default_output_hangar_id",
+        "default_blueprint_hangar_id",
+        "courier_avoid_systems",
+        "courier_favorite_systems",
+        "active_character_id",
+        "active_char_name",
+        "manual_decision_plan_ids",
+    }
+)
+
 
 @router.get("/status")
 def get_system_status() -> dict[str, Any]:
@@ -75,53 +104,65 @@ def get_settings() -> dict[str, Any]:
 
 @router.patch("/settings")
 def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
-    """合并更新用户设置并向所有窗口广播 theme/settings 变更。"""
-    current = dict(user_settings.load_settings())
-    if "rhine" in payload and isinstance(payload["rhine"], dict):
-        merged_rhine = dict(current.get("rhine") or _RHINE_DEFAULTS)
-        merged_rhine.update(payload["rhine"])
-        payload = {**payload, "rhine": merged_rhine}
-    if "ui_layout" in payload and isinstance(payload["ui_layout"], dict):
-        merged_layout = dict(current.get("ui_layout") or {})
-        merged_layout.update(payload["ui_layout"])
-        payload = {**payload, "ui_layout": merged_layout}
-    if "backup_keep" in payload:
-        try:
-            keep_val = int(payload["backup_keep"])
-        except (TypeError, ValueError):
-            keep_val = user_settings.BACKUP_KEEP_DEFAULT
-        payload = {
-            **payload,
-            "backup_keep": keep_val
-            if keep_val in user_settings.BACKUP_KEEP_ALLOWED
-            else user_settings.BACKUP_KEEP_DEFAULT,
-        }
-    if "language" in payload:
-        lang = str(payload.get("language") or "").strip()
-        if lang in user_settings.SUPPORTED_LANGUAGE_SETTINGS:
-            payload = {**payload, "language": lang}
-        else:
-            payload = {k: v for k, v in payload.items() if k != "language"}
-    if "update_check_enabled" in payload:
-        payload = {**payload, "update_check_enabled": bool(payload["update_check_enabled"])}
-    if "update_manifest_url" in payload:
-        payload = {**payload, "update_manifest_url": str(payload.get("update_manifest_url") or "").strip()}
-    if "update_mirror_prefix" in payload:
-        payload = {**payload, "update_mirror_prefix": str(payload.get("update_mirror_prefix") or "").strip()}
-    user_settings.save_settings(payload)
+    """合并更新用户设置（白名单过滤 + 锁内原子写）并广播 theme/settings 变更。"""
+    filtered = {k: v for k, v in (payload or {}).items() if k in _PATCHABLE_SETTINGS_KEYS}
+    applied_keys: list[str] = []
+
+    def _mutate(current: dict[str, Any]) -> dict[str, Any]:
+        patch = dict(filtered)
+        if "rhine" in patch and isinstance(patch["rhine"], dict):
+            merged_rhine = dict(current.get("rhine") or _RHINE_DEFAULTS)
+            merged_rhine.update(patch["rhine"])
+            patch["rhine"] = merged_rhine
+        if "ui_layout" in patch and isinstance(patch["ui_layout"], dict):
+            merged_layout = dict(current.get("ui_layout") or {})
+            merged_layout.update(patch["ui_layout"])
+            patch["ui_layout"] = merged_layout
+        if "backup_keep" in patch:
+            try:
+                keep_val = int(patch["backup_keep"])
+            except (TypeError, ValueError):
+                keep_val = user_settings.BACKUP_KEEP_DEFAULT
+            patch["backup_keep"] = (
+                keep_val if keep_val in user_settings.BACKUP_KEEP_ALLOWED else user_settings.BACKUP_KEEP_DEFAULT
+            )
+        if "language" in patch:
+            lang = str(patch.get("language") or "").strip()
+            if lang in user_settings.SUPPORTED_LANGUAGE_SETTINGS:
+                patch["language"] = lang
+            else:
+                patch.pop("language", None)
+        if "update_check_enabled" in patch:
+            patch["update_check_enabled"] = bool(patch["update_check_enabled"])
+        if "update_manifest_url" in patch:
+            patch["update_manifest_url"] = str(patch.get("update_manifest_url") or "").strip()
+        if "update_mirror_prefix" in patch:
+            patch["update_mirror_prefix"] = str(patch.get("update_mirror_prefix") or "").strip()
+        applied_keys[:] = list(patch.keys())
+        current.update(patch)
+        return current
+
+    if filtered:
+        user_settings.update_settings(_mutate)
     updated: dict[str, Any] = get_settings()
-    publish_event("settings_changed", {"keys": list(payload.keys())})
+    if applied_keys:
+        publish_event("settings_changed", {"keys": applied_keys})
     return updated
 
 
 @router.put("/ui-layout/{key:path}")
 def set_ui_layout(key: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """持久化表格列宽、分栏比例、侧栏折叠等 UI 布局状态。"""
-    current = dict(user_settings.load_settings())
-    layout = dict(current.get("ui_layout") or {})
-    layout[key] = payload.get("value")
-    user_settings.save_settings({"ui_layout": layout})
-    return {"ok": True, "key": key, "value": layout[key]}
+    """原子持久化表格列宽、分栏比例、侧栏折叠等 UI 布局状态。"""
+    val = payload.get("value")
+
+    def _mutate(current: dict[str, Any]) -> dict[str, Any]:
+        layout = dict(current.get("ui_layout") or {})
+        layout[key] = val
+        current["ui_layout"] = layout
+        return current
+
+    user_settings.update_settings(_mutate)
+    return {"ok": True, "key": key, "value": val}
 
 
 @router.get("/price-freshness")

@@ -55,25 +55,26 @@ export class WindowManager {
     return this.state;
   }
 
+  getApiAuth(): { apiBaseUrl: string; apiToken: string } {
+    return { apiBaseUrl: this.options.apiBaseUrl, apiToken: this.options.token };
+  }
+
   private prefs(): Electron.WebPreferences {
     return {
       preload: this.options.preload,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [
-        `--eve-api-base=${this.options.apiBaseUrl}`,
-        `--eve-api-token=${this.options.token}`,
-      ],
     };
   }
 
   /**
-   * 统一拦截窗口导航：仅放行与当前 pageUrl 同源的地址；外部 http/https 交给系统浏览器打开，
-   * 其余协议或无法解析的地址直接阻止。无返回值，副作用为阻止导航或调用 shell.openExternal。
+   * 统一拦截窗口导航与重定向：仅放行与当前 pageUrl 同源的地址；外部 http/https 交给系统浏览器打开，
+   * 其余协议或无法解析的地址直接阻止。
    */
   private guardNavigation(win: BrowserWindow): void {
-    win.webContents.on("will-navigate", (event, url) => {
+    const allowedOrigin = new URL(this.options.pageUrl).origin;
+    const handle = (event: Electron.Event, url: string): void => {
       let target: URL;
       try {
         target = new URL(url);
@@ -81,10 +82,12 @@ export class WindowManager {
         event.preventDefault();
         return;
       }
-      if (target.origin === new URL(this.options.pageUrl).origin) return;
+      if (target.origin === allowedOrigin) return;
       event.preventDefault();
       if (target.protocol === "http:" || target.protocol === "https:") void shell.openExternal(target.toString());
-    });
+    };
+    win.webContents.on("will-navigate", handle);
+    win.webContents.on("will-redirect", handle);
   }
 
   private saveState(): void {

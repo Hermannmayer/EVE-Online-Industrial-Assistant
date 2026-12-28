@@ -4,6 +4,9 @@ import path from "node:path";
 import type { WindowManager } from "./window-manager";
 
 export function registerIpcHandlers(manager: WindowManager, quit: () => void): void {
+  ipcMain.on("get_api_auth", (event) => {
+    event.returnValue = manager.getApiAuth();
+  });
   ipcMain.handle("is_desktop", () => true);
   ipcMain.handle("window_minimize", () => {
     manager.minimizeMain();
@@ -60,7 +63,7 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
       const target = path.resolve(String(rawPath || ""));
       if (!fs.existsSync(target)) return { ok: false, error: "路径不存在" };
       const realTarget = fs.realpathSync(target);
-      const allowedRoots = [app.getPath("userData"), app.getAppPath(), process.cwd()]
+      const allowedRoots = [app.getPath("userData"), app.getAppPath()]
         .filter((p): p is string => Boolean(p) && fs.existsSync(p))
         .map((p) => fs.realpathSync(p));
       const inAllowedRoot = allowedRoots.some(
@@ -85,6 +88,7 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
 }
 
 export function unregisterIpcHandlers(): void {
+  ipcMain.removeAllListeners("get_api_auth");
   for (const name of [
     "is_desktop",
     "window_minimize",

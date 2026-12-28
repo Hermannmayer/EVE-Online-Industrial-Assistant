@@ -14,7 +14,7 @@ import time
 import uuid
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -321,20 +321,20 @@ def export_sqlite_history_to_parquet(
     finally:
         con.close()
 
-    release_idle_duckdb(force=True)
-    try:
-        if target_dir.exists():
-            os.replace(target_dir, backup_dir)
-        os.replace(tmp_dir, target_dir)
-    except Exception:
-        if backup_dir.exists() and not target_dir.exists():
-            os.replace(backup_dir, target_dir)
-        if tmp_dir.exists():
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-        raise
-    else:
-        if backup_dir.exists():
-            shutil.rmtree(backup_dir, ignore_errors=True)
+    with _DUCKDB_LOCK:
+        release_idle_duckdb(force=True)
+        try:
+            if target_dir.exists():
+                os.replace(target_dir, backup_dir)
+            os.replace(tmp_dir, target_dir)
+        except Exception:
+            if backup_dir.exists() and not target_dir.exists():
+                os.replace(backup_dir, target_dir)
+            if tmp_dir.exists():
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir, ignore_errors=True)
 
     parquet_bytes = _dir_size_bytes(target_dir)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -489,7 +489,7 @@ def query_item_history(
     )
     params: list[Any] = [int(type_id), int(region_id)]
     if days is not None and int(days) > 0:
-        cutoff = (date.today() - timedelta(days=int(days))).isoformat()
+        cutoff = (datetime.now(UTC).date() - timedelta(days=int(days))).isoformat()
         sql += " AND date >= ?"
         params.append(cutoff)
     sql += " ORDER BY date ASC"

@@ -294,11 +294,20 @@ def test_cleanup_runtime_cancels_ai_streams_jobs_and_scheduler_before_closing_db
             order.append(f"cancel_job:{job_id}")
             return True
 
+        def shutdown(self, wait: bool = False, cancel_futures: bool = False) -> None:
+            assert wait is True and cancel_futures is True
+            order.append("shutdown_jobs")
+
     class _FakeScheduler:
-        def stop(self) -> None:
+        def stop(self, timeout: float = 0.0) -> None:
+            assert timeout == 3.0
             order.append("stop_scheduler")
 
     class _FakeDb:
+        def checkpoint_all(self, mode: str = "PASSIVE") -> None:
+            assert mode == "TRUNCATE"
+            order.append("checkpoint_all")
+
         def close_all(self) -> None:
             order.append("close_sqlite")
 
@@ -312,8 +321,9 @@ def test_cleanup_runtime_cancels_ai_streams_jobs_and_scheduler_before_closing_db
 
     assert order == [
         "cancel_ai_stream",
-        "cancel_job:job-running",
         "stop_scheduler",
+        "shutdown_jobs",
+        "checkpoint_all",
         "close_sqlite",
         "close_duckdb",
     ]

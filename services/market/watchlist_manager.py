@@ -2,10 +2,13 @@
 关注列表数据层 — 价格监控 CRUD / 阈值设置 / 价格变化检测
 """
 
+import json
+
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from services.infra import name_resolver, user_settings
 from services.infra.database_manager import DatabaseManager
+from services.market import trade_math
 
 
 def _message(zh: str, en: str) -> str:
@@ -37,6 +40,7 @@ CREATE TABLE IF NOT EXISTS watchlist_items (
     volume_ratio_threshold REAL,
     min_net_spread_pct REAL,
     last_alert_at TEXT,
+    last_alerts_json TEXT,
     last_buy_price REAL,
     last_sell_price REAL,
     added_price REAL,
@@ -104,6 +108,7 @@ def _ensure_extra_columns(conn, *, force: bool = False) -> None:
         ("volume_ratio_threshold", "ALTER TABLE watchlist_items ADD COLUMN volume_ratio_threshold REAL"),
         ("min_net_spread_pct", "ALTER TABLE watchlist_items ADD COLUMN min_net_spread_pct REAL"),
         ("last_alert_at", "ALTER TABLE watchlist_items ADD COLUMN last_alert_at TEXT"),
+        ("last_alerts_json", "ALTER TABLE watchlist_items ADD COLUMN last_alerts_json TEXT"),
     ):
         if col not in cols:
             try:
@@ -257,17 +262,19 @@ _UNSET: object = object()
 
 def update_watchlist_item(
     item_id: int,
-    note: str | None = None,
+    note: object = _UNSET,
     buy_threshold: float | None = None,
     sell_threshold: float | None = None,
     min_net_spread_pct: object = _UNSET,
+    *,
+    conn=None,
 ) -> bool:
-    """更新关注物品的备注或阈值（min_net_spread_pct 传 None 可清空，不传则保持不变）。"""
+    """更新关注物品的备注或阈值（note / min_net_spread_pct 显式传 None 可清空，不传则保持不变）。"""
     from datetime import UTC, datetime
 
     updates: dict[str, object] = {}
-    if note is not None:
-        updates["note"] = note
+    if note is not _UNSET:
+        updates["note"] = None if note is None else str(note)
     if buy_threshold is not None:
         updates["price_threshold_buy"] = buy_threshold
     if sell_threshold is not None:
@@ -279,14 +286,17 @@ def update_watchlist_item(
         return False
     # 用 Python 时间戳（参数化写入），不能把字符串 "datetime('now')" 当值存进去
     updates["updated_at"] = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-    with _db().connect("user") as conn:
+    sets = ", ".join(f"{k} = ?" for k in updates)
+    vals = list(updates.values()) + [item_id]
+    if conn is not None:
         _ensure_extra_columns(conn)
-        c = conn.cursor()
-        sets = ", ".join(f"{k} = ?" for k in updates)
-        vals = list(updates.values()) + [item_id]
-        c.execute(f"UPDATE watchlist_items SET {sets} WHERE id = ?", vals)
-        conn.commit()
-        return c.rowcount > 0
+        cur = conn.execute(f"UPDATE watchlist_items SET {sets} WHERE id = ?", vals)
+        return bool(cur.rowcount > 0)
+    with _db().connect("user") as owned_conn:
+        _ensure_extra_columns(owned_conn)
+        cur = owned_conn.execute(f"UPDATE watchlist_items SET {sets} WHERE id = ?", vals)
+        owned_conn.commit()
+        return bool(cur.rowcount > 0)
 
 
 def update_thresholds(
@@ -362,12 +372,25 @@ def _latest_volume_ratio(conn, type_id: int, region_id: int) -> float | None:
     return round(vols[0] / avg_v, 2)
 
 
+def _parse_alert_map(raw: object) -> dict[str, str]:
+    if not raw or not isinstance(raw, str):
+        return {}
+    try:
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items() if v}
+    except Exception:
+        log.debug("解析 watchlist last_alerts_json 失败，按空字典处理", exc_info=True)
+    return {}
+
+
 def check_price_changes(
     cooldown_hours: float | None = None,
     *,
     cooldown_minutes: float = 60.0,
-    sales_tax_rate: float = 0.036,
+    sales_tax_rate: float | None = None,
     broker_fee_rate: float = 0.03,
+    sell_broker_fee_rate: float | None = None,
 ) -> list[dict]:
     """遍历关注列表，检测价格变动、买/卖价阈值穿越、放量异动与净价差翻正（按条件独立冷却）。
 
@@ -382,8 +405,10 @@ def check_price_changes(
     now_iso = now_dt.isoformat()
     now_sql = now_dt.strftime("%Y-%m-%d %H:%M:%S")
     eff_cd_min = float(cooldown_hours) * 60.0 if cooldown_hours is not None else float(cooldown_minutes)
-    tax_r = max(0.0, float(sales_tax_rate))
+    eff_cd_hours = eff_cd_min / 60.0
+    tax_r = max(0.0, trade_math.sales_tax_rate(5) if sales_tax_rate is None else float(sales_tax_rate))
     broker_r = max(0.0, float(broker_fee_rate))
+    sell_broker_r = broker_r if sell_broker_fee_rate is None else max(0.0, float(sell_broker_fee_rate))
 
     with _db().connect("user", "ref", "mkt") as conn:
         _ensure_extra_columns(conn)
@@ -394,7 +419,7 @@ def check_price_changes(
                    wi.last_buy_price, wi.last_sell_price,
                    wi.price_threshold_buy, wi.price_threshold_sell,
                    wi.volume_ratio_threshold, wi.min_net_spread_pct,
-                   wi.last_alert_at,
+                   wi.last_alert_at, wi.last_alerts_json,
                    mp.buy_price, mp.sell_price, i.zh_name, i.en_name
             FROM watchlist_items wi
             LEFT JOIN mkt.market_prices mp ON mp.type_id = wi.type_id
@@ -403,7 +428,7 @@ def check_price_changes(
             """
         )
         changes: list[dict] = []
-        alert_updates: list[tuple[float, float, str, str, int]] = []
+        alert_updates: list[tuple[float, float, str, str, str, int]] = []
         price_updates: list[tuple[float, float, str, int]] = []
         for row in c.fetchall():
             (
@@ -417,6 +442,7 @@ def check_price_changes(
                 vol_th,
                 spread_th,
                 last_alert_at,
+                last_alerts_raw,
                 new_buy,
                 new_sell,
                 name,
@@ -436,7 +462,7 @@ def check_price_changes(
                 or (old_buy > 0 and new_buy == 0)
                 or (old_sell > 0 and new_sell == 0)
             )
-            persisted_cd = _in_cooldown(last_alert_at, now_dt, eff_cd_min / 60.0)
+            alert_map = _parse_alert_map(last_alerts_raw)
             triggered_alert = False
 
             def _try_emit(
@@ -445,12 +471,17 @@ def check_price_changes(
                 *,
                 _tid: int = tid_i,
                 _rid: int = rid_i,
-                _persisted_cd: bool = persisted_cd,
+                _alert_map: dict[str, str] = alert_map,
+                _legacy_ts: str | None = last_alert_at,
             ) -> bool:
                 key = (_tid, _rid, alert_type)
-                if _persisted_cd or _in_condition_cooldown(key, now_ts, eff_cd_min):
+                persisted_ts = _alert_map.get(alert_type)
+                if persisted_ts is None and not _alert_map and _legacy_ts and alert_type == "price_change":
+                    persisted_ts = _legacy_ts
+                if _in_cooldown(persisted_ts, now_dt, eff_cd_hours) or _in_condition_cooldown(key, now_ts, eff_cd_min):
                     return False
                 _record_condition_cooldown(key, now_ts)
+                _alert_map[alert_type] = now_iso
                 changes.append(payload)
                 return True
 
@@ -524,7 +555,15 @@ def check_price_changes(
                         triggered_alert = True
 
             if spread_th is not None and new_buy > 0 and new_sell > 0:
-                net_spread_pct = (new_sell * (1.0 - tax_r) - new_buy * (1.0 + broker_r)) / new_buy * 100.0
+                unit_profit = trade_math.calc_unit_net_profit(
+                    new_buy,
+                    new_sell,
+                    sales_tax=tax_r,
+                    buy_broker_rate=broker_r,
+                    sell_broker_rate=sell_broker_r,
+                )
+                buy_cost = new_buy * (1.0 + broker_r)
+                net_spread_pct = (unit_profit / buy_cost) * 100.0 if buy_cost > 0 else 0.0
                 if net_spread_pct >= float(spread_th):
                     if _try_emit(
                         "net_spread",
@@ -573,13 +612,15 @@ def check_price_changes(
                     triggered_alert = True
 
             if triggered_alert:
-                alert_updates.append((new_buy, new_sell, now_iso, now_sql, w_id))
+                alert_updates.append(
+                    (new_buy, new_sell, now_iso, json.dumps(alert_map, ensure_ascii=False), now_sql, w_id)
+                )
             elif price_changed or old_buy == 0 or old_sell == 0:
                 price_updates.append((new_buy, new_sell, now_sql, w_id))
         if alert_updates:
             c.executemany(
                 """UPDATE watchlist_items
-                   SET last_buy_price = ?, last_sell_price = ?, last_alert_at = ?, updated_at = ?
+                   SET last_buy_price = ?, last_sell_price = ?, last_alert_at = ?, last_alerts_json = ?, updated_at = ?
                    WHERE id = ?""",
                 alert_updates,
             )

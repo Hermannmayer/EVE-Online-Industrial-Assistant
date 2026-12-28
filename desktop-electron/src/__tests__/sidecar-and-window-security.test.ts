@@ -59,6 +59,7 @@ vi.mock("electron", () => ({
   },
   ipcRenderer: {
     invoke: invokeMock,
+    sendSync: vi.fn(() => ({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" })),
   },
   app: { isPackaged: false, getPath: vi.fn(() => "/tmp") },
   dialog: { showErrorBox: vi.fn() },
@@ -107,19 +108,9 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(openExternal).toHaveBeenCalledWith("https://github.com/Hermannmayer");
   });
 
-  it("preload exposes apiBaseUrl, apiToken and maps all 20 methods 1:1 to ipcRenderer.invoke channels", async () => {
-    const origArgv = process.argv;
-    process.argv = [
-      "electron",
-      "--eve-api-base=http://127.0.0.1:19999",
-      "--eve-api-token=tok-xyz",
-    ];
-    try {
-      vi.resetModules();
-      await import("../preload");
-    } finally {
-      process.argv = origArgv;
-    }
+  it("preload exposes apiBaseUrl, apiToken via get_api_auth sync IPC and maps all 20 methods 1:1 to ipcRenderer.invoke channels", async () => {
+    vi.resetModules();
+    await import("../preload");
 
     const bridge = mockState.exposed.electronDesktop as Record<string, unknown>;
     expect(bridge).toBeDefined();

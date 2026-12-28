@@ -62,7 +62,7 @@ from ._common import (
     _unregister_cancel,
     _validate_image_data_url,
 )
-from .proposals import _apply_proposal_core, _push_undo_entry
+from .proposals import _execute_and_record_proposal
 
 router = APIRouter()
 
@@ -256,25 +256,26 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
         target_session_id = ai_chat_store.active_session_id()
 
     user_text = str(payload.get("message") or "").strip()
+    regen_truncate_idx = -1
     if regenerate:
         existing_msgs = ai_chat_store.load_messages(target_session_id)
-        last_user_idx = -1
         for idx in range(len(existing_msgs) - 1, -1, -1):
             if existing_msgs[idx].get("role") == "user":
-                last_user_idx = idx
+                regen_truncate_idx = idx
                 break
-        if last_user_idx >= 0:
-            if not user_text:
-                user_text = str(
-                    existing_msgs[last_user_idx].get("text") or existing_msgs[last_user_idx].get("content") or ""
-                ).strip()
-            ai_chat_store.truncate_from(last_user_idx, session_id=target_session_id)
+        if regen_truncate_idx >= 0 and not user_text:
+            user_text = str(
+                existing_msgs[regen_truncate_idx].get("text") or existing_msgs[regen_truncate_idx].get("content") or ""
+            ).strip()
 
     if not user_text:
         if has_image:
             user_text = "请分析这张图片"
         else:
             raise HTTPException(status_code=400, detail="message 不能为空")
+
+    if regenerate and regen_truncate_idx >= 0:
+        ai_chat_store.truncate_from(regen_truncate_idx, session_id=target_session_id)
 
     persisted_exec_mode = str((cfg.execution_mode if cfg is not None else "confirm") or "confirm").strip().lower()
     req_exec_mode = str(payload.get("execution_mode") or persisted_exec_mode).strip().lower()
@@ -561,25 +562,17 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                                                 and 0 < len(p_items) <= _AUTO_EXECUTE_MAX_ITEMS
                                             )
                                             if can_auto_exec:
-                                                auto_res = _apply_proposal_core(p_data, list(range(len(p_items))))
+                                                auto_res = _execute_and_record_proposal(
+                                                    p_data, list(range(len(p_items)))
+                                                )
                                                 if auto_res.get("ok"):
-                                                    pid = str(p_data.get("proposal_id") or "").strip()
-                                                    if pid:
-                                                        ai_chat_store.mark_proposal_applied(pid)
-                                                    undo_rec = dict(
-                                                        auto_res.pop("undo_record", None)
-                                                        or {"kind": p_kind, "ids": list(auto_res.get("ids") or [])}
-                                                    )
-                                                    undo_rec["pid"] = pid
-                                                    undo_rec["note"] = auto_res.get("note") or ""
-                                                    undo_token = _push_undo_entry(undo_rec)
                                                     yield _sse(
                                                         {
                                                             "type": "action_executed",
                                                             "kind": auto_res["kind"],
                                                             "note": auto_res["note"],
                                                             "ids": auto_res["ids"],
-                                                            "undo_token": undo_token,
+                                                            "undo_token": auto_res["undo_token"],
                                                             "target_nav": auto_res.get("target_nav") or "industry",
                                                         }
                                                     )
@@ -648,20 +641,6 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                             accumulated = f"（工具调用达到 {_MAX_TOOL_ROUNDS} 轮上限，已收敛。）"
                             yield _sse({"type": "delta", "content": accumulated})
 
-                    if prompt_tokens + completion_tokens > 0:
-                        cost = AiUsage(
-                            prompt_tokens=prompt_tokens,
-                            completion_tokens=completion_tokens,
-                            cached_tokens=cached_tokens,
-                            reasoning_tokens=reasoning_tokens,
-                        ).cost_cny(cfg.price_in, cfg.price_out)
-                        ai_chat_store.record_usage(
-                            prompt_tokens=prompt_tokens,
-                            completion_tokens=completion_tokens,
-                            cost_cny=cost,
-                            cached_tokens=cached_tokens,
-                            reasoning_tokens=reasoning_tokens,
-                        )
                 except Exception as exc:
                     if cancel_event.is_set():
                         was_cancelled = True
@@ -679,6 +658,21 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                             }
                         )
                         online_failed = True
+                finally:
+                    if prompt_tokens + completion_tokens > 0:
+                        cost = AiUsage(
+                            prompt_tokens=prompt_tokens,
+                            completion_tokens=completion_tokens,
+                            cached_tokens=cached_tokens,
+                            reasoning_tokens=reasoning_tokens,
+                        ).cost_cny(cfg.price_in, cfg.price_out)
+                        ai_chat_store.record_usage(
+                            prompt_tokens=prompt_tokens,
+                            completion_tokens=completion_tokens,
+                            cost_cny=cost,
+                            cached_tokens=cached_tokens,
+                            reasoning_tokens=reasoning_tokens,
+                        )
             else:
                 online_failed = False
 

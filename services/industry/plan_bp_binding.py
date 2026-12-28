@@ -202,41 +202,18 @@ def get_plan_binding_state(plan_id: int) -> dict:
             bound = [int(row[0])] if row and row[0] else []
             if bound:
                 runs_map[bound[0]] = runs
-        need = binding_line_need(activity, parallels)
-        total_runs_needed = max(1, runs * parallels)
-        capacity = sum(min(_binding_line_capacity(conn, bid), need) for bid in bound)
-        has_bpo = False
-        bound_avail_runs = 0
-        for bid in bound:
-            row_bp = conn.execute(
-                "SELECT is_bpo, COALESCE(runs, 0), COALESCE(quantity, 1) FROM user_blueprints WHERE id=?",
-                (bid,),
-            ).fetchone()
-            if not row_bp:
-                continue
-            if bool(row_bp[0]):
-                has_bpo = True
-            else:
-                avail_i = max(0, int(row_bp[1] or 0) * max(1, int(row_bp[2] or 1)))
-                bound_avail_runs += min(avail_i, max(1, int(runs_map.get(bid, runs))))
-        if has_bpo:
-            total_bound_runs = total_runs_needed
-            missing_runs = 0
-        else:
-            total_bound_runs = min(sum(runs_map.values()), bound_avail_runs) if bound else 0
-            missing_runs = max(0, total_runs_needed - total_bound_runs)
-        ready = capacity >= need and missing_runs == 0
+        cov = evaluate_binding_coverage(conn, bound, parallels, runs, activity=activity, runs_map=runs_map)
     return {
         "bound": bound,
         "runs_map": runs_map,
-        "total_bound_runs": total_bound_runs,
-        "total_runs_needed": total_runs_needed,
-        "missing_runs": missing_runs,
-        "has_bpo": has_bpo,
-        "ready": ready,
-        "need": need,
+        "total_bound_runs": cov["total_bound_runs"],
+        "total_runs_needed": cov["total_runs_needed"],
+        "missing_runs": cov["missing_runs"],
+        "has_bpo": cov["has_bpo"],
+        "ready": cov["ready"],
+        "need": cov["need"],
         "runs": runs,
-        "capacity": capacity,
+        "capacity": cov["capacity"],
         "activity": activity,
     }
 
@@ -436,6 +413,7 @@ from services.industry.plan_bp_binding_analysis import (  # noqa: E402, F401
     binding_line_need,
     binding_shortfall,
     blueprint_line_capacity,
+    evaluate_binding_coverage,
     misplaced_bound_blueprints,
     plan_blueprint_ready,
 )

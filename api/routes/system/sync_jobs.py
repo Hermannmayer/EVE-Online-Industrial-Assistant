@@ -98,6 +98,22 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
         )
 
         outcomes = res.get("outcomes") if isinstance(res, dict) else None
+        prices_outcome = outcomes.get("prices") if isinstance(outcomes, dict) else None
+        if isinstance(prices_outcome, dict) and prices_outcome.get("status") in ("ok", "partial"):
+            _invalidate_scoring_caches()
+            get_event_bus().publish(EVENT_PRICES_UPDATED, {"domain": domain, "force": effective_force})
+            publish_event("price_freshness", get_price_freshness())
+
+        contracts_outcome = outcomes.get("contracts") if isinstance(outcomes, dict) else None
+        if isinstance(contracts_outcome, dict) and contracts_outcome.get("status") in ("ok", "partial"):
+            publish_event("contracts_updated", {"domain": domain, "force": effective_force})
+            publish_event("courier_contracts_updated", {"domain": domain, "force": effective_force})
+
+        publish_event(
+            "data_sync_status",
+            {"domains": [_format_status_row(r) for r in data_sync_service.get_sync_status()]},
+        )
+
         if isinstance(outcomes, dict):
             err_items = [
                 f"{k}: {v.get('error') or v.get('summary') or t('同步失败', 'sync failed')}"
@@ -106,22 +122,6 @@ def trigger_data_sync(domain: str, force: bool = False) -> dict[str, Any]:
             ]
             if err_items:
                 raise RuntimeError(t("；", "; ").join(err_items))
-
-        prices_outcome = outcomes.get("prices") if isinstance(outcomes, dict) else None
-        if isinstance(prices_outcome, dict) and prices_outcome.get("status") == "ok":
-            _invalidate_scoring_caches()
-            get_event_bus().publish(EVENT_PRICES_UPDATED, {"domain": domain, "force": effective_force})
-            publish_event("price_freshness", get_price_freshness())
-
-        contracts_outcome = outcomes.get("contracts") if isinstance(outcomes, dict) else None
-        if isinstance(contracts_outcome, dict) and contracts_outcome.get("status") == "ok":
-            publish_event("contracts_updated", {"domain": domain, "force": effective_force})
-            publish_event("courier_contracts_updated", {"domain": domain, "force": effective_force})
-
-        publish_event(
-            "data_sync_status",
-            {"domains": [_format_status_row(r) for r in data_sync_service.get_sync_status()]},
-        )
         report(1, 1, t(f"数据同步完成: {domain}", f"Data sync complete: {domain}"))
         return {"ok": True, "domain": domain, "result": res}
 

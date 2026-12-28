@@ -85,6 +85,9 @@ jobs:
     - name: Sync desktop and web package versions
       run: uv run python scripts/sync_desktop_version.py
 
+    - name: Verify version consistency
+      run: uv run python scripts/check_version.py
+
     - name: Build frontend
       if: steps.rel.outputs.needed == 'true'
       working-directory: web

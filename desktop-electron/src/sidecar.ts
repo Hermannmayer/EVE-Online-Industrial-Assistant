@@ -87,7 +87,7 @@ export class Sidecar {
     cwd: string;
     env: NodeJS.ProcessEnv;
   } {
-    const tail = ["--host", "127.0.0.1", "--port", "0", "--token", token, "--parent-pid", String(process.pid)];
+    const tail = ["--host", "127.0.0.1", "--port", "0", "--parent-pid", String(process.pid)];
     if (app.isPackaged) {
       const backend = path.join(process.resourcesPath, "backend");
       const appDir = path.join(backend, "app");
@@ -104,6 +104,7 @@ export class Sidecar {
         cwd: appDir,
         env: {
           ...process.env,
+          EVE_API_TOKEN: token,
           EVE_ASSISTANT_APP_ROOT: userDataDir,
           PYTHONPATH: [site, appDir].join(path.delimiter),
         },
@@ -115,7 +116,7 @@ export class Sidecar {
       command: process.env.EVE_PYTHON || fallback,
       args: ["api/server.py", ...tail],
       cwd: root,
-      env: { ...process.env },
+      env: { ...process.env, EVE_API_TOKEN: token },
     };
   }
 

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Query
 from core.logger import log
 from services.esi.character_trade_profile import resolve_character_trade_profile
 from services.esi.client import APIClient
+from services.esi.data_sync_service import get_cache_generation
 from services.esi.esi_oauth_service import ESI_BASE
 from services.infra import name_resolver
 from services.infra.database_manager import get_db
@@ -47,19 +48,21 @@ _HISTORY_7D_CACHE: dict[
 _SCAN_CACHE_TTL_S = 120.0
 _SCAN_CACHE_MAX = 64
 _SCAN_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any], list[dict[str, Any]]]] = {}
-_HAS_DB_META_GROUPS: bool | None = None
+_HAS_DB_META_GROUPS: tuple[int, bool] | None = None
 
 
 def has_db_meta_groups() -> bool:
-    """探测 `reference.db.item.meta_group_id` 是否已填充（进程级缓存）。"""
+    """探测 `reference.db.item.meta_group_id` 是否已填充（随数据同步代际自动失效）。"""
     global _HAS_DB_META_GROUPS
-    if _HAS_DB_META_GROUPS is not None:
-        return _HAS_DB_META_GROUPS
+    gen = get_cache_generation()
+    if _HAS_DB_META_GROUPS is not None and _HAS_DB_META_GROUPS[0] == gen:
+        return _HAS_DB_META_GROUPS[1]
     row = get_db().query_one(
         "ref", "SELECT COUNT(*) AS cnt FROM item WHERE meta_group_id IS NOT NULL AND meta_group_id > 0"
     )
-    _HAS_DB_META_GROUPS = bool(row and int(row["cnt"] or 0) > 0)
-    return _HAS_DB_META_GROUPS
+    val = bool(row and int(row["cnt"] or 0) > 0)
+    _HAS_DB_META_GROUPS = (gen, val)
+    return val
 
 
 def _put_scan_cache(key: tuple[Any, ...], meta: dict[str, Any], rows: list[dict[str, Any]]) -> None:

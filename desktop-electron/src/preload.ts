@@ -1,13 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-function argValue(name: string): string {
-  const prefix = `--${name}=`;
-  const found = process.argv.find((argument) => argument.startsWith(prefix));
-  return found ? found.slice(prefix.length) : "";
-}
-
-const apiBaseUrl = argValue("eve-api-base");
-const apiToken = argValue("eve-api-token");
+const apiAuth = (ipcRenderer.sendSync("get_api_auth") as { apiBaseUrl?: string; apiToken?: string } | null) ?? {};
+const apiBaseUrl = String(apiAuth.apiBaseUrl ?? "");
+const apiToken = String(apiAuth.apiToken ?? "");
 
 const bridge = {
   apiBaseUrl,

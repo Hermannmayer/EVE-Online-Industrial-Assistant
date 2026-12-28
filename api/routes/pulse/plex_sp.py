@@ -147,7 +147,7 @@ def pulse_plex(
     sales_tax_pct, broker_fee_pct = _calc_tax_rates(eff_acc, broker_level)
     plex_key = (
         f"{rid}|{int(days)}|{remap_mode}|{int(implant_bonus)}|{int(biology_level)}|"
-        f"{sp_tier}|{eff_acc}|{int(broker_level)}|{float(monthly_plex):.0f}|{_pulse_cache_gen()}|{language()}"
+        f"{sp_tier}|{eff_acc}|{int(broker_level)}|{float(monthly_plex):.4f}|{_pulse_cache_gen()}|{language()}"
     )
     cached_plex = _PULSE_PLEX_CACHE.get(plex_key)
     if isinstance(cached_plex, dict):

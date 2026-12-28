@@ -79,9 +79,13 @@ class BackgroundScheduler:
             self._thread = threading.Thread(target=self._loop, daemon=True, name="eve-api-scheduler")
             self._thread.start()
 
-    def stop(self) -> None:
-        """请求停止后台调度线程。"""
+    def stop(self, timeout: float = 3.0) -> None:
+        """请求停止后台调度线程并等待退出（避免与关库竞态）。"""
         self._stop.set()
+        with self._lock:
+            thread = self._thread
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=max(0.0, float(timeout)))
 
     def _run_daily_maintenance(self) -> None:
         try:
@@ -139,11 +143,11 @@ class BackgroundScheduler:
             outcomes = res.get("outcomes") if isinstance(res, dict) else {}
             if isinstance(outcomes, dict):
                 prices_out = outcomes.get("prices")
-                if isinstance(prices_out, dict) and prices_out.get("status") == "ok":
+                if isinstance(prices_out, dict) and prices_out.get("status") in ("ok", "partial"):
                     publish_event("prices_updated", {"auto": True, "domains": due_domains})
                     publish_event("price_freshness", get_price_freshness())
                 contracts_out = outcomes.get("contracts")
-                if isinstance(contracts_out, dict) and contracts_out.get("status") == "ok":
+                if isinstance(contracts_out, dict) and contracts_out.get("status") in ("ok", "partial"):
                     publish_event("contracts_updated", {"auto": True, "domains": due_domains})
                     publish_event("courier_contracts_updated", {"auto": True, "domains": due_domains})
 

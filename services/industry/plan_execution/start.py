@@ -11,7 +11,6 @@ from services.industry.plan_bp_binding import (
     _binding_shortfall,
     _blueprint_kind_violation,
     _plan_activity,
-    bind_blueprints,
     existing_blueprint_ids,
     get_plan_binding_state,
     get_plan_runs_map,
@@ -152,7 +151,6 @@ def start_plan(
     if not bound_ids and auto_bind:
         picks = _auto_bind_blueprints(plan)
         if picks:
-            bind_blueprints(plan_id, picks)
             bound_ids = picks
             auto_bound = True
     assigned_bp = None
@@ -271,6 +269,17 @@ def start_plan(
             code, message = _status_rejection(status)
             return {"ok": False, "code": code, "message": message, "shortfalls": [], "plan_id": plan_id}
 
+        if auto_bound and bound_ids:
+            try:
+                conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,))
+                for bid in bound_ids:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
+                        (plan_id, int(bid), plan_runs),
+                    )
+            except Exception:
+                log.debug("自动绑定写入关联表失败 plan_id=%s", plan_id, exc_info=True)
+
         if mat_hangar_id:
             deducted_snapshot: dict[str, int] = {}
             cost_total = 0.0
@@ -309,19 +318,37 @@ def start_plan(
     return {"ok": True, "code": "ok", "message": message, "shortfalls": shortfalls, "plan_id": plan_id}
 
 
-def _rollback_split(plan_id: int, rem_id: int, total: int, src: dict, moved: list[int]) -> None:
-    """部分启动失败 → 把拆出的两行并回一条（**单事务**）。
+def _rollback_split(
+    plan_id: int,
+    rem_id: int,
+    total: int,
+    src: dict,
+    moved: list[int],
+    *,
+    split_clone: tuple[int, int, int] | None = None,
+) -> None:
+    """部分启动失败 → 把拆出的两行与叠放蓝图并回一条（**单事务**）。
 
     只在原行仍是 pending 时才动：`start_plan` 若已生效（正常路径不会），
-    抹掉状态会丢真实数据。回滚只涉及绑定表 plan_id / 余量行 / parallels 三处 ——
-    `started_at`、`deducted_materials` 等在失败路径上根本没被写过。
+    抹掉状态会丢真实数据。
     """
     if not rem_id:
         return
     conn = _container().db.direct_connect("user")
     try:
         try:
-            move_bindings(conn, rem_id, plan_id, moved)
+            if split_clone is not None:
+                orig_bid, clone_bid, orig_qty = split_clone
+                conn.execute(
+                    "DELETE FROM plan_blueprint_bindings WHERE plan_id=? AND blueprint_id=?",
+                    (rem_id, clone_bid),
+                )
+                conn.execute("DELETE FROM user_blueprints WHERE id=?", (clone_bid,))
+                conn.execute("UPDATE user_blueprints SET quantity=? WHERE id=?", (orig_qty, orig_bid))
+                moved_back = [b for b in moved if b != clone_bid]
+            else:
+                moved_back = moved
+            move_bindings(conn, rem_id, plan_id, moved_back)
             conn.execute("DELETE FROM production_plans WHERE id=? AND status='pending'", (rem_id,))
             conn.execute(
                 "UPDATE production_plans SET parallels=?, assigned_blueprint_id=? WHERE id=? AND status='pending'",
@@ -410,25 +437,75 @@ def start_plan_partial(
     bound = list(get_plan_binding_state(plan_id).get("bound") or [])
     remainder_lines = total - lines
 
+    split_clone: tuple[int, int, int] | None = None
     conn = _container().db.direct_connect("user")
     try:
         existing = existing_blueprint_ids(conn, bound)
-        keep = [b for b in bound if b in existing][:lines]
-        keep_set = set(keep)
-        moved = [b for b in bound if b not in keep_set]
+        keep: list[int] = []
+        moved: list[int] = []
+        straddle: tuple[int, int, int] | None = None
+        lines_left = lines
+        for bid in bound:
+            if bid not in existing:
+                moved.append(bid)
+                continue
+            if lines_left <= 0:
+                moved.append(bid)
+                continue
+            qrow = conn.execute("SELECT COALESCE(quantity, 1) FROM user_blueprints WHERE id=?", (bid,)).fetchone()
+            qty = max(1, int(qrow[0] or 1)) if qrow else 1
+            if qty <= lines_left:
+                keep.append(bid)
+                lines_left -= qty
+            else:
+                keep.append(bid)
+                straddle = (bid, qty, lines_left)
+                lines_left = 0
         first_kept = keep[0] if keep else src.get("assigned_blueprint_id")
         try:
-            conn.execute(
-                "UPDATE production_plans SET parallels=?, assigned_blueprint_id=? WHERE id=?",
-                (lines, first_kept, plan_id),
-            )
             rem_id = repo.insert_split_remainder(
                 plan_id,
                 parallels=remainder_lines,
                 assigned_blueprint_id=(moved[0] if moved else None),
                 conn=conn,
             )
-            move_bindings(conn, plan_id, rem_id, moved)
+            if straddle is not None:
+                orig_bid, orig_qty, keep_qty = straddle
+                rem_qty = orig_qty - keep_qty
+                brow = conn.execute(
+                    "SELECT hangar_id, blueprint_type_id, is_bpo, me_level, te_level, runs, notes, cost_per_run "
+                    "FROM user_blueprints WHERE id=?",
+                    (orig_bid,),
+                ).fetchone()
+                if brow is not None and rem_qty > 0:
+                    conn.execute("UPDATE user_blueprints SET quantity=? WHERE id=?", (keep_qty, orig_bid))
+                    cur_clone = conn.execute(
+                        "INSERT INTO user_blueprints "
+                        "(hangar_id, blueprint_type_id, is_bpo, me_level, te_level, runs, quantity, notes, cost_per_run) "
+                        "VALUES (?,?,?,?,?,?,?,?,?)",
+                        (brow[0], brow[1], brow[2], brow[3], brow[4], brow[5], rem_qty, brow[6], brow[7]),
+                    )
+                    clone_bid = int(cur_clone.lastrowid)
+                    ru_row = conn.execute(
+                        "SELECT runs_used FROM plan_blueprint_bindings WHERE plan_id=? AND blueprint_id=?",
+                        (plan_id, orig_bid),
+                    ).fetchone()
+                    ru_val = int(ru_row[0]) if ru_row and ru_row[0] is not None else max(1, int(src.get("runs") or 1))
+                    conn.execute(
+                        "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
+                        (rem_id, clone_bid, ru_val),
+                    )
+                    moved = [clone_bid, *moved]
+                    split_clone = (orig_bid, clone_bid, orig_qty)
+                    conn.execute(
+                        "UPDATE production_plans SET assigned_blueprint_id=? WHERE id=?",
+                        (moved[0], rem_id),
+                    )
+            conn.execute(
+                "UPDATE production_plans SET parallels=?, assigned_blueprint_id=? WHERE id=?",
+                (lines, first_kept, plan_id),
+            )
+            move_bindings(conn, plan_id, rem_id, [b for b in moved if split_clone is None or b != split_clone[1]])
             conn.commit()
         except Exception:
             conn.rollback()
@@ -446,7 +523,7 @@ def start_plan_partial(
 
     fresh = plan_service.load_plan(plan_id)
     if not fresh:
-        _rollback_split(plan_id, rem_id, total, src, moved)
+        _rollback_split(plan_id, rem_id, total, src, moved, split_clone=split_clone)
         return {
             "ok": False,
             "code": "no_id",
@@ -469,7 +546,7 @@ def start_plan_partial(
         res = {"ok": False, "code": "error", "message": t("启动失败，见日志", "Start failed; see logs")}
 
     if not res.get("ok"):
-        _rollback_split(plan_id, rem_id, total, src, moved)
+        _rollback_split(plan_id, rem_id, total, src, moved, split_clone=split_clone)
         out = dict(res)
         out["started_lines"] = 0
         out.setdefault("message", t("启动失败", "Start failed"))

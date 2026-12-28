@@ -19,6 +19,8 @@ import glob
 import os
 import shutil
 import sqlite3
+import tempfile
+import threading
 from datetime import date, datetime
 from urllib.parse import quote
 
@@ -191,6 +193,9 @@ def export_user_db(dest_path: str) -> str | None:
         return None
 
 
+_RESTORE_LOCK = threading.Lock()
+
+
 def restore_user_db(backup_path: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> bool:
     """用 ``backup_path`` 覆盖当前 user.db。成功返回 True。
 
@@ -208,8 +213,13 @@ def restore_user_db(backup_path: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> boo
     if not os.path.exists(source):
         log.warning("还原失败：备份不存在 %s", source)
         return False
+    with _RESTORE_LOCK:
+        return _restore_user_db_locked(source, keep=keep)
+
+
+def _restore_user_db_locked(source: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> bool:
     target = user_db_path()
-    tmp_restore = f"{target}.restore.tmp"
+    tmp_restore = ""
     try:
         uri_path = quote(os.path.abspath(source).replace("\\", "/"), safe="/:")
         probe = sqlite3.connect(f"file:{uri_path}?mode=ro", uri=True)
@@ -258,9 +268,11 @@ def restore_user_db(backup_path: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> boo
                 log.warning("还原失败：备份缺少核心业务表 %s", sorted(target_core - source_tables))
                 return False
 
-        # 先将目标备份拷贝到 tmp_restore，避免前置备份触发 _cleanup(keep) 把用户选中的老备份删掉
-        if os.path.exists(tmp_restore):
-            os.remove(tmp_restore)
+        # 先将目标备份拷贝到独立临时文件，避免并发踩踏或前置备份触发 _cleanup(keep) 把用户选中的老备份删掉
+        target_dir = os.path.dirname(os.path.abspath(target)) or "."
+        os.makedirs(target_dir, exist_ok=True)
+        fd, tmp_restore = tempfile.mkstemp(prefix="user.db.restore.", suffix=".tmp", dir=target_dir)
+        os.close(fd)
         shutil.copyfile(source, tmp_restore)
         with open(tmp_restore, "r+b") as f:
             f.flush()
@@ -289,7 +301,7 @@ def restore_user_db(backup_path: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> boo
         return True
     except Exception:
         # 吞的是 sqlite3.Error / OSError：备份损坏、库被占用、磁盘满、权限不足
-        if os.path.exists(tmp_restore):
+        if tmp_restore and os.path.exists(tmp_restore):
             try:
                 os.remove(tmp_restore)
             except OSError:

@@ -143,6 +143,15 @@ class JobManager:
             self._emit("job_progress", snap)
 
         def _runner() -> None:
+            if rec.token.cancelled:
+                with self._lock:
+                    rec.status = "cancelled"
+                    rec.updated_at = time.time()
+                    if dedup_key and self._dedup.get(dedup_key) == job_id:
+                        self._dedup.pop(dedup_key, None)
+                    snap = rec.to_dict()
+                self._emit("job_done", snap)
+                return
             try:
                 res = fn(rec.token, _report)
                 with self._lock:
@@ -196,6 +205,14 @@ class JobManager:
             snap = rec.to_dict()
         self._emit("job_progress", snap)
         return True
+
+    def shutdown(self, *, wait: bool = True, cancel_futures: bool = True) -> None:
+        """取消全部运行中任务并关闭后台线程池，避免退出阶段与关库竞态。"""
+        with self._lock:
+            for rec in self._jobs.values():
+                if rec.status == "running":
+                    rec.token.cancel()
+        self._executor.shutdown(wait=wait, cancel_futures=cancel_futures)
 
 
 _job_manager = JobManager()

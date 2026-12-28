@@ -105,6 +105,8 @@ def _python_asset(version: str, system: str, machine: str) -> tuple[str, str, st
     )
     digest = str(chosen.get("digest") or "")
     sha256 = digest.split(":", 1)[1].strip().lower() if digest.lower().startswith("sha256:") else ""
+    if not sha256:
+        raise SystemExit(f"python-build-standalone 资产缺少 SHA-256 摘要，已中止下载: {chosen.get('name')}")
     return str(chosen["name"]), str(chosen["browser_download_url"]), sha256
 
 
@@ -124,7 +126,10 @@ def _download(url: str, target: Path, expected_sha256: str = "") -> None:
             handle.write(chunk)
             hasher.update(chunk)
     actual = hasher.hexdigest().lower()
-    if expected_sha256 and actual != expected_sha256.lower():
+    if not expected_sha256:
+        target.unlink(missing_ok=True)
+        raise SystemExit(f"缺少期望 SHA-256 摘要，拒绝未校验的下载资产: {url}")
+    if actual != expected_sha256.lower():
         target.unlink(missing_ok=True)
         raise SystemExit(f"下载资产 SHA-256 校验失败: 期望 {expected_sha256}, 实际 {actual}")
 
@@ -149,16 +154,43 @@ def _find_python_executable(root: Path) -> Path:
 
 
 def _install_dependencies(python_exe: Path, site_packages: Path) -> None:
-    """用 uv pip install 将 pyproject 生产依赖安装到 Sidecar 私有 site-packages。"""
-    with (ROOT / "pyproject.toml").open("rb") as handle:
-        dependencies = list(tomllib.load(handle)["project"]["dependencies"])
+    """用 uv pip install 将锁定的生产依赖安装到 Sidecar 私有 site-packages。"""
     uv = shutil.which("uv")
     if not uv:
         raise RuntimeError("找不到 uv，请先安装 uv 再打包 Sidecar")
     site_packages.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "UV_LINK_MODE": "copy"}
+    lock_file = ROOT / "uv.lock"
+    if lock_file.is_file():
+        req_file = site_packages.parent / "requirements.lock.txt"
+        try:
+            subprocess.run(
+                [uv, "export", "--frozen", "--no-dev", "--no-emit-project", "--no-hashes", "-o", str(req_file)],
+                cwd=str(ROOT),
+                check=True,
+                env=env,
+            )
+            command = [
+                uv,
+                "pip",
+                "install",
+                "--target",
+                str(site_packages),
+                "--python",
+                str(python_exe),
+                "-r",
+                str(req_file),
+            ]
+            print(f"[bundle] 按 uv.lock 安装锁定生产依赖到 {site_packages}")
+            subprocess.run(command, check=True, env=env)
+            return
+        finally:
+            req_file.unlink(missing_ok=True)
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        dependencies = list(tomllib.load(handle)["project"]["dependencies"])
     command = [uv, "pip", "install", "--target", str(site_packages), "--python", str(python_exe), *dependencies]
     print(f"[bundle] 安装 {len(dependencies)} 项生产依赖到 {site_packages}")
-    subprocess.run(command, check=True, env={**os.environ, "UV_LINK_MODE": "copy"})
+    subprocess.run(command, check=True, env=env)
 
 
 def _ignore_for(source_root: Path, *, is_database: bool, is_data: bool) -> Any:

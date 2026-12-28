@@ -24,6 +24,8 @@ vi.mock("electron", () => ({
   clipboard: { writeText, readText },
   shell: { openExternal, showItemInFolder, openPath },
   ipcMain: {
+    on: vi.fn(),
+    removeAllListeners: vi.fn(),
     handle: vi.fn((ch: string, fn: (...args: unknown[]) => unknown) => {
       handlers.set(ch, fn);
     }),
@@ -51,6 +53,7 @@ function makeFakeManager() {
     getWindowState: vi.fn(() => ({ maximized: false, onTop: false })),
     setWindowOnTop: vi.fn(() => ({ onTop: true })),
     closeWindow: vi.fn(() => ({ ok: true })),
+    getApiAuth: vi.fn(() => ({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" })),
   } as unknown as Parameters<typeof registerIpcHandlers>[0];
 }
 

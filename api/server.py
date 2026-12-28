@@ -121,12 +121,8 @@ def _cleanup_runtime() -> None:
     for cancel_event in active_cancels:
         cancel_event.set()
 
-    job_manager = get_job_manager()
-    for job in job_manager.list_recent(limit=1000):
-        if job.get("status") == "running":
-            job_manager.cancel(str(job.get("id") or ""))
-
-    get_scheduler().stop()
+    get_scheduler().stop(timeout=3.0)
+    get_job_manager().shutdown(wait=True, cancel_futures=True)
 
     try:
         get_db().checkpoint_all("TRUNCATE")
@@ -168,6 +164,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> None:
     """启动本地 FastAPI Sidecar、迁移数据库、输出就绪 JSON 并阻塞服务。"""
     args = _build_parser().parse_args(argv)
+    env_token = os.environ.pop("EVE_API_TOKEN", None)
+    effective_token = args.token if args.token else (env_token or None)
     from api.app import create_app
     from services.infra.schema_migrations import ensure_all_schemas
 
@@ -175,7 +173,7 @@ def main(argv: list[str] | None = None) -> None:
     ensure_all_schemas()
     sock = _bind_listen_socket(str(args.host), int(args.port))
     try:
-        app = create_app(app_token=args.token)
+        app = create_app(app_token=effective_token)
         port = int(sock.getsockname()[1])
         config = uvicorn.Config(app, host=str(args.host), port=port, log_level="warning")
         server = _ReadyServer(config, port=port)

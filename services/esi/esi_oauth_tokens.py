@@ -369,7 +369,7 @@ async def _authorize_via_browser(
         while server.pending is None:
             if time.monotonic() > deadline:
                 raise RuntimeError(f"授权超时（{_AUTH_TIMEOUT_S} 秒内没收到回调），请重试")
-            server.handle_request()
+            await asyncio.to_thread(server.handle_request)
         got = server.pending
         if got.get("error"):
             raise RuntimeError(f"授权被拒绝：{got.get('error_description') or got['error']}")

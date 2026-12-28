@@ -204,11 +204,13 @@ def _apply_proposal_core(
                         "min_net_spread_pct": prev[4],
                     }
                 )
+                note_arg = it["note"] if "note" in it else watchlist_manager._UNSET
                 watchlist_manager.update_watchlist_item(
                     wid,
-                    note=it.get("note"),
+                    note=note_arg,
                     buy_threshold=it.get("buy_threshold"),
                     sell_threshold=it.get("sell_threshold"),
+                    conn=conn,
                 )
                 updated_ids.append(wid)
         if not updated_ids:
@@ -538,20 +540,21 @@ def _rollback_undo_record(record: dict[str, Any]) -> int:
         return removed
     if kind == "watchlist_update":
         restored = 0
-        for snap in record.get("snapshots") or []:
-            wid = int(snap.get("id") or 0)
-            if wid <= 0:
-                continue
-            watchlist_manager.update_thresholds(
-                wid,
-                snap.get("buy_threshold"),
-                snap.get("sell_threshold"),
-                volume_ratio_threshold=snap.get("volume_ratio_threshold"),
-                min_net_spread_pct=snap.get("min_net_spread_pct"),
-            )
-            if snap.get("note") is not None:
-                watchlist_manager.update_watchlist_item(wid, note=str(snap["note"]))
-            restored += 1
+        with get_db().connect("user") as conn:
+            for snap in record.get("snapshots") or []:
+                wid = int(snap.get("id") or 0)
+                if wid <= 0:
+                    continue
+                watchlist_manager.update_thresholds(
+                    wid,
+                    snap.get("buy_threshold"),
+                    snap.get("sell_threshold"),
+                    volume_ratio_threshold=snap.get("volume_ratio_threshold"),
+                    min_net_spread_pct=snap.get("min_net_spread_pct"),
+                )
+                if "note" in snap:
+                    watchlist_manager.update_watchlist_item(wid, note=snap.get("note"), conn=conn)
+                restored += 1
         get_event_bus().publish(EVENT_WATCHLIST_CHANGED, {"source": "ai_proposal_undo", "count": restored})
         return restored
     if kind == "plan_update":
@@ -630,24 +633,15 @@ def _rollback_undo_record(record: dict[str, Any]) -> int:
     return 0
 
 
-@router.post("/proposals/apply")
-def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
-    """将提案卡片中选中的条目落库，压入撤销栈（最多 30 条）并记录幂等 ID。"""
-    proposal = payload.get("proposal")
-    if not isinstance(proposal, dict) or not proposal.get("items"):
-        return {"ok": False, "note": "没有可应用的提案", "error_code": "empty_proposal"}
-
+def _execute_and_record_proposal(
+    proposal: dict[str, Any],
+    int_indices: list[int],
+    *,
+    raw_overrides: Any = None,
+) -> dict[str, Any]:
+    """在 `_PROPOSAL_LOCK` 内执行幂等检查、落库、标记已应用并压入撤销栈（手动与自动执行共用）。"""
     kind = str(proposal.get("kind") or "")
-    if kind not in _APPLIABLE_PROPOSAL_KINDS:
-        return {"ok": False, "note": "该提案仅支持复制，不能直接落库", "kind": kind, "error_code": "unsupported_kind"}
-
     pid = str(proposal.get("proposal_id") or "").strip()
-    raw_indices = payload.get("indices")
-    if isinstance(raw_indices, list):
-        int_indices = list(dict.fromkeys(int(i) for i in raw_indices if isinstance(i, (int, str)) and str(i).isdigit()))
-    else:
-        int_indices = list(range(len(proposal.get("items") or [])))
-
     with _PROPOSAL_LOCK:
         if pid and ai_chat_store.is_proposal_applied(pid):
             return {
@@ -658,7 +652,7 @@ def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
                 "error_code": "already_applied",
             }
         try:
-            res = _apply_proposal_core(proposal, int_indices, raw_overrides=payload.get("overrides"))
+            res = _apply_proposal_core(proposal, int_indices, raw_overrides=raw_overrides)
         except Exception as exc:
             log.exception("应用 AI 提案失败 kind=%s", kind)
             return {
@@ -672,10 +666,10 @@ def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
             return {**res, "pid": pid}
         if pid:
             ai_chat_store.mark_proposal_applied(pid)
-    undo_record = dict(res.pop("undo_record", None) or {"kind": kind, "ids": list(res.get("ids") or [])})
-    undo_record["pid"] = pid
-    undo_record["note"] = res.get("note") or ""
-    undo_token = _push_undo_entry(undo_record)
+        undo_record = dict(res.pop("undo_record", None) or {"kind": kind, "ids": list(res.get("ids") or [])})
+        undo_record["pid"] = pid
+        undo_record["note"] = res.get("note") or ""
+        undo_token = _push_undo_entry(undo_record)
     return {
         "ok": True,
         "kind": res["kind"],
@@ -688,51 +682,78 @@ def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@router.post("/proposals/apply")
+def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
+    """将提案卡片中选中的条目落库，压入撤销栈（最多 30 条）并记录幂等 ID。"""
+    proposal = payload.get("proposal")
+    if not isinstance(proposal, dict) or not proposal.get("items"):
+        return {"ok": False, "note": "没有可应用的提案", "error_code": "empty_proposal"}
+
+    kind = str(proposal.get("kind") or "")
+    if kind not in _APPLIABLE_PROPOSAL_KINDS:
+        return {"ok": False, "note": "该提案仅支持复制，不能直接落库", "kind": kind, "error_code": "unsupported_kind"}
+
+    raw_indices = payload.get("indices")
+    if isinstance(raw_indices, list):
+        int_indices = list(dict.fromkeys(int(i) for i in raw_indices if isinstance(i, (int, str)) and str(i).isdigit()))
+    else:
+        int_indices = list(range(len(proposal.get("items") or [])))
+
+    return _execute_and_record_proposal(proposal, int_indices, raw_overrides=payload.get("overrides"))
+
+
 @router.post("/proposals/undo")
 def undo_ai_proposal(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """按 undo_token（省略则撤销最近一条）精确回滚已应用的 AI 提案并解除幂等标记。"""
     req_token = str((payload or {}).get("undo_token") or "").strip()
-    action: dict[str, Any] | None = None
     with _PROPOSAL_LOCK:
+        action: dict[str, Any] | None = None
+        stack_idx: int | None = None
+        from_last_fallback = False
         if req_token:
             for i in range(len(_UNDO_STACK) - 1, -1, -1):
                 if _UNDO_STACK[i].get("undo_token") == req_token:
-                    action = _UNDO_STACK.pop(i)
+                    action = _UNDO_STACK[i]
+                    stack_idx = i
                     break
         elif _UNDO_STACK:
-            action = _UNDO_STACK.pop()
+            stack_idx = len(_UNDO_STACK) - 1
+            action = _UNDO_STACK[stack_idx]
         if action is None and not req_token and _LAST_APPLIED_ACTION:
             action = dict(_LAST_APPLIED_ACTION)
+            from_last_fallback = True
+
+        if not action:
+            return {
+                "ok": False,
+                "note": "没有可撤销的提案操作",
+                "message": "没有可撤销的提案操作",
+                "error_code": "nothing_to_undo",
+            }
+
+        kind = str(action.get("kind") or "")
+        pid = str(action.get("pid") or "")
+        ids = [int(i) for i in (action.get("ids") or [])]
+        token = str(action.get("undo_token") or req_token)
+        try:
+            removed = _rollback_undo_record(action)
+        except Exception as exc:
+            log.exception("撤销 AI 提案失败 kind=%s", kind)
+            return {
+                "ok": False,
+                "note": f"撤销失败（{type(exc).__name__}）",
+                "message": f"撤销失败（{type(exc).__name__}）",
+                "kind": kind,
+                "pid": pid,
+                "error_code": type(exc).__name__,
+            }
+
+        if pid:
+            ai_chat_store.unmark_proposal_applied(pid)
+        if stack_idx is not None:
+            _UNDO_STACK.pop(stack_idx)
+        elif from_last_fallback:
             _LAST_APPLIED_ACTION.clear()
-
-    if not action:
-        return {
-            "ok": False,
-            "note": "没有可撤销的提案操作",
-            "message": "没有可撤销的提案操作",
-            "error_code": "nothing_to_undo",
-        }
-
-    kind = str(action.get("kind") or "")
-    pid = str(action.get("pid") or "")
-    ids = [int(i) for i in (action.get("ids") or [])]
-    token = str(action.get("undo_token") or req_token)
-    try:
-        removed = _rollback_undo_record(action)
-    except Exception as exc:
-        log.exception("撤销 AI 提案失败 kind=%s", kind)
-        return {
-            "ok": False,
-            "note": f"撤销失败（{type(exc).__name__}）",
-            "message": f"撤销失败（{type(exc).__name__}）",
-            "kind": kind,
-            "pid": pid,
-            "error_code": type(exc).__name__,
-        }
-
-    if pid:
-        ai_chat_store.unmark_proposal_applied(pid)
-    with _PROPOSAL_LOCK:
         if _UNDO_STACK:
             _LAST_APPLIED_ACTION.clear()
             _LAST_APPLIED_ACTION.update(_UNDO_STACK[-1])

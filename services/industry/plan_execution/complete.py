@@ -296,6 +296,9 @@ def complete_plan(
         if kind == OUTPUT_BPC and activity == "invention":
             need_left = plan_runs * plan_parallels
             for bid in bound_ids:
+                brow = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bid,)).fetchone()
+                if not brow or bool(brow[0]):
+                    continue
                 take = min(need_left, int(_bp_available_runs(conn, bid)))
                 if take <= 0:
                     continue

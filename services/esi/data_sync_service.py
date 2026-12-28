@@ -750,19 +750,17 @@ def run_data_sync(
                             should_stop=should_stop,
                         )
                         if res.get("ok"):
-                            cnt = int(res.get("contracts_count") or 0)
-                            items_n = int(res.get("items_count") or 0)
-                            if res.get("skipped"):
-                                summary = "EVE Ref 合同快照无更新（已跳过）"
-                            else:
-                                summary = f"EVE Ref 已同步 {cnt} 条合同 / {items_n} 行物品"
+                            cnt, items_n = int(res.get("contracts_count") or 0), int(res.get("items_count") or 0)
+                            summary = (
+                                "EVE Ref 合同快照无更新（已跳过）"
+                                if res.get("skipped")
+                                else f"EVE Ref 已同步 {cnt} 条合同 / {items_n} 行物品"
+                            )
                             _invalidate_contract_route_cache()
                             _record_sync_meta(key, "ok", summary, _db=_db)
-                            outcomes[key] = {"status": "ok", "summary": summary}
-                            any_updated = True
+                            outcomes[key], any_updated = {"status": "ok", "summary": summary}, True
                         elif _stopped():
-                            summary = "公开合同同步已取消"
-                            outcomes[key] = {"status": "cancelled", "summary": summary}
+                            outcomes[key] = {"status": "cancelled", "summary": "公开合同同步已取消"}
                         else:
                             raise RuntimeError("EVE Ref 返回未成功状态")
                     except Exception as exc:
@@ -773,8 +771,7 @@ def run_data_sync(
                         if esi_res["status"] == "ok":
                             _invalidate_contract_route_cache()
                             _record_sync_meta(key, "ok", summary, _db=_db)
-                            outcomes[key] = {"status": "ok", "summary": summary}
-                            any_updated = True
+                            outcomes[key], any_updated = {"status": "ok", "summary": summary}, True
                         else:
                             outcomes[key] = {"status": esi_res["status"], "summary": summary}
                 else:
@@ -782,8 +779,7 @@ def run_data_sync(
                     if esi_res["status"] == "ok":
                         _invalidate_contract_route_cache()
                         _record_sync_meta(key, "ok", esi_res["summary"], _db=_db)
-                        outcomes[key] = {"status": "ok", "summary": esi_res["summary"]}
-                        any_updated = True
+                        outcomes[key], any_updated = {"status": "ok", "summary": esi_res["summary"]}, True
                     else:
                         outcomes[key] = esi_res
 
@@ -828,12 +824,14 @@ def run_data_sync(
                         if char_errs:
                             summary = f"部分成功：{chars_n} 个角色 / {orders_n} 条挂单（{len(char_errs)} 项错误）"
                             _record_sync_meta(key, "partial", summary, _db=_db)
-                            outcomes[key] = {"status": "partial", "summary": summary, "errors": char_errs}
+                            outcomes[key], any_updated = (
+                                {"status": "partial", "summary": summary, "errors": char_errs},
+                                True,
+                            )
                         else:
                             summary = f"已同步 {chars_n} 个角色 / {orders_n} 条挂单"
                             _record_sync_meta(key, "ok", summary, _db=_db)
-                            outcomes[key] = {"status": "ok", "summary": summary}
-                            any_updated = True
+                            outcomes[key], any_updated = {"status": "ok", "summary": summary}, True
 
             elif key == "history":
                 from services.importers.everef_history import DEFAULT_TRADE_HUB_REGION_IDS, sync_everef_history
@@ -903,7 +901,7 @@ def run_data_sync(
             clear_market_chain_caches()
         except Exception:
             log.debug("清理 market_chain 缓存失败", exc_info=True)
-        updated_domains = [k for k, v in outcomes.items() if v.get("status") == "ok"]
+        updated_domains = [k for k, v in outcomes.items() if v.get("status") in ("ok", "partial")]
         _emit_sync_event(updated_domains, gen)
 
     return {
