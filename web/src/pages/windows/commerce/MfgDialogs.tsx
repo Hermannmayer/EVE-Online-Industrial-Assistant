@@ -6,8 +6,115 @@ import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
 import { RhineButton } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
-import { formatBreakdownText } from "./mfgModel";
-import type { MfgAddPlanTarget, MfgBatchAddPlanTarget, MfgMaterialsTarget, MfgRow } from "./types";
+import { calcRunsForDuration, formatBreakdownText } from "./mfgModel";
+import type {
+  MfgAddPlanTarget,
+  MfgBatchAddPlanTarget,
+  MfgDurationRounding,
+  MfgMaterialsTarget,
+  MfgPlanMode,
+  MfgRow,
+} from "./types";
+
+const DURATION_PRESETS = [12, 24, 48, 72, 168] as const;
+
+function DurationModeControls({
+  planMode,
+  targetHours,
+  rounding,
+  disabled,
+  onChangeMode,
+  onChangeHours,
+  onChangeRounding,
+}: {
+  planMode: MfgPlanMode;
+  targetHours: number;
+  rounding: MfgDurationRounding;
+  disabled?: boolean;
+  onChangeMode: (mode: MfgPlanMode) => void;
+  onChangeHours: (hours: number) => void;
+  onChangeRounding: (r: MfgDurationRounding) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="inline-flex rounded-[3px] border border-[var(--border)] bg-[var(--bg-subtle)] p-0.5 self-start">
+        {(["runs", "duration"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChangeMode(m)}
+            className={`px-2.5 py-1 text-[11px] rounded-[2px] cursor-pointer transition-colors ${
+              planMode === m
+                ? "bg-[var(--bg-elevated)] text-[var(--text-bright)] font-semibold shadow-sm"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            {m === "runs"
+              ? t("windows.commerce.mfg.dialogs.planModeRuns")
+              : t("windows.commerce.mfg.dialogs.planModeDuration")}
+          </button>
+        ))}
+      </div>
+
+      {planMode === "duration" && (
+        <div className="flex flex-col gap-2 p-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)]/70">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {DURATION_PRESETS.map((h) => (
+              <button
+                key={h}
+                type="button"
+                disabled={disabled}
+                onClick={() => onChangeHours(h)}
+                className={`px-2 py-0.5 text-[11px] rounded-[2px] border cursor-pointer tabular-nums ${
+                  targetHours === h
+                    ? "border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--text-bright)] font-semibold"
+                    : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {h === 168 ? "7d (168h)" : `${h}h`}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                {t("windows.commerce.mfg.dialogs.targetHoursLabel")}
+              </span>
+              <input
+                type="number"
+                min={0.5}
+                max={720}
+                step={0.5}
+                disabled={disabled}
+                value={targetHours}
+                onChange={(e) =>
+                  onChangeHours(Math.max(0.5, Math.min(720, Number(e.target.value) || 24)))
+                }
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                {t("windows.commerce.mfg.dialogs.roundingLabel")}
+              </span>
+              <select
+                disabled={disabled}
+                value={rounding}
+                onChange={(e) => onChangeRounding(e.target.value as MfgDurationRounding)}
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              >
+                <option value="floor">{t("windows.commerce.mfg.dialogs.roundingFloor")}</option>
+                <option value="ceil">{t("windows.commerce.mfg.dialogs.roundingCeil")}</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export interface MfgBreakdownDialogProps {
   target: MfgRow | null;
@@ -107,9 +214,17 @@ export interface MfgAddPlanDialogProps {
   onSubmit: () => void;
 }
 
-/** 配置流程数、并发线数与 ME/TE 后提交制造计划。 */
+/** 配置流程数或目标时长、并发线数与 ME/TE 后提交制造计划。 */
 export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAddPlanDialogProps) {
   const { t } = useTranslation();
+  const planMode = target?.planMode ?? "runs";
+  const targetHours = target?.targetHours ?? 24;
+  const rounding = target?.rounding ?? "floor";
+  const queryBpTe = target?.queryBpTe ?? target?.te ?? 0;
+  const calc = target
+    ? calcRunsForDuration(target.row.runs_per_day, targetHours, queryBpTe, target.te, rounding)
+    : null;
+
   return (
     <RhineDialog
       open={Boolean(target)}
@@ -118,7 +233,7 @@ export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAdd
       }}
       title={t("windows.commerce.mfg.menu.addPlan")}
       subtitle={target ? target.row.zh_name || target.row.en_name : ""}
-      width={420}
+      width={440}
       footer={
         <>
           <RhineButton onClick={onClose}>{t("windows.common.cancel")}</RhineButton>
@@ -129,49 +244,75 @@ export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAdd
       }
     >
       {target && (
-        <div className="grid grid-cols-2 gap-3 text-[12px]">
-          <label className="flex flex-col gap-1">
-            <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.runs")}</span>
-            <input
-              type="number"
-              min={1}
-              value={target.runs}
-              onChange={(e) => onChange({ ...target, runs: Math.max(1, Number(e.target.value) || 1) })}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.parallels")}</span>
-            <input
-              type="number"
-              min={1}
-              value={target.parallels}
-              onChange={(e) => onChange({ ...target, parallels: Math.max(1, Number(e.target.value) || 1) })}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.me")}</span>
-            <input
-              type="number"
-              min={0}
-              max={10}
-              value={target.me}
-              onChange={(e) => onChange({ ...target, me: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.te")}</span>
-            <input
-              type="number"
-              min={0}
-              max={20}
-              value={target.te}
-              onChange={(e) => onChange({ ...target, te: Math.max(0, Math.min(20, Number(e.target.value) || 0)) })}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-            />
-          </label>
+        <div className="flex flex-col gap-3 text-[12px]">
+          <DurationModeControls
+            planMode={planMode}
+            targetHours={targetHours}
+            rounding={rounding}
+            onChangeMode={(m) => onChange({ ...target, planMode: m })}
+            onChangeHours={(h) => onChange({ ...target, targetHours: h })}
+            onChangeRounding={(r) => onChange({ ...target, rounding: r })}
+          />
+          {planMode === "duration" && calc && (
+            <div className="px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[11px] flex items-center justify-between gap-2">
+              <span className="truncate">{target.row.zh_name || target.row.en_name}</span>
+              <span className="shrink-0 tabular-nums font-semibold">{calc.runs}</span>
+              <span className={`shrink-0 tabular-nums ${calc.exceedsTarget ? "text-[var(--accent-orange)] font-semibold" : "text-[var(--text-secondary)]"}`}>
+                {t("windows.commerce.mfg.dialogs.hoursUnit", { hours: calc.estHours.toFixed(1) })}
+              </span>
+            </div>
+          )}
+          {planMode === "duration" && calc?.exceedsTarget && (
+            <div className="text-[11px] text-[var(--accent-orange)]">
+              {t("windows.commerce.mfg.dialogs.exceedsTarget")}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            {planMode === "runs" && (
+              <label className="flex flex-col gap-1">
+                <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.runs")}</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={target.runs}
+                  onChange={(e) => onChange({ ...target, runs: Math.max(1, Number(e.target.value) || 1) })}
+                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+                />
+              </label>
+            )}
+            <label className="flex flex-col gap-1">
+              <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.parallels")}</span>
+              <input
+                type="number"
+                min={1}
+                value={target.parallels}
+                onChange={(e) => onChange({ ...target, parallels: Math.max(1, Number(e.target.value) || 1) })}
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.me")}</span>
+              <input
+                type="number"
+                min={0}
+                max={10}
+                value={target.me}
+                onChange={(e) => onChange({ ...target, me: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })}
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.te")}</span>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                value={target.te}
+                onChange={(e) => onChange({ ...target, te: Math.max(0, Math.min(20, Number(e.target.value) || 0)) })}
+                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+              />
+            </label>
+          </div>
         </div>
       )}
     </RhineDialog>
@@ -186,7 +327,7 @@ export interface MfgBatchAddPlanDialogProps {
   onSubmit: () => void;
 }
 
-/** 批量配置流程数、并发线数与 ME/TE 后提交多条制造计划。 */
+/** 批量配置流程数或目标时长、并发线数与 ME/TE 后提交多条制造计划。 */
 export function MfgBatchAddPlanDialog({
   target,
   submitting,
@@ -195,7 +336,19 @@ export function MfgBatchAddPlanDialog({
   onSubmit,
 }: MfgBatchAddPlanDialogProps) {
   const { t } = useTranslation();
+  const planMode = target?.planMode ?? "runs";
+  const targetHours = target?.targetHours ?? 24;
+  const rounding = target?.rounding ?? "floor";
+  const queryBpTe = target?.queryBpTe ?? target?.te ?? 0;
   const preview = target ? target.rows.slice(0, 6) : [];
+  const durationRows = target
+    ? target.rows.map((row) => ({
+        row,
+        calc: calcRunsForDuration(row.runs_per_day, targetHours, queryBpTe, target.te, rounding),
+      }))
+    : [];
+  const hasExceed = durationRows.some((x) => x.calc.exceedsTarget);
+
   return (
     <RhineDialog
       open={Boolean(target)}
@@ -204,7 +357,7 @@ export function MfgBatchAddPlanDialog({
       }}
       title={t("windows.commerce.mfg.dialogs.batchAddTitle")}
       subtitle={target ? t("windows.commerce.mfg.dialogs.batchAddSubtitle", { count: target.rows.length }) : ""}
-      width={460}
+      width={500}
       footer={
         <>
           <RhineButton disabled={submitting} onClick={onClose}>
@@ -220,26 +373,82 @@ export function MfgBatchAddPlanDialog({
     >
       {target && (
         <div className="flex flex-col gap-3 text-[12px]">
-          <div className="max-h-24 overflow-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
-            {preview.map((r) => r.zh_name || r.en_name || String(r.type_id)).join("、")}
-            {target.rows.length > preview.length && (
-              <span className="ml-1 text-[var(--text-primary)]">
-                {t("windows.commerce.mfg.dialogs.batchAddMore", { count: target.rows.length })}
-              </span>
-            )}
-          </div>
+          <DurationModeControls
+            planMode={planMode}
+            targetHours={targetHours}
+            rounding={rounding}
+            disabled={submitting}
+            onChangeMode={(m) => onChange({ ...target, planMode: m })}
+            onChangeHours={(h) => onChange({ ...target, targetHours: h })}
+            onChangeRounding={(r) => onChange({ ...target, rounding: r })}
+          />
+
+          {planMode === "runs" ? (
+            <div className="max-h-24 overflow-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
+              {preview.map((r) => r.zh_name || r.en_name || String(r.type_id)).join("、")}
+              {target.rows.length > preview.length && (
+                <span className="ml-1 text-[var(--text-primary)]">
+                  {t("windows.commerce.mfg.dialogs.batchAddMore", { count: target.rows.length })}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <div className="max-h-40 overflow-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
+                <table className="w-full text-[11px] border-collapse">
+                  <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-2 py-1 text-left">{t("windows.commerce.mfg.dialogs.previewItem")}</th>
+                      <th className="px-2 py-1 text-right">{t("windows.commerce.mfg.dialogs.previewRuns")}</th>
+                      <th className="px-2 py-1 text-right">{t("windows.commerce.mfg.dialogs.previewHours")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {durationRows.map(({ row, calc }) => (
+                      <tr
+                        key={row.type_id}
+                        className={`border-t border-[var(--border)]/40 ${
+                          calc.exceedsTarget ? "bg-[var(--accent-orange)]/10" : ""
+                        }`}
+                      >
+                        <td className="px-2 py-1 truncate max-w-[220px]">
+                          {row.zh_name || row.en_name || String(row.type_id)}
+                        </td>
+                        <td className="px-2 py-1 text-right tabular-nums font-semibold">{calc.runs}</td>
+                        <td
+                          className={`px-2 py-1 text-right tabular-nums ${
+                            calc.exceedsTarget ? "text-[var(--accent-orange)] font-semibold" : ""
+                          }`}
+                        >
+                          {t("windows.commerce.mfg.dialogs.hoursUnit", { hours: calc.estHours.toFixed(1) })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {hasExceed && (
+                <div className="text-[11px] text-[var(--accent-orange)]">
+                  {t("windows.commerce.mfg.dialogs.exceedsTarget")}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1">
-              <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.runs")}</span>
-              <input
-                type="number"
-                min={1}
-                disabled={submitting}
-                value={target.runs}
-                onChange={(e) => onChange({ ...target, runs: Math.max(1, Number(e.target.value) || 1) })}
-                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-              />
-            </label>
+            {planMode === "runs" && (
+              <label className="flex flex-col gap-1">
+                <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.runs")}</span>
+                <input
+                  type="number"
+                  min={1}
+                  disabled={submitting}
+                  value={target.runs}
+                  onChange={(e) => onChange({ ...target, runs: Math.max(1, Number(e.target.value) || 1) })}
+                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+                />
+              </label>
+            )}
             <label className="flex flex-col gap-1">
               <span className="text-[var(--text-secondary)]">{t("windows.commerce.mfg.dialogs.parallels")}</span>
               <input

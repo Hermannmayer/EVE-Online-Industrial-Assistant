@@ -54,6 +54,7 @@ class ManufacturableRequest(BaseModel):
     min_margin: float | None = None
     limit: int = Field(default=500, ge=1, le=2000)
     fetch_all: bool = False
+    force_refresh: bool = False
     score_params: ScoreParams = Field(default_factory=ScoreParams)
 
 

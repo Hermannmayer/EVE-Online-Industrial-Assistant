@@ -195,229 +195,192 @@ async def scan_hauling(
             "items": sorted_rows[:limit],
         }
 
-    src_sys = _HUB_SYS_BY_REGION.get(src_id, TRADE_HUB_SYSTEM_IDS["Jita"])
-    dst_sys = _HUB_SYS_BY_REGION.get(dst_id, TRADE_HUB_SYSTEM_IDS["Amarr"])
-    kill_map = get_system_kill_map() if avoid_gank_systems else {}
-    route = logistics.compute_safe_route(
-        src_sys,
-        dst_sys,
-        highsec_only=avoid_lowsec,
-        gank_kill_threshold=5 if avoid_gank_systems else 0,
-        kill_map=kill_map,
-    )
-    raw_jumps = route.get("jumps")
-    route_unreachable = raw_jumps is None
-    jumps: int | None = int(raw_jumps) if raw_jumps is not None else None
-    if route_unreachable:
-        meta_unreachable = {
-            "src_region": src_region,
-            "dst_region": dst_region,
-            "src_region_id": src_id,
-            "dst_region_id": dst_id,
-            "strategy": strat,
-            "jumps": None,
-            "route_unreachable": True,
-            "high_risk_systems": route.get("high_risk_systems") or [],
-            "dst_history_coverage": 0,
-            "total_matched": 0,
-        }
-        return {
-            **meta_unreachable,
-            "profile": profile,
-            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-            "cached": False,
-            "items": [],
-        }
-
-    history_map = get_region_7d_history_cached(dst_id)
-    use_sql_meta = bool(meta_filter and has_db_meta_groups())
-    meta_filter_set = set(meta_filter)
-
-    cte = ""
-    join_grp = ""
-    params: list[Any] = [src_id, dst_id]
-    if grp_filter:
-        ph = ",".join("?" for _ in grp_filter)
-        cte = (
-            f"WITH RECURSIVE grp(id) AS ("
-            f"SELECT market_group_id FROM market_tree WHERE market_group_id IN ({ph}) "
-            f"UNION SELECT m.market_group_id FROM market_tree m JOIN grp ON m.parent_group_id = grp.id"
-            f") "
+    def _compute_sync() -> dict[str, Any]:
+        src_sys = _HUB_SYS_BY_REGION.get(src_id, TRADE_HUB_SYSTEM_IDS["Jita"])
+        dst_sys = _HUB_SYS_BY_REGION.get(dst_id, TRADE_HUB_SYSTEM_IDS["Amarr"])
+        kill_map = get_system_kill_map() if avoid_gank_systems else {}
+        route = logistics.compute_safe_route(
+            src_sys,
+            dst_sys,
+            highsec_only=avoid_lowsec,
+            gank_kill_threshold=5 if avoid_gank_systems else 0,
+            kill_map=kill_map,
         )
-        join_grp = "JOIN grp ON grp.id = i.market_group_id "
-        params = [*grp_filter, *params]
+        raw_jumps = route.get("jumps")
+        route_unreachable = raw_jumps is None
+        jumps: int | None = int(raw_jumps) if raw_jumps is not None else None
+        if route_unreachable:
+            meta_unreachable = {
+                "src_region": src_region,
+                "dst_region": dst_region,
+                "src_region_id": src_id,
+                "dst_region_id": dst_id,
+                "strategy": strat,
+                "jumps": None,
+                "route_unreachable": True,
+                "high_risk_systems": route.get("high_risk_systems") or [],
+                "dst_history_coverage": 0,
+                "total_matched": 0,
+            }
+            return {
+                **meta_unreachable,
+                "profile": profile,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "cached": False,
+                "items": [],
+            }
 
-    where = [
-        f"COALESCE(a.{src_col}, 0) > 0",
-        f"COALESCE(b.{dst_col}, 0) > 0",
-        "COALESCE(i.volume, 0) > 0",
-    ]
-    if use_sql_meta:
-        ph = ",".join("?" for _ in meta_filter)
-        where.append(f"i.meta_group_id IN ({ph})")
-        params.extend(meta_filter)
+        history_map = get_region_7d_history_cached(dst_id)
+        use_sql_meta = bool(meta_filter and has_db_meta_groups())
+        meta_filter_set = set(meta_filter)
 
-    if kw:
-        if kw.isdigit():
-            where.append(
-                "(i.type_id = ? OR LOWER(COALESCE(i.zh_name,'')) LIKE ? OR LOWER(COALESCE(i.en_name,'')) LIKE ?)"
+        cte = ""
+        join_grp = ""
+        params: list[Any] = [src_id, dst_id]
+        if grp_filter:
+            ph = ",".join("?" for _ in grp_filter)
+            cte = (
+                f"WITH RECURSIVE grp(id) AS ("
+                f"SELECT market_group_id FROM market_tree WHERE market_group_id IN ({ph}) "
+                f"UNION SELECT m.market_group_id FROM market_tree m JOIN grp ON m.parent_group_id = grp.id"
+                f") "
             )
-            params.extend([int(kw), f"%{kw}%", f"%{kw}%"])
-        else:
-            where.append("(LOWER(COALESCE(i.zh_name,'')) LIKE ? OR LOWER(COALESCE(i.en_name,'')) LIKE ?)")
-            params.extend([f"%{kw}%", f"%{kw}%"])
+            join_grp = "JOIN grp ON grp.id = i.market_group_id "
+            params = [*grp_filter, *params]
 
-    sql = (
-        f"{cte}"
-        f"SELECT i.type_id, i.zh_name, i.en_name, i.meta_group_id, i.volume, "
-        f"a.{src_col}, b.{dst_col}, a.{src_vol_col}, b.{dst_vol_col} "
-        "FROM item i "
-        f"{join_grp}"
-        "JOIN mkt.market_prices a ON a.type_id = i.type_id AND a.region_id = ? "
-        "JOIN mkt.market_prices b ON b.type_id = i.type_id AND b.region_id = ? "
-        "WHERE " + " AND ".join(where)
-    )
+        where = [
+            f"COALESCE(a.{src_col}, 0) > 0",
+            f"COALESCE(b.{dst_col}, 0) > 0",
+            "COALESCE(i.volume, 0) > 0",
+        ]
+        if use_sql_meta:
+            ph = ",".join("?" for _ in meta_filter)
+            where.append(f"i.meta_group_id IN ({ph})")
+            params.extend(meta_filter)
 
-    with get_db().connect("ref", "mkt") as conn:
-        raw_rows = conn.execute(sql, params).fetchall()
+        if kw:
+            if kw.isdigit():
+                where.append(
+                    "(i.type_id = ? OR LOWER(COALESCE(i.zh_name,'')) LIKE ? OR LOWER(COALESCE(i.en_name,'')) LIKE ?)"
+                )
+                params.extend([int(kw), f"%{kw}%", f"%{kw}%"])
+            else:
+                where.append("(LOWER(COALESCE(i.zh_name,'')) LIKE ? OR LOWER(COALESCE(i.en_name,'')) LIKE ?)")
+                params.extend([f"%{kw}%", f"%{kw}%"])
 
-    cap_isk = min(budget_isk, max_collateral_isk)
-    single_cap_isk = max(1.0, cap_isk * (max_single_item_budget_pct / 100.0))
-    col_rate = courier_collateral_pct / 100.0
-    is_instant = strat == "instant_flip"
-    lang = name_resolver.current_item_language()
-    items: list[dict[str, Any]] = []
-
-    for r in raw_rows:
-        src_p = float(r[5] or 0.0)
-        dst_p = float(r[6] or 0.0)
-        if dst_p <= src_p:
-            continue
-        zh = str(r[1] or "")
-        en = str(r[2] or "")
-        raw_meta_id = int(r[3]) if r[3] is not None else None
-        if meta_filter_set and not use_sql_meta:
-            if infer_meta_group_id(raw_meta_id, en, zh) not in meta_filter_set:
-                continue
-        meta_id = raw_meta_id if raw_meta_id is not None else infer_meta_group_id(None, en, zh)
-        tid = int(r[0])
-        h_info = history_map.get(tid)
-        if h_info:
-            h_avg, h_high, h_low, total_vol, total_orders, h_days = h_info
-            window_days = float(max(1, h_days))
-            dst_daily_vol = total_vol / window_days
-            dst_daily_orders = total_orders / window_days
-            dst_7d_avg = h_avg if h_avg > 0 else dst_p
-            dst_daily_isk = dst_daily_vol * dst_7d_avg
-            dst_fill_bias, _ = calc_fill_bias(
-                dst_7d_avg,
-                h_high if h_high > 0 else dst_p,
-                h_low if h_low > 0 else src_p,
-                avg_daily_isk=dst_daily_isk,
-                avg_daily_orders=dst_daily_orders,
-                min_daily_isk=min_daily_isk,
-            )
-            _, dst_fill_ease = calc_fill_ease(
-                dst_fill_bias,
-                dst_daily_orders,
-                avg_daily_isk=dst_daily_isk,
-                min_daily_isk=min_daily_isk,
-            )
-        else:
-            dst_daily_vol = 0.0
-            dst_daily_orders = 0.0
-            dst_7d_avg = 0.0
-            dst_daily_isk = 0.0
-            dst_fill_bias = 0.5
-            dst_fill_ease = "slow"
-
-        if not is_instant:
-            if min_daily_isk > 0 and dst_daily_isk < min_daily_isk:
-                continue
-            if min_dst_daily_orders > 0 and dst_daily_orders < min_dst_daily_orders:
-                continue
-            if min_dst_daily_vol > 0 and dst_daily_vol < min_dst_daily_vol:
-                continue
-
-        unit_vol = float(r[4] or 0.0)
-        if unit_vol > ship_capacity_m3:
-            continue
-        if max_unit_volume > 0 and unit_vol > max_unit_volume:
-            continue
-        src_avail = max(0, int(r[7] or 0))
-        dst_avail = max(0, int(r[8] or 0))
-
-        if is_instant and dst_avail <= 0:
-            continue
-
-        # 价格偏离度：检测扫空卖单挂天价的操纵钓鱼单
-        price_dev_pct = calc_price_deviation_pct(dst_p, dst_7d_avg) if dst_7d_avg > 0 else 0.0
-        avg_profit_check = (
-            calc_unit_net_profit(
-                src_p,
-                dst_7d_avg,
-                sales_tax=sales_tax,
-                buy_broker_rate=buy_broker,
-                sell_broker_rate=sell_broker,
-            )
-            if (not is_instant and dst_7d_avg > 0)
-            else 1.0
+        sql = (
+            f"{cte}"
+            f"SELECT i.type_id, i.zh_name, i.en_name, i.meta_group_id, i.volume, "
+            f"a.{src_col}, b.{dst_col}, a.{src_vol_col}, b.{dst_vol_col} "
+            "FROM item i "
+            f"{join_grp}"
+            "JOIN mkt.market_prices a ON a.type_id = i.type_id AND a.region_id = ? "
+            "JOIN mkt.market_prices b ON b.type_id = i.type_id AND b.region_id = ? "
+            "WHERE " + " AND ".join(where)
         )
-        is_price_spike = (not is_instant) and (
-            price_dev_pct > max_price_deviation_pct or (dst_7d_avg > 0 and avg_profit_check <= 0)
-        )
-        if filter_anomalies and is_price_spike:
-            continue
 
-        # 运费折算：初算按舱容估算用于确定数量，最终按实际装载体积（cargo_m3）精确分摊固定跳费
-        eff_jumps = max(1, jumps) if jumps is not None else 1
-        per_m3_from_jump = (courier_isk_per_jump * eff_jumps) / max(1.0, ship_capacity_m3)
-        freight_unit = unit_vol * (courier_isk_per_m3 + per_m3_from_jump) + src_p * col_rate
-        unit_profit = calc_unit_net_profit(
-            src_p,
-            dst_p,
-            sales_tax=sales_tax,
-            buy_broker_rate=buy_broker,
-            sell_broker_rate=sell_broker,
-            extra_unit_cost=freight_unit,
-        )
-        if unit_profit <= 0:
-            continue
-        net_margin = (unit_profit / src_p * 100.0) if src_p > 0 else 0.0
-        if net_margin < min_net_margin_pct:
-            continue
+        with get_db().connect("ref", "mkt") as conn:
+            raw_rows = conn.execute(sql, params).fetchall()
 
-        cap_vol_qty = math.floor(ship_capacity_m3 / unit_vol) if unit_vol > 0 else 1
-        cap_isk_qty = math.floor(single_cap_isk / src_p) if src_p > 0 else 1
-        if cap_vol_qty < 1 or cap_isk_qty < 1:
-            continue
-        avail_cap = src_avail if (not src_maker and src_avail > 0) else cap_isk_qty
+        cap_isk = min(budget_isk, max_collateral_isk)
+        single_cap_isk = max(1.0, cap_isk * (max_single_item_budget_pct / 100.0))
+        col_rate = courier_collateral_pct / 100.0
+        is_instant = strat == "instant_flip"
+        lang = name_resolver.current_item_language()
+        items: list[dict[str, Any]] = []
 
-        if is_instant:
-            suggested_qty = max(1, min(dst_avail, avail_cap, cap_vol_qty, cap_isk_qty))
-            est_days = 0.0
-            dst_backlog_days = 0.0
-        else:
-            demand_qty = math.floor(dst_daily_vol * 0.25 * target_sell_days) if dst_daily_vol > 0 else 1
-            suggested_qty = max(1, min(max(1, demand_qty), avail_cap, cap_vol_qty, cap_isk_qty))
-            est_days = round(suggested_qty / max(0.1, dst_daily_vol * 0.25), 1) if dst_daily_vol > 0 else 99.0
-            if max_sell_days > 0 and est_days > max_sell_days:
+        for r in raw_rows:
+            src_p = float(r[5] or 0.0)
+            dst_p = float(r[6] or 0.0)
+            if dst_p <= src_p:
                 continue
-            dst_backlog_days = round(dst_avail / max(0.1, dst_daily_vol), 1) if dst_daily_vol > 0 else 99.0
-            if max_backlog_days > 0 and dst_backlog_days > max_backlog_days:
+            zh = str(r[1] or "")
+            en = str(r[2] or "")
+            raw_meta_id = int(r[3]) if r[3] is not None else None
+            if meta_filter_set and not use_sql_meta:
+                if infer_meta_group_id(raw_meta_id, en, zh) not in meta_filter_set:
+                    continue
+            meta_id = raw_meta_id if raw_meta_id is not None else infer_meta_group_id(None, en, zh)
+            tid = int(r[0])
+            h_info = history_map.get(tid)
+            if h_info:
+                h_avg, h_high, h_low, total_vol, total_orders, h_days = h_info
+                window_days = float(max(1, h_days))
+                dst_daily_vol = total_vol / window_days
+                dst_daily_orders = total_orders / window_days
+                dst_7d_avg = h_avg if h_avg > 0 else dst_p
+                dst_daily_isk = dst_daily_vol * dst_7d_avg
+                dst_fill_bias, _ = calc_fill_bias(
+                    dst_7d_avg,
+                    h_high if h_high > 0 else dst_p,
+                    h_low if h_low > 0 else src_p,
+                    avg_daily_isk=dst_daily_isk,
+                    avg_daily_orders=dst_daily_orders,
+                    min_daily_isk=min_daily_isk,
+                )
+                _, dst_fill_ease = calc_fill_ease(
+                    dst_fill_bias,
+                    dst_daily_orders,
+                    avg_daily_isk=dst_daily_isk,
+                    min_daily_isk=min_daily_isk,
+                )
+            else:
+                dst_daily_vol = 0.0
+                dst_daily_orders = 0.0
+                dst_7d_avg = 0.0
+                dst_daily_isk = 0.0
+                dst_fill_bias = 0.5
+                dst_fill_ease = "slow"
+
+            if not is_instant:
+                if min_daily_isk > 0 and dst_daily_isk < min_daily_isk:
+                    continue
+                if min_dst_daily_orders > 0 and dst_daily_orders < min_dst_daily_orders:
+                    continue
+                if min_dst_daily_vol > 0 and dst_daily_vol < min_dst_daily_vol:
+                    continue
+
+            unit_vol = float(r[4] or 0.0)
+            if unit_vol > ship_capacity_m3:
+                continue
+            if max_unit_volume > 0 and unit_vol > max_unit_volume:
+                continue
+            src_avail = max(0, int(r[7] or 0))
+            dst_avail = max(0, int(r[8] or 0))
+
+            if is_instant and dst_avail <= 0:
                 continue
 
-        cargo_m3 = suggested_qty * unit_vol
-        if courier_isk_per_jump > 0 and jumps is not None and jumps > 0 and cargo_m3 > 0:
-            per_m3_from_jump_actual = (courier_isk_per_jump * jumps) / cargo_m3
-            freight_unit_actual = unit_vol * (courier_isk_per_m3 + per_m3_from_jump_actual) + src_p * col_rate
+            # 价格偏离度：检测扫空卖单挂天价的操纵钓鱼单
+            price_dev_pct = calc_price_deviation_pct(dst_p, dst_7d_avg) if dst_7d_avg > 0 else 0.0
+            avg_profit_check = (
+                calc_unit_net_profit(
+                    src_p,
+                    dst_7d_avg,
+                    sales_tax=sales_tax,
+                    buy_broker_rate=buy_broker,
+                    sell_broker_rate=sell_broker,
+                )
+                if (not is_instant and dst_7d_avg > 0)
+                else 1.0
+            )
+            is_price_spike = (not is_instant) and (
+                price_dev_pct > max_price_deviation_pct or (dst_7d_avg > 0 and avg_profit_check <= 0)
+            )
+            if filter_anomalies and is_price_spike:
+                continue
+
+            # 运费折算：初算按舱容估算用于确定数量，最终按实际装载体积（cargo_m3）精确分摊固定跳费
+            eff_jumps = max(1, jumps) if jumps is not None else 1
+            per_m3_from_jump = (courier_isk_per_jump * eff_jumps) / max(1.0, ship_capacity_m3)
+            freight_unit = unit_vol * (courier_isk_per_m3 + per_m3_from_jump) + src_p * col_rate
             unit_profit = calc_unit_net_profit(
                 src_p,
                 dst_p,
                 sales_tax=sales_tax,
                 buy_broker_rate=buy_broker,
                 sell_broker_rate=sell_broker,
-                extra_unit_cost=freight_unit_actual,
+                extra_unit_cost=freight_unit,
             )
             if unit_profit <= 0:
                 continue
@@ -425,84 +388,126 @@ async def scan_hauling(
             if net_margin < min_net_margin_pct:
                 continue
 
-        trip_net_profit = suggested_qty * unit_profit
-        if min_trip_profit > 0 and trip_net_profit < min_trip_profit:
-            continue
-        isk_per_jump: float | None = (trip_net_profit / eff_jumps) if jumps is not None else None
-        isk_per_m3_jump: float | None = (unit_profit / max(0.01, unit_vol * eff_jumps)) if jumps is not None else None
+            cap_vol_qty = math.floor(ship_capacity_m3 / unit_vol) if unit_vol > 0 else 1
+            cap_isk_qty = math.floor(single_cap_isk / src_p) if src_p > 0 else 1
+            if cap_vol_qty < 1 or cap_isk_qty < 1:
+                continue
+            avail_cap = src_avail if (not src_maker and src_avail > 0) else cap_isk_qty
 
-        # 实战周转推荐分：兼顾单趟净利、日均成交热度与清仓速度
-        if is_instant:
-            turnover_score = trip_net_profit * 1.5
-        else:
-            velocity_mult = min(3.0, math.sqrt(max(1.0, dst_daily_orders)) / max(1.0, est_days + 0.5))
-            turnover_score = trip_net_profit * velocity_mult
+            if is_instant:
+                suggested_qty = max(1, min(dst_avail, avail_cap, cap_vol_qty, cap_isk_qty))
+                est_days = 0.0
+                dst_backlog_days = 0.0
+            else:
+                demand_qty = math.floor(dst_daily_vol * 0.25 * target_sell_days) if dst_daily_vol > 0 else 1
+                suggested_qty = max(1, min(max(1, demand_qty), avail_cap, cap_vol_qty, cap_isk_qty))
+                est_days = round(suggested_qty / max(0.1, dst_daily_vol * 0.25), 1) if dst_daily_vol > 0 else 99.0
+                if max_sell_days > 0 and est_days > max_sell_days:
+                    continue
+                dst_backlog_days = round(dst_avail / max(0.1, dst_daily_vol), 1) if dst_daily_vol > 0 else 99.0
+                if max_backlog_days > 0 and dst_backlog_days > max_backlog_days:
+                    continue
 
-        risk_flags: list[str] = []
-        if is_price_spike:
-            risk_flags.append("price_spike")
-        if not is_instant and dst_backlog_days > 30.0:
-            risk_flags.append("high_backlog")
-        if dst_avail <= 0 or (not src_maker and src_avail < suggested_qty):
-            risk_flags.append("thin_book")
+            cargo_m3 = suggested_qty * unit_vol
+            if courier_isk_per_jump > 0 and jumps is not None and jumps > 0 and cargo_m3 > 0:
+                per_m3_from_jump_actual = (courier_isk_per_jump * jumps) / cargo_m3
+                freight_unit_actual = unit_vol * (courier_isk_per_m3 + per_m3_from_jump_actual) + src_p * col_rate
+                unit_profit = calc_unit_net_profit(
+                    src_p,
+                    dst_p,
+                    sales_tax=sales_tax,
+                    buy_broker_rate=buy_broker,
+                    sell_broker_rate=sell_broker,
+                    extra_unit_cost=freight_unit_actual,
+                )
+                if unit_profit <= 0:
+                    continue
+                net_margin = (unit_profit / src_p * 100.0) if src_p > 0 else 0.0
+                if net_margin < min_net_margin_pct:
+                    continue
 
-        items.append(
-            {
-                "type_id": tid,
-                "zh_name": zh,
-                "en_name": en,
-                "name": name_resolver.pick_item_name(zh, en, language=lang) or str(tid),
-                "icon_url": _icon_url(tid),
-                "meta_group_id": meta_id,
-                "unit_volume": unit_vol,
-                "src_price": src_p,
-                "dst_price": dst_p,
-                "dst_7d_avg": round(dst_7d_avg, 2),
-                "price_deviation_pct": price_dev_pct,
-                "src_avail_vol": src_avail,
-                "dst_avail_vol": dst_avail,
-                "dst_daily_vol": round(dst_daily_vol, 1),
-                "dst_daily_orders": round(dst_daily_orders, 1),
-                "dst_daily_isk": round(dst_daily_isk, 0),
-                "dst_backlog_days": dst_backlog_days,
-                "dst_fill_ease": "fast" if is_instant else dst_fill_ease,
-                "unit_net_profit": round(unit_profit, 2),
-                "net_margin_pct": round(net_margin, 2),
-                "suggested_qty": suggested_qty,
-                "cargo_m3": round(cargo_m3, 2),
-                "total_cost_isk": round(suggested_qty * src_p, 0),
-                "trip_net_profit": round(trip_net_profit, 0),
-                "jumps": jumps,
-                "isk_per_jump": round(isk_per_jump, 0) if isk_per_jump is not None else None,
-                "isk_per_m3_jump": round(isk_per_m3_jump, 2) if isk_per_m3_jump is not None else None,
-                "est_days_to_sell": est_days,
-                "turnover_score": round(turnover_score, 0),
-                "risk_flags": risk_flags,
-            }
-        )
+            trip_net_profit = suggested_qty * unit_profit
+            if min_trip_profit > 0 and trip_net_profit < min_trip_profit:
+                continue
+            isk_per_jump: float | None = (trip_net_profit / eff_jumps) if jumps is not None else None
+            isk_per_m3_jump: float | None = (
+                (unit_profit / max(0.01, unit_vol * eff_jumps)) if jumps is not None else None
+            )
 
-    meta_resp = {
-        "src_region": src_region,
-        "dst_region": dst_region,
-        "src_region_id": src_id,
-        "dst_region_id": dst_id,
-        "strategy": strat,
-        "jumps": jumps,
-        "route_unreachable": False,
-        "high_risk_systems": route["high_risk_systems"],
-        "dst_history_coverage": len(history_map),
-        "total_matched": len(items),
-    }
-    _put_hauling_cache(cache_key, meta_resp, items)
+            # 实战周转推荐分：兼顾单趟净利、日均成交热度与清仓速度
+            if is_instant:
+                turnover_score = trip_net_profit * 1.5
+            else:
+                velocity_mult = min(3.0, math.sqrt(max(1.0, dst_daily_orders)) / max(1.0, est_days + 0.5))
+                turnover_score = trip_net_profit * velocity_mult
 
-    sorted_rows = _sort_hauling_rows(items, sk, reverse)
-    return {
-        **meta_resp,
-        "profile": profile,
-        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-        "cached": False,
-        "items": sorted_rows[:limit],
-    }
+            risk_flags: list[str] = []
+            if is_price_spike:
+                risk_flags.append("price_spike")
+            if not is_instant and dst_backlog_days > 30.0:
+                risk_flags.append("high_backlog")
+            if dst_avail <= 0 or (not src_maker and src_avail < suggested_qty):
+                risk_flags.append("thin_book")
+
+            items.append(
+                {
+                    "type_id": tid,
+                    "zh_name": zh,
+                    "en_name": en,
+                    "name": name_resolver.pick_item_name(zh, en, language=lang) or str(tid),
+                    "icon_url": _icon_url(tid),
+                    "meta_group_id": meta_id,
+                    "unit_volume": unit_vol,
+                    "src_price": src_p,
+                    "dst_price": dst_p,
+                    "dst_7d_avg": round(dst_7d_avg, 2),
+                    "price_deviation_pct": price_dev_pct,
+                    "src_avail_vol": src_avail,
+                    "dst_avail_vol": dst_avail,
+                    "dst_daily_vol": round(dst_daily_vol, 1),
+                    "dst_daily_orders": round(dst_daily_orders, 1),
+                    "dst_daily_isk": round(dst_daily_isk, 0),
+                    "dst_backlog_days": dst_backlog_days,
+                    "dst_fill_ease": "fast" if is_instant else dst_fill_ease,
+                    "unit_net_profit": round(unit_profit, 2),
+                    "net_margin_pct": round(net_margin, 2),
+                    "suggested_qty": suggested_qty,
+                    "cargo_m3": round(cargo_m3, 2),
+                    "total_cost_isk": round(suggested_qty * src_p, 0),
+                    "trip_net_profit": round(trip_net_profit, 0),
+                    "jumps": jumps,
+                    "isk_per_jump": round(isk_per_jump, 0) if isk_per_jump is not None else None,
+                    "isk_per_m3_jump": round(isk_per_m3_jump, 2) if isk_per_m3_jump is not None else None,
+                    "est_days_to_sell": est_days,
+                    "turnover_score": round(turnover_score, 0),
+                    "risk_flags": risk_flags,
+                }
+            )
+
+        meta_resp = {
+            "src_region": src_region,
+            "dst_region": dst_region,
+            "src_region_id": src_id,
+            "dst_region_id": dst_id,
+            "strategy": strat,
+            "jumps": jumps,
+            "route_unreachable": False,
+            "high_risk_systems": route["high_risk_systems"],
+            "dst_history_coverage": len(history_map),
+            "total_matched": len(items),
+        }
+        _put_hauling_cache(cache_key, meta_resp, items)
+
+        sorted_rows = _sort_hauling_rows(items, sk, reverse)
+        return {
+            **meta_resp,
+            "profile": profile,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "cached": False,
+            "items": sorted_rows[:limit],
+        }
+
+    return await asyncio.to_thread(_compute_sync)
 
 
 @router.post("/hauling/verify-depth")

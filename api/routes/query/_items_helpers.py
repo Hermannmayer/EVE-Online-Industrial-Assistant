@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from core.cache import TtlLRUCache
 from core.constants import TRADE_HUB_IDS
@@ -13,6 +14,14 @@ from core.logger import log
 from services.esi import char_config_resolver
 from services.industry.research_calculator import research_costs_batch
 from services.infra import name_resolver
+from services.infra.event_bus import (
+    EVENT_CHAR_CONFIG_CHANGED,
+    EVENT_HANGAR_CONFIG_CHANGED,
+    EVENT_INVENTORY_CHANGED,
+    EVENT_PLANS_CHANGED,
+    EVENT_PRICES_UPDATED,
+    get_event_bus,
+)
 from services.infra.terminology import term
 from services.market import market_browser_service
 from services.market.price_history import get_history_summary
@@ -27,7 +36,7 @@ from services.storage.inventory_manager import (
 )
 
 from .._i18n_text import text
-from ._common import _JITA_RID, _icon_url
+from ._common import _icon_url
 from .schemas import ManufacturableRequest
 
 _MFG_STATUS_TEXT: dict[str, tuple[str, str]] = {
@@ -104,6 +113,48 @@ _STOCK_FILTER_INDEX_KEYS: tuple[str, ...] = (
 )
 
 _score_cache = TtlLRUCache(max_size=2000, ttl_seconds=1800)
+_mfg_tree_cache = TtlLRUCache(max_size=8, ttl_seconds=1800)
+_mfg_cat_cache = TtlLRUCache(max_size=8, ttl_seconds=1800)
+_mfg_response_cache = TtlLRUCache(max_size=64, ttl_seconds=600)
+_mfg_cache_version = 0
+
+
+def invalidate_manufacturable_caches() -> None:
+    """统一清理可制造清单、评分、分类集合与市场树进程内缓存。"""
+    global _mfg_cache_version
+    _mfg_cache_version += 1
+    _score_cache.invalidate()
+    _mfg_response_cache.invalidate()
+    _mfg_tree_cache.invalidate()
+    _mfg_cat_cache.invalidate()
+
+
+def _on_mfg_invalidation_event(_payload: dict[str, Any]) -> None:
+    invalidate_manufacturable_caches()
+
+
+for _evt in (
+    EVENT_PRICES_UPDATED,
+    EVENT_INVENTORY_CHANGED,
+    EVENT_HANGAR_CONFIG_CHANGED,
+    EVENT_CHAR_CONFIG_CHANGED,
+    EVENT_PLANS_CHANGED,
+):
+    get_event_bus().subscribe(_evt, _on_mfg_invalidation_event)
+
+
+def _get_cached_flat_tree(manufacturable_only: bool) -> list[dict[str, Any]]:
+    cache_key = "mfg" if manufacturable_only else "all"
+    cached = _mfg_tree_cache.get(cache_key)
+    if cached is not None:
+        return cast(list[dict[str, Any]], cached)
+    if manufacturable_only:
+        raw_tree = get_container().blueprint_repo.get_manufacturable_market_tree()
+    else:
+        raw_tree = market_browser_service.fetch_market_tree()
+    nodes = _flatten_market_tree(raw_tree)
+    _mfg_tree_cache.set(cache_key, nodes)
+    return nodes
 
 
 def _flatten_market_tree(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -175,14 +226,19 @@ def _subtree_category_counts(
 
 
 def _mfg_category_sets() -> dict[str, set[int]]:
+    cached = _mfg_cat_cache.get("mfg_cats")
+    if cached is not None:
+        return cast(dict[str, set[int]], cached)
     repo = get_container().blueprint_repo
-    return {
+    result = {
         "all": set(repo.get_all_product_ids("manufacturing")),
         "t1": set(repo.get_t1_manufacturable_product_ids()),
         "t2": set(repo.get_t2_manufacturable_product_ids()),
         "faction": set(repo.get_faction_manufacturable_product_ids()),
         "reaction": set(repo.get_all_product_ids("reaction")),
     }
+    _mfg_cat_cache.set("mfg_cats", result)
+    return result
 
 
 def _resolve_prod_cat_key(category: str, category_index: int | None) -> str:
@@ -258,7 +314,7 @@ def _resolve_stock_filter_key(stock_filter: str | int | None) -> str:
 
 
 def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
-    """执行可制造清单 5 维筛选与批量制造评分，输出 12 列完整数据。"""
+    """执行可制造清单 5 维筛选与批量制造评分，输出 12 列完整数据并支持响应级缓存。"""
     sp = req.score_params
     hub = sp.hub if sp.hub in TRADE_HUB_IDS else "Jita"
     region_id = int(TRADE_HUB_IDS[hub])
@@ -267,15 +323,54 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
     stock_key = _resolve_stock_filter_key(req.stock_filter)
     sales_threshold = _parse_sales_threshold(req.sales_filter)
     min_margin = req.min_margin
+    force_refresh = bool(req.force_refresh)
+
+    resp_cache_key = json.dumps(
+        [
+            _mfg_cache_version,
+            req.q.strip(),
+            req.group_id,
+            cat_key,
+            stock_key,
+            sales_threshold,
+            min_margin,
+            req.limit,
+            bool(req.fetch_all),
+            hub,
+            sp.char_name,
+            sp.tax,
+            sp.bp_me,
+            sp.bp_te,
+            sp.price_type_mat,
+            sp.price_type_prod,
+            sp.system_id,
+            name_resolver.current_item_language(),
+        ],
+        ensure_ascii=False,
+    )
+    if not force_refresh:
+        cached_resp = _mfg_response_cache.get(resp_cache_key)
+        if cached_resp is not None:
+            return {**cached_resp, "cached": True}
 
     if req.q.strip():
         raw_items = market_browser_service.search_items(req.q.strip(), region_id)
     elif req.group_id is not None:
-        flat = _flatten_market_tree(get_container().blueprint_repo.get_manufacturable_market_tree())
+        flat = _get_cached_flat_tree(True)
         group_ids = _subtree_group_ids(flat, int(req.group_id))
-        raw_items = market_browser_service.fetch_items(group_ids, region_id, manufacturable_only=True)
+        raw_items = market_browser_service.fetch_items(
+            group_ids,
+            region_id,
+            manufacturable_only=True,
+            fetch_all=req.fetch_all,
+        )
     else:
-        raw_items = market_browser_service.fetch_items(None, region_id, manufacturable_only=True)
+        raw_items = market_browser_service.fetch_items(
+            None,
+            region_id,
+            manufacturable_only=True,
+            fetch_all=req.fetch_all,
+        )
 
     cat_sets = _mfg_category_sets()
     allowed_ids = cat_sets.get(cat_key, cat_sets["all"])
@@ -309,7 +404,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
     history_missing = False
     history_stale = False
     if rows:
-        summary = get_history_summary([int(r["id"]) for r in rows], region_id=_JITA_RID, _db=get_container().db)
+        summary = get_history_summary([int(r["id"]) for r in rows], region_id=region_id, _db=get_container().db)
         for r in rows:
             hist = summary.get(int(r["id"]))
             r["oc"] = hist["oc"] if hist else None
@@ -326,20 +421,42 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
 
     char_cfg = char_config_resolver.get_character(sp.char_name) if sp.char_name else None
     system_id = sp.system_id if sp.system_id is not None else inventory_manager.get_default_mat_hangar_system_id()
+    use_tiered = sp.price_type_mat == "tiered"
+    svc_mat_type = "sell" if use_tiered else sp.price_type_mat
+
+    cache_keys: list[str] = []
+    cached_scores: dict[int, Any] = {}
+    missing_ids: list[int] = []
+    for r in target_rows:
+        tid = int(r["id"])
+        ck = f"{tid}|mfg|{hub}|{sp.char_name}|{sp.tax}|{sp.bp_me}|{sp.bp_te}|{svc_mat_type}|{sp.price_type_prod}|{system_id or ''}"
+        cache_keys.append(ck)
+        hit = None if force_refresh else _score_cache.get(ck)
+        if hit:
+            cached_scores[tid] = hit
+        else:
+            missing_ids.append(tid)
+
     research_costs: dict[int, float | None] | None = None
     batch_market: dict[int, dict[str, float | int | None]] = {}
     if target_rows:
         target_ids = [int(r["id"]) for r in target_rows]
-        try:
-            batch_market = get_container().market_repo.get_batch_market_snapshot(target_ids, region_id)
-        except Exception:
-            log.warning("可制造清单批量市场快照读取失败 hub=%s", hub, exc_info=True)
-        try:
-            with get_container().db.connect("bp") as bp_conn:
-                research_costs = research_costs_batch(bp_conn, target_ids, solar_system_id=system_id)
-        except Exception:
-            log.warning("可制造清单批量研究成本预计算失败，退回逐件计算", exc_info=True)
-            research_costs = None
+        if missing_ids:
+            try:
+                batch_market = get_container().market_repo.get_batch_market_snapshot(target_ids, region_id)
+            except Exception:
+                log.warning("可制造清单批量市场快照读取失败 hub=%s", hub, exc_info=True)
+            try:
+                with get_container().db.connect("bp") as bp_conn:
+                    research_costs = research_costs_batch(bp_conn, missing_ids, solar_system_id=system_id)
+            except Exception:
+                log.warning("可制造清单批量研究成本预计算失败，退回逐件计算", exc_info=True)
+                research_costs = None
+        else:
+            try:
+                batch_market = get_container().market_repo.get_batch_market_snapshot(target_ids, region_id)
+            except Exception:
+                log.warning("可制造清单批量市场快照读取失败 hub=%s", hub, exc_info=True)
 
     scoring = get_container().scoring_service()
     has_any_prices = False
@@ -348,13 +465,12 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
     except Exception:
         log.debug("检查 market_prices 数据存在性失败", exc_info=True)
 
-    output_items: list[dict[str, Any]] = []
-    for r in target_rows:
+    # 第一遍：计算并缓存基础评分，收集全量材料 type_id 并集以消除 tiered 定价 N+1
+    scored_rows: list[tuple[dict[str, Any], int, Any]] = []
+    all_mat_ids: set[int] = set()
+    for r, ck in zip(target_rows, cache_keys, strict=False):
         tid = int(r["id"])
-        use_tiered = sp.price_type_mat == "tiered"
-        svc_mat_type = "sell" if use_tiered else sp.price_type_mat
-        cache_key = f"{tid}|mfg|{hub}|{sp.char_name}|{sp.tax}|{sp.bp_me}|{sp.bp_te}|{svc_mat_type}|{sp.price_type_prod}|{system_id or ''}"
-        score_res = _score_cache.get(cache_key)
+        score_res = cached_scores.get(tid)
         if not score_res:
             try:
                 score_res = scoring.calc_manufacturing_score(
@@ -370,45 +486,57 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
                     system_id=system_id,
                     research_costs=research_costs,
                 )
-                _score_cache.set(cache_key, score_res)
+                _score_cache.set(ck, score_res)
             except Exception as exc:
                 log.debug("计算制造评分失败 type_id=%s", tid, exc_info=True)
                 score_res = {"status": text(f"错误: {exc}", f"Error: {exc}")}
-
         if use_tiered and isinstance(score_res, dict) and score_res.get("materials"):
-            from services.infra import user_settings
-            from services.market import tiered_pricing
+            for m in score_res.get("materials") or []:
+                if m.get("type_id"):
+                    all_mat_ids.add(int(m["type_id"]))
+        scored_rows.append((r, tid, score_res))
 
-            raw_mats = score_res.get("materials") or []
-            mids = [int(m["type_id"]) for m in raw_mats if m.get("type_id")]
-            c_inst = get_container()
-            tmap = tiered_pricing.get_tiered_prices(
+    tmap: dict[int, Any] = {}
+    if use_tiered and all_mat_ids:
+        from services.infra import user_settings
+        from services.market import tiered_pricing
+
+        c_inst = get_container()
+        overrides = user_settings.get_material_price_overrides()
+        tmap = (
+            tiered_pricing.get_tiered_prices(
                 c_inst.db,
                 c_inst.pricing_service,
-                mids,
+                sorted(all_mat_ids),
                 hub=hub,
                 global_mode="tiered",
-                overrides=user_settings.get_material_price_overrides(),
+                overrides=overrides,
             )
-            if tmap:
-                eff_mat_cost = 0.0
-                for m in raw_mats:
-                    mid = int(m.get("type_id") or 0)
-                    q = float(m.get("qty_per_run") or m.get("base_qty") or m.get("quantity") or 0.0)
-                    u = float(tmap[mid]["unit_price"]) if mid in tmap else float(m.get("unit_price") or 0.0)
-                    eff_mat_cost += q * u
-                bd = dict(score_res.get("breakdown") or {})
-                fees = float(score_res.get("fees_per_run") or bd.get("job_cost") or 0.0)
-                rev = float(score_res.get("revenue_per_run") or 0.0)
-                out_qty = max(float(score_res.get("output_qty") or 1.0), 1.0)
-                total_cost = eff_mat_cost + fees
-                profit_r = rev - total_cost
-                score_res = dict(score_res)
-                score_res["material_cost_per_run"] = eff_mat_cost
-                score_res["cost_per_run"] = total_cost
-                score_res["cost_per_unit"] = total_cost / out_qty
-                score_res["profit_per_run"] = profit_r
-                score_res["margin_pct"] = (profit_r / total_cost * 100.0) if total_cost > 0 else 0.0
+            or {}
+        )
+
+    output_items: list[dict[str, Any]] = []
+    for r, tid, score_res in scored_rows:
+        if use_tiered and tmap and isinstance(score_res, dict) and score_res.get("materials"):
+            raw_mats = score_res.get("materials") or []
+            eff_mat_cost = 0.0
+            for m in raw_mats:
+                mid = int(m.get("type_id") or 0)
+                q = float(m.get("qty_per_run") or m.get("base_qty") or m.get("quantity") or 0.0)
+                u = float(tmap[mid]["unit_price"]) if mid in tmap else float(m.get("unit_price") or 0.0)
+                eff_mat_cost += q * u
+            bd = dict(score_res.get("breakdown") or {})
+            fees = float(score_res.get("fees_per_run") or bd.get("job_cost") or 0.0)
+            rev = float(score_res.get("revenue_per_run") or 0.0)
+            out_qty = max(float(score_res.get("output_qty") or 1.0), 1.0)
+            total_cost = eff_mat_cost + fees
+            profit_r = rev - total_cost
+            score_res = dict(score_res)
+            score_res["material_cost_per_run"] = eff_mat_cost
+            score_res["cost_per_run"] = total_cost
+            score_res["cost_per_unit"] = total_cost / out_qty
+            score_res["profit_per_run"] = profit_r
+            score_res["margin_pct"] = (profit_r / total_cost * 100.0) if total_cost > 0 else 0.0
 
         margin_pct = score_res.get("margin_pct")
         if min_margin is not None:
@@ -417,6 +545,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
 
         hours_per_run = float(score_res.get("hours_per_run") or 1.0) or 1.0
         runs_per_day = 24.0 / hours_per_run
+        runs_per_day_rounded = round(runs_per_day, 4)
         status_code = str(score_res.get("status") or "")
         cost_per_unit = score_res.get("cost_per_unit")
         revenue_per_unit = score_res.get("revenue_per_unit")
@@ -445,7 +574,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
                     "revenue_per_unit": revenue_per_unit,
                     "profit_per_unit": profit_per_unit,
                     "profit_per_run": profit_per_run,
-                    "runs_per_day": round(runs_per_day, 2),
+                    "runs_per_day": runs_per_day_rounded,
                     "daily_order_count": r.get("oc"),
                     "daily_volume": r.get("ocv"),
                     "status": status_code,
@@ -465,7 +594,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
                     "breakdown": score_res.get("breakdown") or {},
                     "mc": cost_per_unit,
                     "mr": profit_per_unit,
-                    "mh": round(runs_per_day, 2),
+                    "mh": runs_per_day_rounded,
                     "oc": r.get("oc"),
                     "ocv": r.get("ocv"),
                     "ms": status_code,
@@ -474,7 +603,7 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
             )
         )
 
-    return {
+    result = {
         "hub": hub,
         "region_id": region_id,
         "category": cat_key,
@@ -487,7 +616,10 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
         "has_any_prices": has_any_prices,
         "history_missing": history_missing,
         "history_stale": history_stale,
+        "cached": False,
         "categories": [{"key": k, "label": text(*lbl)} for k, lbl in _MFG_CATEGORIES],
         "stock_filters": [{"key": k, "label": text(*lbl)} for k, lbl in _STOCK_FILTER_LABELS],
         "sales_filters": [{"key": k, "label": text(*lbl), "threshold": th} for k, lbl, th in _SALES_FILTER_LABELS],
     }
+    _mfg_response_cache.set(resp_cache_key, result)
+    return result

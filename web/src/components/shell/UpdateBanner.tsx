@@ -80,47 +80,6 @@ export const UpdateBanner: React.FC = () => {
 
   useEffect(() => () => stopPolling(), [stopPolling]);
 
-  useEffect(() => {
-    if (autoUpdateCheck === false) return;
-    const now = Date.now();
-    const lastTs = Number(readStorage(LAST_CHECK_KEY) || "0");
-    if (Number.isFinite(lastTs) && lastTs > 0 && now - lastTs < CHECK_INTERVAL_MS) {
-      return;
-    }
-
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      writeStorage(LAST_CHECK_KEY, String(Date.now()));
-      const params = updateMirror.trim()
-        ? `?mirror=${encodeURIComponent(updateMirror.trim())}`
-        : "";
-      void apiGet<UpdateCheckResponse>(`/api/system/update/check${params}`)
-        .then((res) => {
-          if (cancelled || !res?.has_update || !res.latest_version) return;
-          const dismissed = readStorage(DISMISSED_VERSION_KEY);
-          if (dismissed && dismissed === res.latest_version) return;
-          setInfo(res);
-        })
-        .catch(() => {
-          // 后台静默检查失败不打扰用户
-        });
-    }, 1500);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [autoUpdateCheck, updateMirror]);
-
-  if (!info || !info.has_update || hidden) return null;
-
-  const latestVersion = info.latest_version || "";
-  const currentVersion = info.current_version || "";
-  const summary = String(info.release_notes || "")
-    .replace(/\r?\n+/g, " ")
-    .replace(/^#+\s*/g, "")
-    .trim();
-
   const startPollingStatus = useCallback(() => {
     stopPolling();
     const pollOnce = () => {
@@ -165,6 +124,47 @@ export const UpdateBanner: React.FC = () => {
     pollOnce();
     pollTimerRef.current = window.setInterval(pollOnce, 600);
   }, [pushToast, stopPolling]);
+
+  useEffect(() => {
+    if (autoUpdateCheck === false) return;
+    const now = Date.now();
+    const lastTs = Number(readStorage(LAST_CHECK_KEY) || "0");
+    if (Number.isFinite(lastTs) && lastTs > 0 && now - lastTs < CHECK_INTERVAL_MS) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      writeStorage(LAST_CHECK_KEY, String(Date.now()));
+      const params = updateMirror.trim()
+        ? `?mirror=${encodeURIComponent(updateMirror.trim())}`
+        : "";
+      void apiGet<UpdateCheckResponse>(`/api/system/update/check${params}`)
+        .then((res) => {
+          if (cancelled || !res?.has_update || !res.latest_version) return;
+          const dismissed = readStorage(DISMISSED_VERSION_KEY);
+          if (dismissed && dismissed === res.latest_version) return;
+          setInfo(res);
+        })
+        .catch(() => {
+          // 后台静默检查失败不打扰用户
+        });
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [autoUpdateCheck, updateMirror]);
+
+  if (!info || !info.has_update || hidden) return null;
+
+  const latestVersion = info.latest_version || "";
+  const currentVersion = info.current_version || "";
+  const summary = String(info.release_notes || "")
+    .replace(/\r?\n+/g, " ")
+    .replace(/^#+\s*/g, "")
+    .trim();
 
   const handleDownload = async () => {
     if (downloading) return;

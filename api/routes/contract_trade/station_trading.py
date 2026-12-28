@@ -299,229 +299,232 @@ async def scan_station_trading(
             "items": sorted_rows[:limit],
         }
 
-    history_map = get_region_7d_history_cached(region_id)
-    use_sql_meta = bool(meta_filter and has_db_meta_groups())
-    meta_filter_set = set(meta_filter)
+    def _compute_sync() -> dict[str, Any]:
+        history_map = get_region_7d_history_cached(region_id)
+        use_sql_meta = bool(meta_filter and has_db_meta_groups())
+        meta_filter_set = set(meta_filter)
 
-    where = [
-        "COALESCE(mp.buy_price, 0) > 0",
-        "COALESCE(mp.sell_price, 0) > COALESCE(mp.buy_price, 0)",
-    ]
-    params: list[Any] = [int(region_id)]
+        where = [
+            "COALESCE(mp.buy_price, 0) > 0",
+            "COALESCE(mp.sell_price, 0) > COALESCE(mp.buy_price, 0)",
+        ]
+        params: list[Any] = [int(region_id)]
 
-    if use_sql_meta:
-        ph = ",".join("?" for _ in meta_filter)
-        where.append(f"i.meta_group_id IN ({ph})")
-        params.extend(meta_filter)
+        if use_sql_meta:
+            ph = ",".join("?" for _ in meta_filter)
+            where.append(f"i.meta_group_id IN ({ph})")
+            params.extend(meta_filter)
 
-    cte = ""
-    join_grp = ""
-    if grp_filter:
-        ph = ",".join("?" for _ in grp_filter)
-        cte = (
-            f"WITH RECURSIVE grp(id) AS ("
-            f"SELECT market_group_id FROM market_tree WHERE market_group_id IN ({ph}) "
-            f"UNION SELECT m.market_group_id FROM market_tree m JOIN grp ON m.parent_group_id = grp.id"
-            f") "
-        )
-        join_grp = "JOIN grp ON grp.id = i.market_group_id "
-        params = [*grp_filter, *params]
-
-    if kw:
-        if kw.isdigit():
-            where.append(
-                "(i.type_id = ? OR LOWER(COALESCE(i.zh_name,'')) LIKE ? OR LOWER(COALESCE(i.en_name,'')) LIKE ?)"
+        cte = ""
+        join_grp = ""
+        if grp_filter:
+            ph = ",".join("?" for _ in grp_filter)
+            cte = (
+                f"WITH RECURSIVE grp(id) AS ("
+                f"SELECT market_group_id FROM market_tree WHERE market_group_id IN ({ph}) "
+                f"UNION SELECT m.market_group_id FROM market_tree m JOIN grp ON m.parent_group_id = grp.id"
+                f") "
             )
-            params.extend([int(kw), f"%{kw}%", f"%{kw}%"])
-        else:
-            where.append("(LOWER(COALESCE(i.zh_name,'')) LIKE ? OR LOWER(COALESCE(i.en_name,'')) LIKE ?)")
-            params.extend([f"%{kw}%", f"%{kw}%"])
+            join_grp = "JOIN grp ON grp.id = i.market_group_id "
+            params = [*grp_filter, *params]
 
-    sql = (
-        f"{cte}"
-        "SELECT i.type_id, i.zh_name, i.en_name, i.meta_group_id, i.volume, "
-        "mp.buy_price, mp.sell_price, mp.buy_volume, mp.sell_volume "
-        "FROM item i "
-        f"{join_grp}"
-        "JOIN mkt.market_prices mp ON mp.type_id = i.type_id AND mp.region_id = ? "
-        "WHERE " + " AND ".join(where)
-    )
+        if kw:
+            if kw.isdigit():
+                where.append(
+                    "(i.type_id = ? OR LOWER(COALESCE(i.zh_name,'')) LIKE ? OR LOWER(COALESCE(i.en_name,'')) LIKE ?)"
+                )
+                params.extend([int(kw), f"%{kw}%", f"%{kw}%"])
+            else:
+                where.append("(LOWER(COALESCE(i.zh_name,'')) LIKE ? OR LOWER(COALESCE(i.en_name,'')) LIKE ?)")
+                params.extend([f"%{kw}%", f"%{kw}%"])
 
-    with get_db().connect("ref", "mkt") as conn:
-        raw_rows = conn.execute(sql, params).fetchall()
+        sql = (
+            f"{cte}"
+            "SELECT i.type_id, i.zh_name, i.en_name, i.meta_group_id, i.volume, "
+            "mp.buy_price, mp.sell_price, mp.buy_volume, mp.sell_volume "
+            "FROM item i "
+            f"{join_grp}"
+            "JOIN mkt.market_prices mp ON mp.type_id = i.type_id AND mp.region_id = ? "
+            "WHERE " + " AND ".join(where)
+        )
 
-    # 先用快速日成交额过滤，再做四位有效数字规整与盈利计算
-    lang = name_resolver.current_item_language()
-    results: list[dict[str, Any]] = []
-    for r in raw_rows:
-        tid = int(r[0])
-        zh = str(r[1] or "")
-        en = str(r[2] or "")
-        raw_meta_id = int(r[3]) if r[3] is not None else None
-        if meta_filter_set and not use_sql_meta:
-            inferred_meta = infer_meta_group_id(raw_meta_id, en, zh)
-            if inferred_meta not in meta_filter_set:
+        with get_db().connect("ref", "mkt") as conn:
+            raw_rows = conn.execute(sql, params).fetchall()
+
+        # 先用快速日成交额过滤，再做四位有效数字规整与盈利计算
+        lang = name_resolver.current_item_language()
+        results: list[dict[str, Any]] = []
+        for r in raw_rows:
+            tid = int(r[0])
+            zh = str(r[1] or "")
+            en = str(r[2] or "")
+            raw_meta_id = int(r[3]) if r[3] is not None else None
+            if meta_filter_set and not use_sql_meta:
+                inferred_meta = infer_meta_group_id(raw_meta_id, en, zh)
+                if inferred_meta not in meta_filter_set:
+                    continue
+            meta_id = raw_meta_id if raw_meta_id is not None else infer_meta_group_id(None, en, zh)
+            h_info = history_map.get(tid)
+            if not h_info:
+                if min_daily_isk > 0:
+                    continue
+                daily_vol = 0.0
+                daily_orders = 0.0
+                buy_p = float(r[5] or 0.0)
+                sell_p = float(r[6] or 0.0)
+                avg_p = (buy_p + sell_p) / 2.0
+                high_p = sell_p
+                low_p = buy_p
+            else:
+                h_avg, h_high, h_low, total_vol, total_orders, h_days = h_info
+                window_days = float(max(1, h_days))
+                daily_vol = total_vol / window_days
+                daily_orders = total_orders / window_days
+                buy_p = float(r[5] or 0.0)
+                sell_p = float(r[6] or 0.0)
+                avg_p = h_avg if h_avg > 0 else ((buy_p + sell_p) / 2.0)
+                high_p = h_high if h_high > 0 else sell_p
+                low_p = h_low if h_low > 0 else buy_p
+            daily_isk = daily_vol * avg_p
+            if daily_isk < min_daily_isk:
                 continue
-        meta_id = raw_meta_id if raw_meta_id is not None else infer_meta_group_id(None, en, zh)
-        h_info = history_map.get(tid)
-        if not h_info:
-            if min_daily_isk > 0:
+            if daily_orders < min_daily_orders:
                 continue
-            daily_vol = 0.0
-            daily_orders = 0.0
-            buy_p = float(r[5] or 0.0)
-            sell_p = float(r[6] or 0.0)
-            avg_p = (buy_p + sell_p) / 2.0
-            high_p = sell_p
-            low_p = buy_p
-        else:
-            h_avg, h_high, h_low, total_vol, total_orders, h_days = h_info
-            window_days = float(max(1, h_days))
-            daily_vol = total_vol / window_days
-            daily_orders = total_orders / window_days
-            buy_p = float(r[5] or 0.0)
-            sell_p = float(r[6] or 0.0)
-            avg_p = h_avg if h_avg > 0 else ((buy_p + sell_p) / 2.0)
-            high_p = h_high if h_high > 0 else sell_p
-            low_p = h_low if h_low > 0 else buy_p
-        daily_isk = daily_vol * avg_p
-        if daily_isk < min_daily_isk:
-            continue
-        if daily_orders < min_daily_orders:
-            continue
-        if min_daily_volume > 0 and daily_vol < min_daily_volume:
-            continue
-        buy_vol = int(r[7] or 0)
-        sell_vol = int(r[8] or 0)
-
-        rec_buy = next_buy_price(buy_p)
-        rec_sell = next_sell_price(sell_p)
-        if rec_sell <= rec_buy:
-            continue
-        if min_buy_price > 0 and rec_buy < min_buy_price:
-            continue
-        if max_buy_price > 0 and rec_buy > max_buy_price:
-            continue
-
-        price_dev_pct = calc_price_deviation_pct(sell_p, avg_p) if h_info else 0.0
-        unit_profit = calc_unit_net_profit(
-            rec_buy,
-            rec_sell,
-            sales_tax=sales_tax,
-            buy_broker_rate=buy_broker,
-            sell_broker_rate=sell_broker,
-            buy_relists=buy_relists,
-            sell_relists=sell_relists,
-            abr_level=abr_level,
-        )
-        net_margin = (unit_profit / rec_buy * 100.0) if rec_buy > 0 else 0.0
-        if net_margin < min_net_margin_pct:
-            continue
-        if filter_anomalies and (net_margin > max_margin_anomaly_pct or price_dev_pct > max_price_deviation_pct):
-            continue
-
-        breakeven_r = calc_breakeven_relists(
-            rec_buy,
-            rec_sell,
-            sales_tax=sales_tax,
-            buy_broker_rate=buy_broker,
-            sell_broker_rate=sell_broker,
-            abr_level=abr_level,
-        )
-        if min_breakeven_relists > 0 and breakeven_r < min_breakeven_relists:
-            continue
-        fill_bias, balance_tag = calc_fill_bias(
-            avg_p,
-            high_p,
-            low_p,
-            avg_daily_isk=daily_isk,
-            avg_daily_orders=daily_orders,
-            min_daily_isk=min_daily_isk,
-        )
-        buy_fill_ease, sell_fill_ease = calc_fill_ease(
-            fill_bias,
-            daily_orders,
-            avg_daily_isk=daily_isk,
-            min_daily_isk=min_daily_isk,
-        )
-        if bf == "balanced" and balance_tag != "balanced":
-            continue
-        if bf == "easy_buy" and buy_fill_ease != "fast":
-            continue
-        if bf == "easy_sell" and sell_fill_ease != "fast":
-            continue
-
-        # 估计个人可吃到的日交易量（按总日均量 15% 与单品仓位上限双重约束，超预算直接跳过）
-        if max_position_isk > 0 and rec_buy > 0:
-            cap_qty = int(max_position_isk / rec_buy)
-            if cap_qty < 1:
+            if min_daily_volume > 0 and daily_vol < min_daily_volume:
                 continue
-        else:
-            cap_qty = max(1, int(daily_vol * 0.15))
-        suggested_qty = max(1, min(cap_qty, max(1, int(daily_vol * 0.15))))
-        daily_net_profit = unit_profit * min(daily_vol * 0.15, max(1, suggested_qty))
+            buy_vol = int(r[7] or 0)
+            sell_vol = int(r[8] or 0)
 
-        risk_flags: list[str] = []
-        if breakeven_r < buy_relists + sell_relists + 2:
-            risk_flags.append("low_breakeven_relists")
-        if net_margin > max_margin_anomaly_pct or price_dev_pct > max_price_deviation_pct:
-            risk_flags.append("wide_spread_anomaly")
-        if balance_tag == "sell_heavy":
-            risk_flags.append("sell_heavy")
-        elif balance_tag == "buy_heavy":
-            risk_flags.append("buy_heavy")
-        if min(buy_vol, sell_vol) <= 0:
-            risk_flags.append("thin_book")
+            rec_buy = next_buy_price(buy_p)
+            rec_sell = next_sell_price(sell_p)
+            if rec_sell <= rec_buy:
+                continue
+            if min_buy_price > 0 and rec_buy < min_buy_price:
+                continue
+            if max_buy_price > 0 and rec_buy > max_buy_price:
+                continue
 
-        results.append(
-            {
-                "type_id": tid,
-                "zh_name": zh,
-                "en_name": en,
-                "name": name_resolver.pick_item_name(zh, en, language=lang) or str(tid),
-                "icon_url": _icon_url(tid),
-                "meta_group_id": meta_id,
-                "buy_price": buy_p,
-                "sell_price": sell_p,
-                "rec_buy_price": rec_buy,
-                "rec_sell_price": rec_sell,
-                "unit_net_profit": round(unit_profit, 2),
-                "net_margin_pct": round(net_margin, 2),
-                "breakeven_relists": breakeven_r,
-                "daily_volume": round(daily_vol, 1),
-                "daily_orders": round(daily_orders, 1),
-                "daily_isk": round(daily_isk, 0),
-                "daily_net_profit": round(daily_net_profit, 0),
-                "fill_bias": fill_bias,
-                "buy_fill_ease": buy_fill_ease,
-                "sell_fill_ease": sell_fill_ease,
-                "price_deviation_pct": price_dev_pct,
-                "balance_tag": balance_tag,
-                "suggested_qty": suggested_qty,
-                "volume": float(r[4] or 0.0),
-                "risk_flags": risk_flags,
-            }
-        )
+            price_dev_pct = calc_price_deviation_pct(sell_p, avg_p) if h_info else 0.0
+            unit_profit = calc_unit_net_profit(
+                rec_buy,
+                rec_sell,
+                sales_tax=sales_tax,
+                buy_broker_rate=buy_broker,
+                sell_broker_rate=sell_broker,
+                buy_relists=buy_relists,
+                sell_relists=sell_relists,
+                abr_level=abr_level,
+            )
+            net_margin = (unit_profit / rec_buy * 100.0) if rec_buy > 0 else 0.0
+            if net_margin < min_net_margin_pct:
+                continue
+            if filter_anomalies and (net_margin > max_margin_anomaly_pct or price_dev_pct > max_price_deviation_pct):
+                continue
 
-    meta_resp = {
-        "region_id": int(region_id),
-        "use_satellite_buy": bool(use_satellite_buy and sat_hub),
-        "effective_buy_broker_rate": round(buy_broker, 6),
-        "effective_sell_broker_rate": round(sell_broker, 6),
-        "total_matched": len(results),
-    }
-    _put_scan_cache(cache_key, meta_resp, results)
+            breakeven_r = calc_breakeven_relists(
+                rec_buy,
+                rec_sell,
+                sales_tax=sales_tax,
+                buy_broker_rate=buy_broker,
+                sell_broker_rate=sell_broker,
+                abr_level=abr_level,
+            )
+            if min_breakeven_relists > 0 and breakeven_r < min_breakeven_relists:
+                continue
+            fill_bias, balance_tag = calc_fill_bias(
+                avg_p,
+                high_p,
+                low_p,
+                avg_daily_isk=daily_isk,
+                avg_daily_orders=daily_orders,
+                min_daily_isk=min_daily_isk,
+            )
+            buy_fill_ease, sell_fill_ease = calc_fill_ease(
+                fill_bias,
+                daily_orders,
+                avg_daily_isk=daily_isk,
+                min_daily_isk=min_daily_isk,
+            )
+            if bf == "balanced" and balance_tag != "balanced":
+                continue
+            if bf == "easy_buy" and buy_fill_ease != "fast":
+                continue
+            if bf == "easy_sell" and sell_fill_ease != "fast":
+                continue
 
-    sorted_rows = sorted(results, key=lambda x: float(x.get(sk) or 0.0), reverse=reverse)
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            # 估计个人可吃到的日交易量（按总日均量 15% 与单品仓位上限双重约束，超预算直接跳过）
+            if max_position_isk > 0 and rec_buy > 0:
+                cap_qty = int(max_position_isk / rec_buy)
+                if cap_qty < 1:
+                    continue
+            else:
+                cap_qty = max(1, int(daily_vol * 0.15))
+            suggested_qty = max(1, min(cap_qty, max(1, int(daily_vol * 0.15))))
+            daily_net_profit = unit_profit * min(daily_vol * 0.15, max(1, suggested_qty))
 
-    return {
-        **meta_resp,
-        "profile": profile,
-        "elapsed_ms": elapsed_ms,
-        "cached": False,
-        "items": sorted_rows[:limit],
-    }
+            risk_flags: list[str] = []
+            if breakeven_r < buy_relists + sell_relists + 2:
+                risk_flags.append("low_breakeven_relists")
+            if net_margin > max_margin_anomaly_pct or price_dev_pct > max_price_deviation_pct:
+                risk_flags.append("wide_spread_anomaly")
+            if balance_tag == "sell_heavy":
+                risk_flags.append("sell_heavy")
+            elif balance_tag == "buy_heavy":
+                risk_flags.append("buy_heavy")
+            if min(buy_vol, sell_vol) <= 0:
+                risk_flags.append("thin_book")
+
+            results.append(
+                {
+                    "type_id": tid,
+                    "zh_name": zh,
+                    "en_name": en,
+                    "name": name_resolver.pick_item_name(zh, en, language=lang) or str(tid),
+                    "icon_url": _icon_url(tid),
+                    "meta_group_id": meta_id,
+                    "buy_price": buy_p,
+                    "sell_price": sell_p,
+                    "rec_buy_price": rec_buy,
+                    "rec_sell_price": rec_sell,
+                    "unit_net_profit": round(unit_profit, 2),
+                    "net_margin_pct": round(net_margin, 2),
+                    "breakeven_relists": breakeven_r,
+                    "daily_volume": round(daily_vol, 1),
+                    "daily_orders": round(daily_orders, 1),
+                    "daily_isk": round(daily_isk, 0),
+                    "daily_net_profit": round(daily_net_profit, 0),
+                    "fill_bias": fill_bias,
+                    "buy_fill_ease": buy_fill_ease,
+                    "sell_fill_ease": sell_fill_ease,
+                    "price_deviation_pct": price_dev_pct,
+                    "balance_tag": balance_tag,
+                    "suggested_qty": suggested_qty,
+                    "volume": float(r[4] or 0.0),
+                    "risk_flags": risk_flags,
+                }
+            )
+
+        meta_resp = {
+            "region_id": int(region_id),
+            "use_satellite_buy": bool(use_satellite_buy and sat_hub),
+            "effective_buy_broker_rate": round(buy_broker, 6),
+            "effective_sell_broker_rate": round(sell_broker, 6),
+            "total_matched": len(results),
+        }
+        _put_scan_cache(cache_key, meta_resp, results)
+
+        sorted_rows = sorted(results, key=lambda x: float(x.get(sk) or 0.0), reverse=reverse)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        return {
+            **meta_resp,
+            "profile": profile,
+            "elapsed_ms": elapsed_ms,
+            "cached": False,
+            "items": sorted_rows[:limit],
+        }
+
+    return await asyncio.to_thread(_compute_sync)
 
 
 @router.get("/station-trading/orderbook/{region_id}/{type_id}")

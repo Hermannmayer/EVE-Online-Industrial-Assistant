@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -24,7 +24,9 @@ from ._items_helpers import (
     _ALL_CATEGORIES,
     _MFG_CATEGORIES,
     _flatten_market_tree,
+    _get_cached_flat_tree,
     _mfg_category_sets,
+    _mfg_tree_cache,
     _resolve_prod_cat_key,
     _run_manufacturable_query,
     _subtree_category_counts,
@@ -143,11 +145,15 @@ def suggest_items(q: str = "", limit: int = Query(default=50, ge=1, le=2000)) ->
 
 @router.get("/market-tree")
 def get_market_tree(manufacturable_only: bool = False) -> dict[str, Any]:
-    """返回市场分类树扁平深度优先节点（可选可制造子树与 5 类产物计数）。"""
+    """返回市场分类树扁平深度优先节点（可选可制造子树与 5 类产物计数，带进程内缓存）。"""
+    resp_key = f"tree_resp:{'mfg' if manufacturable_only else 'all'}:{name_resolver.current_item_language()}"
+    cached_resp = _mfg_tree_cache.get(resp_key)
+    if cached_resp is not None:
+        return cast(dict[str, Any], cached_resp)
+
     if manufacturable_only:
         repo = get_container().blueprint_repo
-        raw_tree = repo.get_manufacturable_market_tree()
-        nodes = _flatten_market_tree(raw_tree)
+        nodes = [dict(n) for n in _get_cached_flat_tree(True)]
         cat_sets = _mfg_category_sets()
         all_ids = cat_sets["all"] | cat_sets["reaction"]
         prod_groups = repo.get_product_market_groups(all_ids)
@@ -156,16 +162,17 @@ def get_market_tree(manufacturable_only: bool = False) -> dict[str, Any]:
             node["counts"] = counts.get(int(node["id"]), {})
         categories = [{"key": k, "label": text(*lbl)} for k, lbl in _MFG_CATEGORIES]
     else:
-        raw_tree = market_browser_service.fetch_market_tree()
-        nodes = _flatten_market_tree(raw_tree)
+        nodes = _get_cached_flat_tree(False)
         categories = [{"key": k, "label": text(*lbl)} for k, lbl in _ALL_CATEGORIES]
 
-    return {
+    resp = {
         "manufacturable_only": manufacturable_only,
         "nodes": nodes,
         "count": len(nodes),
         "categories": categories,
     }
+    _mfg_tree_cache.set(resp_key, resp)
+    return resp
 
 
 @router.get("/all-items")

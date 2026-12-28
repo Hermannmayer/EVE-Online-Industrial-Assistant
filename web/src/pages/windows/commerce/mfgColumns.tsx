@@ -2,6 +2,7 @@
  * 可制造物品浏览器的评分表列定义，买价/卖价列头随中心 hub 变化，含多选复选框、日利润与时薪列。
  */
 
+import type { MutableRefObject } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { TFunction } from "i18next";
 import { fmtNum } from "../../../lib/api";
@@ -12,24 +13,24 @@ import type { MfgRow } from "./types";
 export interface BuildManufacturableColumnsArgs {
   hub: string;
   t: TFunction;
-  selectedIds: Set<number>;
-  allSelected: boolean;
-  someSelected: boolean;
+  selectedIdsRef: MutableRefObject<Set<number>>;
+  allSelectedRef: MutableRefObject<boolean>;
+  someSelectedRef: MutableRefObject<boolean>;
   onToggleSelectAll: () => void;
   onToggleSelectRow: (typeId: number) => void;
 }
 
 /**
  * 构建评分表列定义。
- * @param args 中心名、翻译函数与多选状态回调。
+ * @param args 中心名、翻译函数与多选状态 ref/回调（避免勾选变化重建列定义）。
  * @returns 含勾选列、日利润/天与 ISK/h 的完整列定义。
  */
 export function buildManufacturableColumns({
   hub,
   t,
-  selectedIds,
-  allSelected,
-  someSelected,
+  selectedIdsRef,
+  allSelectedRef,
+  someSelectedRef,
   onToggleSelectAll,
   onToggleSelectRow,
 }: BuildManufacturableColumnsArgs): ColumnDef<MfgRow, unknown>[] {
@@ -43,9 +44,9 @@ export function buildManufacturableColumns({
       header: () => (
         <input
           type="checkbox"
-          checked={allSelected}
+          checked={allSelectedRef.current}
           ref={(el) => {
-            if (el) el.indeterminate = !allSelected && someSelected;
+            if (el) el.indeterminate = !allSelectedRef.current && someSelectedRef.current;
           }}
           onChange={() => onToggleSelectAll()}
           onClick={(e) => e.stopPropagation()}
@@ -57,7 +58,7 @@ export function buildManufacturableColumns({
         return (
           <input
             type="checkbox"
-            checked={selectedIds.has(tid)}
+            checked={selectedIdsRef.current.has(tid)}
             onChange={() => onToggleSelectRow(tid)}
             onClick={(e) => e.stopPropagation()}
             className="cursor-pointer accent-[var(--primary)]"

@@ -82,3 +82,49 @@ export function loadMfgPrefs(): Record<string, unknown> {
   }
   return {};
 }
+
+export interface DurationPlanResult {
+  runs: number;
+  estHours: number;
+  exceedsTarget: boolean;
+}
+
+/**
+ * 按目标生产时长与 TE 修正自动换算单线流程数。
+ * @param runsPerDay 查询阶段返回的日产流程数（对应 queryBpTe）。
+ * @param targetHours 目标单线耗时（小时）。
+ * @param queryBpTe 查询阶段的蓝图 TE（0-20）。
+ * @param dialogTe 弹窗中实际选定的蓝图 TE（0-20）。
+ * @param rounding floor=不超时优先，ceil=满载优先。
+ * @returns 推荐流程数（最小 1）、预计单线耗时及是否单流程已超目标时长。
+ */
+export function calcRunsForDuration(
+  runsPerDay: number,
+  targetHours: number,
+  queryBpTe: number,
+  dialogTe: number,
+  rounding: "floor" | "ceil" = "floor"
+): DurationPlanResult {
+  if (
+    !Number.isFinite(runsPerDay) ||
+    runsPerDay <= 0 ||
+    !Number.isFinite(targetHours) ||
+    targetHours <= 0
+  ) {
+    return { runs: 1, estHours: 0, exceedsTarget: false };
+  }
+  const queryFactor = 1 - Math.max(0, Math.min(20, Number(queryBpTe) || 0)) / 100;
+  const dialogFactor = 1 - Math.max(0, Math.min(20, Number(dialogTe) || 0)) / 100;
+  const effectiveRunsPerDay = runsPerDay * (queryFactor / Math.max(dialogFactor, 0.01));
+  if (!Number.isFinite(effectiveRunsPerDay) || effectiveRunsPerDay <= 0) {
+    return { runs: 1, estHours: 0, exceedsTarget: false };
+  }
+  const raw = (effectiveRunsPerDay * targetHours) / 24;
+  const runs = Math.max(1, rounding === "ceil" ? Math.ceil(raw) : Math.floor(raw));
+  const estHours = (runs / effectiveRunsPerDay) * 24;
+  return {
+    runs,
+    estHours,
+    exceedsTarget: estHours > targetHours + 0.01,
+  };
+}

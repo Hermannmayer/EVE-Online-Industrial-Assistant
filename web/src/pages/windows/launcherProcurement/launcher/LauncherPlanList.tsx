@@ -2,13 +2,32 @@
  * LauncherWindow 的 L3 产线列表区：层级缩进、状态徽章、时长倒计时与右侧动作槽。
  */
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton } from "../../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../../components/ui/RhineIcon";
 import { copyToClipboard, formatBlueprintGameName } from "../../../../lib/desktop";
 import type { LauncherContextMenu, LauncherPlanRow } from "../types";
 import { fmtHms } from "./helpers";
+
+const LiveRemainingText: React.FC<{ initialSec: number; resetKey: number }> = React.memo(
+  ({ initialSec, resetKey }) => {
+    const { t } = useTranslation();
+    const [rem, setRem] = useState(initialSec);
+    useEffect(() => {
+      setRem(initialSec);
+      if (initialSec <= 0) return;
+      const endMs = Date.now() + initialSec * 1000;
+      const timer = window.setInterval(() => {
+        if (document.hidden) return;
+        setRem(Math.max(0, Math.round((endMs - Date.now()) / 1000)));
+      }, 1000);
+      return () => window.clearInterval(timer);
+    }, [initialSec, resetKey]);
+    if (rem <= 0) return <>{t("windows.launcher.planList.overdue")}</>;
+    return <>{t("windows.launcher.planList.remaining", { time: fmtHms(rem) })}</>;
+  }
+);
 
 export interface LauncherPlanListProps {
   listScrollRef: React.RefObject<HTMLDivElement | null>;
@@ -64,16 +83,12 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
           const execOptions = p.executor_options || [];
           const chosenChar = executorChoices[p.id] ?? p.char_name ?? execOptions[0]?.value ?? "";
 
-          const liveRem =
-            isRunning && p.remaining_sec !== null && p.remaining_sec !== undefined
-              ? Number(p.remaining_sec) - tickOffset
-              : null;
           const durationDisplay =
-            liveRem !== null
-              ? liveRem <= 0
-                ? t("windows.launcher.planList.overdue")
-                : t("windows.launcher.planList.remaining", { time: fmtHms(liveRem) })
-              : p.duration_text || "";
+            isRunning && p.remaining_sec !== null && p.remaining_sec !== undefined ? (
+              <LiveRemainingText initialSec={Number(p.remaining_sec)} resetKey={tickOffset} />
+            ) : (
+              p.duration_text || ""
+            );
 
           const slotWidth = actionKind === "start" && execOptions.length > 1 ? 196 : 96;
 
@@ -152,7 +167,9 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
               >
                 <span
                   className={`text-[11px] tabular-nums truncate w-full text-right ${
-                    liveRem !== null && liveRem <= 0 ? "text-[var(--accent-red)] font-medium" : "text-[var(--text-primary)]"
+                    isRunning && p.remaining_sec !== null && p.remaining_sec !== undefined && Number(p.remaining_sec) <= 0
+                      ? "text-[var(--accent-red)] font-medium"
+                      : "text-[var(--text-primary)]"
                   }`}
                   title={p.duration_tip || ""}
                 >

@@ -124,19 +124,24 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
     setPinnedX(null);
   }, []);
 
+  const prevSeriesSigRef = useRef<string>("");
+
   useEffect(() => {
     if (!chartDivRef.current) return;
     const chart = echarts.init(chartDivRef.current, undefined, { renderer: "canvas" });
     chartRef.current = chart;
+    let rafId: number | null = null;
     const ro = new ResizeObserver(() => {
-      chart.resize();
-      setPinnedIdx((cur) => {
-        if (cur !== null) updatePinPosition(cur);
-        return cur;
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        chart.resize();
+        if (pinnedIdxRef.current !== null) updatePinPosition(pinnedIdxRef.current);
       });
     });
     ro.observe(chartDivRef.current);
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       ro.disconnect();
       chart.dispose();
       chartRef.current = null;
@@ -195,7 +200,21 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
         axisLabel: { color: textSecondary, fontSize: Math.round(10 * scale) },
       }) as echarts.EChartsOption["yAxis"],
     };
-    chart.setOption(baseOpt, true);
+    const rawSeries = Array.isArray(option.series)
+      ? option.series
+      : option.series
+      ? [option.series]
+      : [];
+    const seriesSig = rawSeries
+      .map((s) => (s && typeof s === "object" ? String((s as { type?: string }).type || "") : ""))
+      .join(",");
+    const needsFullMerge = prevSeriesSigRef.current !== "" && prevSeriesSigRef.current !== seriesSig;
+    prevSeriesSigRef.current = seriesSig;
+    if (needsFullMerge) {
+      chart.setOption(baseOpt, true);
+    } else {
+      chart.setOption(baseOpt, { notMerge: false, lazyUpdate: true });
+    }
     if (pinnedIdxRef.current !== null) updatePinPosition(pinnedIdxRef.current);
   }, [option, themeId, accentId, fontSize, updatePinPosition]);
 
@@ -215,11 +234,9 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
     chart.on("click", (params: unknown) => {
       const p = params as { dataIndex?: number };
       if (typeof p?.dataIndex === "number") {
-        setPinnedIdx((prev) => {
-          const next = prev === p.dataIndex ? null : p.dataIndex!;
-          updatePinPosition(next);
-          return next;
-        });
+        const next = pinnedIdxRef.current === p.dataIndex ? null : p.dataIndex;
+        setPinnedIdx(next);
+        updatePinPosition(next);
       }
       onPointClickRef.current?.(params);
     });

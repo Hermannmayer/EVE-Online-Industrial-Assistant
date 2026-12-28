@@ -105,6 +105,7 @@ export interface MfgResp {
   has_any_prices: boolean;
   history_missing: boolean;
   history_stale: boolean;
+  cached?: boolean;
   categories?: MfgCategoryOption[];
   stock_filters?: MfgFilterOption[];
   sales_filters?: { key: string; label: string; threshold?: number }[];
@@ -131,12 +132,19 @@ export interface MfgMaterialsTarget {
   mats: MaterialRow[];
 }
 
+export type MfgPlanMode = "runs" | "duration";
+export type MfgDurationRounding = "floor" | "ceil";
+
 export interface MfgAddPlanTarget {
   row: MfgRow;
   runs: number;
   parallels: number;
   me: number;
   te: number;
+  planMode?: MfgPlanMode;
+  targetHours?: number;
+  rounding?: MfgDurationRounding;
+  queryBpTe?: number;
 }
 
 export interface MfgBatchAddPlanTarget {
@@ -145,6 +153,10 @@ export interface MfgBatchAddPlanTarget {
   parallels: number;
   me: number;
   te: number;
+  planMode?: MfgPlanMode;
+  targetHours?: number;
+  rounding?: MfgDurationRounding;
+  queryBpTe?: number;
 }
 
 export interface MfgTreeRow {

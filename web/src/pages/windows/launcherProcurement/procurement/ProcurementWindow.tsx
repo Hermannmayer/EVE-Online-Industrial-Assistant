@@ -108,7 +108,10 @@ export const ProcurementWindow: React.FC = () => {
 
   // 10 秒轮询：保留用户局部隐藏/修改数量/弹窗状态
   useEffect(() => {
-    const poll = window.setInterval(() => loadData(false), 10000);
+    const poll = window.setInterval(() => {
+      if (document.hidden) return;
+      loadData(false);
+    }, 10000);
     return () => window.clearInterval(poll);
   }, [loadData]);
 

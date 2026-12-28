@@ -45,7 +45,8 @@ export async function apiGet<T>(path: string, init?: { signal?: AbortSignal }): 
 export async function apiSend<T>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
-  body?: unknown
+  body?: unknown,
+  opts?: { signal?: AbortSignal }
 ): Promise<T> {
   const resp = await apiFetch(path, {
     method,
@@ -54,6 +55,7 @@ export async function apiSend<T>(
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    signal: opts?.signal,
   });
   if (!resp.ok) {
     const text = await resp.text().catch(() => "");

@@ -4,6 +4,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { openToolWindow } from "../../../lib/desktop";
 import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineIcon } from "../../../components/ui/RhineIcon";
 import type { BpAuditSummary, BpReuseStrategy, IndustryView, SlotSummary } from "../types";
 
 export interface IndustryPageHeaderProps {
@@ -64,10 +65,16 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
   onOptimizeAll,
 }) => {
   const { t } = useTranslation();
+  const navTabs: { key: IndustryView; label: string; icon: string }[] = [
+    { key: "data", label: t("industry.header.viewData"), icon: "table" },
+    { key: "gantt", label: t("industry.header.viewGantt"), icon: "chart-bar" },
+    { key: "startable", label: t("industry.header.viewStartable"), icon: "play" },
+    { key: "manufacturable", label: t("industry.header.viewManufacturable"), icon: "wrench" },
+  ];
   return (
     <>
-      {/* L1 标题与核心动作带（只留 3 个醒目主动作） */}
-      <div className="flex items-center justify-between px-3 h-11 shrink-0 gap-3 border-b border-[var(--border)]/60">
+      {/* L1 标题与分段导航轨道 */}
+      <div className="flex items-center justify-between px-3 h-12 shrink-0 gap-3 border-b border-[var(--border)]/60">
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-[16px] font-bold text-[var(--text-bright)] shrink-0">{t("industry.header.title")}</h1>
           <span className="text-[11px] text-[var(--text-secondary)] shrink-0 tabular-nums">
@@ -75,46 +82,40 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
               ? t("industry.header.planCount", { count: totalPlans })
               : `${plansLength}/${totalPlans}`}
           </span>
-          <div className="flex items-center gap-1 ml-1">
-            <RhineButton
-              size="compact"
-              variant={view === "data" ? "primary" : "default"}
-              onClick={() => onViewChange("data")}
-              title={t("industry.header.viewData")}
-            >
-              {t("industry.header.viewData")}
-            </RhineButton>
-            <RhineButton
-              size="compact"
-              variant={view === "gantt" ? "primary" : "default"}
-              onClick={() => onViewChange("gantt")}
-              title={t("industry.header.viewGantt")}
-            >
-              {t("industry.header.viewGantt")}
-            </RhineButton>
-            <RhineButton
-              size="compact"
-              variant={view === "startable" ? "primary" : "default"}
-              onClick={() => onViewChange("startable")}
-              title={t("industry.header.viewStartable")}
-            >
-              {t("industry.header.viewStartable")}
-            </RhineButton>
-            <RhineButton
-              size="compact"
-              variant={view === "manufacturable" ? "primary" : "default"}
-              onClick={() => onViewChange("manufacturable")}
-              title={t("industry.header.viewManufacturable")}
-            >
-              {t("industry.header.viewManufacturable")}
-            </RhineButton>
+          <div
+            role="tablist"
+            aria-label={t("industry.header.title")}
+            className="flex items-center gap-0.5 ml-1 bg-[var(--bg-subtle)] p-1 rounded-md border border-[var(--border-subtle)]"
+          >
+            {navTabs.map((tab) => {
+              const active = view === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onViewChange(tab.key)}
+                  title={tab.label}
+                  className={`inline-flex items-center gap-1.5 h-8 px-3.5 text-[13px] rounded-[4px] transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] font-semibold shadow-sm border-b-2 border-[var(--accent)]"
+                      : "text-[var(--text-secondary)] font-medium hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)]/60"
+                  }`}
+                >
+                  <RhineIcon name={tab.icon} size={14} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <RhineButton onClick={openStrategyDialog} title={t("industry.header.strategyTip")}>
+        <div className="flex items-center gap-2 shrink-0 pl-3 border-l border-[var(--border)]/60">
+          <RhineButton size="compact" variant="ghost" onClick={openStrategyDialog} title={t("industry.header.strategyTip")}>
             {t("industry.header.strategy")}
           </RhineButton>
           <RhineButton
+            size="compact"
             icon="clipboard-text"
             onClick={() =>
               void openToolWindow("procurement", "/window/procurement", t("industry.header.procurementWindowTitle"), 720, 820, true)
@@ -124,7 +125,7 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
             {t("industry.header.procurement")}
           </RhineButton>
           <RhineButton
-            variant="primary"
+            size="compact"
             icon="play"
             onClick={() =>
               void openToolWindow("launcher", "/window/launcher", t("industry.header.launcherWindowTitle"), 680, 760, true)
@@ -136,7 +137,8 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
         </div>
       </div>
 
-      {/* L2 盘点核对 & 一键排程带（左盘点 / 右排程） */}
+      {/* L2 盘点核对 & 一键排程带（在全物品制造视图下折叠） */}
+      {view !== "manufacturable" && (
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-1.5 shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border)]/70">
         <div className="flex items-center gap-1.5 flex-wrap">
           <div className="inline-flex items-center">
@@ -269,6 +271,7 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
           </RhineButton>
         </div>
       </div>
+      )}
     </>
   );
 };

@@ -91,7 +91,10 @@ export const LauncherWindow: React.FC = () => {
 
   // 5 秒轮询（保持滚动位置、选中态、折叠组与本地执行人选择不重置）
   useEffect(() => {
-    const poll = window.setInterval(() => loadLauncher(true), 5000);
+    const poll = window.setInterval(() => {
+      if (document.hidden) return;
+      loadLauncher(true);
+    }, 5000);
     return () => window.clearInterval(poll);
   }, [loadLauncher]);
 
@@ -107,11 +110,7 @@ export const LauncherWindow: React.FC = () => {
     void hydrate();
   }, [settingsTick, hydrate]);
 
-  // 每秒倒计时心跳
-  useEffect(() => {
-    const timer = window.setInterval(() => setTickOffset((t) => t + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  // 倒计时由 LiveRemainingText 基于结束时间戳自行更新，避免整窗每秒重绘
 
   useEffect(() => {
     if (!ctxMenu) return;

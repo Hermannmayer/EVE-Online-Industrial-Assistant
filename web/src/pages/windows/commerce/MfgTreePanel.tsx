@@ -66,6 +66,11 @@ export function MfgTreePanel({ nodes, selectedId, onSelect, onClear, onToggleExp
               >
                 {node.name}
               </div>
+              {typeof node.count === "number" && (
+                <span className="shrink-0 ml-1 tabular-nums text-[11px] text-[var(--text-muted)]">
+                  {node.count}
+                </span>
+              )}
             </div>
           );
         })}

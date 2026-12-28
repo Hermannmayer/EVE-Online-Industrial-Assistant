@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Query
 
+from core.cache import TtlLRUCache
 from core.constants import (
     PLAN_RUNNING_STATUSES,
     PLAN_STATUS_PENDING,
@@ -758,8 +759,30 @@ def _attach_children_bp_short_summary(rows: list[dict[str, Any]], db: Any) -> No
             r["children_bp_short_details"] = [str(x["text"]) for x in merged[:6]]
 
 
+_plan_stats_cache = TtlLRUCache(max_size=16, ttl_seconds=120)
+
+
+def invalidate_plan_stats_cache() -> None:
+    """清理生产计划状态栏统计缓存。"""
+    _plan_stats_cache.invalidate()
+
+
+def _on_plan_stats_invalidation(_payload: dict[str, Any]) -> None:
+    invalidate_plan_stats_cache()
+
+
+for _stats_evt in (EVENT_PLANS_CHANGED, EVENT_INVENTORY_CHANGED, "prices_updated"):
+    get_event_bus().subscribe(_stats_evt, _on_plan_stats_invalidation)
+
+
 def _compute_plan_stats(rows: list[dict[str, Any]], db: Any) -> dict[str, Any]:
-    """计算状态栏统计及备料中待采购金额/体积（与 `IndustryBridge` / `industry_view` 同口径）。"""
+    """计算状态栏统计及备料中待采购金额/体积（带版本化短期缓存，变更事件自动失效）。"""
+    cache_key = "stats:" + ",".join(
+        f"{p.get('id')}:{p.get('status')}:{p.get('materials_ready', 0)}:{p.get('parallels', 0)}" for p in rows
+    )
+    cached = _plan_stats_cache.get(cache_key)
+    if cached is not None:
+        return cast(dict[str, Any], cached)
     running = sum(1 for p in rows if str(p.get("status") or "").lower() in PLAN_RUNNING_STATUSES)
     pending = sum(1 for p in rows if str(p.get("status") or "").lower() == PLAN_STATUS_PENDING)
     ready = sum(1 for p in rows if str(p.get("status") or "").lower() == "ready")
@@ -793,7 +816,7 @@ def _compute_plan_stats(rows: list[dict[str, Any]], db: Any) -> dict[str, Any]:
         except Exception:
             log.debug("计算备料采购统计失败", exc_info=True)
 
-    return {
+    result = {
         "total": len(rows),
         "running": running,
         "pending": pending,
@@ -802,6 +825,8 @@ def _compute_plan_stats(rows: list[dict[str, Any]], db: Any) -> dict[str, Any]:
         "prep_buy_isk": round(prep_buy_isk, 2),
         "prep_buy_vol": round(prep_buy_vol, 2),
     }
+    _plan_stats_cache.set(cache_key, result)
+    return result
 
 
 @router.get("/plans/slot-summary")

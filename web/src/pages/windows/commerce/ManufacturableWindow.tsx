@@ -20,8 +20,21 @@ import {
   DEFAULT_SALES_FILTERS,
   DEFAULT_STOCK_FILTERS,
   MFG_SETTINGS_KEY,
+  calcRunsForDuration,
   loadMfgPrefs,
 } from "./mfgModel";
+import {
+  buildMfgQueryCacheKey,
+  getCachedMfgChars,
+  getCachedMfgResults,
+  getCachedMfgTree,
+  getMfgUiState,
+  invalidateMfgCache,
+  patchMfgUiState,
+  setCachedMfgChars,
+  setCachedMfgResults,
+  setCachedMfgTree,
+} from "./manufacturable/mfgCache";
 import { MfgAddPlanDialog, MfgBatchAddPlanDialog, MfgBreakdownDialog, MfgMaterialsDialog } from "./MfgDialogs";
 import { MfgToolbar } from "./MfgToolbar";
 import { MfgTreePanel } from "./MfgTreePanel";
@@ -55,12 +68,23 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
   const pushToast = useShellStore((s) => s.pushToast);
   const hydrate = useShellStore((s) => s.hydrate);
   const mfgEventTick = useShellStore(
-    (s) => (s.eventVersion.prices_updated || 0) + (s.eventVersion.inventory_changed || 0)
+    (s) =>
+      (s.eventVersion.prices_updated || 0) +
+      (s.eventVersion.inventory_changed || 0) +
+      (s.eventVersion.char_config_changed || 0) +
+      (s.eventVersion.hangar_config_changed || 0) +
+      (s.eventVersion.plans_changed || 0)
   );
+  const priceFreshness = useShellStore((s) => s.priceFreshness);
   const settingsTick = useShellStore((s) => s.eventVersion.settings_changed || 0);
   const prevMfgTick = useRef(mfgEventTick);
+  const prevPriceFreshness = useRef(priceFreshness);
   const prevSettingsTick = useRef(settingsTick);
   const reqGenRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const initUi = useMemo(() => getMfgUiState(), []);
+  const cachedTree = useMemo(() => getCachedMfgTree(), []);
+  const cachedChars = useMemo(() => getCachedMfgChars(), []);
 
   const initPrefs = useMemo(() => loadMfgPrefs(), []);
 
@@ -93,27 +117,33 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
   });
 
   const [hub, setHub] = useState(String(initPrefs.hub ?? "Jita"));
-  const [charName, setCharName] = useState(String(initPrefs.charName ?? ""));
+  const [charName, setCharName] = useState(String(initPrefs.charName ?? (cachedChars?.[0] ?? "")));
   const [tax, setTax] = useState(Number(initPrefs.tax ?? 0) || 0);
   const [bpMe, setBpMe] = useState(Number(initPrefs.bpMe ?? 0) || 0);
   const [bpTe, setBpTe] = useState(Number(initPrefs.bpTe ?? 0) || 0);
   const [priceTypeMat, setPriceTypeMat] = useState<"tiered" | "sell" | "buy">("tiered");
-  const [charNames, setCharNames] = useState<string[]>([]);
+  const [charNames, setCharNames] = useState<string[]>(cachedChars ?? []);
+  const [charsReady, setCharsReady] = useState(Boolean(cachedChars));
 
-  const [treeNodes, setTreeNodes] = useState<MfgTreeNode[]>([]);
-  const [categories, setCategories] = useState<MfgCategoryOption[]>(DEFAULT_CATEGORIES);
+  const [treeNodes, setTreeNodes] = useState<MfgTreeNode[]>(cachedTree?.nodes ?? []);
+  const [categories, setCategories] = useState<MfgCategoryOption[]>(
+    cachedTree?.categories?.length ? cachedTree.categories : DEFAULT_CATEGORIES
+  );
   const [stockFilters, setStockFilters] = useState(DEFAULT_STOCK_FILTERS);
   const [salesFilters, setSalesFilters] = useState(DEFAULT_SALES_FILTERS);
-  const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
-  const [selectedTreeId, setSelectedTreeId] = useState<number | null>(null);
-  const [selectedTreeName, setSelectedTreeName] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set(initUi.expandedIds));
+  const [selectedTreeId, setSelectedTreeId] = useState<number | null>(initUi.selectedTreeId);
+  const [selectedTreeName, setSelectedTreeName] = useState(initUi.selectedTreeName);
 
   const [rows, setRows] = useState<MfgRow[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const selectedIdsRef = useRef<Set<number>>(selectedIds);
+  selectedIdsRef.current = selectedIds;
   const [totalMatched, setTotalMatched] = useState(0);
   const [historyMissing, setHistoryMissing] = useState(false);
   const [historyStale, setHistoryStale] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [dataSource, setDataSource] = useState<"cache" | "live" | null>(null);
 
   const [scoreParamsOpen, setScoreParamsOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -142,89 +172,198 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
   }, [search]);
 
   useEffect(() => {
-    void apiGet<{ nodes?: MfgTreeNode[]; categories?: MfgCategoryOption[] }>(
-      "/api/query/market-tree?manufacturable_only=true"
-    )
-      .then((res) => {
-        setTreeNodes(Array.isArray(res.nodes) ? res.nodes : []);
-        if (Array.isArray(res.categories) && res.categories.length > 0) setCategories(res.categories);
-      })
-      .catch(() => {});
+    patchMfgUiState({
+      selectedTreeId,
+      selectedTreeName,
+      expandedIds: Array.from(expandedIds),
+    });
+  }, [selectedTreeId, selectedTreeName, expandedIds]);
 
-    void apiGet<{ names?: string[] }>("/api/system/characters")
-      .then((res) => {
-        const list = Array.isArray(res.names) && res.names.length > 0 ? res.names : ["main"];
-        setCharNames(list);
-        if (!charName) setCharName(list[0]!);
-      })
-      .catch(() => {
-        setCharNames(["main"]);
-      });
+  useEffect(() => {
+    let active = true;
+    const hitTree = getCachedMfgTree();
+    if (!hitTree) {
+      void apiGet<{ nodes?: MfgTreeNode[]; categories?: MfgCategoryOption[] }>(
+        "/api/query/market-tree?manufacturable_only=true"
+      )
+        .then((res) => {
+          if (!active) return;
+          const nodes = Array.isArray(res.nodes) ? res.nodes : [];
+          const cats =
+            Array.isArray(res.categories) && res.categories.length > 0 ? res.categories : DEFAULT_CATEGORIES;
+          setTreeNodes(nodes);
+          setCategories(cats);
+          setCachedMfgTree({ nodes, categories: cats });
+        })
+        .catch(() => {});
+    }
+
+    const hitChars = getCachedMfgChars();
+    if (hitChars) {
+      setCharNames(hitChars);
+      setCharName((prev) => prev || hitChars[0] || "main");
+      setCharsReady(true);
+    } else {
+      void apiGet<{ names?: string[] }>("/api/system/characters")
+        .then((res) => {
+          if (!active) return;
+          const list = Array.isArray(res.names) && res.names.length > 0 ? res.names : ["main"];
+          setCachedMfgChars(list);
+          setCharNames(list);
+          setCharName((prev) => prev || list[0]!);
+          setCharsReady(true);
+        })
+        .catch(() => {
+          if (!active) return;
+          setCharNames(["main"]);
+          setCharName((prev) => prev || "main");
+          setCharsReady(true);
+        });
+    }
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const loadManufacturable = useCallback(async () => {
-    const gen = ++reqGenRef.current;
-    setLoading(true);
-    try {
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const applyManufacturableResponse = useCallback((res: MfgResp, source: "cache" | "live") => {
+    const nextRows = Array.isArray(res.items) ? res.items : [];
+    setRows(nextRows);
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const valid = new Set(nextRows.map((it) => it.type_id));
+      const filtered = new Set<number>();
+      prev.forEach((id) => {
+        if (valid.has(id)) filtered.add(id);
+      });
+      return filtered.size === prev.size ? prev : filtered;
+    });
+    setTotalMatched(Number(res.total_matched ?? nextRows.length));
+    setHistoryMissing(Boolean(res.history_missing));
+    setHistoryStale(Boolean(res.history_stale));
+    setDataSource(res.cached ? "cache" : source);
+    if (Array.isArray(res.categories) && res.categories.length > 0) setCategories(res.categories);
+    if (Array.isArray(res.stock_filters) && res.stock_filters.length > 0) setStockFilters(res.stock_filters);
+    if (Array.isArray(res.sales_filters) && res.sales_filters.length > 0) setSalesFilters(res.sales_filters);
+  }, []);
+
+  const loadManufacturable = useCallback(
+    async (opts?: { forceRefresh?: boolean; queryOverride?: string }) => {
+      const forceRefresh = Boolean(opts?.forceRefresh);
+      const qText = (opts?.queryOverride !== undefined ? opts.queryOverride : debouncedSearch).trim();
       const parsedMargin = minMarginText.trim() !== "" ? Number(minMarginText) : null;
-      const res = await apiSend<MfgResp>("POST", "/api/query/manufacturable", {
-        q: debouncedSearch.trim(),
+      const minMarginVal = parsedMargin !== null && Number.isFinite(parsedMargin) ? parsedMargin : null;
+      const cacheKey = buildMfgQueryCacheKey({
+        q: qText,
         group_id: selectedTreeId,
         category,
         stock_filter: stockFilter,
         sales_filter: salesFilter,
-        min_margin: parsedMargin !== null && Number.isFinite(parsedMargin) ? parsedMargin : null,
-        limit: limit > 0 ? limit : 2000,
+        min_margin: minMarginVal,
+        limit,
         fetch_all: limit === 0,
-        score_params: {
-          hub,
-          char_name: charName,
-          tax,
-          bp_me: bpMe,
-          bp_te: bpTe,
-          price_type_mat: priceTypeMat,
-          price_type_prod: "sell",
-        },
+        hub,
+        char_name: charName,
+        tax,
+        bp_me: bpMe,
+        bp_te: bpTe,
+        price_type_mat: priceTypeMat,
+        price_type_prod: "sell",
       });
-      if (gen !== reqGenRef.current) return;
-      const nextRows = Array.isArray(res.items) ? res.items : [];
-      setRows(nextRows);
-      setSelectedIds((prev) => {
-        if (prev.size === 0) return prev;
-        const valid = new Set(nextRows.map((it) => it.type_id));
-        const filtered = new Set<number>();
-        prev.forEach((id) => {
-          if (valid.has(id)) filtered.add(id);
-        });
-        return filtered.size === prev.size ? prev : filtered;
-      });
-      setTotalMatched(Number(res.total_matched ?? nextRows.length));
-      setHistoryMissing(Boolean(res.history_missing));
-      setHistoryStale(Boolean(res.history_stale));
-      if (Array.isArray(res.categories) && res.categories.length > 0) setCategories(res.categories);
-      if (Array.isArray(res.stock_filters) && res.stock_filters.length > 0) setStockFilters(res.stock_filters);
-      if (Array.isArray(res.sales_filters) && res.sales_filters.length > 0) setSalesFilters(res.sales_filters);
-    } catch (err) {
-      if (gen !== reqGenRef.current) return;
-      pushToast(i18n.t("windows.commerce.mfg.toast.loadFailed"), String(err), "error");
-    } finally {
-      if (gen === reqGenRef.current) setLoading(false);
-    }
-  }, [debouncedSearch, selectedTreeId, category, stockFilter, salesFilter, minMarginText, limit, hub, charName, tax, bpMe, bpTe, priceTypeMat, pushToast]);
+
+      if (!forceRefresh) {
+        const hit = getCachedMfgResults(cacheKey);
+        if (hit) {
+          applyManufacturableResponse(hit, "cache");
+          setLoading(false);
+          return;
+        }
+      }
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const gen = ++reqGenRef.current;
+      setLoading(true);
+      try {
+        const res = await apiSend<MfgResp>(
+          "POST",
+          "/api/query/manufacturable",
+          {
+            q: qText,
+            group_id: selectedTreeId,
+            category,
+            stock_filter: stockFilter,
+            sales_filter: salesFilter,
+            min_margin: minMarginVal,
+            limit: limit > 0 ? limit : 2000,
+            fetch_all: limit === 0,
+            force_refresh: forceRefresh,
+            score_params: {
+              hub,
+              char_name: charName,
+              tax,
+              bp_me: bpMe,
+              bp_te: bpTe,
+              price_type_mat: priceTypeMat,
+              price_type_prod: "sell",
+            },
+          },
+          { signal: controller.signal }
+        );
+        if (gen !== reqGenRef.current || controller.signal.aborted) return;
+        setCachedMfgResults(cacheKey, res);
+        applyManufacturableResponse(res, "live");
+      } catch (err) {
+        if (gen !== reqGenRef.current || controller.signal.aborted) return;
+        pushToast(i18n.t("windows.commerce.mfg.toast.loadFailed"), String(err), "error");
+      } finally {
+        if (gen === reqGenRef.current) setLoading(false);
+      }
+    },
+    [
+      debouncedSearch,
+      selectedTreeId,
+      category,
+      stockFilter,
+      salesFilter,
+      minMarginText,
+      limit,
+      hub,
+      charName,
+      tax,
+      bpMe,
+      bpTe,
+      priceTypeMat,
+      pushToast,
+      applyManufacturableResponse,
+    ]
+  );
 
   useEffect(() => {
+    if (!charsReady) return;
     void loadManufacturable();
-  }, [loadManufacturable]);
+  }, [charsReady, loadManufacturable]);
 
   useEffect(() => {
     if (prevMfgTick.current === mfgEventTick) return;
     prevMfgTick.current = mfgEventTick;
-    void loadManufacturable();
+    invalidateMfgCache("all");
+    void loadManufacturable({ forceRefresh: true });
   }, [mfgEventTick, loadManufacturable]);
+
+  useEffect(() => {
+    if (prevPriceFreshness.current === priceFreshness) return;
+    prevPriceFreshness.current = priceFreshness;
+    invalidateMfgCache("results");
+  }, [priceFreshness]);
 
   useEffect(() => {
     if (prevSettingsTick.current === settingsTick) return;
     prevSettingsTick.current = settingsTick;
+    invalidateMfgCache("chars");
     void hydrate();
   }, [settingsTick, hydrate]);
 
@@ -322,14 +461,18 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
 
   const submitAddPlan = async () => {
     if (!addPlanTarget) return;
-    const { row, runs, parallels, me, te } = addPlanTarget;
+    const { row, runs, parallels, me, te, planMode, targetHours, rounding, queryBpTe } = addPlanTarget;
+    const finalRuns =
+      planMode === "duration"
+        ? calcRunsForDuration(row.runs_per_day, targetHours ?? 24, queryBpTe ?? te, te, rounding ?? "floor").runs
+        : Math.max(1, runs);
     const label = row.zh_name || row.en_name || String(row.type_id);
     try {
       await apiSend("POST", "/api/industry/plans", {
         product_type_id: row.type_id,
         product_name: label,
         activity: "manufacturing",
-        runs: Math.max(1, runs),
+        runs: Math.max(1, finalRuns),
         parallels: Math.max(1, parallels),
         me_level: Math.max(0, Math.min(10, me)),
         te_level: Math.max(0, Math.min(20, te)),
@@ -363,6 +506,10 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
     () => rows.some((r) => selectedIds.has(r.type_id)),
     [rows, selectedIds]
   );
+  const allSelectedRef = useRef(allSelected);
+  allSelectedRef.current = allSelected;
+  const someSelectedRef = useRef(someSelected);
+  someSelectedRef.current = someSelected;
 
   const toggleSelectAll = useCallback(() => {
     setSelectedIds((prev) => {
@@ -375,29 +522,43 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
   const openBatchAddDialog = useCallback(() => {
     const chosen = rows.filter((r) => selectedIds.has(r.type_id));
     if (chosen.length === 0) return;
-    setBatchAddTarget({ rows: chosen, runs: 1, parallels: 1, me: bpMe, te: bpTe });
+    setBatchAddTarget({
+      rows: chosen,
+      runs: 1,
+      parallels: 1,
+      me: bpMe,
+      te: bpTe,
+      planMode: "runs",
+      targetHours: 24,
+      rounding: "floor",
+      queryBpTe: bpTe,
+    });
   }, [rows, selectedIds, bpMe, bpTe]);
 
   const submitBatchAddPlans = async () => {
     if (!batchAddTarget || batchSubmitting) return;
-    const { rows: chosen, runs, parallels, me, te } = batchAddTarget;
+    const { rows: chosen, runs, parallels, me, te, planMode, targetHours, rounding, queryBpTe } = batchAddTarget;
     setBatchSubmitting(true);
     try {
       const results = await Promise.allSettled(
-        chosen.map((row) =>
-          apiSend("POST", "/api/industry/plans", {
+        chosen.map((row) => {
+          const finalRuns =
+            planMode === "duration"
+              ? calcRunsForDuration(row.runs_per_day, targetHours ?? 24, queryBpTe ?? te, te, rounding ?? "floor").runs
+              : Math.max(1, runs);
+          return apiSend("POST", "/api/industry/plans", {
             product_type_id: row.type_id,
             product_name: row.zh_name || row.en_name || String(row.type_id),
             activity: "manufacturing",
-            runs: Math.max(1, runs),
+            runs: Math.max(1, finalRuns),
             parallels: Math.max(1, parallels),
             me_level: Math.max(0, Math.min(10, me)),
             te_level: Math.max(0, Math.min(20, te)),
             char_name: charName,
             mat_hub: hub,
             sell_hub: hub,
-          })
-        )
+          });
+        })
       );
       const okCount = results.filter((r) => r.status === "fulfilled").length;
       const failedCount = results.length - okCount;
@@ -448,13 +609,13 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
       buildManufacturableColumns({
         hub,
         t,
-        selectedIds,
-        allSelected,
-        someSelected,
+        selectedIdsRef,
+        allSelectedRef,
+        someSelectedRef,
         onToggleSelectAll: toggleSelectAll,
         onToggleSelectRow: toggleSelectRow,
       }),
-    [hub, t, selectedIds, allSelected, someSelected, toggleSelectAll, toggleSelectRow]
+    [hub, t, toggleSelectAll, toggleSelectRow]
   );
 
   const statusText = useMemo(() => {
@@ -499,9 +660,18 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
         onPopOut={onPopOut}
         loading={loading}
         onRefresh={() => void loadManufacturable()}
+        onForceRefresh={() => {
+          invalidateMfgCache("all");
+          void loadManufacturable({ forceRefresh: true });
+        }}
+        dataSource={dataSource}
         search={search}
         onSearchChange={setSearch}
-        onSearchSubmit={() => void loadManufacturable()}
+        onSearchSubmit={(val) => {
+          const nextQ = val ?? search;
+          setDebouncedSearch(nextQ);
+          void loadManufacturable({ queryOverride: nextQ });
+        }}
         categories={categories}
         category={category}
         onCategoryChange={setCategory}
@@ -622,7 +792,10 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
       <ScoreParamsDialog
         open={scoreParamsOpen}
         onOpenChange={setScoreParamsOpen}
-        onSaved={() => void loadManufacturable()}
+        onSaved={() => {
+          invalidateMfgCache("results");
+          void loadManufacturable({ forceRefresh: true });
+        }}
       />
 
       <CompareItemsDialog open={compareOpen} onOpenChange={setCompareOpen} />

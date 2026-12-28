@@ -1,6 +1,7 @@
-/** 工业计划 20 列树形表：表头排序/右键列显隐/列宽拖拽与行级选择事件编排。 */
+/** 工业计划 20 列树形表：表头排序/右键列显隐/列宽拖拽、虚拟滚动与行级选择事件编排。 */
 
-import React from "react";
+import React, { useRef } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
 import { COMPACT_COL_WIDTHS, CATEGORY_ICON_META } from "../constants";
 import { getBlueprintCellInfo, getStatusDisplay } from "../helpers";
@@ -71,8 +72,21 @@ export const PlanTable: React.FC<PlanTableProps> = ({
   onOpenWorkbench,
 }) => {
   const { t } = useTranslation();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: visibleRows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 32,
+    overscan: 10,
+  });
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const totalSize = rowVirtualizer.getTotalSize();
+  const paddingTop = virtualItems.length > 0 ? virtualItems[0]!.start : 0;
+  const paddingBottom =
+    virtualItems.length > 0 ? Math.max(0, totalSize - virtualItems[virtualItems.length - 1]!.end) : 0;
+
   return (
-    <div className="flex-1 w-full h-full min-h-0 overflow-auto relative bg-[var(--bg-surface)]">
+    <div ref={scrollRef} className="flex-1 w-full h-full min-h-0 overflow-auto relative bg-[var(--bg-surface)]">
       <table className="w-full border-collapse table-fixed text-[12px]" style={{ minWidth: effectiveTableMinWidth }}>
         <thead className="sticky top-0 z-10 bg-[var(--bg-surface)] shadow-[0_1px_0_var(--border)]">
           <tr>
@@ -126,78 +140,99 @@ export const PlanTable: React.FC<PlanTableProps> = ({
               </td>
             </tr>
           ) : (
-            visibleRows.map((p, rowIdx) => {
-              const isSyn = Boolean(p._synthetic);
-              const isSelected = !isSyn && selectedIds.has(p.id);
-              const st = (p.status || "pending").toLowerCase();
-              const catKey = String(p.category || "manufacturing");
-              const catMeta = CATEGORY_ICON_META[catKey] || CATEGORY_ICON_META.manufacturing;
-              const gid = Number(p.group_id ?? p.group_number ?? 0);
-              const indent = Number(p.indent ?? p.child_level ?? p.sub_level ?? 0);
-              const canFold = Boolean(p.has_children) || isSyn;
-              const isCollapsed = gid !== 0 && !expandedGroups.has(gid);
-              const bpInfo = getBlueprintCellInfo(p);
-              const stInfo = getStatusDisplay(p);
-              const rowBg = isSelected
-                ? "var(--row-selected-bg)"
-                : catMeta.tint
-                ? catMeta.tint
-                : rowIdx % 2 === 1
-                ? "var(--bg-surface)"
-                : "var(--bg-dark)";
-              const rowMeta: PlanTableRowMeta = {
-                isSyn,
-                isSelected,
-                st,
-                catKey,
-                catMeta,
-                gid,
-                indent,
-                canFold,
-                isCollapsed,
-                bpInfo,
-                stInfo,
-              };
-
-              return (
-                <tr
-                  key={isSyn ? `syn_${gid}` : p.id}
-                  style={{ backgroundColor: rowBg, height: 32 }}
-                  onClick={(e) => onRowSelect(e, p)}
-                  onContextMenu={(e) => onRowContextMenu(e, p)}
-                  onDoubleClick={() => {
-                    if (isSyn) {
-                      onToggleGroup(gid);
-                      return;
-                    }
-                    onOpenWorkbench(p.id);
-                  }}
-                  className="hover:brightness-110 transition-[filter] border-b border-[var(--border)]/70"
-                >
-                  {visibleColumns.map((col) => (
-                    <PlanTableCell
-                      key={col.index}
-                      p={p}
-                      col={col}
-                      tableMode={tableMode}
-                      rowMeta={rowMeta}
-                      childCounts={childCounts}
-                      editingCell={editingCell}
-                      onToggleGroup={onToggleGroup}
-                      onToggleMaterialsReady={onToggleMaterialsReady}
-                      onStartEdit={onStartEdit}
-                      onEditChange={onEditChange}
-                      onEditCommit={onEditCommit}
-                      onEditCancel={onEditCancel}
-                      onComplete={onComplete}
-                      onOpenBlueprintInline={onOpenBlueprintInline}
-                      onOpenBpAudit={onOpenBpAudit}
-                      onOpenWorkbench={onOpenWorkbench}
-                    />
-                  ))}
+            <>
+              {paddingTop > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={visibleColumns.length} style={{ height: paddingTop, padding: 0, border: 0 }} />
                 </tr>
-              );
-            })
+              )}
+              {virtualItems.map((vItem) => {
+                const rowIdx = vItem.index;
+                const p = visibleRows[rowIdx]!;
+                const isSyn = Boolean(p._synthetic);
+                const isSelected = !isSyn && selectedIds.has(p.id);
+                const st = (p.status || "pending").toLowerCase();
+                const catKey = String(p.category || "manufacturing");
+                const catMeta = CATEGORY_ICON_META[catKey] || CATEGORY_ICON_META.manufacturing;
+                const gid = Number(p.group_id ?? p.group_number ?? 0);
+                const indent = Number(p.indent ?? p.child_level ?? p.sub_level ?? 0);
+                const canFold = Boolean(p.has_children) || isSyn;
+                const isCollapsed = gid !== 0 && !expandedGroups.has(gid);
+                const bpInfo = getBlueprintCellInfo(p);
+                const stInfo = getStatusDisplay(p);
+                const rowBg = isSelected
+                  ? "var(--row-selected-bg)"
+                  : catMeta.tint
+                  ? catMeta.tint
+                  : rowIdx % 2 === 1
+                  ? "var(--bg-surface)"
+                  : "var(--bg-dark)";
+                const rowMeta: PlanTableRowMeta = {
+                  isSyn,
+                  isSelected,
+                  st,
+                  catKey,
+                  catMeta,
+                  gid,
+                  indent,
+                  canFold,
+                  isCollapsed,
+                  bpInfo,
+                  stInfo,
+                };
+
+                return (
+                  <tr
+                    key={isSyn ? `syn_${gid}` : p.id}
+                    style={{ backgroundColor: rowBg, height: 32 }}
+                    onClick={(e) => onRowSelect(e, p)}
+                    onContextMenu={(e) => onRowContextMenu(e, p)}
+                    onDoubleClick={() => {
+                      if (isSyn) {
+                        onToggleGroup(gid);
+                        return;
+                      }
+                      onOpenWorkbench(p.id);
+                    }}
+                    className="hover:brightness-110 transition-[filter] border-b border-[var(--border)]/70"
+                  >
+                    {visibleColumns.map((col) => {
+                      const isEditingThis =
+                        editingCell !== null &&
+                        editingCell.planId === p.id &&
+                        editingCell.col === col.index;
+                      return (
+                        <PlanTableCell
+                          key={col.index}
+                          p={p}
+                          col={col}
+                          tableMode={tableMode}
+                          rowMeta={rowMeta}
+                          childCounts={childCounts}
+                          isEditing={isEditingThis}
+                          editValue={isEditingThis ? editingCell.value : ""}
+                          onToggleGroup={onToggleGroup}
+                          onToggleMaterialsReady={onToggleMaterialsReady}
+                          onStartEdit={onStartEdit}
+                          onEditChange={onEditChange}
+                          onEditCommit={onEditCommit}
+                          onEditCancel={onEditCancel}
+                          onComplete={onComplete}
+                          onOpenBlueprintInline={onOpenBlueprintInline}
+                          onOpenBpAudit={onOpenBpAudit}
+                          onOpenWorkbench={onOpenWorkbench}
+                        />
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+              {paddingBottom > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={visibleColumns.length} style={{ height: paddingBottom, padding: 0, border: 0 }} />
+                </tr>
+              )}
+            </>
           )}
         </tbody>
       </table>

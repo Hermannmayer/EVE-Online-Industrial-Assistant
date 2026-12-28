@@ -9,7 +9,6 @@ import { fmtDhms, isDoneStatus, isReadyStatus, isRunningStatus } from "../helper
 import type {
   BlueprintCellInfo,
   ChildCounts,
-  EditingCell,
   ExtendedPlanRow,
   PlanColumnDef,
   StatusDisplay,
@@ -38,7 +37,8 @@ export interface PlanTableCellProps {
   tableMode: TableMode;
   rowMeta: PlanTableRowMeta;
   childCounts: ChildCounts;
-  editingCell: EditingCell | null;
+  isEditing: boolean;
+  editValue: string;
   onToggleGroup: (gid: number) => void;
   onToggleMaterialsReady: (p: ExtendedPlanRow) => void;
   onStartEdit: (planId: number, col: number, value: string) => void;
@@ -51,13 +51,14 @@ export interface PlanTableCellProps {
   onOpenWorkbench: (id: number) => void;
 }
 
-export const PlanTableCell: React.FC<PlanTableCellProps> = ({
+const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
   p,
   col,
   tableMode,
   rowMeta,
   childCounts,
-  editingCell,
+  isEditing,
+  editValue,
   onToggleGroup,
   onToggleMaterialsReady,
   onStartEdit,
@@ -73,7 +74,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
   const { isSyn, isSelected, st, catKey, catMeta, gid, indent, canFold, isCollapsed, bpInfo, stInfo } = rowMeta;
   const alignCls =
     col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
-  const isEditingThis = editingCell?.planId === p.id && editingCell.col === col.index;
+  const isEditingThis = isEditing;
 
   let content: React.ReactNode = null;
   let cellTitle: string | undefined;
@@ -197,7 +198,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
       content = isEditingThis ? (
         <input
           autoFocus
-          value={editingCell?.value ?? ""}
+          value={editValue}
           onChange={(e) => onEditChange(e.target.value)}
           onBlur={() => void onEditCommit()}
           onKeyDown={(e) => {
@@ -337,7 +338,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
       content = isEditingThis ? (
         <input
           autoFocus
-          value={editingCell?.value ?? ""}
+          value={editValue}
           onChange={(e) => onEditChange(e.target.value)}
           onBlur={() => void onEditCommit()}
           onKeyDown={(e) => {
@@ -490,7 +491,7 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
       content = isEditingThis ? (
         <input
           autoFocus
-          value={editingCell?.value ?? ""}
+          value={editValue}
           onChange={(e) => onEditChange(e.target.value)}
           onBlur={() => void onEditCommit()}
           onKeyDown={(e) => {
@@ -566,3 +567,5 @@ export const PlanTableCell: React.FC<PlanTableCellProps> = ({
     </td>
   );
 };
+
+export const PlanTableCell = React.memo(PlanTableCellInner);

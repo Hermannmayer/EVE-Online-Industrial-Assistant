@@ -13,10 +13,12 @@ export const RunningCountdownCell: React.FC<{ initialSec: number; extraTip?: str
   useEffect(() => {
     setRem(initialSec);
     if (initialSec <= 0) return;
-    const timer = window.setInterval(() => {
+    const endMs = Date.now() + initialSec * 1000;
+    const tick = () => {
       if (document.hidden) return;
-      setRem((prev) => prev - 1);
-    }, 1000);
+      setRem(Math.max(0, Math.round((endMs - Date.now()) / 1000)));
+    };
+    const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [initialSec]);
   if (rem <= 0) {

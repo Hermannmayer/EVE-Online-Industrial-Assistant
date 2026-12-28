@@ -637,7 +637,18 @@
           "batchAddTitle": "批量加入制造计划",
           "batchAddSubtitle": "已选择 {{count}} 件物品，统一设置默认参数",
           "batchAddMore": "等共 {{count}} 项",
-          "batchSubmitting": "正在批量加入..."
+          "batchSubmitting": "正在批量加入...",
+          "planModeRuns": "按固定流程",
+          "planModeDuration": "按目标时长",
+          "targetHoursLabel": "目标时长 (小时)",
+          "roundingLabel": "取整策略",
+          "roundingFloor": "不超时 (floor)",
+          "roundingCeil": "满载 (ceil)",
+          "previewItem": "物品名",
+          "previewRuns": "自动流程数",
+          "previewHours": "预计单线耗时",
+          "exceedsTarget": "单流程已超目标时长（按 1 流程加入）",
+          "hoursUnit": "{{hours}}h"
         },
         "toolbar": {
           "searchPlaceholder": "搜索物品名称 / ID…",
@@ -658,7 +669,11 @@
           "limitAll": "全部",
           "batchAdd": "批量加入计划 ({{count}})",
           "popOut": "独立窗口",
-          "popOutTitle": "弹出可置顶的独立可制造物品窗口"
+          "popOutTitle": "弹出可置顶的独立可制造物品窗口",
+          "forceRefresh": "强制刷新（绕过缓存）",
+          "badgeLoaded": "已加载 {{count}} 项",
+          "badgeCache": "已加载 {{count}} 项 · 来自缓存",
+          "badgeLive": "已加载 {{count}} 项 · 实时"
         },
         "tree": {
           "title": "分类树",

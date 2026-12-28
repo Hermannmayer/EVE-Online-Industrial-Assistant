@@ -637,7 +637,18 @@
           "batchAddTitle": "Batch add manufacturing plans",
           "batchAddSubtitle": "{{count}} items selected — apply shared parameters",
           "batchAddMore": "... and {{count}} total",
-          "batchSubmitting": "Adding..."
+          "batchSubmitting": "Adding...",
+          "planModeRuns": "Fixed runs",
+          "planModeDuration": "Target duration",
+          "targetHoursLabel": "Target duration (hours)",
+          "roundingLabel": "Rounding",
+          "roundingFloor": "Cap (floor)",
+          "roundingCeil": "Fill (ceil)",
+          "previewItem": "Item",
+          "previewRuns": "Auto runs",
+          "previewHours": "Est. line hours",
+          "exceedsTarget": "Single run exceeds target (added as 1 run)",
+          "hoursUnit": "{{hours}}h"
         },
         "toolbar": {
           "searchPlaceholder": "Search item name / ID…",
@@ -658,7 +669,11 @@
           "limitAll": "All",
           "batchAdd": "Batch add ({{count}})",
           "popOut": "Pop out",
-          "popOutTitle": "Open in standalone always-on-top window"
+          "popOutTitle": "Open in standalone always-on-top window",
+          "forceRefresh": "Force refresh (bypass cache)",
+          "badgeLoaded": "Loaded {{count}}",
+          "badgeCache": "Loaded {{count}} · Cached",
+          "badgeLive": "Loaded {{count}} · Live"
         },
         "tree": {
           "title": "Category tree",

@@ -49,6 +49,7 @@ export function useCharSettings() {
   const [error, setError] = useState("");
 
   const calcTimerRef = useRef<number | null>(null);
+  const calcReqIdRef = useRef(0);
   const rawMarketRef = useRef<Record<string, string | Record<string, unknown>>>({});
 
   const charMap = useMemo(
@@ -142,12 +143,15 @@ export function useCharSettings() {
   useEffect(() => {
     if (!open || !currentChar) return;
     if (calcTimerRef.current) window.clearTimeout(calcTimerRef.current);
+    let cancelled = false;
     calcTimerRef.current = window.setTimeout(() => {
+      const reqId = ++calcReqIdRef.current;
       void apiSend<Record<string, unknown>>("POST", "/api/system/characters/calc-market", {
         skills: currentSkills,
         standings: currentMarket,
       })
         .then((res) => {
+          if (cancelled || reqId !== calcReqIdRef.current) return;
           const next: Record<string, string> = {};
           const rawResults: Record<string, string | Record<string, unknown>> = {};
           const items = (res.results ?? res.hubs ?? res) as Record<string, unknown>;
@@ -182,6 +186,7 @@ export function useCharSettings() {
         });
     }, 150);
     return () => {
+      cancelled = true;
       if (calcTimerRef.current) window.clearTimeout(calcTimerRef.current);
     };
   }, [open, currentChar, currentSkills, currentMarket, schema.trade_hubs]);

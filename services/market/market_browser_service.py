@@ -28,6 +28,7 @@ _MFG_EXISTS = (
 #: 全树「可制造物品最多」的节点就是 1265（舰船装备），没有节点触顶；「全物品查询」
 #: 窗口仍按原样截断展示。
 _LIMIT = " ORDER BY TRIM(COALESCE(i.zh_name, i.en_name)) LIMIT 2000"
+_LIMIT_ALL = " ORDER BY TRIM(COALESCE(i.zh_name, i.en_name)) LIMIT 20000"
 
 
 def _rows_to_dicts(rows) -> list[dict]:
@@ -59,12 +60,17 @@ def fetch_market_tree() -> list[dict]:
         return [{"id": i, "p": p, "n": z or f"G{i}"} for i, p, z in c.fetchall()]
 
 
-def fetch_items(ids: list[int] | None, rid: int, manufacturable_only: bool = False) -> list[dict]:
+def fetch_items(
+    ids: list[int] | None,
+    rid: int,
+    manufacturable_only: bool = False,
+    fetch_all: bool = False,
+) -> list[dict]:
     """按市场分类（`ids` 为空 = 全部）取物品行。
 
     `manufacturable_only=True` 时在 SQL 里下推「有制造或反应蓝图产物」过滤 ——
     「可制造物品」窗口用：只把可制造的行交给客户端，`LIMIT` 就不会先截掉可制造的物品
-    （见 `_LIMIT` 注释）。`False`（默认）与旧的「全物品查询」行为逐字一致。
+    （见 `_LIMIT` 注释）。`fetch_all=True` 时放宽至安全上限 `LIMIT 20000`。
     """
     where: list[str] = []
     params: tuple = (rid,)
@@ -76,7 +82,8 @@ def fetch_items(ids: list[int] | None, rid: int, manufacturable_only: bool = Fal
         where.append("i.market_group_id IS NOT NULL")
     if manufacturable_only:
         where.append(_MFG_EXISTS)
-    sql = _SQL + ("WHERE " + " AND ".join(where) if where else "") + _LIMIT
+    limit_sql = _LIMIT_ALL if fetch_all else _LIMIT
+    sql = _SQL + ("WHERE " + " AND ".join(where) if where else "") + limit_sql
     # 默认「全物品」路径不 ATTACH bp（与旧行为一致，不多付 ATTACH 开销）
     aliases = ("ref", "mkt", "bp") if manufacturable_only else ("ref", "mkt")
     with get_container().db.connect(*aliases) as conn:
