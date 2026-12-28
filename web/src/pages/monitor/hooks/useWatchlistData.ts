@@ -1,8 +1,9 @@
 /** 关注列表面板的数据加载、选择状态与预警轮询 Hook。 */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { AlertPayload, HubOption, PushToast, WatchDetailPayload, WatchItem } from "../types/watchlist";
 import { ALERT_POLL_MS, DEFAULT_HUBS } from "../components/watchlist/watchlistFormat";
@@ -35,14 +36,22 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
   const [klineDays, setKlineDays] = useState<number>(90);
   const [showMaterials, setShowMaterials] = useState<boolean>(true);
 
+  const prevSseRef = useRef(sseVersion);
+
   const loadList = useCallback(
-    async (keepSelection = true) => {
+    async (keepSelection = true, forceFresh = false) => {
       setLoading(true);
       try {
         const params = new URLSearchParams({ sort: sortKey });
         if (filterRegion !== "all") params.set("region", filterRegion);
-        const res = await apiGet<{ items: WatchItem[]; hubs?: HubOption[]; total: number }>(
-          `/api/pulse/watchlist?${params.toString()}`
+        const res = await fetchCached(
+          ["pulse", "watchlist", filterRegion, sortKey],
+          () =>
+            apiGet<{ items: WatchItem[]; hubs?: HubOption[]; total: number }>(
+              `/api/pulse/watchlist?${params.toString()}`
+            ),
+          STALE_TIME.MARKET,
+          forceFresh
         );
         const nextItems = res.items || [];
         setItems(nextItems);
@@ -68,7 +77,12 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
     async (manual = false) => {
       if (manual) setCheckingAlerts(true);
       try {
-        const res = await apiGet<AlertPayload>("/api/pulse/watchlist/alerts?cooldown_minutes=0");
+        const res = await fetchCached(
+          ["pulse", "watchlist", "alerts"],
+          () => apiGet<AlertPayload>("/api/pulse/watchlist/alerts?cooldown_minutes=0"),
+          STALE_TIME.PLANS,
+          manual
+        );
         setAlertState(res);
         if (manual) {
           const hit = res.threshold_count > 0 || res.count > 0;
@@ -99,15 +113,21 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
   );
 
   const loadDetail = useCallback(
-    async (itemId: number | null, days: number, includeMaterials: boolean) => {
+    async (itemId: number | null, days: number, includeMaterials: boolean, forceFresh = false) => {
       if (itemId === null) {
         setDetail(null);
         return;
       }
       setDetailLoading(true);
       try {
-        const res = await apiGet<WatchDetailPayload>(
-          `/api/pulse/watchlist/${itemId}/detail?days=${days}&include_materials=${includeMaterials ? "true" : "false"}`
+        const res = await fetchCached(
+          ["pulse", "watchlist", "detail", itemId, days, includeMaterials],
+          () =>
+            apiGet<WatchDetailPayload>(
+              `/api/pulse/watchlist/${itemId}/detail?days=${days}&include_materials=${includeMaterials ? "true" : "false"}`
+            ),
+          STALE_TIME.MARKET,
+          forceFresh
         );
         setDetail(res);
       } catch (err) {
@@ -125,7 +145,9 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
   );
 
   useEffect(() => {
-    void loadList(true);
+    const isSseBump = prevSseRef.current !== sseVersion;
+    prevSseRef.current = sseVersion;
+    void loadList(true, isSseBump);
   }, [loadList, sseVersion]);
 
   useEffect(() => {

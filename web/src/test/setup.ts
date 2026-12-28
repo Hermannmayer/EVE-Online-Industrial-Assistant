@@ -5,9 +5,11 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
+import { appQueryClient } from "../lib/queryClient";
 
 afterEach(() => {
   cleanup();
+  appQueryClient.clear();
   try {
     window.localStorage.clear();
     window.sessionStorage.clear();

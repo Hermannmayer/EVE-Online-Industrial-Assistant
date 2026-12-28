@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { useActiveSignal } from "../../../hooks/useActiveSignal";
 import { useShellStore } from "../../../stores/useShellStore";
 import {
@@ -100,7 +101,7 @@ export function useContractData(active = true): ContractData {
   const contractsReqRef = useRef(0);
   const detailReqRef = useRef(0);
   const selectedContractIdRef = useRef<number | null>(null);
-  const loadContractsRef = useRef<() => Promise<void>>(async () => {});
+  const loadContractsRef = useRef<(overrides?: LoadContractsOverrides, forceFresh?: boolean) => Promise<void>>(async () => {});
   const fetchTaskStatusRef = useRef<() => Promise<void>>(async () => {});
 
   const [tab, setTab] = useState<ContractTabKey>("item_exchange");
@@ -163,7 +164,11 @@ export function useContractData(active = true): ContractData {
 
   useEffect(() => {
     let cancelled = false;
-    void apiGet<CharactersApiResponse>("/api/system/characters")
+    void fetchCached(
+      ["system", "characters"],
+      () => apiGet<CharactersApiResponse>("/api/system/characters"),
+      STALE_TIME.CATALOG
+    )
       .then((res) => {
         if (cancelled) return;
         const cmap = res.data?.characters ?? res.characters ?? {};
@@ -179,7 +184,11 @@ export function useContractData(active = true): ContractData {
       })
       .catch(() => {});
 
-    void apiGet<CategoriesApiResponse>("/api/commerce/contracts/categories")
+    void fetchCached(
+      ["commerce", "contracts", "categories"],
+      () => apiGet<CategoriesApiResponse>("/api/commerce/contracts/categories"),
+      STALE_TIME.CATALOG
+    )
       .then((res) => {
         if (cancelled) return;
         if (Array.isArray(res.categories)) setCategories(res.categories);
@@ -201,7 +210,7 @@ export function useContractData(active = true): ContractData {
   }, []);
 
   const loadContracts = useCallback(
-    async (overrides?: LoadContractsOverrides) => {
+    async (overrides?: LoadContractsOverrides, forceFresh = false) => {
       const targetTab = overrides?.tab ?? tab;
       if (targetTab === "public_courier" || targetTab === "my_contracts") return;
       const targetRegionIds =
@@ -270,8 +279,12 @@ export function useContractData(active = true): ContractData {
       const reqId = ++contractsReqRef.current;
       setLoading(true);
       try {
-        const res = await apiGet<ContractsQueryResponse>(
-          `/api/commerce/contracts?${params.toString()}`
+        const qs = params.toString();
+        const res = await fetchCached(
+          ["commerce", "contracts", "list", qs],
+          () => apiGet<ContractsQueryResponse>(`/api/commerce/contracts?${qs}`),
+          STALE_TIME.MARKET,
+          forceFresh
         );
 
         if (reqId !== contractsReqRef.current) return;
@@ -394,7 +407,7 @@ export function useContractData(active = true): ContractData {
       const finished = wasBusyRef.current && !st.busy;
       wasBusyRef.current = Boolean(st.busy);
       if (finished) {
-        void loadContracts();
+        void loadContracts(undefined, true);
       }
     } catch {
       // ignore transient status poll error
@@ -420,13 +433,13 @@ export function useContractData(active = true): ContractData {
   useEffect(() => {
     if (prevPricesTick.current === pricesTick) return;
     prevPricesTick.current = pricesTick;
-    void loadContracts();
+    void loadContracts(undefined, true);
   }, [pricesTick, loadContracts]);
 
   useEffect(() => {
     if (prevContractsUpdatedTick.current === contractsUpdatedTick) return;
     prevContractsUpdatedTick.current = contractsUpdatedTick;
-    void loadContracts();
+    void loadContracts(undefined, true);
   }, [contractsUpdatedTick, loadContracts]);
 
   useEffect(() => {
@@ -469,8 +482,13 @@ export function useContractData(active = true): ContractData {
       const qChar = charName.trim() ? `&char_name=${encodeURIComponent(charName.trim())}` : "";
       setDetailLoading(true);
       try {
-        const res = await apiGet<ContractDetailResponse>(
-          `/api/commerce/contracts/${cid}/items?region_id=${rid}&price_type=${priceType}${qChar}`
+        const res = await fetchCached(
+          ["commerce", "contracts", "detail", cid, rid, priceType, charName.trim()],
+          () =>
+            apiGet<ContractDetailResponse>(
+              `/api/commerce/contracts/${cid}/items?region_id=${rid}&price_type=${priceType}${qChar}`
+            ),
+          STALE_TIME.MARKET
         );
         if (reqId !== detailReqRef.current) return;
         setDetailItems(Array.isArray(res.items) ? res.items : []);

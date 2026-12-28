@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import i18n from "../../../i18n";
 import { copyToClipboard, dispatchAskAiFromToolWindow, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -179,9 +180,7 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
     let active = true;
     const hitTree = getCachedMfgTree();
     if (!hitTree) {
-      void apiGet<{ nodes?: MfgTreeNode[]; categories?: MfgCategoryOption[] }>(
-        "/api/query/market-tree?manufacturable_only=true"
-      )
+      void fetchCached(["query", "market-tree", "manufacturable"], () => apiGet<{ nodes?: MfgTreeNode[]; categories?: MfgCategoryOption[] }>("/api/query/market-tree?manufacturable_only=true"), STALE_TIME.CATALOG)
         .then((res) => {
           if (!active) return;
           const nodes = Array.isArray(res.nodes) ? res.nodes : [];
@@ -200,7 +199,7 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
       setCharName((prev) => prev || hitChars[0] || "main");
       setCharsReady(true);
     } else {
-      void apiGet<{ names?: string[] }>("/api/system/characters")
+      void fetchCached(["system", "characters"], () => apiGet<{ names?: string[] }>("/api/system/characters"), STALE_TIME.CATALOG)
         .then((res) => {
           if (!active) return;
           const list = Array.isArray(res.names) && res.names.length > 0 ? res.names : ["main"];
@@ -409,9 +408,7 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
   const resolveBlueprintName = async (typeId: number): Promise<string> => {
     if (bpNameCache[typeId] !== undefined) return bpNameCache[typeId]!;
     try {
-      const detail = await apiGet<{ manufacturing?: { blueprint_name?: string; name?: string } | null }>(
-        `/api/query/item/${typeId}`
-      );
+      const detail = await fetchCached(["query", "item", typeId], () => apiGet<{ manufacturing?: { blueprint_name?: string; name?: string } | null }>(`/api/query/item/${typeId}`), STALE_TIME.CATALOG);
       const name = String(detail.manufacturing?.blueprint_name ?? detail.manufacturing?.name ?? "");
       setBpNameCache((prev) => ({ ...prev, [typeId]: name }));
       return name;
@@ -423,7 +420,7 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
   const openMaterials = async (row: MfgRow) => {
     const reqId = ++matsReqRef.current; setMaterialsTarget({ row, loading: true, mats: [] });
     try {
-      const res = await apiGet<{ materials?: MaterialRow[]; sell_materials?: MaterialRow[]; items?: MaterialRow[] }>(`/api/query/item/${row.type_id}/materials?region=${encodeURIComponent(hub)}&bp_me=${bpMe}`);
+      const res = await fetchCached(["query", "item-materials", row.type_id, hub, bpMe], () => apiGet<{ materials?: MaterialRow[]; sell_materials?: MaterialRow[]; items?: MaterialRow[] }>(`/api/query/item/${row.type_id}/materials?region=${encodeURIComponent(hub)}&bp_me=${bpMe}`), STALE_TIME.MARKET);
       if (reqId !== matsReqRef.current) return;
       const list = res.materials ?? res.sell_materials ?? res.items ?? [];
       setMaterialsTarget({ row, loading: false, mats: Array.isArray(list) ? list : [] });

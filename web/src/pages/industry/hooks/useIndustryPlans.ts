@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { BlueprintAuditResp } from "../BlueprintAuditDialog";
 import type {
@@ -43,13 +44,18 @@ export function useIndustryPlans(pushToast: ToastFn) {
 
   const plansReqRef = useRef(0);
   const loadPlans = useCallback(
-    (silent = false) => {
+    (silent = false, forceFresh = false) => {
       const reqId = ++plansReqRef.current;
       const qs = new URLSearchParams();
       if (statusFilter !== "全部") qs.set("status", statusFilter);
       if (categoryFilter) qs.set("category", categoryFilter);
       const suffix = qs.toString() ? `?${qs.toString()}` : "";
-      void apiGet<PlansResponse>(`/api/industry/plans${suffix}`)
+      void fetchCached(
+        ["industry", "plans", statusFilter, categoryFilter],
+        () => apiGet<PlansResponse>(`/api/industry/plans${suffix}`),
+        STALE_TIME.PLANS,
+        forceFresh
+      )
         .then((res) => {
           if (reqId !== plansReqRef.current) return;
           const items = Array.isArray(res.items) ? res.items : Array.isArray(res) ? (res as unknown as ExtendedPlanRow[]) : [];
@@ -66,8 +72,13 @@ export function useIndustryPlans(pushToast: ToastFn) {
     [statusFilter, categoryFilter, pushToast, t]
   );
 
-  const loadBlueprintAuditSummary = useCallback(() => {
-    void apiGet<BlueprintAuditResp>("/api/industry/plans/blueprint-audit")
+  const loadBlueprintAuditSummary = useCallback((forceFresh = false) => {
+    void fetchCached(
+      ["industry", "blueprint-audit"],
+      () => apiGet<BlueprintAuditResp>("/api/industry/plans/blueprint-audit"),
+      STALE_TIME.PLANS,
+      forceFresh
+    )
       .then((res) => {
         setBpAuditSummary({
           short_count: Number(res.short_count ?? 0),
@@ -75,8 +86,14 @@ export function useIndustryPlans(pushToast: ToastFn) {
         });
       })
       .catch(() => {});
-    void apiGet<{ lines?: { manufacturing?: { total: number; running: number; planned: number; overloaded: number } } }>(
-      "/api/industry/plans/slot-summary"
+    void fetchCached(
+      ["industry", "slot-summary"],
+      () =>
+        apiGet<{ lines?: { manufacturing?: { total: number; running: number; planned: number; overloaded: number } } }>(
+          "/api/industry/plans/slot-summary"
+        ),
+      STALE_TIME.PLANS,
+      forceFresh
     )
       .then((res) => {
         const m = res.lines?.manufacturing;
@@ -104,7 +121,7 @@ export function useIndustryPlans(pushToast: ToastFn) {
   useEffect(() => {
     if (!isActive) return;
     const syncTimer = window.setInterval(() => {
-      if (!document.hidden) loadPlans(true);
+      if (!document.hidden) loadPlans(true, true);
     }, 30000);
     return () => window.clearInterval(syncTimer);
   }, [isActive, loadPlans]);

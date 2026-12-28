@@ -1,0 +1,55 @@
+/** queryClient 单元测试：验证缓存命中、并发去重、forceFresh 与按域精确失效。 */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { appQueryClient, fetchCached, invalidateQueriesForPath, STALE_TIME } from "../queryClient";
+
+describe("queryClient", () => {
+  beforeEach(() => {
+    appQueryClient.clear();
+  });
+
+  it("在 staleTime 内二次调用命中缓存，queryFn 仅执行一次", async () => {
+    const fn = vi.fn().mockResolvedValue({ total: 3 });
+    const first = await fetchCached(["industry", "plans", "all"], fn, STALE_TIME.PLANS);
+    const second = await fetchCached(["industry", "plans", "all"], fn, STALE_TIME.PLANS);
+    expect(first).toEqual({ total: 3 });
+    expect(second).toEqual({ total: 3 });
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("并发调用相同 queryKey 自动去重", async () => {
+    const fn = vi.fn().mockImplementation(
+      () => new Promise<{ ok: boolean }>((resolve) => setTimeout(() => resolve({ ok: true }), 10))
+    );
+    const [a, b] = await Promise.all([
+      fetchCached(["pulse", "watchlist", "all"], fn, STALE_TIME.MARKET),
+      fetchCached(["pulse", "watchlist", "all"], fn, STALE_TIME.MARKET),
+    ]);
+    expect(a).toEqual({ ok: true });
+    expect(b).toEqual({ ok: true });
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("forceFresh 为 true 时跳过新鲜缓存并重新拉取", async () => {
+    let seq = 0;
+    const fn = vi.fn().mockImplementation(async () => ({ seq: ++seq }));
+    const first = await fetchCached(["industry", "plans", "ready"], fn, STALE_TIME.PLANS);
+    const refreshed = await fetchCached(["industry", "plans", "ready"], fn, STALE_TIME.PLANS, true);
+    expect(first).toEqual({ seq: 1 });
+    expect(refreshed).toEqual({ seq: 2 });
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidateQueriesForPath 仅失效对应域而不影响其他域", async () => {
+    const indFn = vi.fn().mockResolvedValue("ind-v1");
+    const pulseFn = vi.fn().mockResolvedValue("pulse-v1");
+    await fetchCached(["industry", "plans", "1"], indFn, STALE_TIME.PLANS);
+    await fetchCached(["pulse", "watchlist", "1"], pulseFn, STALE_TIME.MARKET);
+
+    invalidateQueriesForPath("/api/industry/plans/1?force=1");
+
+    await fetchCached(["industry", "plans", "1"], indFn, STALE_TIME.PLANS);
+    await fetchCached(["pulse", "watchlist", "1"], pulseFn, STALE_TIME.MARKET);
+    expect(indFn).toHaveBeenCalledTimes(2);
+    expect(pulseFn).toHaveBeenCalledTimes(1);
+  });
+});

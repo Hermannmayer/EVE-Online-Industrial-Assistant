@@ -4,6 +4,7 @@
 
 import i18n, { normalizeLanguage } from "../i18n";
 import { getApiBaseUrl, getApiToken, isDesktopEnv, waitForBackendReady } from "./desktop";
+import { invalidateQueriesForPath } from "./queryClient";
 
 export function apiUrl(path: string): string {
   const base = getApiBaseUrl();
@@ -89,7 +90,9 @@ export async function apiSend<T>(
     const text = await resp.text().catch(() => "");
     throw new Error(text || `${method} ${path} failed: ${resp.status}`);
   }
-  return (await resp.json()) as T;
+  const data = (await resp.json()) as T;
+  invalidateQueriesForPath(path);
+  return data;
 }
 
 export function fmtIsk(value: number | null | undefined, digits = 0): string {

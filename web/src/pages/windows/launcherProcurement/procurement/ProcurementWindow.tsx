@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../../lib/queryClient";
 import {
   copyToClipboard,
   formatBlueprintGameName,
@@ -147,7 +148,7 @@ export const ProcurementWindow: React.FC = () => {
   }, [settingsTick, hydrate]);
 
   useEffect(() => {
-    void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
+    void fetchCached(["inventory", "hangars"], () => apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars"), STALE_TIME.CATALOG)
       .then((res) => {
         const list = res.items || [];
         setHangars(list);
@@ -381,7 +382,7 @@ export const ProcurementWindow: React.FC = () => {
     const ids = data.ready_plan_ids ?? [];
     if (ids.length === 0) return;
     try {
-      const res = await apiGet<{ items?: IndustryPlanRow[] }>("/api/industry/plans");
+      const res = await fetchCached(["industry", "plans", "all"], () => apiGet<{ items?: IndustryPlanRow[] }>("/api/industry/plans"), STALE_TIME.PLANS);
       const targetSet = new Set(ids);
       const rows = (res.items || []).filter((p) => targetSet.has(p.id) && p.status === "ready");
       if (rows.length > 0) {
