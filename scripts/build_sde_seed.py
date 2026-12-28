@@ -77,6 +77,8 @@ def _validate_seed_dbs(ref_db: Path, bp_db: Path) -> dict[str, int]:
 def _build_fresh_in_temp(temp_root: Path) -> tuple[Path, Path]:
     """在临时隔离目录运行静态初始化步骤生成干净的 reference.db 与 blueprint.db。"""
     os.environ["EVE_ASSISTANT_APP_ROOT"] = str(temp_root)
+    db_dir = temp_root / "database"
+    db_dir.mkdir(parents=True, exist_ok=True)
     from services.infra.init_service import InitService
 
     svc = InitService()
@@ -84,7 +86,6 @@ def _build_fresh_in_temp(temp_root: Path) -> tuple[Path, Path]:
     errors = svc.get_errors()
     if errors:
         print(f"[seed] 警告：部分步骤报告错误（继续校验核心表）: {errors}")
-    db_dir = temp_root / "database"
     return db_dir / "reference.db", db_dir / "blueprint.db"
 
 

@@ -12,6 +12,7 @@
 import asyncio
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import aiosqlite
 from tqdm import tqdm
@@ -43,7 +44,9 @@ async def _ref_db():
     可能并发写 reference.db，写库阶段显式串行防 database is locked。
     """
     async with get_db_write_lock("ref"):
-        db = aiosqlite.connect(_db_path(), timeout=30)
+        target = _db_path()
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        db = aiosqlite.connect(target, timeout=30)
         try:
             await db.__aenter__()  # 激活连接（启动后台线程）
             yield db

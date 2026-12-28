@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from core.logger import log
 from core.paths import reference_db_path
 
 
@@ -66,32 +67,35 @@ def _lookup_volumes(
     if conn is None:
         return by_id, by_name
 
-    if type_ids:
-        placeholders = ",".join("?" for _ in type_ids)
-        rows = conn.execute(
-            f"SELECT type_id, volume FROM item WHERE type_id IN ({placeholders})",
-            tuple(type_ids),
-        ).fetchall()
-        for tid, vol in rows:
-            if vol is not None:
-                by_id[int(tid)] = float(vol)
-
-    if names:
-        placeholders = ",".join("?" for _ in names)
-        params = tuple(names) * 2
-        rows = conn.execute(
-            f"SELECT zh_name, en_name, volume FROM item "
-            f"WHERE zh_name IN ({placeholders}) OR en_name IN ({placeholders})",
-            params,
-        ).fetchall()
-        for zh_name, en_name, vol in rows:
-            if vol is None:
-                continue
-            v = float(vol)
-            if zh_name:
-                by_name[str(zh_name)] = v
-            if en_name:
-                by_name[str(en_name)] = v
+    try:
+        if type_ids:
+            placeholders = ",".join("?" for _ in type_ids)
+            rows = conn.execute(
+                f"SELECT type_id, volume FROM item WHERE type_id IN ({placeholders})",
+                tuple(type_ids),
+            ).fetchall()
+            for tid, vol in rows:
+                if vol is not None:
+                    by_id[int(tid)] = float(vol)
+        if names:
+            placeholders = ",".join("?" for _ in names)
+            params = tuple(names) * 2
+            rows = conn.execute(
+                f"SELECT zh_name, en_name, volume FROM item "
+                f"WHERE zh_name IN ({placeholders}) OR en_name IN ({placeholders})",
+                params,
+            ).fetchall()
+            for zh_name, en_name, vol in rows:
+                if vol is None:
+                    continue
+                v = float(vol)
+                if zh_name:
+                    by_name[str(zh_name)] = v
+                if en_name:
+                    by_name[str(en_name)] = v
+    except sqlite3.OperationalError:
+        log.debug("reference.db 缺少 item 表，跳过体积查询", exc_info=True)
+        return {}, {}
 
     return by_id, by_name
 

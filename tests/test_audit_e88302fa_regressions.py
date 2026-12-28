@@ -182,3 +182,15 @@ def test_getrigdata_persists_security_multipliers(tmp_path: Path) -> None:
     ).fetchone()
     conn.close()
     assert row == (-2.0, -20.0, -10.0, 1.0, 1.9, 2.1)
+
+
+def test_multibuy_lookup_volumes_handles_missing_item_table(tmp_path: Path) -> None:
+    """reference.db 存在但缺少 item 表时，estimate_hauling 不抛 OperationalError。"""
+    empty_db = tmp_path / "empty_ref.db"
+    sqlite3.connect(empty_db).close()
+    res = multibuy_helper.estimate_hauling(
+        [{"type_id": 34, "name": "Tritanium", "quantity": 5, "unit_price": 10.0}],
+        db=empty_db,
+    )
+    assert res["total_quantity"] == 5
+    assert res["total_value"] == pytest.approx(50.0)

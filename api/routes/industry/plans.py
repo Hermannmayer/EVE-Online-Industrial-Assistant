@@ -782,28 +782,27 @@ def _compute_plan_stats(rows: list[dict[str, Any]], db: Any) -> dict[str, Any]:
     cache_key = "stats:" + ",".join(
         f"{p.get('id')}:{p.get('status')}:{p.get('materials_ready', 0)}:{p.get('parallels', 0)}" for p in rows
     )
-    cached = _plan_stats_cache.get(cache_key)
-    if cached is not None:
+    if (cached := _plan_stats_cache.get(cache_key)) is not None:
         return cast(dict[str, Any], cached)
-    running = sum(1 for p in rows if str(p.get("status") or "").lower() in PLAN_RUNNING_STATUSES)
-    pending = sum(1 for p in rows if str(p.get("status") or "").lower() == PLAN_STATUS_PENDING)
-    ready = sum(1 for p in rows if str(p.get("status") or "").lower() == "ready")
-    prepared_lines = sum(int(p.get("parallels") or 0) for p in rows if p.get("materials_ready", 0))
-
-    prep_buy_isk = 0.0
-    prep_buy_vol = 0.0
-    procur = [
-        p
-        for p in rows
-        if p.get("materials_ready", 0) and str(p.get("status") or PLAN_STATUS_PENDING).lower() == PLAN_STATUS_PENDING
-    ]
+    running = pending = ready = prepared_lines = 0
+    procur: list[dict[str, Any]] = []
+    for p in rows:
+        st = str(p.get("status") or PLAN_STATUS_PENDING).lower()
+        running += st in PLAN_RUNNING_STATUSES
+        pending += st == PLAN_STATUS_PENDING
+        ready += st == "ready"
+        if p.get("materials_ready", 0):
+            prepared_lines += int(p.get("parallels") or 0)
+            if st == PLAN_STATUS_PENDING:
+                procur.append(p)
+    prep_buy_isk = prep_buy_vol = 0.0
     if procur:
         try:
             ps = user_settings.get_price_settings()
             default_hid = inventory_manager.get_default_mat_hangar_and_system()[0]
             self_made = plan_aggregator.self_made_type_ids(rows)
             with db.connect("user", "ref", "bp", "mkt") as conn:
-                _proc_rows, cost, vol = plan_aggregator.aggregate_procurement(
+                _, cost, vol = plan_aggregator.aggregate_procurement(
                     conn,
                     procur,
                     hangar_id=None,
@@ -813,11 +812,9 @@ def _compute_plan_stats(rows: list[dict[str, Any]], db: Any) -> dict[str, Any]:
                     price_mult=float(ps.get("mat_mult") or 1.0),
                     self_made=self_made,
                 )
-                prep_buy_isk = float(cost or 0.0)
-                prep_buy_vol = float(vol or 0.0)
+                prep_buy_isk, prep_buy_vol = float(cost or 0.0), float(vol or 0.0)
         except Exception:
             log.debug("计算备料采购统计失败", exc_info=True)
-
     result = {
         "total": len(rows),
         "running": running,
