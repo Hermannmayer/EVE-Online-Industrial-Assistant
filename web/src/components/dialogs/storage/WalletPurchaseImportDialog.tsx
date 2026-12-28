@@ -2,7 +2,7 @@
  * 从钱包交易记录粘贴导入库存的弹窗。
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiSend, fmtIsk, fmtNum } from "../../../lib/api";
 import { readFromClipboard } from "../../../lib/desktop";
@@ -52,10 +52,21 @@ export const WalletPurchaseImportDialog: React.FC<{
     }
   }, [open, defaultHangarId, hangars]);
 
+  const previewReqRef = useRef(0);
+
+  useEffect(() => {
+    if (!open) previewReqRef.current += 1;
+    return () => {
+      previewReqRef.current += 1;
+    };
+  }, [open]);
+
   const runPreview = async (textOverride?: string) => {
+    const reqId = ++previewReqRef.current;
     const text = textOverride ?? rawText;
     if (!text.trim()) {
       setRows([]);
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -70,6 +81,7 @@ export const WalletPurchaseImportDialog: React.FC<{
         hangar_id: hangarId,
         text,
       });
+      if (reqId !== previewReqRef.current) return;
       const list = res.items || res.rows || [];
       setRows(
         list
@@ -87,9 +99,10 @@ export const WalletPurchaseImportDialog: React.FC<{
       setStats(res.stats || {});
       setUnmatched(res.unmatched || []);
     } catch (err) {
+      if (reqId !== previewReqRef.current) return;
       setError(t("dialogs.storage.walletPurchaseImport.parseFailed", { error: String(err) }));
     } finally {
-      setLoading(false);
+      if (reqId === previewReqRef.current) setLoading(false);
     }
   };
 

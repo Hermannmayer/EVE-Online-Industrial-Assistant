@@ -34,9 +34,11 @@ export const ParentDecomposeDialog: React.FC<{
 
   useEffect(() => {
     if (!open || !plan?.product_type_id) return;
+    let cancelled = false;
     setLoading(true);
     void apiGet<{ bom_materials?: BomMat[] }>(`/api/query/item/${plan.product_type_id}`)
       .then((res) => {
+        if (cancelled) return;
         const mats = Array.isArray(res.bom_materials) ? res.bom_materials : [];
         setMaterials(mats);
         const init: Record<number, boolean> = {};
@@ -45,8 +47,15 @@ export const ParentDecomposeDialog: React.FC<{
         });
         setChecked(init);
       })
-      .catch((e) => onErrorRef.current(String(e)))
-      .finally(() => setLoading(false));
+      .catch((e) => {
+        if (!cancelled) onErrorRef.current(String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, plan?.product_type_id]);
 
   const parentRuns = Math.max(1, Number(plan?.runs ?? 1));
@@ -118,8 +127,8 @@ export const ParentDecomposeDialog: React.FC<{
             {t("dialogs.advanced.parentDecompose.intro")}
           </span>
           <div className="flex items-center gap-2">
-            <RhineInput label={t("dialogs.advanced.parentDecompose.childMe")} type="number" min={0} max={10} value={me} onChange={(e) => setMe(Number(e.target.value) || 0)} className="w-24" />
-            <RhineInput label={t("dialogs.advanced.parentDecompose.childTe")} type="number" min={0} max={20} value={te} onChange={(e) => setTe(Number(e.target.value) || 0)} className="w-24" />
+            <RhineInput label={t("dialogs.advanced.parentDecompose.childMe")} type="number" min={0} max={10} value={me} onChange={(e) => setMe(Math.max(0, Math.min(10, Math.floor(Number(e.target.value) || 0))))} className="w-24" />
+            <RhineInput label={t("dialogs.advanced.parentDecompose.childTe")} type="number" min={0} max={20} value={te} onChange={(e) => setTe(Math.max(0, Math.min(20, Math.floor(Number(e.target.value) || 0))))} className="w-24" />
           </div>
         </div>
         {loading ? (

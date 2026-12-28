@@ -48,12 +48,18 @@ export const InventionOutcomeDialog: React.FC<{
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     if (!deferSubmit) {
-      void apiGet<{ items?: HangarRow[] }>("/api/inventory/hangars").then((r) => {
-        const list = Array.isArray(r.items) ? r.items : [];
-        setHangars(list);
-        if (list.length > 0) setHangarId(list[0].id);
-      });
+      void apiGet<{ items?: HangarRow[] }>("/api/inventory/hangars")
+        .then((r) => {
+          if (cancelled) return;
+          const list = Array.isArray(r.items) ? r.items : [];
+          setHangars(list);
+          if (list.length > 0) setHangarId(list[0].id);
+        })
+        .catch(() => {
+          if (!cancelled) setHangars([]);
+        });
     }
     if (plan) {
       setExpectedRate(0.34);
@@ -71,6 +77,7 @@ export const InventionOutcomeDialog: React.FC<{
           breakdown?: Record<string, unknown>;
         }>(`/api/industry/plans/${plan.id}/cost-breakdown`)
           .then((res) => {
+            if (cancelled) return;
             const bd = (res.breakdown ?? {}) as Record<string, unknown>;
             const realRate = Number(bd.success_rate ?? 0);
             const realRunsPer = Number(bd.runs_per_bpc ?? 0);
@@ -91,6 +98,9 @@ export const InventionOutcomeDialog: React.FC<{
           .catch(() => undefined);
       }
     }
+    return () => {
+      cancelled = true;
+    };
   }, [open, plan, deferSubmit, attempts]);
 
   const actualRuns = successes * runsPerBpc;

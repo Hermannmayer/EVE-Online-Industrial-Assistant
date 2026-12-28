@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from statistics import median
 
@@ -33,10 +34,26 @@ def depth_price(levels: list[tuple[float, int]], side: str) -> float | None:
     盘口总量低于 `PRICE_DEPTH_MIN_BOOK` 时直接取极值——整个市场都很薄时，
     薄单就是真实价，没有「凑数单」可剔除。
     """
+    if side not in (SELL, BUY):
+        raise ValueError(f"invalid side: {side!r} (expected {SELL!r} or {BUY!r})")
     if not levels:
         return None
 
-    ordered = sorted(levels, key=lambda lv: lv[0], reverse=side == BUY)
+    valid_levels: list[tuple[float, int]] = []
+    for raw_price, raw_vol in levels:
+        if isinstance(raw_price, bool) or isinstance(raw_vol, bool):
+            continue
+        try:
+            price = float(raw_price)
+            vol = int(raw_vol)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(price) and price > 0 and vol > 0:
+            valid_levels.append((price, vol))
+    if not valid_levels:
+        return None
+
+    ordered = sorted(valid_levels, key=lambda lv: lv[0], reverse=side == BUY)
     volumes = [vol for _, vol in ordered]
     total = sum(volumes)
 
@@ -56,14 +73,17 @@ def depth_price(levels: list[tuple[float, int]], side: str) -> float | None:
 
 
 def _book_volume(row: Mapping[str, object], key: str) -> float:
-    """盘口量取值：缺失/None/非数值/负数一律按 0。"""
-    raw = row.get(key) or 0
-    if not isinstance(raw, (int, float, str)):
-        return 0.0  # 认不出的类型（dict/list 等）—— 当没量，调用方按 0 处理
+    """盘口量取值：缺失/None/bool/非有限数值/负数一律按 0。"""
+    raw = row.get(key)
+    if raw is None or isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        return 0.0  # 认不出的类型（dict/list/bool 等）—— 当没量，调用方按 0 处理
     try:
-        return max(0.0, float(raw))
+        val = float(raw)
     except (TypeError, ValueError):
         return 0.0
+    if not math.isfinite(val):
+        return 0.0
+    return max(0.0, val)
 
 
 def sell_price_reliable(row: Mapping[str, object]) -> bool | None:

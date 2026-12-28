@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import threading
 from collections.abc import Sequence
 from typing import Any
@@ -206,8 +207,28 @@ async def _fetch_live_orders_async(type_id: int, region_id: int) -> tuple[list[d
         )
         if buy_status is None or sell_status is None:
             raise RuntimeError(text("ESI 订单拉取失败（网络/限流）", "ESI order fetch failed (network/rate limit)"))
-        buy_top = sorted(buy_raw, key=lambda o: float(o.get("price") or 0.0), reverse=True)[:_ORDER_BOOK_ROWS]
-        sell_top = sorted(sell_raw, key=lambda o: float(o.get("price") or 0.0))[:_ORDER_BOOK_ROWS]
+
+        def _order_price(o: dict[str, Any], fallback: float) -> float:
+            raw_p = o.get("price")
+            if raw_p is None or isinstance(raw_p, bool):
+                return fallback
+            try:
+                fv = float(raw_p)
+            except (TypeError, ValueError):
+                return fallback
+            return fv if math.isfinite(fv) else fallback
+
+        def _order_id(o: dict[str, Any]) -> int:
+            raw_id = o.get("order_id")
+            if raw_id is None or isinstance(raw_id, bool):
+                return 0
+            try:
+                return int(raw_id)
+            except (TypeError, ValueError, OverflowError):
+                return 0
+
+        buy_top = sorted(buy_raw, key=lambda o: (-_order_price(o, -math.inf), _order_id(o)))[:_ORDER_BOOK_ROWS]
+        sell_top = sorted(sell_raw, key=lambda o: (_order_price(o, math.inf), _order_id(o)))[:_ORDER_BOOK_ROWS]
         loc_ids = list({int(o.get("location_id") or 0) for o in buy_top + sell_top if o.get("location_id")})
         await _resolve_order_station_names(client, loc_ids)
 

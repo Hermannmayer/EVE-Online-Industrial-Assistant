@@ -41,6 +41,7 @@ export function useImportReviewController({
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const lastSelIdxRef = useRef<number | null>(null);
+  const previewReqRef = useRef(0);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
 
   const [pickSourceHangar, setPickSourceHangar] = useState<HangarOption | null>(null);
@@ -54,6 +55,7 @@ export function useImportReviewController({
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     const initHid = defaultHangarId ?? hangars[0]?.id ?? 0;
     setHangarId(initHid);
     setMode(initialMode);
@@ -63,6 +65,7 @@ export function useImportReviewController({
     lastSelIdxRef.current = null;
     if (autoReadClipboard) {
       void readFromClipboard().then((clip) => {
+        if (cancelled) return;
         if (clip && clip.trim()) {
           setRawText(clip);
           void runPreview(clip, initialMode, undefined, initHid);
@@ -71,11 +74,16 @@ export function useImportReviewController({
     }
     void apiGet<{ price_settings?: { mat_mult?: number; mat_hub?: string } }>("/api/system/settings")
       .then((res) => {
+        if (cancelled) return;
         const ps = res.price_settings;
         if (typeof ps?.mat_mult === "number" && ps.mat_mult > 0) setDiscount(ps.mat_mult);
         if (ps?.mat_hub) setHub(ps.mat_hub);
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+      previewReqRef.current += 1;
+    };
   }, [open, defaultHangarId, hangars, initialMode, autoReadClipboard]);
 
   const runPreview = useCallback(
@@ -89,9 +97,11 @@ export function useImportReviewController({
       const activeMode = modeOverride ?? mode;
       const activeHub = hubOverride ?? hub;
       const activeHangarId = hangarIdOverride ?? hangarId;
+      const reqId = ++previewReqRef.current;
       if (!text.trim()) {
         setRows([]);
         setUnmatched([]);
+        setLoading(false);
         return;
       }
       setLoading(true);
@@ -186,12 +196,14 @@ export function useImportReviewController({
           }
         }
 
+        if (reqId !== previewReqRef.current) return;
         setRows(mapped);
         setUnmatched(res.unmatched || []);
       } catch (err) {
+        if (reqId !== previewReqRef.current) return;
         setError(t("dialogs.storage.useImportReviewController.previewFailed", { error: String(err) }));
       } finally {
-        setLoading(false);
+        if (reqId === previewReqRef.current) setLoading(false);
       }
     },
     [rawText, mode, hub, hangarId, t]
@@ -242,6 +254,7 @@ export function useImportReviewController({
   const applyMarketPricesToSelected = async (priceType: "sell" | "buy" | "avg", mult: number) => {
     const targetIds = Array.from(selectedIds);
     if (!targetIds.length) return;
+    const targetIdSet = new Set(targetIds);
     try {
       const res = await apiGet<{ items?: Array<{ type_id: number; sell_price?: number; buy_price?: number }> }>(
         `/api/market/prices?hub=${encodeURIComponent(hub)}&type_ids=${targetIds.join(",")}`
@@ -256,7 +269,7 @@ export function useImportReviewController({
       let updated = 0;
       setRows((prev) =>
         prev.map((r) => {
-          if (!selectedIds.has(r.type_id)) return r;
+          if (!targetIdSet.has(r.type_id)) return r;
           const p = map.get(r.type_id);
           if (!p) return r;
           const base =

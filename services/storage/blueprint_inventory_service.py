@@ -140,11 +140,15 @@ def delete_blueprint(bp_id: int, *, conn=None, _db: DatabaseManager | None = Non
     def _do(c) -> bool:
         try:
             c.execute("DELETE FROM plan_blueprint_bindings WHERE blueprint_id=?", (bp_id,))
-        except Exception:
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc).lower():
+                raise
             log.debug("旧库无 plan_blueprint_bindings 表，跳过清理", exc_info=True)
         try:
             c.execute("UPDATE production_plans SET assigned_blueprint_id=NULL WHERE assigned_blueprint_id=?", (bp_id,))
-        except Exception:
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc).lower():
+                raise
             log.debug("旧库无 production_plans 表，跳过单列清理", exc_info=True)
         cur = c.execute("DELETE FROM user_blueprints WHERE id = ?", (bp_id,))
         return bool(cur.rowcount > 0)
@@ -166,14 +170,18 @@ def delete_blueprints_batch(ids: list[int], *, _db: DatabaseManager | None = Non
             placeholders = in_placeholders(len(batch))
             try:
                 c.execute(f"DELETE FROM plan_blueprint_bindings WHERE blueprint_id IN ({placeholders})", tuple(batch))
-            except Exception:
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc).lower():
+                    raise
                 log.debug("旧库无 plan_blueprint_bindings 表，跳过清理", exc_info=True)
             try:
                 c.execute(
                     f"UPDATE production_plans SET assigned_blueprint_id=NULL WHERE assigned_blueprint_id IN ({placeholders})",
                     tuple(batch),
                 )
-            except Exception:
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc).lower():
+                    raise
                 log.debug("旧库无 production_plans 表，跳过单列清理", exc_info=True)
             c.execute(f"DELETE FROM user_blueprints WHERE id IN ({placeholders})", tuple(batch))
             deleted += c.rowcount

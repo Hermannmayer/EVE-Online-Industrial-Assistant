@@ -87,14 +87,15 @@ export function useContractActions(data: ContractData): ContractActions {
     [selectedContract, detailItems, regionId, priceType, batchAddWatchlist, pushToast, t]
   );
 
-  const copySelectedIssuer = (row: Record<string, unknown>) => {
+  const copySelectedIssuer = async (row: Record<string, unknown>) => {
     const name = String(row.issuer_name ?? "");
     if (!name) {
       setStatusText(t("contract.status.issuerNotResolved"));
       return;
     }
-    void copyToClipboard(name);
-    pushToast(t("contract.toast.issuerCopied"), name, "success");
+    if (await copyToClipboard(name)) {
+      pushToast(t("contract.toast.issuerCopied"), name, "success");
+    }
   };
 
   const handleAskAiContract = (row: Record<string, unknown>) => {

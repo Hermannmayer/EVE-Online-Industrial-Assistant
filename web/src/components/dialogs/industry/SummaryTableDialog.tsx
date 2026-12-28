@@ -26,11 +26,21 @@ export const SummaryTableDialog: React.FC<SummaryTableDialogProps> = ({ open, ki
 
   useEffect(() => {
     if (!open || !kind) return;
+    let cancelled = false;
     setLoading(true);
     void apiGet<{ items?: Record<string, unknown>[] }>(`/api/industry/summary/${kind}`)
-      .then((res) => setItems(res.items ?? []))
-      .catch(() => setItems([]))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (!cancelled) setItems(res.items ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, kind]);
 
   return (

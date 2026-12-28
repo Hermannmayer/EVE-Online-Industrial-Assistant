@@ -82,6 +82,7 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
 
   useEffect(() => {
     if (!open || !planIdsKey) return;
+    let cancelled = false;
     setLoading(true);
     setAllowBpShort(false);
     setOutcomes({});
@@ -90,6 +91,7 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
       plan_ids: planIdsKey.split(",").map(Number),
     })
       .then((res) => {
+        if (cancelled) return;
         setPreflight(res);
         const defHid = res.default_deposit_hangar_id ?? "";
         const map: Record<number, number | ""> = {};
@@ -99,10 +101,16 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
         setRowHangars(map);
       })
       .catch((err) => {
+        if (cancelled) return;
         onErrorRef.current?.(tRef.current("dialogs.industry.completePlans.error.preflightFailed"), String(err));
         setPreflight(null);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, planIdsKey]);
 
   const preflightItems = preflight?.plans ?? [];

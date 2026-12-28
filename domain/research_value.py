@@ -6,10 +6,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from domain.ai_metrics import apply_me
+from domain.research import research_level_time_seconds
 
 __all__ = [
     "ResearchStep",
@@ -54,11 +56,20 @@ def me_saving(base_qty: int, from_me: int, to_me: int) -> int:
     return max(0, apply_me(base_qty, from_me) - apply_me(base_qty, to_me))
 
 
+def _positive_finite(value: float | None) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    v = float(value)
+    return v if (math.isfinite(v) and v > 0) else None
+
+
 def research_steps(
     *,
     base_qty: int,
     unit_price: float | None,
-    hours_per_level: float | None,
+    hours_per_level: float | None = None,
+    hours_by_level: Mapping[int, float] | None = None,
+    base_first_level_seconds: float | None = None,
     from_level: int = 0,
     to_level: int = MAX_ME_LEVEL,
 ) -> tuple[ResearchStep, ...]:
@@ -66,6 +77,9 @@ def research_steps(
 
     `base_qty` 是**单次运行的原始材料用量**（ME 0 的量）；`unit_price` 是该材料的单价。
     `from_level` 以下不再计算（已经研究过的等级没有边际收益）。
+
+    每级耗时优先级：`hours_by_level[level]` > `base_first_level_seconds`（按 CCP Crius
+    指数表差分计算每级增量小时数）> `hours_per_level`（兼容等时长估算）。
 
     返回值按等级升序；`base_qty <= 0` 或 `to_level <= from_level` 时返回空元组。
     """
@@ -77,14 +91,27 @@ def research_steps(
     if stop <= start:
         return ()
 
-    hours = float(hours_per_level) if hours_per_level and hours_per_level > 0 else None
-    price = float(unit_price) if unit_price is not None else None
+    flat_hours = _positive_finite(hours_per_level)
+    first_sec = _positive_finite(base_first_level_seconds)
+    price = (
+        float(unit_price)
+        if (unit_price is not None and not isinstance(unit_price, bool) and math.isfinite(float(unit_price)))
+        else None
+    )
 
     steps: list[ResearchStep] = []
     for level in range(start + 1, stop + 1):
+        level_hours: float | None = None
+        if hours_by_level is not None and level in hours_by_level:
+            level_hours = _positive_finite(hours_by_level[level])
+        elif first_sec is not None:
+            sec = research_level_time_seconds(first_sec, target_level=level, current_level=level - 1)
+            level_hours = _positive_finite(sec / 3600.0)
+        else:
+            level_hours = flat_hours
         saved_qty = me_saving(base, level - 1, level)
         saved_isk = (saved_qty * price) if (price is not None and saved_qty) else (0.0 if price is not None else None)
-        isk_per_hour = (saved_isk / hours) if (saved_isk is not None and hours) else None
+        isk_per_hour = (saved_isk / level_hours) if (saved_isk is not None and level_hours) else None
         steps.append(
             ResearchStep(
                 level=level,

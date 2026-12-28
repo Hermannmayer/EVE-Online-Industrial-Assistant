@@ -68,6 +68,12 @@ def restore_backup(payload: dict[str, Any]) -> dict[str, Any]:
             status_code=400,
             detail=t("只允许还原备份目录内的文件", "Only backup files inside the backup directory can be restored"),
         )
+    if not resolved.exists():
+        raise HTTPException(status_code=404, detail=t("备份文件不存在", "Backup file does not exist"))
+    if not resolved.is_file():
+        raise HTTPException(
+            status_code=400, detail=t("目标路径不是有效备份文件", "Target path is not a valid backup file")
+        )
     ok = db_backup.restore_user_db(str(resolved))
     if not ok:
         raise HTTPException(
@@ -101,12 +107,17 @@ def open_backup_dir() -> dict[str, Any]:
     """在系统文件管理器中打开备份目录。"""
     target = Path(db_backup.backup_dir())
     target.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        os.startfile(str(target))  # type: ignore[attr-defined]
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", str(target)])
-    else:
-        subprocess.Popen(["xdg-open", str(target)])
+    try:
+        if os.name == "nt":
+            os.startfile(str(target))  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(target)])
+        else:
+            subprocess.Popen(["xdg-open", str(target)])
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500, detail=t("无法打开系统文件管理器", "Failed to open system file manager")
+        ) from exc
     return {"ok": True, "path": str(target)}
 
 

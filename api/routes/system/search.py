@@ -42,15 +42,17 @@ def search_items(q: str = "", limit: int = Query(default=40, ge=1, le=2000)) -> 
     kw = q.strip()
     if not kw:
         return []
-    if kw.isdigit():
-        return [
-            name_resolver.localize_item_row(dict(r))
-            for r in get_db().query_all(
-                "ref",
-                "SELECT type_id, zh_name, en_name FROM item WHERE type_id = ? LIMIT 1",
-                (int(kw),),
-            )
-        ]
+    if kw.isascii() and kw.isdigit() and len(kw) <= 18:
+        type_id_val = int(kw)
+        if 0 < type_id_val <= 2**63 - 1:
+            return [
+                name_resolver.localize_item_row(dict(r))
+                for r in get_db().query_all(
+                    "ref",
+                    "SELECT type_id, zh_name, en_name FROM item WHERE type_id = ? LIMIT 1",
+                    (type_id_val,),
+                )
+            ]
     like = f"%{kw}%"
     name_order = (
         "COALESCE(NULLIF(en_name, ''), zh_name)" if name_resolver.current_item_language() == "en-US" else "zh_name"

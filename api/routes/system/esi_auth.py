@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import urllib.error
 from typing import Any
 
@@ -18,6 +19,7 @@ from services.esi.implant_loader import load_implants
 from services.infra.event_bus import EVENT_CHAR_CONFIG_CHANGED, get_event_bus
 
 from .._i18n_text import text as t
+from .common import _CHAR_CONFIG_LOCK
 
 router = APIRouter()
 _ESI_EXPECTED_ERRORS = (RuntimeError, ValueError, OSError, urllib.error.URLError, TimeoutError)
@@ -71,70 +73,75 @@ def _persist_esi_character(esi_payload: dict[str, Any], target_name: str | None)
             status_code=502, detail=t("ESI 未返回有效角色名称", "ESI did not return a valid character name")
         )
     raw_cid = esi_payload.get("character_id")
-    esi_cid = int(raw_cid) if isinstance(raw_cid, int | float) and int(raw_cid) > 0 else 0
+    esi_cid = 0
+    if isinstance(raw_cid, int) and not isinstance(raw_cid, bool) and raw_cid > 0:
+        esi_cid = raw_cid
+    elif isinstance(raw_cid, float) and math.isfinite(raw_cid) and raw_cid > 0:
+        esi_cid = int(raw_cid)
 
     esi_skills = {str(k): int(v or 0) for k, v in dict(esi_payload.get("skills") or {}).items()}
-    all_data = dict(char_config_resolver.load_all_data() or {})
-    characters = dict(all_data.get("characters") or {})
+    with _CHAR_CONFIG_LOCK:
+        all_data = dict(char_config_resolver.load_all_data() or {})
+        characters = dict(all_data.get("characters") or {})
 
-    # 优先按 esi_character_id 或 esi_name 匹配已有显示名，避免软件内改名后重复新建人物
-    matched_key: str | None = None
-    for key, val in characters.items():
-        if not isinstance(val, dict):
-            continue
-        if esi_cid and int(val.get("esi_character_id") or 0) == esi_cid:
-            matched_key = key
-            break
-        if str(val.get("esi_name") or "").strip() == char_name:
-            matched_key = key
-            break
-    if matched_key is None and char_name in characters:
-        matched_key = char_name
-    if matched_key is None and target_name and target_name in characters:
-        matched_key = target_name
+        # 优先按 esi_character_id 或 esi_name 匹配已有显示名，避免软件内改名后重复新建人物
+        matched_key: str | None = None
+        for key, val in characters.items():
+            if not isinstance(val, dict):
+                continue
+            if esi_cid and int(val.get("esi_character_id") or 0) == esi_cid:
+                matched_key = key
+                break
+            if str(val.get("esi_name") or "").strip() == char_name:
+                matched_key = key
+                break
+        if matched_key is None and char_name in characters:
+            matched_key = char_name
+        if matched_key is None and target_name and target_name in characters:
+            matched_key = target_name
 
-    if matched_key is not None and isinstance(characters.get(matched_key), dict):
-        display_key = matched_key
-        entry = dict(characters[display_key])
-        old_skills = dict(entry.get("skills") or {})
-        merged = merge_esi_skill_levels(old_skills, esi_skills, ALL_SKILLS)
-        entry["skills"] = merged
-        matched = sum(1 for name in merged if name in esi_skills)
-        note = t(
-            f"已更新「{display_key}」：{matched}/{len(merged)} 个技能拿到等级",
-            f'Updated "{display_key}": levels received for {matched}/{len(merged)} skills',
-        )
-    else:
-        display_key = char_name
-        entry = _new_character_dict()
-        skills_map = union_skill_levels(characters, esi_skills, ALL_SKILLS)
-        entry["skills"] = skills_map
-        matched = sum(1 for name in skills_map if name in esi_skills)
-        note = t(
-            f"已添加角色「{display_key}」：{matched}/{len(skills_map)} 个技能拿到等级",
-            f'Added character "{display_key}": levels received for {matched}/{len(skills_map)} skills',
-        )
+        if matched_key is not None and isinstance(characters.get(matched_key), dict):
+            display_key = matched_key
+            entry = dict(characters[display_key])
+            old_skills = dict(entry.get("skills") or {})
+            merged = merge_esi_skill_levels(old_skills, esi_skills, ALL_SKILLS)
+            entry["skills"] = merged
+            matched = sum(1 for name in merged if name in esi_skills)
+            note = t(
+                f"已更新「{display_key}」：{matched}/{len(merged)} 个技能拿到等级",
+                f'Updated "{display_key}": levels received for {matched}/{len(merged)} skills',
+            )
+        else:
+            display_key = char_name
+            entry = _new_character_dict()
+            skills_map = union_skill_levels(characters, esi_skills, ALL_SKILLS)
+            entry["skills"] = skills_map
+            matched = sum(1 for name in skills_map if name in esi_skills)
+            note = t(
+                f"已添加角色「{display_key}」：{matched}/{len(skills_map)} 个技能拿到等级",
+                f'Added character "{display_key}": levels received for {matched}/{len(skills_map)} skills',
+            )
 
-    entry["esi_name"] = char_name
-    if esi_cid:
-        entry["esi_character_id"] = esi_cid
+        entry["esi_name"] = char_name
+        if esi_cid:
+            entry["esi_character_id"] = esi_cid
 
-    raw_implants = [int(t_id) for t_id in (esi_payload.get("implants") or [])]
-    slots, unknown = _implants_to_three_slots(raw_implants)
-    if any(slot is not None for slot in slots):
-        entry["implants"] = slots
-    implant_count = sum(1 for slot in slots if slot is not None)
-    note += t(f"；{implant_count} 个增效体", f"; {implant_count} implants")
-    if unknown:
-        note += t(
-            f"（{len(unknown)} 个不属于本应用可选的工业增效体，已忽略）",
-            f" ({len(unknown)} industrial implants not offered by this app were ignored)",
-        )
+        raw_implants = [int(t_id) for t_id in (esi_payload.get("implants") or [])]
+        slots, unknown = _implants_to_three_slots(raw_implants)
+        if any(slot is not None for slot in slots):
+            entry["implants"] = slots
+        implant_count = sum(1 for slot in slots if slot is not None)
+        note += t(f"；{implant_count} 个增效体", f"; {implant_count} implants")
+        if unknown:
+            note += t(
+                f"（{len(unknown)} 个不属于本应用可选的工业增效体，已忽略）",
+                f" ({len(unknown)} industrial implants not offered by this app were ignored)",
+            )
 
-    characters[display_key] = entry
-    all_data["characters"] = characters
-    all_data["current"] = display_key
-    char_config_resolver.save_all_data(all_data)
+        characters[display_key] = entry
+        all_data["characters"] = characters
+        all_data["current"] = display_key
+        char_config_resolver.save_all_data(all_data)
     get_event_bus().publish(EVENT_CHAR_CONFIG_CHANGED, {"source": "esi", "character_name": display_key})
 
     return {
@@ -165,7 +172,13 @@ def import_character_from_esi(payload: dict[str, Any] | None = None) -> dict[str
         )
     except _ESI_EXPECTED_ERRORS as exc:
         log.warning("ESI 角色导入失败 target=%s force_browser=%s: %s", target_name, force_browser, exc)
-        raise HTTPException(status_code=502, detail=str(exc) or t("从 ESI 导入失败", "Import from ESI failed")) from exc
+        raise HTTPException(
+            status_code=502,
+            detail=t(
+                "从 ESI 导入失败，请检查授权状态或网络连接",
+                "Import from ESI failed; please check authorization or network",
+            ),
+        ) from exc
 
     return _persist_esi_character(esi_payload, target_name)
 
@@ -256,7 +269,9 @@ def authorize_esi_scopes(payload: dict[str, Any] | None = None) -> dict[str, Any
         }
     except _ESI_EXPECTED_ERRORS as exc:
         log.warning("ESI 授权失败 target=%s scopes=%s: %s", target_name, scopes, exc)
-        raise HTTPException(status_code=502, detail=str(exc) or t("ESI 授权失败", "ESI authorization failed")) from exc
+        raise HTTPException(
+            status_code=502, detail=t("ESI 授权失败，请重试", "ESI authorization failed; please retry")
+        ) from exc
 
 
 @router.post("/esi/refresh")
@@ -271,7 +286,12 @@ def refresh_esi_token(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except _ESI_EXPECTED_ERRORS as exc:
         log.warning("ESI 令牌刷新失败 character_id=%s: %s", cid, exc)
-        raise HTTPException(status_code=502, detail=str(exc) or t("刷新令牌失败", "Token refresh failed")) from exc
+        raise HTTPException(
+            status_code=502,
+            detail=t(
+                "刷新 ESI 令牌失败，请稍后重试或重新授权", "ESI token refresh failed; please retry or re-authorize"
+            ),
+        ) from exc
 
 
 @router.post("/esi/revoke")

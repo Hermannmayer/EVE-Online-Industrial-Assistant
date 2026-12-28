@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -108,7 +108,7 @@ def marketlogs_diff(req: MarketLogsDiffRequest) -> dict[str, Any]:
         synced_at = user_settings.get_esi_orders_synced_at()
         if synced_at:
             try:
-                file_ts = datetime.fromtimestamp(Path(str(path)).stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+                file_ts = datetime.fromtimestamp(Path(str(path)).stat().st_mtime, tz=UTC).strftime("%Y-%m-%d %H:%M:%S")
             except OSError:
                 file_ts = ""
             if file_ts and file_ts < synced_at:
@@ -184,12 +184,20 @@ def marketlogs_diff(req: MarketLogsDiffRequest) -> dict[str, Any]:
             "wallet_after_estimate": round(wallet_before + estimated_delta, 2),
         }
 
-    imported_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    imported_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     query_dashboard_service.write_orders(records, imported_at)
 
-    outcome_map = {
-        int(o["order_id"]): str(o.get("outcome") or "filled") for o in (req.outcomes or []) if o.get("order_id")
-    }
+    outcome_map: dict[int, str] = {}
+    for o in req.outcomes or []:
+        raw_oid = o.get("order_id") if isinstance(o, Mapping) else None
+        if raw_oid is None or isinstance(raw_oid, bool):
+            continue
+        try:
+            oid_val = int(raw_oid)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if oid_val > 0:
+            outcome_map[oid_val] = str(o.get("outcome") or "filled")
     final_outcomes: list[dict[str, Any]] = []
     for c in changes:
         oid = int(c["order_id"])

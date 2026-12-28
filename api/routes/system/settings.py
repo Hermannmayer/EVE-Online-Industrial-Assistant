@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import math
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from api.events import publish_event
 from api.scheduler import get_price_freshness
@@ -124,12 +127,16 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
             else:
                 patch.pop("ui_layout", None)
         for _dict_key in ("price_settings", "mfg_score_params"):
-            if _dict_key in patch and not isinstance(patch[_dict_key], dict):
-                patch.pop(_dict_key, None)
+            if _dict_key in patch:
+                if isinstance(patch[_dict_key], dict):
+                    patch[_dict_key] = _sanitize_finite_dict(patch[_dict_key])
+                else:
+                    patch.pop(_dict_key, None)
         if "backup_keep" in patch:
+            raw_keep = patch["backup_keep"]
             try:
-                keep_val = int(patch["backup_keep"])
-            except (TypeError, ValueError):
+                keep_val = user_settings.BACKUP_KEEP_DEFAULT if isinstance(raw_keep, bool) else int(raw_keep)
+            except (TypeError, ValueError, OverflowError):
                 keep_val = user_settings.BACKUP_KEEP_DEFAULT
             patch["backup_keep"] = (
                 keep_val if keep_val in user_settings.BACKUP_KEEP_ALLOWED else user_settings.BACKUP_KEEP_DEFAULT
@@ -161,10 +168,31 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
     return updated
 
 
+_UI_LAYOUT_KEY_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,120}$")
+_UI_LAYOUT_MAX_BYTES = 16 * 1024
+
+
+def _sanitize_finite_dict(data: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in data.items():
+        if isinstance(v, float) and not math.isfinite(v):
+            continue
+        out[k] = v
+    return out
+
+
 @router.put("/ui-layout/{key:path}")
 def set_ui_layout(key: str, payload: dict[str, Any]) -> dict[str, Any]:
     """原子持久化表格列宽、分栏比例、侧栏折叠等 UI 布局状态。"""
+    if not _UI_LAYOUT_KEY_RE.match(key or ""):
+        raise HTTPException(status_code=400, detail="Invalid ui_layout key")
     val = payload.get("value")
+    try:
+        serialized = json.dumps(val, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid ui_layout value") from exc
+    if len(serialized.encode("utf-8")) > _UI_LAYOUT_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="ui_layout value exceeds maximum size")
 
     def _mutate(current: dict[str, Any]) -> dict[str, Any]:
         layout = dict(current.get("ui_layout") or {})

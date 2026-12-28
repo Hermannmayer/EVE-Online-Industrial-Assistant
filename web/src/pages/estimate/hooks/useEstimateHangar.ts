@@ -1,6 +1,6 @@
 /** 管理估价页的目标机库列表、入库弹窗状态与入库提交。 */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -20,9 +20,13 @@ export function useEstimateHangar(rows: EstimateRow[], discount: number) {
   const [hangarModalOpen, setHangarModalOpen] = useState(false);
   const [addingToHangar, setAddingToHangar] = useState(false);
 
+  const hangarsReqRef = useRef(0);
+
   const loadHangars = useCallback(() => {
+    const reqId = ++hangarsReqRef.current;
     void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
       .then((res) => {
+        if (reqId !== hangarsReqRef.current) return;
         const list = res.items || [];
         setHangars(list);
         setTargetHangarId((cur) => (list.some((h) => h.id === cur) ? cur : list[0]?.id ?? 0));

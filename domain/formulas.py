@@ -102,11 +102,13 @@ def calc_material_per_run(
     ME 每级减 1%，最高 10 级（ME 10 = 基础量的 90%）。
     wastefactor 参数保留仅做兼容，不再参与计算。
     """
+    if db_qty <= 0:
+        return 0
     if me_level < 0:
         me_level = 0
     me_level = min(me_level, 10)
     result = db_qty * (100.0 - me_level) / 100.0 * structure_mat_saving
-    return math.ceil(result - _FP_EPSILON)
+    return max(1, math.ceil(result - _FP_EPSILON))
 
 
 #: 单件材料（每轮基础量 ≤ 1）豁免材料效率。
@@ -223,12 +225,16 @@ def calc_job_cost_fees(
     surcharge = eiv * scc
     alpha = eiv * alpha_tax if alpha_tax > 0 else 0.0
 
+    r_system = round(system_cost, 2)
+    r_facility = round(facility, 2)
+    r_scc = round(surcharge, 2)
+    r_alpha = round(alpha, 2)
     return {
-        "system_cost": round(system_cost, 2),
-        "facility_tax": round(facility, 2),
-        "scc": round(surcharge, 2),
-        "alpha_tax": round(alpha, 2),
-        "total_fee": round(system_cost + facility + surcharge + alpha, 2),
+        "system_cost": r_system,
+        "facility_tax": r_facility,
+        "scc": r_scc,
+        "alpha_tax": r_alpha,
+        "total_fee": round(r_system + r_facility + r_scc + r_alpha, 2),
     }
 
 

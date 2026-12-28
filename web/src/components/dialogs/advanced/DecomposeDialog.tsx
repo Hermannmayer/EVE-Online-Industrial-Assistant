@@ -42,6 +42,7 @@ export const DecomposeDialog: React.FC<{
 
   useEffect(() => {
     if (!open || !planIdsKey) return;
+    let cancelled = false;
     const currentPlans = effectivePlansRef.current;
     const batchMode = currentPlans.length > 1;
     const first = currentPlans[0];
@@ -61,6 +62,7 @@ export const DecomposeDialog: React.FC<{
     );
     void Promise.all([previewReq, settingsReq])
       .then(([res, settings]) => {
+        if (cancelled) return;
         const list = Array.isArray(res.items) ? res.items : [];
         const rawBl = settings?.decompose_outsource_blacklist;
         const bl = Array.isArray(rawBl)
@@ -78,10 +80,16 @@ export const DecomposeDialog: React.FC<{
         setAutoExcludedCount(autoRemoved.size);
       })
       .catch((err) => {
+        if (cancelled) return;
         setItems([]);
         onErrorRef.current(String(err));
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, planIdsKey]);
 
   const blacklistSet = useMemo(() => new Set(blacklistIds), [blacklistIds]);

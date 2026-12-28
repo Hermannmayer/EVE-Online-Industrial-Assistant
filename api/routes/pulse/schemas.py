@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from core.cache import TtlLRUCache
@@ -319,7 +319,7 @@ def _read_price_snapshots(
         return {}
     out: dict[int, list[tuple[str, float]]] = {}
     ph = ",".join("?" for _ in clean)
-    since = (date.today() - timedelta(days=max(1, int(days)))).isoformat()
+    since = (datetime.now(UTC).date() - timedelta(days=max(1, int(days)))).isoformat()
 
     if _table_exists("mkt", "price_history"):
         try:

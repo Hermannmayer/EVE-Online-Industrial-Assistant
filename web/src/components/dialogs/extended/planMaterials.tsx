@@ -33,6 +33,7 @@ export const PlanMaterialsDialog: React.FC<{
 
   useEffect(() => {
     if (!open || !plan?.product_type_id) return;
+    let cancelled = false;
     setLoading(true);
     Promise.all([
       apiGet<{ bom_materials?: { type_id: number; name?: string; zh_name?: string; quantity?: number; qty?: number; sell_price?: number; jita_sell?: number }[] }>(
@@ -41,6 +42,7 @@ export const PlanMaterialsDialog: React.FC<{
       apiGet<{ items?: { type_id: number; quantity: number }[] }>("/api/inventory/items?limit=2000").catch(() => ({ items: [] })),
     ])
       .then(([itemRes, invRes]) => {
+        if (cancelled) return;
         const stockMap = new Map<number, number>();
         for (const it of invRes.items ?? []) {
           stockMap.set(it.type_id, (stockMap.get(it.type_id) ?? 0) + Number(it.quantity ?? 0));
@@ -62,7 +64,15 @@ export const PlanMaterialsDialog: React.FC<{
         });
         setItems(list);
       })
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!cancelled) setItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, plan]);
 
   const missingItems = useMemo(() => items.filter((x) => x.missing > 0), [items]);
@@ -89,8 +99,9 @@ export const PlanMaterialsDialog: React.FC<{
             disabled={missingItems.length === 0}
             onClick={async () => {
               const txt = missingItems.map((m) => `${m.name}\t${m.missing}`).join("\n");
-              await copyToClipboard(txt);
-              onCopied();
+              if (await copyToClipboard(txt)) {
+                onCopied();
+              }
             }}
           >
             {t("dialogs.extended.planMaterials.copyList", { count: missingItems.length })}

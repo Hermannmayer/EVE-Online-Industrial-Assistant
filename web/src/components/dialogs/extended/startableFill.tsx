@@ -77,48 +77,68 @@ export const StartableFillDialog: React.FC<{
   const candidatesRef = useRef(candidates);
   candidatesRef.current = candidates;
   const candidatesKey = candidates.map((c) => `${c.product_type_id ?? c.type_id ?? ""}:${c.max_runs ?? c.runs ?? ""}`).join(",");
+  const startableReqRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     setHangarId(propHangarId ?? "");
     setDepositHangarId(propDepositHangarId ?? "");
     setCharName(propCharName ?? "");
     void apiGet<{ items?: HangarRow[] }>("/api/inventory/hangars")
-      .then((r) => setHangars(Array.isArray(r.items) ? r.items : []))
-      .catch(() => setHangars([]));
+      .then((r) => {
+        if (!cancelled) setHangars(Array.isArray(r.items) ? r.items : []);
+      })
+      .catch(() => {
+        if (!cancelled) setHangars([]);
+      });
 
     const currentCandidates = candidatesRef.current;
     if (currentCandidates.length > 0) {
+      startableReqRef.current += 1;
       initSelection(currentCandidates);
     } else {
+      const reqId = ++startableReqRef.current;
       setLoading(true);
       const q = propHangarId ? `?hangar_id=${propHangarId}` : "";
       void apiGet<{ hangar_id?: number | null; items?: StartableCandidate[] }>(`/api/industry/startable${q}`)
         .then((res) => {
+          if (cancelled || reqId !== startableReqRef.current) return;
           const list = Array.isArray(res.items) ? res.items : [];
           setLoadedCandidates(list);
           if (res.hangar_id && !propHangarId) setHangarId(res.hangar_id);
           initSelection(list);
         })
-        .catch((err) => onErrorRef.current(String(err)))
-        .finally(() => setLoading(false));
+        .catch((err) => {
+          if (!cancelled && reqId === startableReqRef.current) onErrorRef.current(String(err));
+        })
+        .finally(() => {
+          if (!cancelled && reqId === startableReqRef.current) setLoading(false);
+        });
     }
+    return () => {
+      cancelled = true;
+      startableReqRef.current += 1;
+    };
   }, [open, candidatesKey, propHangarId, propDepositHangarId, propCharName]);
 
   const reloadByHangar = async (nextHid: number | "") => {
     setHangarId(nextHid);
     if (candidates.length > 0) return;
+    const reqId = ++startableReqRef.current;
     setLoading(true);
     try {
       const q = nextHid !== "" ? `?hangar_id=${nextHid}` : "";
       const res = await apiGet<{ items?: StartableCandidate[] }>(`/api/industry/startable${q}`);
+      if (reqId !== startableReqRef.current) return;
       const list = Array.isArray(res.items) ? res.items : [];
       setLoadedCandidates(list);
       initSelection(list);
     } catch (err) {
+      if (reqId !== startableReqRef.current) return;
       onError(String(err));
     } finally {
-      setLoading(false);
+      if (reqId === startableReqRef.current) setLoading(false);
     }
   };
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -101,6 +102,36 @@ def list_hangars() -> dict[str, Any]:
     return {"hangars": hangars, "defaults": defaults}
 
 
+def _parse_facility_tax(raw: Any) -> float | None:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool):
+        raise HTTPException(
+            status_code=400, detail=t("facility_tax 必须为有限数值", "facility_tax must be a finite number")
+        )
+    try:
+        val = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=400, detail=t("facility_tax 必须为有限数值", "facility_tax must be a finite number")
+        ) from exc
+    if not math.isfinite(val) or val < 0.0 or val > 100.0:
+        raise HTTPException(
+            status_code=400,
+            detail=t("facility_tax 必须在 0 到 100 之间", "facility_tax must be between 0 and 100"),
+        )
+    return val
+
+
+def _parse_strict_int(raw: Any, field: str) -> int:
+    if isinstance(raw, bool):
+        raise HTTPException(status_code=400, detail=t(f"{field} 必须为整数", f"{field} must be an integer"))
+    try:
+        return int(raw)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=400, detail=t(f"{field} 必须为整数", f"{field} must be an integer")) from exc
+
+
 @router.post("/hangars")
 def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
     """新增机库（可选持久化 facility_tax / facility_type / rigs）并发布机库变更事件。"""
@@ -112,14 +143,7 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
     facility_type = "npc"
     rigs: list[int] = []
     if has_config:
-        raw_tax = payload.get("facility_tax")
-        if raw_tax is not None and raw_tax != "":
-            try:
-                tax_val = float(raw_tax)
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(
-                    status_code=400, detail=t("facility_tax 必须为数值", "facility_tax must be a number")
-                ) from exc
+        tax_val = _parse_facility_tax(payload.get("facility_tax"))
         facility_type = str(payload["facility_type"]).strip() if payload.get("facility_type") else "npc"
         raw_rigs = payload.get("rigs")
         try:
@@ -176,13 +200,7 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         if raw_sys is None or raw_sys == "":
             next_system_id = None
         else:
-            try:
-                next_system_id = int(raw_sys)
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail=t("solar_system_id 必须为整数或 null", "solar_system_id must be an integer or null"),
-                ) from exc
+            next_system_id = _parse_strict_int(raw_sys, "solar_system_id")
         inventory_manager.update_hangar_system(hangar_id, next_system_id)
 
     next_ft = str(current.get("facility_type") or "npc")
@@ -197,17 +215,7 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
 
     next_tax = current.get("facility_tax")
     if "facility_tax" in payload:
-        raw_tax = payload.get("facility_tax")
-        if raw_tax is None or raw_tax == "":
-            next_tax = None
-        else:
-            try:
-                next_tax = float(raw_tax)
-            except (TypeError, ValueError) as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail=t("facility_tax 必须为数值或 null", "facility_tax must be a number or null"),
-                ) from exc
+        next_tax = _parse_facility_tax(payload.get("facility_tax"))
 
     next_rigs = parse_rigs(current.get("rigs"))
     if "rigs" in payload:
@@ -215,9 +223,13 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         if raw_rigs is None:
             next_rigs = []
         elif isinstance(raw_rigs, list):
+            if any(isinstance(r, bool) for r in raw_rigs):
+                raise HTTPException(
+                    status_code=400, detail=t("rigs 必须为整数数组", "rigs must be an array of integers")
+                )
             try:
                 next_rigs = [int(r) for r in raw_rigs]
-            except (TypeError, ValueError) as exc:
+            except (TypeError, ValueError, OverflowError) as exc:
                 raise HTTPException(
                     status_code=400, detail=t("rigs 必须为整数数组", "rigs must be an array of integers")
                 ) from exc
@@ -320,6 +332,6 @@ def set_default_hangars(payload: dict[str, Any]) -> dict[str, Any]:
     for k, setting_key in _DEFAULT_HANGAR_KEY_MAP.items():
         if k in payload:
             val = payload[k]
-            user_settings.set_default_hangar_id(setting_key, int(val) if val is not None else None)
+            user_settings.set_default_hangar_id(setting_key, _parse_strict_int(val, k) if val is not None else None)
     get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {"defaults": True})
     return {"ok": True}

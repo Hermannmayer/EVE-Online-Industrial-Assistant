@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
+import threading
 
 from core.container import get_container
 from core.logger import log
@@ -83,18 +85,42 @@ def _default_db() -> DatabaseManager:
     return get_container().db
 
 
-def _ensure_schema(conn) -> None:
-    """在给定连接上创建基线表（IF NOT EXISTS，幂等）。"""
-    for stmt in SCHEMA.split(";"):
-        s = stmt.strip()
-        if s:
-            conn.execute(s)
+_SCHEMA_LOCK = threading.Lock()
+_SCHEMA_READY_KEYS: set[str] = set()
+_WALLET_LOCK = threading.Lock()
+
+
+def _conn_cache_key(conn) -> str:
+    try:
+        rows = conn.execute("PRAGMA database_list").fetchall()
+        for row in rows:
+            if row[1] == "main" and row[2]:
+                return str(row[2])
+    except sqlite3.Error:
+        pass
+    return ""
+
+
+def _ensure_schema(conn, *, force: bool = False) -> None:
+    """在给定连接上创建基线表（按 DB 路径缓存，避免每次读写重复执行 DDL）。"""
+    key = _conn_cache_key(conn)
+    if not force and key and key in _SCHEMA_READY_KEYS:
+        return
+    with _SCHEMA_LOCK:
+        if not force and key and key in _SCHEMA_READY_KEYS:
+            return
+        for stmt in SCHEMA.split(";"):
+            s = stmt.strip()
+            if s:
+                conn.execute(s)
+        if key:
+            _SCHEMA_READY_KEYS.add(key)
 
 
 def ensure_schema() -> None:
     """确保基线表存在（给外部调用方/新库兜底）。"""
     with _default_db().connect("user") as conn:
-        _ensure_schema(conn)
+        _ensure_schema(conn, force=True)
 
 
 def _inventory_value() -> tuple[float, float]:
@@ -266,25 +292,36 @@ def load_series(days: int = 90) -> list[dict]:
 
 
 def adjust_wallet_balance(delta: float) -> float:
-    """按订单变动增减钱包余额（返回调整后的值）。
+    """按订单变动增减钱包余额（加锁防并发丢更新，返回调整后的值）。
 
     订单成交对钱包的影响是**一次性**的：卖单成交 +价格×剩余量、买单成交 −价格×剩余量。
     与 ``set_wallet_balance`` 分开命名，是为了让调用点的意图（增减 vs 覆盖）一眼可辨。
     """
-    value = round(get_wallet_balance() + float(delta), 2)
-    set_wallet_balance(value)
-    return value
+    d = float(delta)
+    if not math.isfinite(d):
+        raise ValueError(f"invalid wallet delta: {delta!r}")
+    with _WALLET_LOCK:
+        value = round(get_wallet_balance() + d, 2)
+        user_settings.save_settings({_WALLET_KEY: value})
+        return value
 
 
 def get_wallet_balance() -> float:
-    """wallet 线：读 settings.json 里的钱包余额；缺失/非数值一律 0.0。"""
+    """wallet 线：读 settings.json 里的钱包余额；缺失/非数值/非有限值一律 0.0。"""
     raw = user_settings.load_settings().get(_WALLET_KEY)
+    if isinstance(raw, bool):
+        return 0.0
     try:
-        return float(raw)  # type: ignore[arg-type]
+        val = float(raw)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return 0.0
+    return val if math.isfinite(val) else 0.0
 
 
 def set_wallet_balance(value: float) -> None:
-    """写回钱包余额（read-modify-write，保留 settings.json 其余键）。"""
-    user_settings.save_settings({_WALLET_KEY: float(value)})
+    """写回钱包余额（加锁 read-modify-write，保留 settings.json 其余键）。"""
+    v = float(value)
+    if not math.isfinite(v):
+        raise ValueError(f"invalid wallet balance: {value!r}")
+    with _WALLET_LOCK:
+        user_settings.save_settings({_WALLET_KEY: v})

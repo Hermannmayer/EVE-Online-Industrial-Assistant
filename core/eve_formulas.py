@@ -6,6 +6,8 @@ EVE Online 游戏公式常量。
 - 贸易: https://wiki.eveuniversity.org/Trade
 """
 
+import math
+
 from core.constants import (
     HUB_NAMES,  # noqa: F401 — re-export
     TRADE_HUB_IDS,
@@ -105,11 +107,24 @@ def _hub_region_id(hub: str | None) -> int:
 # ════════════════════════════════════════════════════
 
 
+def _finite_float(value: object, default: float = 0.0) -> float:
+    """安全转为有限浮点数；bool / NaN / Inf / 非法类型回退 default。"""
+    if isinstance(value, bool) or value is None:
+        return default
+    try:
+        v = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    return v if math.isfinite(v) else default
+
+
 def _clamp_skill(value: object, max_level: int = 5) -> int:
     """将技能等级钳制到 [0, max_level]，防止异常输入算出负税率或超额加成。"""
+    if isinstance(value, bool):
+        return 0
     try:
         lvl = int(value or 0)  # type: ignore[call-overload]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
     return int(min(max(0, lvl), max_level))
 
@@ -144,16 +159,16 @@ def calc_refining_yield(
         (1.0 + SKILL_REPROCESSING * _clamp_skill(skills.get(REPROCESSING, 0)))
         * (1.0 + SKILL_REPROCESSING_EFFICIENCY * _clamp_skill(skills.get(REPROCESSING_EFFICIENCY, 0)))
         * (1.0 + SKILL_SPECIALIZATION * _clamp_skill(ore_skill_level))
-        * (1.0 + max(0.0, float(implant_bonus)))
+        * (1.0 + max(0.0, _finite_float(implant_bonus, 0.0)))
     )
     if station_base is not None:
-        base = float(station_base)
+        base = max(0.0, _finite_float(station_base, REPROCESSING_STATION_BASE))
         max_yield = REPROCESSING_MAX_YIELD_FACILITY if is_player_facility else REPROCESSING_MAX_YIELD_NPC
         return min(base * skill_mult, max_yield)
     if is_player_facility:
-        rig_add = max(0.0, float(rig_mult))
+        rig_add = max(0.0, _finite_float(rig_mult, 0.0))
         # EVE 规则：只有安装了精炼改件（T1 +1% / T2 +3%）才会触发星系安等加成
-        sec_factor = (1.0 + max(0.0, float(security_mult))) if rig_add > 0.0 else 1.0
+        sec_factor = (1.0 + max(0.0, _finite_float(security_mult, 0.0))) if rig_add > 0.0 else 1.0
         role_bonus = REPROCESSING_STRUCTURE_ROLE_BONUS.get(structure_type or "tatara", 1.055)
         facility_base = (REPROCESSING_STATION_BASE + rig_add) * sec_factor * role_bonus
         return min(facility_base * skill_mult, REPROCESSING_MAX_YIELD_FACILITY)
@@ -181,13 +196,18 @@ def calc_broker_rate(
     custom_fee = structure_broker_fee_pct
     if custom_fee is None and isinstance(market_data, dict):
         custom_fee = market_data.get("custom_broker_fee_pct")
-    if custom_fee is not None:
-        return max(0.0, float(custom_fee))
+    if custom_fee is not None and not isinstance(custom_fee, bool):
+        try:
+            cf = float(custom_fee)
+        except (TypeError, ValueError):
+            cf = math.nan
+        if math.isfinite(cf):
+            return max(0.0, cf)
     broker_rel = _clamp_skill(skills.get(BROKER_RELATIONS, 0))
-    faction_standing = float(market_data.get("faction_standing", 0.0) or 0.0)
-    corp_standing = float(market_data.get("corp_standing", 0.0) or 0.0)
+    faction_standing = _finite_float(market_data.get("faction_standing", 0.0), 0.0)
+    corp_standing = _finite_float(market_data.get("corp_standing", 0.0), 0.0)
     rate = (
-        float(base_rate)
+        _finite_float(base_rate, BROKER_FEE_BASE)
         - BROKER_RELATION_MULT * broker_rel
         - STANDING_FACTION_WEIGHT * faction_standing
         - STANDING_CORP_WEIGHT * corp_standing
@@ -220,7 +240,7 @@ def calc_relist_fee(
 
     两段相加即本次改单的经纪人费用（初始挂单费另计、不退）。
     """
-    rate = float(broker_rate_pct) / 100.0
-    delta = max(0.0, float(price_increase))
-    discount = min(max(0.0, float(relist_discount_pct)), 100.0) / 100.0
-    return delta * rate + max(0.0, float(new_total)) * rate * (1.0 - discount)
+    rate = max(0.0, _finite_float(broker_rate_pct, 0.0)) / 100.0
+    delta = max(0.0, _finite_float(price_increase, 0.0))
+    discount = min(max(0.0, _finite_float(relist_discount_pct, 0.0)), 100.0) / 100.0
+    return delta * rate + max(0.0, _finite_float(new_total, 0.0)) * rate * (1.0 - discount)

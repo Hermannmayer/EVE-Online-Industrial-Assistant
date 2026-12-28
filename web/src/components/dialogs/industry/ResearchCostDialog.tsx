@@ -1,6 +1,6 @@
 /** 蓝图研究/拷贝/发明费用估算弹窗（ResearchCostDialog）。 */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -22,8 +22,10 @@ export const ResearchCostDialog: React.FC<{
   const [targetLevel, setTargetLevel] = useState("10");
   const [data, setData] = useState<ResearchCostResp | null>(null);
   const [loading, setLoading] = useState(false);
+  const costReqRef = useRef(0);
 
   const loadCost = async (bpId: number, cName: string, cur: string, tgt: string) => {
+    const reqId = ++costReqRef.current;
     setLoading(true);
     try {
       const qs = new URLSearchParams();
@@ -31,18 +33,23 @@ export const ResearchCostDialog: React.FC<{
       qs.set("current_level", String(Math.max(0, Math.min(19, Number(cur) || 0))));
       qs.set("target_level", String(Math.max(1, Math.min(20, Number(tgt) || 10))));
       const res = await apiGet<ResearchCostResp>(`/api/industry/blueprints/${bpId}/research-cost?${qs.toString()}`);
+      if (reqId !== costReqRef.current) return;
       setData(res);
     } catch (err) {
+      if (reqId !== costReqRef.current) return;
       setData(null);
       onError?.(String(err));
     } finally {
-      setLoading(false);
+      if (reqId === costReqRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     if (!open || !blueprintTypeId) return;
     void loadCost(blueprintTypeId, charName, currentLevel, targetLevel);
+    return () => {
+      costReqRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, blueprintTypeId]);
 

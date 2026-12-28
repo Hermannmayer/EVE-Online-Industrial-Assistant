@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -23,7 +24,7 @@ from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_CHAR_CONFIG_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
 
 from .._i18n_text import text as t
-from .common import _REFINING_BASE_SKILLS, _implant_slot_titles
+from .common import _CHAR_CONFIG_LOCK, _REFINING_BASE_SKILLS, _implant_slot_titles
 
 router = APIRouter()
 
@@ -164,11 +165,45 @@ def get_characters_schema() -> dict[str, Any]:
     }
 
 
+def _parse_standing_value(raw: Any, field_name: str, default: float = 5.0) -> float:
+    if raw is None or raw == "":
+        return default
+    if isinstance(raw, bool):
+        raise HTTPException(
+            status_code=400, detail=t(f"{field_name} 必须为有限数值", f"{field_name} must be a finite number")
+        )
+    try:
+        val = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=400, detail=t(f"{field_name} 必须为有限数值", f"{field_name} must be a finite number")
+        ) from exc
+    if not math.isfinite(val) or val < -10.0 or val > 10.0:
+        raise HTTPException(
+            status_code=400,
+            detail=t(f"{field_name} 必须在 -10 到 10 之间", f"{field_name} must be between -10 and 10"),
+        )
+    return val
+
+
 @router.post("/characters/calc-market")
 def calc_character_market(payload: dict[str, Any]) -> dict[str, Any]:
     """根据传入技能字典与各中心声望，复用 core.char_settings_common 实时计算交易费率。"""
     raw_skills = payload.get("skills")
-    skills: dict[str, int] = raw_skills if isinstance(raw_skills, dict) else {}
+    skills: dict[str, int] = {}
+    if isinstance(raw_skills, dict):
+        for sk_name, sk_val in raw_skills.items():
+            if isinstance(sk_val, bool):
+                raise HTTPException(
+                    status_code=400, detail=t("skills 等级必须为整数", "skills levels must be integers")
+                )
+            try:
+                lvl = int(sk_val or 0)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise HTTPException(
+                    status_code=400, detail=t("skills 等级必须为整数", "skills levels must be integers")
+                ) from exc
+            skills[str(sk_name)] = max(0, min(5, lvl))
     raw_standings = payload.get("standings")
     standings: dict[str, Any] = raw_standings if isinstance(raw_standings, dict) else {}
 
@@ -179,8 +214,8 @@ def calc_character_market(payload: dict[str, Any]) -> dict[str, Any]:
     for hub_key, hub_name, faction_name, corp_name in CHAR_TRADE_HUBS:
         raw_entry = standings.get(hub_key)
         entry: dict[str, Any] = raw_entry if isinstance(raw_entry, dict) else {}
-        faction_s = float(entry.get("faction_standing", 5.0))
-        corp_s = float(entry.get("corp_standing", 5.0))
+        faction_s = _parse_standing_value(entry.get("faction_standing"), "faction_standing", 5.0)
+        corp_s = _parse_standing_value(entry.get("corp_standing"), "corp_standing", 5.0)
         broker_fee = calc_broker_fee(skills, faction_s, corp_s)
         hub_results.append(
             {
@@ -253,34 +288,37 @@ def rename_character(payload: dict[str, Any]) -> dict[str, Any]:
     if old_name == new_name:
         raise HTTPException(status_code=400, detail=t("新角色名与原名相同", "New name must differ from old name"))
 
-    data = dict(char_config_resolver.load_all_data() or {})
-    raw_chars = data.get("characters")
-    if not isinstance(raw_chars, dict) or old_name not in raw_chars:
-        raise HTTPException(status_code=404, detail=t(f"角色「{old_name}」不存在", f'Character "{old_name}" not found'))
-    if new_name in raw_chars:
-        raise HTTPException(
-            status_code=409, detail=t(f"角色「{new_name}」已存在", f'Character "{new_name}" already exists')
-        )
+    with _CHAR_CONFIG_LOCK:
+        data = dict(char_config_resolver.load_all_data() or {})
+        raw_chars = data.get("characters")
+        if not isinstance(raw_chars, dict) or old_name not in raw_chars:
+            raise HTTPException(
+                status_code=404, detail=t(f"角色「{old_name}」不存在", f'Character "{old_name}" not found')
+            )
+        if new_name in raw_chars:
+            raise HTTPException(
+                status_code=409, detail=t(f"角色「{new_name}」已存在", f'Character "{new_name}" already exists')
+            )
 
-    esi_meta = _collect_esi_meta(raw_chars)
-    next_chars: dict[str, Any] = {}
-    for k, v in raw_chars.items():
-        if k == old_name:
-            entry = dict(v) if isinstance(v, dict) else _make_default_character()
-            meta = esi_meta.get(old_name)
-            if meta:
-                if meta.get("esi_character_id") and not entry.get("esi_character_id"):
-                    entry["esi_character_id"] = int(meta["esi_character_id"])
-                if meta.get("esi_name") and not entry.get("esi_name"):
-                    entry["esi_name"] = str(meta["esi_name"])
-            next_chars[new_name] = entry
-        else:
-            next_chars[k] = v
+        esi_meta = _collect_esi_meta(raw_chars)
+        next_chars: dict[str, Any] = {}
+        for k, v in raw_chars.items():
+            if k == old_name:
+                entry = dict(v) if isinstance(v, dict) else _make_default_character()
+                meta = esi_meta.get(old_name)
+                if meta:
+                    if meta.get("esi_character_id") and not entry.get("esi_character_id"):
+                        entry["esi_character_id"] = int(meta["esi_character_id"])
+                    if meta.get("esi_name") and not entry.get("esi_name"):
+                        entry["esi_name"] = str(meta["esi_name"])
+                next_chars[new_name] = entry
+            else:
+                next_chars[k] = v
 
-    data["characters"] = next_chars
-    if data.get("current") == old_name:
-        data["current"] = new_name
-    char_config_resolver.save_all_data(data)
+        data["characters"] = next_chars
+        if data.get("current") == old_name:
+            data["current"] = new_name
+        char_config_resolver.save_all_data(data)
 
     updated_plans = _cascade_rename_plans(old_name, new_name)
     bus = get_event_bus()
@@ -310,42 +348,44 @@ def adopt_orphan_character(payload: dict[str, Any]) -> dict[str, Any]:
     if not orphan_name:
         raise HTTPException(status_code=400, detail=t("孤立角色名不能为空", "orphan_name is required"))
 
-    data = dict(char_config_resolver.load_all_data() or {})
-    raw_chars = dict(data.get("characters") or {}) if isinstance(data.get("characters"), dict) else {}
-    if orphan_name in raw_chars:
-        raise HTTPException(
-            status_code=409, detail=t(f"角色「{orphan_name}」已存在", f'Character "{orphan_name}" already exists')
-        )
-
-    updated_plans = 0
-    if merge_from:
-        if merge_from not in raw_chars:
+    with _CHAR_CONFIG_LOCK:
+        data = dict(char_config_resolver.load_all_data() or {})
+        raw_chars = dict(data.get("characters") or {}) if isinstance(data.get("characters"), dict) else {}
+        if orphan_name in raw_chars:
             raise HTTPException(
-                status_code=404, detail=t(f"待合并角色「{merge_from}」不存在", f'Character "{merge_from}" not found')
+                status_code=409, detail=t(f"角色「{orphan_name}」已存在", f'Character "{orphan_name}" already exists')
             )
-        esi_meta = _collect_esi_meta(raw_chars)
-        next_chars: dict[str, Any] = {}
-        for k, v in raw_chars.items():
-            if k == merge_from:
-                entry = dict(v) if isinstance(v, dict) else _make_default_character()
-                meta = esi_meta.get(merge_from)
-                if meta:
-                    if meta.get("esi_character_id") and not entry.get("esi_character_id"):
-                        entry["esi_character_id"] = int(meta["esi_character_id"])
-                    if meta.get("esi_name") and not entry.get("esi_name"):
-                        entry["esi_name"] = str(meta["esi_name"])
-                next_chars[orphan_name] = entry
-            else:
-                next_chars[k] = v
-        raw_chars = next_chars
-        if data.get("current") == merge_from:
-            data["current"] = orphan_name
-        updated_plans = _cascade_rename_plans(merge_from, orphan_name)
-    else:
-        raw_chars[orphan_name] = _make_default_character()
 
-    data["characters"] = raw_chars
-    char_config_resolver.save_all_data(data)
+        updated_plans = 0
+        if merge_from:
+            if merge_from not in raw_chars:
+                raise HTTPException(
+                    status_code=404,
+                    detail=t(f"待合并角色「{merge_from}」不存在", f'Character "{merge_from}" not found'),
+                )
+            esi_meta = _collect_esi_meta(raw_chars)
+            next_chars: dict[str, Any] = {}
+            for k, v in raw_chars.items():
+                if k == merge_from:
+                    entry = dict(v) if isinstance(v, dict) else _make_default_character()
+                    meta = esi_meta.get(merge_from)
+                    if meta:
+                        if meta.get("esi_character_id") and not entry.get("esi_character_id"):
+                            entry["esi_character_id"] = int(meta["esi_character_id"])
+                        if meta.get("esi_name") and not entry.get("esi_name"):
+                            entry["esi_name"] = str(meta["esi_name"])
+                    next_chars[orphan_name] = entry
+                else:
+                    next_chars[k] = v
+            raw_chars = next_chars
+            if data.get("current") == merge_from:
+                data["current"] = orphan_name
+            updated_plans = _cascade_rename_plans(merge_from, orphan_name)
+        else:
+            raw_chars[orphan_name] = _make_default_character()
+
+        data["characters"] = raw_chars
+        char_config_resolver.save_all_data(data)
 
     bus = get_event_bus()
     bus.publish(EVENT_CHAR_CONFIG_CHANGED, {"source": "adopt_orphan", "character_name": orphan_name})
@@ -383,6 +423,7 @@ def save_characters(payload: dict[str, Any]) -> dict[str, Any]:
         )
     if isinstance(characters, dict) and characters and data.get("current") not in characters:
         data["current"] = next(iter(characters))
-    char_config_resolver.save_all_data(data)
+    with _CHAR_CONFIG_LOCK:
+        char_config_resolver.save_all_data(data)
     get_event_bus().publish(EVENT_CHAR_CONFIG_CHANGED, {"source": "api"})
     return {"ok": True, "names": char_config_resolver.get_character_list()}

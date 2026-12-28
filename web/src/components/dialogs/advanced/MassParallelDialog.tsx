@@ -1,5 +1,5 @@
 /** 批量大规模产线并行排程弹窗。 */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { apiSend, fmtNum } from "../../../lib/api";
@@ -93,16 +93,23 @@ export const MassParallelDialog: React.FC<{
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
 
+  const previewReqRef = useRef(0);
+
   useEffect(() => {
     if (!open) return;
+    previewReqRef.current += 1;
     setRows([]);
     setOverrides({});
     setHasPreview(false);
     setAnyShort(false);
     setLockedIds([]);
+    return () => {
+      previewReqRef.current += 1;
+    };
   }, [open, planIds]);
 
   const computePreview = async (nextOverrides?: Record<string, number>, nextMode?: "lines" | "days", nextParam?: number) => {
+    const reqId = ++previewReqRef.current;
     const effMode = nextMode ?? mode;
     const effParam = nextParam ?? param;
     const effOverrides = nextOverrides ?? overrides;
@@ -117,6 +124,7 @@ export const MassParallelDialog: React.FC<{
         auto_bind: autoBind,
         overrides: effOverrides,
       });
+      if (reqId !== previewReqRef.current) return;
       setRows(Array.isArray(res.rows) ? res.rows : []);
       setAnyShort(Boolean(res.any_short));
       setLockedIds(Array.isArray(res.locked_ids) ? res.locked_ids : []);
@@ -130,9 +138,10 @@ export const MassParallelDialog: React.FC<{
       });
       setHasPreview(true);
     } catch (err) {
+      if (reqId !== previewReqRef.current) return;
       onError(String(err));
     } finally {
-      setLoading(false);
+      if (reqId === previewReqRef.current) setLoading(false);
     }
   };
 

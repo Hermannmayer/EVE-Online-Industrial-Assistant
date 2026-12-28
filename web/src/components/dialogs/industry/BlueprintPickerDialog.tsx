@@ -72,19 +72,27 @@ export const BlueprintPickerDialog: React.FC<{
 
   useEffect(() => {
     if (!open || !planId) return;
+    let cancelled = false;
     setLoading(true);
     setError("");
     void apiGet<BlueprintPickerData>(`/api/industry/plans/${planId}/blueprints`)
       .then((res) => {
+        if (cancelled) return;
         setData(res);
         setSelectedIds(new Set(res.bound_ids ?? []));
       })
       .catch((err) => {
+        if (cancelled) return;
         setData(null);
         setError(String(err));
         onBpErrorRef.current(String(err));
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, planId]);
 
   const need = data?.need ?? 1;
@@ -334,8 +342,8 @@ export const BlueprintPickerDialog: React.FC<{
                     key: "copy-summary",
                     label: t("dialogs.industry.blueprintPicker.menu.copySummary"),
                     icon: "copy",
-                    onClick: () =>
-                      void copyToClipboard(
+                    onClick: async () => {
+                      const ok = await copyToClipboard(
                         t("dialogs.industry.blueprintPicker.menu.copySummaryText", {
                           type: o.type_label,
                           me: o.me_level,
@@ -343,20 +351,26 @@ export const BlueprintPickerDialog: React.FC<{
                           runs: o.available_runs_text,
                           hangar: o.hangar_name || "—",
                         })
-                      ),
+                      );
+                      if (!ok) onBpErrorRef.current("Clipboard write failed");
+                    },
                   },
                   {
                     key: "copy-id",
                     label: t("dialogs.industry.blueprintPicker.menu.copyId", { id: o.id }),
                     icon: "copy",
-                    onClick: () => void copyToClipboard(String(o.id)),
+                    onClick: async () => {
+                      if (!(await copyToClipboard(String(o.id)))) onBpErrorRef.current("Clipboard write failed");
+                    },
                   },
                   {
                     key: "copy-hangar",
                     label: t("dialogs.industry.blueprintPicker.menu.copyHangar"),
                     icon: "warehouse",
                     disabled: !o.hangar_name,
-                    onClick: () => void copyToClipboard(o.hangar_name),
+                    onClick: async () => {
+                      if (!(await copyToClipboard(o.hangar_name))) onBpErrorRef.current("Clipboard write failed");
+                    },
                   },
                 ] satisfies RhineMenuItem[];
               })()

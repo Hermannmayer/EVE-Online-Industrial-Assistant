@@ -81,15 +81,21 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     setError("");
     setOutTouched(false);
     if (hangarsProp && hangarsProp.length > 0) {
       setHangars(hangarsProp);
     } else {
       void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
-        .then((res) => setHangars(res.items || []))
+        .then((res) => {
+          if (!cancelled) setHangars(res.items || []);
+        })
         .catch(() => {});
     }
+    return () => {
+      cancelled = true;
+    };
   }, [open, hangarsProp]);
 
   useEffect(() => {
@@ -369,7 +375,7 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
               max={activity === "research_material" ? 10 : 20}
               step={activity === "research_material" ? 1 : 2}
               value={currentLevel}
-              onChange={(e) => setCurrentLevel(Math.max(0, Number(e.target.value) || 0))}
+              onChange={(e) => setCurrentLevel(Math.max(0, Math.min(activity === "research_material" ? 10 : 20, Math.floor(Number(e.target.value) || 0))))}
               className="w-full text-right tabular-nums"
             />
             <RhineInput

@@ -799,11 +799,7 @@ def _attach_lp_names_inplace(conn_mgr, rows: list[dict[str, Any]]) -> None:
 def _attach_lp_names(conn_mgr, updated_at: str | None, top_rows: list[dict[str, Any]]) -> dict[str, Any]:
     """用 ref 为主库的连接调用 `resolve_item_names_batch`，避免 `no such table: item`。"""
     _attach_lp_names_inplace(conn_mgr, top_rows)
-    return {
-        "synced": True,
-        "updated_at": updated_at,
-        "rows": top_rows,
-    }
+    return {"synced": True, "updated_at": updated_at, "rows": top_rows}
 
 
 __all__ = [

@@ -1,5 +1,5 @@
 /** 研究、拷贝与 T2 发明排产弹窗。 */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { RhineButton, RhineInput, RhineSearchField } from "../../ui/RhineControls";
@@ -48,21 +48,29 @@ export const ResearchCopyInventionDialog: React.FC<{
   const [preview, setPreview] = useState<ResearchPreviewResp | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [autoPickedRec, setAutoPickedRec] = useState(false);
+  const suggestReqRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     void apiGet<{ names?: string[] }>("/api/system/characters")
       .then((r) => {
+        if (cancelled) return;
         const list = Array.isArray(r.names) ? r.names : [];
         setCharNames(list);
       })
-      .catch(() => setCharNames([]));
+      .catch(() => {
+        if (!cancelled) setCharNames([]);
+      });
     void apiGet<{ items?: HangarSelectItem[] }>("/api/inventory/hangars")
       .then((r) => {
+        if (cancelled) return;
         const list = Array.isArray(r.items) ? r.items : [];
         setHangars(list);
       })
-      .catch(() => setHangars([]));
+      .catch(() => {
+        if (!cancelled) setHangars([]);
+      });
 
     const nextMode = initialMode ?? "invention";
     setMode(nextMode);
@@ -89,6 +97,10 @@ export const ResearchCopyInventionDialog: React.FC<{
       setCurrentLevel(0);
       setTargetLevel(20);
     }
+    return () => {
+      cancelled = true;
+      suggestReqRef.current += 1;
+    };
   }, [open, initialMode, initialTypeId, initialName, initialRuns, initialParallels]);
 
   const activeTypeId = selected?.blueprint_type_id || selected?.type_id || 0;
@@ -290,6 +302,7 @@ export const ResearchCopyInventionDialog: React.FC<{
               value={query}
               onChange={setQuery}
               onDebouncedChange={async (q) => {
+                const reqId = ++suggestReqRef.current;
                 if (!q.trim()) {
                   setHits([]);
                   return;
@@ -298,9 +311,10 @@ export const ResearchCopyInventionDialog: React.FC<{
                   const res = await apiGet<SuggestItem[]>(
                     `/api/industry/blueprints/suggest?q=${encodeURIComponent(q.trim())}&limit=12`
                   );
+                  if (reqId !== suggestReqRef.current) return;
                   setHits(Array.isArray(res) ? res : []);
                 } catch {
-                  setHits([]);
+                  if (reqId === suggestReqRef.current) setHits([]);
                 }
               }}
               placeholder={t("dialogs.advanced.researchCopyInvention.searchPlaceholder")}

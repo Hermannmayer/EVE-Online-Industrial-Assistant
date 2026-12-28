@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from core.logger import log
@@ -52,7 +53,7 @@ def _parse_iso_date(value: Any) -> date | None:
 
 def _range_window(range_key: str, today: date | None = None) -> tuple[int, date | None]:
     """区间键 → (取数天数上限, 自然起点日期)；``all`` 返回 ``(3650, None)``。"""
-    ref = today or date.today()
+    ref = today or datetime.now(UTC).date()
     key = (range_key or "month").strip().lower()
     if key == "7d":
         return 7, ref - timedelta(days=6)
@@ -65,14 +66,24 @@ def _range_window(range_key: str, today: date | None = None) -> tuple[int, date 
     return _RANGE_ALL_DAYS, None
 
 
+def _safe_finite_float(raw: Any, default: float = 0.0) -> float:
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return default
+    return val if math.isfinite(val) else default
+
+
 def _normalize_asset_row(row: Mapping[str, Any]) -> dict[str, Any]:
     """统一资产快照行键名，兼容 ``snap_date`` / ``date`` 与五条曲线字段。"""
     dt = str(row.get("date") or row.get("snap_date") or "")
-    total = float(row.get("total") or 0.0)
-    orders = float(row.get("orders") or 0.0)
-    inventory = float(row.get("inventory") or 0.0)
-    line_value = float(row.get("line_value") or 0.0)
-    wallet = float(row.get("wallet") or 0.0)
+    total = _safe_finite_float(row.get("total"))
+    orders = _safe_finite_float(row.get("orders"))
+    inventory = _safe_finite_float(row.get("inventory"))
+    line_value = _safe_finite_float(row.get("line_value"))
+    wallet = _safe_finite_float(row.get("wallet"))
     return {
         "date": dt,
         "snap_date": dt,
@@ -133,8 +144,8 @@ def _build_asset_summary(
 
     summary: list[dict[str, Any]] = []
     for key, label_pair, token in _ASSET_SERIES:
-        latest = float(latest_row.get(key) or 0.0) if latest_row is not None else None
-        base = float(effective_base.get(key) or 0.0) if effective_base is not None else None
+        latest = _safe_finite_float(latest_row.get(key)) if latest_row is not None else None
+        base = _safe_finite_float(effective_base.get(key)) if effective_base is not None else None
         if latest is None or base is None:
             delta: float | None = None
             delta_pct: float | None = None

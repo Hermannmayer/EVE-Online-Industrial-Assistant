@@ -26,6 +26,7 @@ export const HangarPickDialog: React.FC<{
 
   useEffect(() => {
     if (!open || !sourceHangar) return;
+    let cancelled = false;
     setLoading(true);
     setError("");
     setFilter("");
@@ -33,6 +34,7 @@ export const HangarPickDialog: React.FC<{
       `/api/inventory/items?hangar_id=${sourceHangar.id}&limit=2000`
     )
       .then((res) => {
+        if (cancelled) return;
         const list = (res.items || [])
           .map((r) => ({
             id: Number(r.id || 0),
@@ -47,10 +49,16 @@ export const HangarPickDialog: React.FC<{
         setCheckedIds(new Set(list.map((x) => x.type_id)));
       })
       .catch((err) => {
+        if (cancelled) return;
         setError(tRef.current("dialogs.storage.hangarPick.loadFailed", { error: String(err) }));
         setItems([]);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, sourceHangar]);
 
   const visibleItems = useMemo(() => {

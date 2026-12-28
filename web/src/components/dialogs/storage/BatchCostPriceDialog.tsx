@@ -61,8 +61,9 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
     if (!itemIds.length) return;
 
     if (mode === "manual") {
-      const cost = Number(costValue);
-      if (Number.isNaN(cost) || cost < 0) {
+      const trimmed = costValue.trim();
+      const cost = Number(trimmed);
+      if (!trimmed || !Number.isFinite(cost) || cost < 0) {
         setError(t("dialogs.storage.batchCostPrice.errorInvalidCost"));
         return;
       }

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import math
+
 __all__ = ["fmt_isk_exact", "fmt_tag"]
 
 
 def fmt_isk_exact(value: float) -> str:
-    """精确金额：整数不带小数点，否则保留两位。"""
+    """精确金额：整数不带小数点，否则保留两位；非有限数值安全降级为 "0"。"""
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        return "0"
     if value == int(value):
         return f"{int(value):,}"
     return f"{value:,.2f}"
@@ -20,6 +24,8 @@ def fmt_tag(daily_profit: float, veto: str | bool = "") -> str:
     """
     if veto:
         return "✗"
+    if not isinstance(daily_profit, (int, float)) or isinstance(daily_profit, bool) or not math.isfinite(daily_profit):
+        return "0万 D"
     if daily_profit >= 50_000_000:
         return f"{daily_profit / 100_000_000:.1f}亿 S"
     if daily_profit >= 10_000_000:

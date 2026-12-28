@@ -108,7 +108,7 @@ def parse_purchase_records(raw: str) -> tuple[list[dict], dict]:
                 "time": parts[0],
                 "raw_name": parts[2].rstrip("*").strip(),
                 "qty": qty,
-                "unit_price": float(unit_price) if unit_price is not None else abs(total) / qty,
+                "unit_price": float(unit_price) if (unit_price is not None and unit_price > 0) else abs(total) / qty,
                 "seller": parts[5] if len(parts) > 5 else "",
             }
         )

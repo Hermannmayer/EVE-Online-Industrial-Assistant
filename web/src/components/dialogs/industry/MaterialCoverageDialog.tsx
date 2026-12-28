@@ -40,14 +40,23 @@ export const MaterialCoverageDialog: React.FC<{
 
   useEffect(() => {
     if (!open || !hangarId) return;
+    let cancelled = false;
     setLoading(true);
     void apiGet<MaterialCoverageResp>(`/api/industry/hangars/${hangarId}/material-coverage`)
-      .then((res) => setData(res))
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
       .catch((err) => {
+        if (cancelled) return;
         setData(null);
         onCovErrorRef.current?.(String(err));
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, hangarId]);
 
   const pct = Math.min(100, Math.max(0, Number(data?.coverage_pct ?? 100)));

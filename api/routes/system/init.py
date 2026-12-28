@@ -22,6 +22,7 @@ from .._i18n_text import is_english
 from .._i18n_text import text as t
 from .common import (
     _ESI_PROBE_CACHE,
+    _ESI_PROBE_LOCK,
     _format_init_step_detail,
     _invalidate_scoring_caches,
     _probe_esi_status,
@@ -80,12 +81,14 @@ def _emit_init_snapshot(*, force: bool = False) -> None:
 def _cached_probe_esi(timeout_s: float = 3.0) -> tuple[bool, str]:
     """对 ESI 连通探测做 15s 内存缓存，避免初始化向导轮询频繁阻塞外网。"""
     now = time.monotonic()
-    if now - float(_ESI_PROBE_CACHE.get("ts", 0.0)) < 15.0:
-        return bool(_ESI_PROBE_CACHE["ok"]), str(_ESI_PROBE_CACHE["detail"])
+    with _ESI_PROBE_LOCK:
+        if now - float(_ESI_PROBE_CACHE.get("ts", 0.0)) < 15.0:
+            return bool(_ESI_PROBE_CACHE["ok"]), str(_ESI_PROBE_CACHE["detail"])
     ok, detail = _probe_esi_status(timeout_s)
-    _ESI_PROBE_CACHE["ts"] = now
-    _ESI_PROBE_CACHE["ok"] = bool(ok)
-    _ESI_PROBE_CACHE["detail"] = str(detail)
+    with _ESI_PROBE_LOCK:
+        _ESI_PROBE_CACHE["ts"] = time.monotonic()
+        _ESI_PROBE_CACHE["ok"] = bool(ok)
+        _ESI_PROBE_CACHE["detail"] = str(detail)
     return bool(ok), str(detail)
 
 
@@ -260,7 +263,8 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     valid_keys = {s.key for s in init_service.STEPS}
 
     if action == "recheck":
-        _ESI_PROBE_CACHE["ts"] = 0.0
+        with _ESI_PROBE_LOCK:
+            _ESI_PROBE_CACHE["ts"] = 0.0
         snap = get_init_status(probe_esi=True)
         publish_event("init_progress", snap)
         return {"ok": True, "action": "recheck", **snap}
@@ -498,12 +502,21 @@ def run_init_wizard(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             else t("部分步骤未完成", "Some steps incomplete"),
         }
 
-    job = get_job_manager().submit(
-        "init", t("数据初始化向导", "Data initialization wizard"), _run, dedup_key="init_wizard"
-    )
+    pre_started_at = time.monotonic()
     with _INIT_STATE_LOCK:
-        _INIT_STATE["job_id"] = job.id
         _INIT_STATE["running"] = True
         if _INIT_STATE["started_at"] is None:
-            _INIT_STATE["started_at"] = time.monotonic()
+            _INIT_STATE["started_at"] = pre_started_at
+    try:
+        job = get_job_manager().submit(
+            "init", t("数据初始化向导", "Data initialization wizard"), _run, dedup_key="init_wizard"
+        )
+    except Exception:
+        with _INIT_STATE_LOCK:
+            if _INIT_STATE.get("started_at") == pre_started_at:
+                _INIT_STATE["running"] = False
+                _INIT_STATE["started_at"] = None
+        raise
+    with _INIT_STATE_LOCK:
+        _INIT_STATE["job_id"] = job.id
     return job.to_dict()

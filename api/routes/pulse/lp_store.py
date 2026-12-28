@@ -103,13 +103,41 @@ def pulse_lp(
 
     sk = (sort_by or "isk_per_lp").strip().lower()
     if sk == "liquidity":
-        filtered.sort(key=lambda x: (-float(x.get("liquidity_score") or 0.0), -float(x.get("isk_per_lp") or 0.0)))
+        filtered.sort(
+            key=lambda x: (
+                -float(x.get("liquidity_score") or 0.0),
+                -float(x.get("isk_per_lp") or 0.0),
+                int(x.get("offer_id") or 0),
+                int(x.get("type_id") or 0),
+            )
+        )
     elif sk == "daily_isk":
-        filtered.sort(key=lambda x: (-float(x.get("daily_isk_30d") or 0.0), -float(x.get("isk_per_lp") or 0.0)))
+        filtered.sort(
+            key=lambda x: (
+                -float(x.get("daily_isk_30d") or 0.0),
+                -float(x.get("isk_per_lp") or 0.0),
+                int(x.get("offer_id") or 0),
+                int(x.get("type_id") or 0),
+            )
+        )
     elif sk == "instant_isk_per_lp":
-        filtered.sort(key=lambda x: (-float(x.get("instant_isk_per_lp") or 0.0), -float(x.get("daily_isk_30d") or 0.0)))
+        filtered.sort(
+            key=lambda x: (
+                -float(x.get("instant_isk_per_lp") or 0.0),
+                -float(x.get("daily_isk_30d") or 0.0),
+                int(x.get("offer_id") or 0),
+                int(x.get("type_id") or 0),
+            )
+        )
     else:
-        filtered.sort(key=lambda x: (-float(x.get("isk_per_lp") or 0.0), -float(x.get("daily_isk_30d") or 0.0)))
+        filtered.sort(
+            key=lambda x: (
+                -float(x.get("isk_per_lp") or 0.0),
+                -float(x.get("daily_isk_30d") or 0.0),
+                int(x.get("offer_id") or 0),
+                int(x.get("type_id") or 0),
+            )
+        )
 
     return {
         "synced": True,
@@ -159,7 +187,8 @@ def pulse_lp_bpc_gaps(
     except Exception as exc:
         log.warning("调用 get_bpc_material_gaps 失败 offer_id=%s bpc_type_id=%s", offer_id, bpc_type_id, exc_info=True)
         raise HTTPException(
-            status_code=500, detail=text(f"计算 BPC 缺口失败：{exc}", f"Failed to compute BPC gaps: {exc}")
+            status_code=500,
+            detail=text("计算 BPC 缺口失败，请稍后重试", "Failed to compute BPC gaps; please try again"),
         ) from exc
 
     gaps["offer_id"] = int(offer_id)

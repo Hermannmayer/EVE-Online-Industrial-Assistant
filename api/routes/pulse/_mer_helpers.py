@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from .._i18n_text import text
@@ -9,7 +10,17 @@ from .._i18n_text import text
 
 def _range_stats_from_points(points: list[dict[str, Any]]) -> dict[str, Any]:
     """计算归一化序列区间统计（起止值、涨跌幅、最大回撤、样本点数）。"""
-    vals = [float(p["value"]) for p in points if p.get("value") is not None]
+    vals: list[float] = []
+    for pt in points:
+        raw_v = pt.get("value")
+        if raw_v is None or isinstance(raw_v, bool):
+            continue
+        try:
+            fv = float(raw_v)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(fv):
+            vals.append(fv)
     if not vals:
         return {"count": 0, "start": None, "end": None, "chg_pct": None, "max_drawdown_pct": None}
     start = vals[0]

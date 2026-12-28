@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -47,6 +47,8 @@ def walk_bom(
     quantity: float,
     *,
     me_level: int = 0,
+    sub_me_level: int = 0,
+    me_by_blueprint: Mapping[int, int] | None = None,
     max_depth: int = 5,
     seen_mode: str = "path",
 ) -> Iterator[BomStep]:
@@ -61,6 +63,9 @@ def walk_bom(
     seen: set[int] = set()
 
     def _walk(type_id: int, qty: float, depth: int) -> Iterator[BomStep]:
+        if not math.isfinite(qty) or qty <= 0:
+            yield BomStep(type_id, 0.0 if not math.isfinite(qty) else qty, depth, None, 0)
+            return
         if depth > max_depth:
             yield BomStep(type_id, qty, depth, None, 0)
             return
@@ -78,10 +83,14 @@ def walk_bom(
         if per_run < 1:
             per_run = 1
         runs = math.ceil(qty / per_run)
+        if me_by_blueprint is not None and bp_id in me_by_blueprint:
+            step_me = int(me_by_blueprint[bp_id])
+        else:
+            step_me = me_level if depth == 0 else sub_me_level
         seen.add(type_id)
         yield BomStep(type_id, qty, depth, (bp_id, per_run), runs)
         for mat_id, mat_qty, wastefactor in reader.materials(bp_id):
-            child_qty = calc_material_for_runs(mat_qty, wastefactor or DEFAULT_WASTE, me_level, runs)
+            child_qty = calc_material_for_runs(mat_qty, wastefactor or DEFAULT_WASTE, step_me, runs)
             yield from _walk(mat_id, child_qty, depth + 1)
         if seen_mode == "path":
             seen.discard(type_id)

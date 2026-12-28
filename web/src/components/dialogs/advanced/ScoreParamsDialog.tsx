@@ -1,5 +1,5 @@
 /** 可制造清单评分参数弹窗。 */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
@@ -48,9 +48,11 @@ export const ScoreParamsDialog: React.FC<{
   const [sysName, setSysName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const sysSearchReqRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     setError("");
     setSysQuery("");
     setSysHits([]);
@@ -59,6 +61,7 @@ export const ScoreParamsDialog: React.FC<{
       apiGet<{ names?: string[] }>("/api/system/characters").catch(() => ({ names: [] })),
       apiGet<Record<string, unknown>>("/api/system/settings").catch(() => ({} as Record<string, unknown>)),
     ]).then(([charsRes, settings]) => {
+      if (cancelled) return;
       const names = Array.isArray(charsRes.names) ? charsRes.names : [];
       setCharacters(names);
       const saved = (settings.mfg_score_params ?? {}) as Partial<MfgScoreParams>;
@@ -69,6 +72,10 @@ export const ScoreParamsDialog: React.FC<{
       };
       setParams(merged);
     });
+    return () => {
+      cancelled = true;
+      sysSearchReqRef.current += 1;
+    };
   }, [open, initialParams]);
 
   const sysLabel =
@@ -79,6 +86,7 @@ export const ScoreParamsDialog: React.FC<{
       : t("dialogs.advanced.scoreParams.systemId", { id: params.system_id });
 
   const handleSystemSearch = async (q: string) => {
+    const reqId = ++sysSearchReqRef.current;
     const kw = q.trim();
     if (!kw) {
       setSysHits([]);
@@ -86,9 +94,10 @@ export const ScoreParamsDialog: React.FC<{
     }
     try {
       const res = await apiGet<SystemHit[]>(`/api/system/search/systems?q=${encodeURIComponent(kw)}&limit=20`);
+      if (reqId !== sysSearchReqRef.current) return;
       setSysHits(Array.isArray(res) ? res : []);
     } catch {
-      setSysHits([]);
+      if (reqId === sysSearchReqRef.current) setSysHits([]);
     }
   };
 

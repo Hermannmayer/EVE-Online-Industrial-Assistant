@@ -62,12 +62,22 @@ export const CostBreakdownDialog: React.FC<CostBreakdownDialogProps> = ({ open, 
 
   useEffect(() => {
     if (!open || !planId) return;
+    let cancelled = false;
     setLoading(true);
     setError("");
     void apiGet<CostBreakdownDto>(`/api/industry/plans/${planId}/cost-breakdown`)
-      .then((res) => setData(res))
-      .catch((err) => setError(String(err)))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, planId]);
 
   const materials: CostMaterialRow[] = Array.isArray(data?.materials)

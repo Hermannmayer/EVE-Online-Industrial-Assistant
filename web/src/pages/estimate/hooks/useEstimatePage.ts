@@ -309,6 +309,8 @@ export function useEstimatePage() {
   };
 
   const clearAll = () => {
+    reqIdRef.current += 1;
+    setLoading(false);
     setRows([]);
     setUnmatched([]);
     setTotals(EMPTY_TOTALS);
@@ -401,10 +403,10 @@ export function useEstimatePage() {
     [editingRowIndex, editingQty, recalcRows, t]
   );
 
-  const copyTotalValue = (mode: "sell" | "buy") => {
+  const copyTotalValue = async (mode: "sell" | "buy") => {
     const val = mode === "sell" ? displayTotals.sell : displayTotals.buy;
     const text = fmtExact(val);
-    void copyToClipboard(text);
+    if (!(await copyToClipboard(text))) return;
     const kind = mode === "sell" ? t("estimate.totals.sellTotal") : t("estimate.totals.buyTotal");
     pushToast(
       t("estimate.toasts.copiedTotal"),
@@ -413,14 +415,14 @@ export function useEstimatePage() {
     );
   };
 
-  const handleCopyMultibuy = () => {
+  const handleCopyMultibuy = async () => {
     const scope = selectedCount > 0 ? rows.filter((r) => r.matched && r.selected) : rows.filter((r) => r.matched);
     const text = buildMultibuyText(scope);
     if (!text) {
       pushToast("暂无可复制项", "请先估价并匹配到物品。", "warning");
       return;
     }
-    void copyToClipboard(text);
+    if (!(await copyToClipboard(text))) return;
     pushToast("已复制 Multibuy", `共 ${scope.length} 条物品`, "success");
   };
 
@@ -563,7 +565,7 @@ export function useEstimatePage() {
 
   const handleCopyTypeId = (typeId: number) => void copyToClipboard(String(typeId));
 
-  const handleCopyRowDetail = (row: EstimateRow) => {
+  const handleCopyRowDetail = async (row: EstimateRow) => {
     const line = t("estimate.copy.rowDetail", {
       name: row.name,
       qty: row.qty,
@@ -571,7 +573,7 @@ export function useEstimatePage() {
       buy: fmtExact(row.buy_total),
       refine: row.refine_value !== null ? fmtExact(row.refine_value) : "—",
     });
-    void copyToClipboard(line);
+    if (!(await copyToClipboard(line))) return;
     pushToast(t("estimate.toasts.rowCopied"), row.name, "success");
   };
 

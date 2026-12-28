@@ -850,7 +850,6 @@ def recompute_economic_barometer_in_memory(
 
 
 def clear_accel_type_cache() -> None:
-    """清空脑部加速器类型缓存（同步新行情后调用）。"""
     global _ACCEL_TYPE_CACHE
     with _ACCEL_TYPE_LOCK:
         _ACCEL_TYPE_CACHE = None

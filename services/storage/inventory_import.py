@@ -44,10 +44,12 @@ def split_clipboard_lines(raw: str) -> list[dict]:
             if any(kw in p.lower() for kw in _SKIP_FIELD_KEYWORDS):
                 continue
             try:
-                qty = int(token)
-                break
+                parsed = int(token)
             except ValueError:
                 continue
+            if parsed > 0:
+                qty = parsed
+                break
         out.append({"name": name, "qty": qty})
     return out
 

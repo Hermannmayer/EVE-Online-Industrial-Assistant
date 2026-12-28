@@ -156,6 +156,7 @@ export function useContractData(): ContractData {
   const [checkedDetailIds, setCheckedDetailIds] = useState<Set<number>>(() => new Set());
 
   const taskStatusReqRef = useRef(0);
+  const smartSyncInFlightRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -444,6 +445,7 @@ export function useContractData(): ContractData {
     return () => {
       contractsReqRef.current += 1;
       detailReqRef.current += 1;
+      taskStatusReqRef.current += 1;
     };
   }, []);
 
@@ -483,7 +485,8 @@ export function useContractData(): ContractData {
   );
 
   const handleSmartSync = async () => {
-    if (taskState.busy) return;
+    if (taskState.busy || smartSyncInFlightRef.current) return;
+    smartSyncInFlightRef.current = true;
     try {
       const syncType =
         tab === "public_courier" || tab === "my_contracts" ? "courier" : tab;
@@ -509,6 +512,8 @@ export function useContractData(): ContractData {
       setStatusText(res.message || t("contract.status.fetching"));
     } catch (err) {
       pushToast(t("contract.toast.startFetchFailed"), String(err), "error");
+    } finally {
+      smartSyncInFlightRef.current = false;
     }
   };
 
@@ -581,10 +586,10 @@ export function useContractData(): ContractData {
           return;
         }
         if (fallbackIssuer) {
-          void copyToClipboard(fallbackIssuer);
+          const copied = await copyToClipboard(fallbackIssuer);
           pushToast(
             res.code === "missing_scope" ? "缺少游戏内打开权限，已复制发布者" : "无法游戏内打开，已复制发布者",
-            `${res.message || ""}（已复制: ${fallbackIssuer}）`,
+            copied ? `${res.message || ""}（已复制: ${fallbackIssuer}）` : `${res.message || ""} (${fallbackIssuer})`,
             "warning"
           );
         } else {

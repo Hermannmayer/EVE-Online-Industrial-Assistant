@@ -59,12 +59,14 @@ export function useStationTrading() {
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     void apiGet<{
       names?: string[];
       data?: { current?: string };
       esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }>;
     }>("/api/system/characters")
       .then((res) => {
+        if (cancelled) return;
         const names = Array.isArray(res.names) ? res.names : [];
         const meta = res.esi_meta || {};
         const list: CharacterOption[] = names.map((displayName) => ({
@@ -79,8 +81,11 @@ export function useStationTrading() {
         }
       })
       .catch(() => {
-        setCharacters([]);
+        if (!cancelled) setCharacters([]);
       });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const selectCharacter = (name: string) => {

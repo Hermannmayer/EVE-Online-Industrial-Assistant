@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import threading
 
 from core.container import get_container
@@ -12,7 +13,14 @@ from services.infra.json_store import read_json_strict, write_json
 
 DEFAULT_HANGARS = ["矿仓", "组件仓", "产品仓", "通用仓库"]
 
-HANGAR_CONFIG_PATH = os.path.join(data_dir(), "hangar_config.json")
+# 保留模块级覆盖入口供测试 monkeypatch；默认 None 时按当前 data_dir() 动态解析
+HANGAR_CONFIG_PATH: str | None = None
+
+
+def _hangar_config_path() -> str:
+    return HANGAR_CONFIG_PATH if HANGAR_CONFIG_PATH is not None else os.path.join(data_dir(), "hangar_config.json")
+
+
 _ESI_BINDING_LOCK = threading.RLock()
 _VALID_ESI_BINDING_MODES = ("manual", "personal", "corp")
 
@@ -196,12 +204,11 @@ def hangar_references(hangar_id: int, *, _db: DatabaseManager | None = None) -> 
     return refs
 
 
-def repoint_hangar_references(old_id: int, new_id: int, *, _db: DatabaseManager | None = None) -> int:
-    """把指向 old_id 的引用改指到 new_id，返回改动处数。
+def _is_missing_table_error(exc: sqlite3.OperationalError) -> bool:
+    return "no such table" in str(exc).lower()
 
-    材料机库改指时同步 `production_plans.solar_system_id`：评分链路优先用计划的
-    星系快照算系统成本指数，只改机库会让 SCI 与设施加成错配。
-    """
+
+def _repoint_default_hangar_settings(old_id: int, new_id: int) -> int:
     from services.infra import user_settings
 
     changed = 0
@@ -211,7 +218,15 @@ def repoint_hangar_references(old_id: int, new_id: int, *, _db: DatabaseManager 
         if val is not None and int(val) == old_id:
             user_settings.set_default_hangar_id(key, new_id)
             changed += 1
+    return changed
 
+
+def repoint_hangar_references(old_id: int, new_id: int, *, _db: DatabaseManager | None = None) -> int:
+    """把指向 old_id 的引用改指到 new_id，返回改动处数。
+
+    先完成 SQLite 事务再更新 settings.json，避免数据库失败时留下配置与计划分裂。
+    """
+    changed = 0
     new_system = get_hangar_system_id(new_id, _db=_db)
     with (_db or _default_db()).connect("user") as conn:
         c = conn.cursor()
@@ -225,17 +240,17 @@ def repoint_hangar_references(old_id: int, new_id: int, *, _db: DatabaseManager 
             (new_id, old_id),
         )
         changed += c.rowcount
+    changed += _repoint_default_hangar_settings(old_id, new_id)
     return changed
 
 
 def delete_hangar(hangar_id: int, *, repoint_to: int | None = None, _db: DatabaseManager | None = None) -> bool:
     """删除机库及其物品（蓝图/物品由 ON DELETE CASCADE 连带删除）。
 
-    repoint_to 非空时先把引用改指到该机库（见 repoint_hangar_references），
-    避免留下悬空引用——历史上悬空引用会导致默认机库设置在下次保存时被静默清空。
+    repoint_to 非空时在同一 SQLite 事务内改指计划引用并删除机库，提交后再同步更新
+    settings.json 与 hangar_config.json，避免中途失败造成引用分裂。
     """
-    if repoint_to is not None:
-        repoint_hangar_references(hangar_id, repoint_to, _db=_db)
+    new_system = get_hangar_system_id(repoint_to, _db=_db) if repoint_to is not None else None
     with (_db or _default_db()).connect("user") as conn:
         c = conn.cursor()
         try:
@@ -249,20 +264,35 @@ def delete_hangar(hangar_id: int, *, repoint_to: int | None = None, _db: Databas
                 "WHERE assigned_blueprint_id IN (SELECT id FROM user_blueprints WHERE hangar_id = ?)",
                 (hangar_id,),
             )
-        except Exception:
-            log.debug("清理机库蓝图绑定跳过（旧表可能不存在）", exc_info=True)
-        if repoint_to is None:
-            try:
+        except sqlite3.OperationalError as exc:
+            if not _is_missing_table_error(exc):
+                raise
+            log.debug("清理机库蓝图绑定跳过（旧表不存在）", exc_info=True)
+        try:
+            if repoint_to is not None:
+                c.execute(
+                    "UPDATE production_plans SET mat_hangar_id = ?, solar_system_id = ? WHERE mat_hangar_id = ?",
+                    (repoint_to, new_system, hangar_id),
+                )
+                c.execute(
+                    "UPDATE production_plans SET deposit_hangar_id = ? WHERE deposit_hangar_id = ?",
+                    (repoint_to, hangar_id),
+                )
+            else:
                 c.execute("UPDATE production_plans SET mat_hangar_id = NULL WHERE mat_hangar_id = ?", (hangar_id,))
                 c.execute(
                     "UPDATE production_plans SET deposit_hangar_id = NULL WHERE deposit_hangar_id = ?",
                     (hangar_id,),
                 )
-            except Exception:
-                log.debug("清理机库悬空引用跳过", exc_info=True)
+        except sqlite3.OperationalError as exc:
+            if not _is_missing_table_error(exc):
+                raise
+            log.debug("清理机库悬空引用跳过（旧表不存在）", exc_info=True)
         c.execute("DELETE FROM inventory_items WHERE hangar_id = ?", (hangar_id,))
         c.execute("DELETE FROM hangars WHERE id = ?", (hangar_id,))
         deleted = c.rowcount > 0
+    if repoint_to is not None:
+        _repoint_default_hangar_settings(hangar_id, repoint_to)
     if deleted:
         delete_hangar_esi_binding(hangar_id)
     return deleted
@@ -297,7 +327,7 @@ def normalize_esi_binding(raw: object) -> dict:
 def get_all_hangar_esi_bindings() -> dict[str, dict]:
     """从 `hangar_config.json` 读取全部机库的 ESI 绑定映射（key 为机库 ID 字符串）。"""
     with _ESI_BINDING_LOCK:
-        data, failed = read_json_strict(HANGAR_CONFIG_PATH)
+        data, failed = read_json_strict(_hangar_config_path())
         if failed or not isinstance(data, dict):
             return {}
         raw_bindings = data.get("esi_bindings")
@@ -318,7 +348,7 @@ def save_hangar_esi_binding(hangar_id: int, binding: object) -> dict:
     normalized = normalize_esi_binding(binding)
     key = str(int(hangar_id))
     with _ESI_BINDING_LOCK:
-        data, failed = read_json_strict(HANGAR_CONFIG_PATH)
+        data, failed = read_json_strict(_hangar_config_path())
         merged = dict(data) if (not failed and isinstance(data, dict)) else {}
         bindings = dict(merged.get("esi_bindings") or {}) if isinstance(merged.get("esi_bindings"), dict) else {}
         if normalized["mode"] == "manual":
@@ -326,7 +356,7 @@ def save_hangar_esi_binding(hangar_id: int, binding: object) -> dict:
         else:
             bindings[key] = normalized
         merged["esi_bindings"] = bindings
-        write_json(HANGAR_CONFIG_PATH, merged, indent=2, fsync=True)
+        write_json(_hangar_config_path(), merged, indent=2, fsync=True)
     return normalized
 
 
@@ -334,7 +364,7 @@ def delete_hangar_esi_binding(hangar_id: int) -> None:
     """删除指定机库在 `hangar_config.json` 中的 ESI 绑定记录。"""
     key = str(int(hangar_id))
     with _ESI_BINDING_LOCK:
-        data, failed = read_json_strict(HANGAR_CONFIG_PATH)
+        data, failed = read_json_strict(_hangar_config_path())
         if failed or not isinstance(data, dict):
             return
         bindings = data.get("esi_bindings")
@@ -344,4 +374,4 @@ def delete_hangar_esi_binding(hangar_id: int) -> None:
         next_bindings.pop(key, None)
         data = dict(data)
         data["esi_bindings"] = next_bindings
-        write_json(HANGAR_CONFIG_PATH, data, indent=2, fsync=True)
+        write_json(_hangar_config_path(), data, indent=2, fsync=True)

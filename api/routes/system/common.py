@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -53,6 +54,8 @@ _DEFAULT_HANGAR_KEY_MAP = {
 _REFINING_BASE_SKILLS = frozenset({"提炼学概论", "提炼效率理论"})
 
 _ESI_PROBE_CACHE: dict[str, Any] = {"ts": 0.0, "ok": False, "detail": "未探测"}
+_ESI_PROBE_LOCK = threading.Lock()
+_CHAR_CONFIG_LOCK = threading.RLock()
 
 _SYNC_DOMAIN_LABELS_EN: dict[str, str] = {
     "prices": "Live prices & global PLEX",

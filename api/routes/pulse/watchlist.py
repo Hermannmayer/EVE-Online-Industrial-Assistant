@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -152,7 +152,12 @@ def watchlist_item_detail(
 
     hist_rows, source = _read_item_history(tid, rid, max(int(days), 95))
     pairs = [(str(r.get("date") or "")[:10], float(r.get("average") or 0.0)) for r in hist_rows if r.get("average")]
-    anchor = date.fromisoformat(pairs[-1][0]) if pairs else date.today()
+    anchor = datetime.now(UTC).date()
+    if pairs:
+        try:
+            anchor = date.fromisoformat(pairs[-1][0])
+        except ValueError:
+            pass
     cur_sell = item_info.get("last_sell_price") or (pairs[-1][1] if pairs else None)
     cur_buy = item_info.get("last_buy_price")
     added_price = item_info.get("added_price")
@@ -322,7 +327,15 @@ def watchlist_item_detail(
 def add_watchlist_item(payload: dict[str, Any]) -> dict[str, Any]:
     """向关注列表添加或更新物品（新增时记录 added_price 锚点）。"""
     db = get_db()
-    tid = int(payload.get("type_id") or 0)
+    raw_tid = payload.get("type_id")
+    if isinstance(raw_tid, bool):
+        raise HTTPException(status_code=400, detail=text("type_id 必须为正整数", "type_id must be a positive integer"))
+    try:
+        tid = int(raw_tid or 0)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(
+            status_code=400, detail=text("type_id 必须为正整数", "type_id must be a positive integer")
+        ) from exc
     if tid <= 0:
         raise HTTPException(status_code=400, detail=text("type_id 必须为正整数", "type_id must be a positive integer"))
     rid = _resolve_region_id(payload.get("region"), payload.get("region_id"))

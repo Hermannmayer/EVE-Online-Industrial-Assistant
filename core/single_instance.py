@@ -36,7 +36,7 @@ def _mutex_name(target: Path) -> str:
     按路径 hash 区分：不同 lock_file（instance/dev/fresh）用不同互斥体，
     与文件锁语义一致；测试 monkeypatch _LOCK_FILE 后也自然隔离。
     """
-    digest = hashlib.md5(str(target).encode("utf-8")).hexdigest()[:24]
+    digest = hashlib.md5(str(target.resolve()).encode("utf-8")).hexdigest()[:24]
     return f"EVEAssistant_{digest}"
 
 
@@ -160,6 +160,11 @@ def try_lock(force: bool = False, lock_file: Path | str | None = None) -> bool:
             return True
         if got2 is None:
             return True
+        # 二次原子获取仍失败：复查当前锁归属——若被存活实例抢占则拒绝；
+        # 若仍为同一死亡残留（如 unlink 权限/句柄占用失败）则降级覆盖放行。
+        recheck_pid, recheck_start = _parse_lock(target.read_text().strip())
+        if recheck_pid != own_pid and _is_pid_alive(recheck_pid) and not _is_reused_pid(recheck_pid, recheck_start):
+            return _deny()
         try:
             target.write_text(_lock_payload(own_pid))
             _OWNED_LOCKS.add(str(target))
@@ -167,8 +172,8 @@ def try_lock(force: bool = False, lock_file: Path | str | None = None) -> bool:
             pass
         return True
     except Exception:
-        # 吞的是锁文件读取/解析异常：文件损坏时按无锁处理（宁可放行也不阻止启动）
-        log.warning("单实例锁文件解析失败，按「未持有」继续", exc_info=True)
+        # 吞的是竞态复查阶段的锁文件读取/解析异常：保守拒绝以防双开
+        log.warning("单实例锁竞态复查解析失败，保守拒绝启动", exc_info=True)
         return _deny()
 
 
@@ -242,16 +247,22 @@ def _win32_is_pid_alive(pid: int) -> bool:
         ERROR_ACCESS_DENIED = 5
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        kernel32.GetExitCodeProcess.restype = ctypes.c_int
+        kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        kernel32.CloseHandle.restype = ctypes.c_int
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
         handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if not handle:
             return ctypes.get_last_error() == ERROR_ACCESS_DENIED
         try:
             code = ctypes.c_uint()
-            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            if not kernel32.GetExitCodeProcess(ctypes.c_void_p(handle), ctypes.byref(code)):
                 return True  # 查不到退出码 → 保守当作活着
             return code.value == STILL_ACTIVE
         finally:
-            kernel32.CloseHandle(handle)
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
     except Exception:
         # 吞的是 Win32 进程查询异常：查不到时按存活处理，宁可拦一次也不误双开
         log.warning("判断 PID 存活失败，按「存活」处理（避免双开）", exc_info=True)

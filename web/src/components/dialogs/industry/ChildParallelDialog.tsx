@@ -1,6 +1,6 @@
 /** 子项并行配置弹窗（ChildParallelDialog）。 */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiSend, fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
@@ -48,20 +48,24 @@ export const ChildParallelDialog: React.FC<{
   const [overrides, setOverrides] = useState<Record<number, number>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const previewReqRef = useRef(0);
 
   const loadPreview = async (pid: number, ov: Record<number, number>) => {
+    const reqId = ++previewReqRef.current;
     setLoading(true);
     try {
       const res = await apiSend<ChildParallelResp>("POST", `/api/industry/plans/${pid}/child-parallel/preview`, {
         plan_ids: planIds && planIds.length > 0 ? planIds : [pid],
         overrides: Object.entries(ov).map(([k, v]) => ({ plan_id: Number(k), parallels: v })),
       });
+      if (reqId !== previewReqRef.current) return;
       setRows(Array.isArray(res.rows) ? res.rows : []);
       setCanAccept(res.can_accept !== false);
     } catch (err) {
+      if (reqId !== previewReqRef.current) return;
       onError(String(err));
     } finally {
-      setLoading(false);
+      if (reqId === previewReqRef.current) setLoading(false);
     }
   };
 
@@ -69,6 +73,9 @@ export const ChildParallelDialog: React.FC<{
     if (!open || !planId) return;
     setOverrides({});
     void loadPreview(planId, {});
+    return () => {
+      previewReqRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, planId]);
 
