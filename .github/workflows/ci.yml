@@ -43,6 +43,9 @@ jobs:
     - name: Check docs internal links
       run: uv run python scripts/check_docs_links.py
 
+    - name: Check i18n keys and zh baseline
+      run: uv run python scripts/check_i18n_keys.py
+
   frontend-check:
     runs-on: ubuntu-latest
     defaults:
@@ -62,7 +65,10 @@ jobs:
       run: npm ci
 
     - name: Type check frontend
-      run: npx tsc --noEmit
+      run: npm run typecheck
+
+    - name: Test frontend
+      run: npm run test
 
     - name: Build frontend
       run: npm run build
@@ -87,6 +93,9 @@ jobs:
 
     - name: Type check Electron shell
       run: npx tsc --noEmit
+
+    - name: Test Electron shell
+      run: npm run test
 
   version-check:
     runs-on: ubuntu-latest
