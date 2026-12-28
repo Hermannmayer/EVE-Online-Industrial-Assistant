@@ -141,72 +141,20 @@ def bind_blueprints(
 
 
 def bind_blueprints_many(bindings: list[tuple[int, list[int]]]) -> bool:
-    """批量全量替换绑定多计划（一次连接/事务）。
+    """批量全量替换绑定多计划（一次连接/事务，复用批量化 bind_blueprints 消除 N+1）。
 
     bindings: [(plan_id, [blueprint_id, ...]), ...]。被其他活跃计划占用的 BPC → 该计划整体跳过。
     """
     if not bindings:
         return False
     ok = True
-    import sqlite3
-
     with _container().db.write_transaction("user") as conn:
         for plan_id, bp_ids in bindings:
             if not plan_id or not bp_ids:
                 ok = False
                 continue
-            prow = conn.execute(
-                "SELECT COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'manufacturing') "
-                "FROM production_plans WHERE id=?",
-                (plan_id,),
-            ).fetchone()
-            if prow is None:
+            if not bind_blueprints(plan_id, bp_ids, conn=conn):
                 ok = False
-                continue
-            runs = max(int(prow[0]), 1)
-            parallels = max(int(prow[1]), 1)
-            activity = str(prow[2] or "manufacturing")
-            max_lines = binding_line_need(activity, parallels)
-            kept_ids: list[int] = []
-            used_cap = 0
-            for bp_id in bp_ids:
-                if used_cap >= max_lines:
-                    break
-                qrow = conn.execute("SELECT COALESCE(quantity, 1) FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
-                bp_cap = blueprint_line_capacity(int(qrow[0] or 1)) if qrow else 1
-                kept_ids.append(bp_id)
-                used_cap += bp_cap
-            bp_ids = kept_ids
-            bad = False
-            for bp_id in bp_ids:
-                brow = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
-                if brow is None or brow[0]:
-                    continue
-                cur = conn.execute(
-                    "SELECT COUNT(*) FROM plan_blueprint_bindings b "
-                    "JOIN production_plans pp ON pp.id=b.plan_id "
-                    f"WHERE b.blueprint_id=? AND b.plan_id<>? "
-                    f"AND pp.status NOT IN ({_placeholders(PLAN_TERMINAL_STATUSES)})",
-                    (bp_id, plan_id, *PLAN_TERMINAL_STATUSES),
-                )
-                if cur.fetchone()[0] > 0:
-                    bad = True
-                    break
-            if bad:
-                ok = False
-                continue
-            try:
-                conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,))
-                for bp_id in bp_ids:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
-                        (plan_id, bp_id, runs),
-                    )
-            except sqlite3.OperationalError as exc:
-                if "no such table" not in str(exc).lower():
-                    raise
-                log.debug("旧库无关联表，仅写单列", exc_info=True)
-            conn.execute("UPDATE production_plans SET assigned_blueprint_id=? WHERE id=?", (bp_ids[0], plan_id))
     return ok
 
 

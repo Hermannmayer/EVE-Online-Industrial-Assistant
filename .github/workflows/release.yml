@@ -12,6 +12,10 @@ on:
         description: "仅试打安装包并上传 Actions Artifact，不创建 GitHub Release"
         type: boolean
         default: true
+      refresh_seeds:
+        description: "强制重新抓取并重建 SDE 与图标种子包（忽略缓存）"
+        type: boolean
+        default: false
 
 concurrency:
   group: release
@@ -26,18 +30,18 @@ jobs:
     env:
       PYTHONUTF8: "1"
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
         fetch-depth: 0
         persist-credentials: true
 
     - name: Set up Python 3.12
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v6
       with:
         python-version: "3.12"
 
     - name: Set up Node 22
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v5
       with:
         node-version: "22"
         cache: "npm"
@@ -46,9 +50,9 @@ jobs:
           desktop-electron/package-lock.json
 
     - name: Install uv
-      run: |
-        python -m pip install --upgrade pip
-        python -m pip install uv
+      uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: true
 
     - name: Install Python dependencies
       run: uv sync --dev
@@ -102,14 +106,30 @@ jobs:
         npm ci
         npm run build
 
+    - name: Restore SDE seed archive cache
+      id: sde-cache
+      if: steps.rel.outputs.needed == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.refresh_seeds)
+      uses: actions/cache@v4
+      with:
+        path: sde-seed.zip
+        key: sde-seed-v1-${{ hashFiles('scripts/build_sde_seed.py', 'services/importers/getitems.py', 'services/importers/getblueprints.py', 'services/importers/getindustry.py', 'services/importers/getimplantdata.py', 'services/importers/getrigdata.py', 'services/infra/schema_migrations.py') }}
+
     - name: Build SDE seed database archive
-      if: steps.rel.outputs.needed == 'true'
+      if: steps.rel.outputs.needed == 'true' && steps.sde-cache.outputs.cache-hit != 'true'
       run: uv run python scripts/build_sde_seed.py --output sde-seed.zip
       env:
         PYTHONUTF8: "1"
 
+    - name: Restore icons seed archive cache
+      id: icons-cache
+      if: steps.rel.outputs.needed == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.refresh_seeds)
+      uses: actions/cache@v4
+      with:
+        path: icons-seed.zip
+        key: icons-seed-v1-${{ hashFiles('scripts/build_icons_seed.py', 'services/importers/geticon.py') }}
+
     - name: Build deduplicated icons seed archive
-      if: steps.rel.outputs.needed == 'true'
+      if: steps.rel.outputs.needed == 'true' && steps.icons-cache.outputs.cache-hit != 'true'
       continue-on-error: true
       run: uv run python scripts/build_icons_seed.py --output icons-seed.zip
       env:

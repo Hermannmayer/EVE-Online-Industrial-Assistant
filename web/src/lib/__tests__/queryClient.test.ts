@@ -52,4 +52,26 @@ describe("queryClient", () => {
     expect(indFn).toHaveBeenCalledTimes(2);
     expect(pulseFn).toHaveBeenCalledTimes(1);
   });
+
+  it("跨领域写操作联动失效受影响的缓存域（机库/数据同步/查询域）", async () => {
+    const hangarsFn = vi.fn().mockResolvedValue(["h1"]);
+    const queryFn = vi.fn().mockResolvedValue({ ok: true });
+    const pulseFn = vi.fn().mockResolvedValue({ ok: true });
+
+    await fetchCached(["inventory", "hangars"], hangarsFn, STALE_TIME.CATALOG);
+    await fetchCached(["query", "item-materials", 34], queryFn, STALE_TIME.MARKET);
+    await fetchCached(["pulse", "watchlist", "all"], pulseFn, STALE_TIME.MARKET);
+
+    invalidateQueriesForPath("/api/system/hangars/1");
+    await fetchCached(["inventory", "hangars"], hangarsFn, STALE_TIME.CATALOG);
+    await fetchCached(["pulse", "watchlist", "all"], pulseFn, STALE_TIME.MARKET);
+    expect(hangarsFn).toHaveBeenCalledTimes(2);
+    expect(pulseFn).toHaveBeenCalledTimes(1);
+
+    invalidateQueriesForPath("/api/system/data-sync/prices?force=true");
+    await fetchCached(["query", "item-materials", 34], queryFn, STALE_TIME.MARKET);
+    await fetchCached(["pulse", "watchlist", "all"], pulseFn, STALE_TIME.MARKET);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    expect(pulseFn).toHaveBeenCalledTimes(2);
+  });
 });

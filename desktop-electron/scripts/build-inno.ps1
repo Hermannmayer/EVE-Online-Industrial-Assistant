@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$Version = "",
   [switch]$SkipPortable
 )
@@ -67,7 +67,31 @@ if (-not $SkipPortable) {
   if (Test-Path $portableZip) {
     Remove-Item $portableZip -Force
   }
-  Compress-Archive -Path (Join-Path $unpackedDir "*") -DestinationPath $portableZip -CompressionLevel Optimal
+  $sevenZip = $null
+  $szCmd = Get-Command 7z -ErrorAction SilentlyContinue
+  if ($szCmd) {
+    $sevenZip = $szCmd.Source
+  }
+  if (-not $sevenZip) {
+    foreach ($candidate in @(
+      "C:\Program Files\7-Zip\7z.exe",
+      "C:\Program Files (x86)\7-Zip\7z.exe"
+    )) {
+      if (Test-Path $candidate) {
+        $sevenZip = $candidate
+        break
+      }
+    }
+  }
+  if ($sevenZip) {
+    Write-Output "使用 7-Zip 多线程打包便携版: $sevenZip"
+    & $sevenZip a -tzip -mx=5 -mmt=on $portableZip (Join-Path $unpackedDir "*") | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+      throw "7z 打包便携版失败，退出码: $LASTEXITCODE"
+    }
+  } else {
+    Compress-Archive -Path (Join-Path $unpackedDir "*") -DestinationPath $portableZip -CompressionLevel Fastest
+  }
   if (-not (Test-Path $portableZip)) {
     throw "未生成预期便携版压缩包: $portableZip"
   }

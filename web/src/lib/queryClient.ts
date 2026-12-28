@@ -21,13 +21,28 @@ export const STALE_TIME = {
   CATALOG: 1_800_000,
 } as const;
 
-const DOMAIN_PREFIX_MAP: readonly (readonly [string, string])[] = [
-  ["/api/industry/", "industry"],
-  ["/api/pulse/", "pulse"],
-  ["/api/commerce/", "commerce"],
-  ["/api/inventory/", "inventory"],
-  ["/api/market/", "market"],
-  ["/api/system/", "system"],
+const ALL_DOMAINS: readonly string[] = [
+  "system",
+  "industry",
+  "inventory",
+  "pulse",
+  "commerce",
+  "market",
+  "query",
+];
+
+/** 写操作路径前缀到受影响缓存域的映射（更具体的前缀在前，跨领域联动显式列出）。 */
+const DOMAIN_PREFIX_MAP: readonly (readonly [string, readonly string[]])[] = [
+  ["/api/system/hangars", ["system", "inventory"]],
+  ["/api/system/backups/restore", ALL_DOMAINS],
+  ["/api/system/data-sync", ALL_DOMAINS],
+  ["/api/industry/", ["industry"]],
+  ["/api/pulse/", ["pulse"]],
+  ["/api/commerce/", ["commerce"]],
+  ["/api/inventory/", ["inventory", "industry"]],
+  ["/api/market/", ["market", "query"]],
+  ["/api/query/", ["query"]],
+  ["/api/system/", ["system"]],
 ];
 
 /** 使用 React Query 缓存与并发去重拉取只读数据；forceFresh 为 true 时强制拉新。 */
@@ -44,12 +59,14 @@ export function fetchCached<T>(
   });
 }
 
-/** 写操作成功后按 API 路径前缀精确失效对应领域的 React Query 缓存。 */
+/** 写操作成功后按 API 路径前缀精确失效对应领域（含必要跨领域依赖）的 React Query 缓存。 */
 export function invalidateQueriesForPath(apiPath: string): void {
   const clean = apiPath.split("?")[0] ?? apiPath;
-  for (const [prefix, domain] of DOMAIN_PREFIX_MAP) {
+  for (const [prefix, domains] of DOMAIN_PREFIX_MAP) {
     if (clean.startsWith(prefix)) {
-      void appQueryClient.invalidateQueries({ queryKey: [domain] });
+      for (const domain of domains) {
+        void appQueryClient.invalidateQueries({ queryKey: [domain] });
+      }
       return;
     }
   }
