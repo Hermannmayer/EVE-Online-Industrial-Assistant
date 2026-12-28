@@ -107,6 +107,12 @@ export function getApiToken(): string {
 export function subscribeBackendReady(cb: (auth: { apiBaseUrl: string; apiToken: string }) => void): () => void {
   ensureBackendSubscription();
   _backendListeners.add(cb);
+  if (_liveApiBaseUrl) {
+    const snapshot = { apiBaseUrl: _liveApiBaseUrl, apiToken: _liveApiToken };
+    queueMicrotask(() => {
+      if (_backendListeners.has(cb)) cb(snapshot);
+    });
+  }
   return () => {
     _backendListeners.delete(cb);
   };

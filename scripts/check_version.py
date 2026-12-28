@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -96,6 +97,59 @@ def _read_package_json_version(path: Path) -> str:
     return str(version)
 
 
+_RELEASE_ALLOWED_EXACT = frozenset(
+    {
+        "core/version.py",
+        "CHANGELOG.md",
+        "pyproject.toml",
+        "README.md",
+        "desktop-electron/package.json",
+        "desktop-electron/package-lock.json",
+        "desktop-electron/electron-builder.yml",
+        "web/package.json",
+        "web/package-lock.json",
+        "scripts/release_notes.py",
+        "scripts/sync_desktop_version.py",
+        ".github/workflows/release.yml",
+    }
+)
+_RELEASE_ALLOWED_PREFIXES = (
+    "docs/",
+    "desktop-electron/build/",
+    "scripts/release/",
+)
+
+
+def _is_release_metadata_file(rel_path: str) -> bool:
+    """判断路径是否属于发版提交允许改动的版本/文档/打包元数据文件。"""
+    normalized = rel_path.replace("\\", "/").strip()
+    return normalized in _RELEASE_ALLOWED_EXACT or normalized.startswith(_RELEASE_ALLOWED_PREFIXES)
+
+
+def _head_changed_files() -> list[str]:
+    """返回 HEAD 单笔提交改动的文件列表（失败时返回空列表）。"""
+    try:
+        proc = subprocess.run(
+            ["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return []
+    if proc.returncode != 0:
+        return []
+    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+
+def _check_release_commit_isolation(changed_files: list[str]) -> list[str]:
+    """校验发版 tag 提交是否混入业务源码改动；返回违规文件列表。"""
+    if os.environ.get("EVE_ALLOW_MIXED_RELEASE_COMMIT") == "1":
+        return []
+    return [f for f in changed_files if not _is_release_metadata_file(f)]
+
+
 def main() -> int:
     version = _read_version_file()
     changelog_version = _read_latest_changelog_version()
@@ -117,10 +171,18 @@ def main() -> int:
     if version != web_version:
         errors.append(f"core/version.py = {version!r} ≠ web/package.json = {web_version!r}")
 
-    # 发版态：HEAD 指向 tag → 全源必须一致
+    # 发版态：HEAD 指向 tag → 全源必须一致且提交不得混入业务源码重构
     if (tag := _head_exact_tag()) is not None:
         if version != tag:
             errors.append(f"core/version.py = {version!r} ≠ git tag = {tag!r}")
+        mixed = _check_release_commit_isolation(_head_changed_files())
+        if mixed:
+            preview = ", ".join(mixed[:8]) + (f" 等共 {len(mixed)} 个文件" if len(mixed) > 8 else "")
+            errors.append(
+                "发版 tag 提交混入了非发版元数据文件"
+                "（请拆分业务提交与发版提交，紧急绕过可设 EVE_ALLOW_MIXED_RELEASE_COMMIT=1）："
+                f"{preview}"
+            )
     else:
         print("ℹ️  开发态（HEAD 无 vX.Y.Z tag），跳过 tag 一致性校验")
 

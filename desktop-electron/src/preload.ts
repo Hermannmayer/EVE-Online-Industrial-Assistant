@@ -1,12 +1,13 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-const apiAuth = (ipcRenderer.sendSync("get_api_auth") as { apiBaseUrl?: string; apiToken?: string } | null) ?? {};
-const apiBaseUrl = String(apiAuth.apiBaseUrl ?? "");
-const apiToken = String(apiAuth.apiToken ?? "");
+type Auth = { apiBaseUrl: string; apiToken: string };
+const norm = (r?: Partial<Auth> | null): Auth => ({ apiBaseUrl: String(r?.apiBaseUrl ?? ""), apiToken: String(r?.apiToken ?? "") });
+let latestAuth = norm(ipcRenderer.sendSync("get_api_auth") as Partial<Auth> | null);
+ipcRenderer.on("backend_ready", (_e: Electron.IpcRendererEvent, a: Auth) => { if (a?.apiBaseUrl) latestAuth = norm(a); });
 
 const bridge = {
-  apiBaseUrl,
-  apiToken,
+  apiBaseUrl: latestAuth.apiBaseUrl,
+  apiToken: latestAuth.apiToken,
   is_desktop: () => ipcRenderer.invoke("is_desktop"),
   window_minimize: () => ipcRenderer.invoke("window_minimize"),
   window_toggle_maximize: () => ipcRenderer.invoke("window_toggle_maximize"),
@@ -28,10 +29,12 @@ const bridge = {
   open_path_in_explorer: (targetPath: string) => ipcRenderer.invoke("open_path_in_explorer", targetPath),
   read_clipboard: () => ipcRenderer.invoke("read_clipboard"),
   write_clipboard: (text: string) => ipcRenderer.invoke("write_clipboard", text),
-  on_backend_ready: (cb: (auth: { apiBaseUrl: string; apiToken: string }) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, auth: { apiBaseUrl: string; apiToken: string }) => cb(auth);
-    ipcRenderer.on("backend_ready", listener);
-    return () => ipcRenderer.removeListener("backend_ready", listener);
+  on_backend_ready: (cb: (auth: Auth) => void) => {
+    const fn = (_e: Electron.IpcRendererEvent, a: Auth) => cb(a);
+    ipcRenderer.on("backend_ready", fn);
+    const cur = latestAuth.apiBaseUrl ? latestAuth : (latestAuth = norm(ipcRenderer.sendSync("get_api_auth") as Partial<Auth> | null));
+    if (cur.apiBaseUrl) queueMicrotask(() => cb(cur));
+    return () => ipcRenderer.removeListener("backend_ready", fn);
   },
 };
 

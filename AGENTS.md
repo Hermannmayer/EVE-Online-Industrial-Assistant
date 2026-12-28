@@ -73,6 +73,8 @@
 - **失败策略**（部分失败是否保留旧数据，如 `complete` 标志防止误删全表）
 - **口径与单位**（单件 vs 整批、分母是窗口天数 7/30 还是有成交天数、EVE 4 位有效数字、高安 `0.45` 阈值、Hek 区域 `10000042`（Metropolis）、物流用跳数与 `ISK/跳`、`ready` 计划在 `inventory_manager.py` 的占位扣减）
 - **数据来源**（真实表/列名、星门自连接关系）
+- **性能优化输出契约**：改解析器、缓存或启动并发前，必须先锁死「输入→输出等价契约」（必有表、最小行数、双向时序），严禁在提速提交中顺手删减下游依赖字段或表。
+- **UI / 壳层替换功能对等清单**：替换整页视图或桌面壳前，必须先盘点旧视图交互入口（下拉切换、右键菜单、弹窗、快捷键），逐项勾选等价实现或经确认放弃后，才允许删旧代码。
 
 ## 7. 验收与提交
 
@@ -86,6 +88,7 @@
   - `cd web && npm run typecheck && npm run test && npm run build`
   - `cd desktop-electron && npm run typecheck && npm run test`
 - 提交信息用中文，Conventional Commits 格式；**只允许本地提交**，推送 GitHub 必须当次明确指令。
+- **改动与发版解耦**：单笔提交只做一类事（重构 / 功能 / 修 Bug / 发版互不混杂）；修补版与正式 `v*.*.*` 发版提交只改版本号、`CHANGELOG.md` 及必要打包配置，严禁夹带 UI 改版或架构重构。
 
 ## 8. 并行协作纪律
 
@@ -101,7 +104,7 @@
    - `.github/workflows/release.yml` 仅允许 `tags: ["v*.*.*"]` 与 `workflow_dispatch` 触发；`pyproject.toml` 必须保持 `upload_to_vcs_release = false`，禁止普通 `push main` 自动建空 Release。
 2. **三层审计清单（对外发版前必须逐层核查）**：
    - **源码与测试层**：业务公式、缓存失效、竞态守卫、无空壳/纯正则假测试。
-   - **打包与运行态层**：安装目录只读权限（`Program Files`）、`userData` 持久化、NSIS 覆盖升级不丢数据、无残留 `python.exe`、冷启动 Splash 反馈、纯国内无代理网络的更新检测/种子库/图标包镜像回退。
+   - **打包与运行态层**：安装目录只读权限（`Program Files`）、`userData` 持久化、Inno Setup 6 覆盖升级不丢数据、无残留 `python.exe`、冷启动 Splash 反馈、纯国内无代理网络的更新检测/种子库/图标包镜像回退。
    - **分发与首屏层**：`release.yml` 产物与 `SHA256SUMS.txt`、`README.md` 普通玩家一键下载入口与 SmartScreen 说明。
 3. **发版前 5 分钟 `dry_run` + Windows Sandbox 实机闭环**：
    - 推送正式 `v*.*.*` tag 前，先手动触发一次 `Release (dry_run=true)` 下载试打安装包；

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockState, openExternal, invokeMock, FakeBrowserWindow } = vi.hoisted(() => {
+const { mockState, openExternal, invokeMock, sendSyncMock, ipcListeners, FakeBrowserWindow } = vi.hoisted(() => {
   const mockState = {
     exposed: {} as Record<string, unknown>,
     createdWindowOpts: [] as Array<Record<string, unknown>>,
@@ -9,6 +9,8 @@ const { mockState, openExternal, invokeMock, FakeBrowserWindow } = vi.hoisted(()
   };
   const openExternal = vi.fn().mockResolvedValue(undefined);
   const invokeMock = vi.fn();
+  const sendSyncMock = vi.fn(() => ({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" }));
+  const ipcListeners = new Map<string, Set<(...args: unknown[]) => void>>();
 
   class FakeBrowserWindow {
     webContents = {
@@ -46,7 +48,7 @@ const { mockState, openExternal, invokeMock, FakeBrowserWindow } = vi.hoisted(()
     getBounds = vi.fn(() => ({ x: 0, y: 0, width: 1200, height: 800 }));
   }
 
-  return { mockState, openExternal, invokeMock, FakeBrowserWindow };
+  return { mockState, openExternal, invokeMock, sendSyncMock, ipcListeners, FakeBrowserWindow };
 });
 
 vi.mock("electron", () => ({
@@ -64,9 +66,18 @@ vi.mock("electron", () => ({
   },
   ipcRenderer: {
     invoke: invokeMock,
-    sendSync: vi.fn(() => ({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" })),
-    on: vi.fn(),
-    removeListener: vi.fn(),
+    sendSync: sendSyncMock,
+    on: vi.fn((channel: string, listener: (...args: unknown[]) => void) => {
+      let set = ipcListeners.get(channel);
+      if (!set) {
+        set = new Set();
+        ipcListeners.set(channel, set);
+      }
+      set.add(listener);
+    }),
+    removeListener: vi.fn((channel: string, listener: (...args: unknown[]) => void) => {
+      ipcListeners.get(channel)?.delete(listener);
+    }),
   },
   app: { isPackaged: false, getPath: vi.fn(() => "/tmp") },
   dialog: { showErrorBox: vi.fn() },
@@ -77,6 +88,9 @@ import { WindowManager } from "../window-manager";
 describe("WindowManager security boundaries & preload bridge contract", () => {
   beforeEach(() => {
     mockState.createdWindowOpts.length = 0;
+    ipcListeners.clear();
+    sendSyncMock.mockReset();
+    sendSyncMock.mockReturnValue({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" });
     mockState.lastWindowOpenHandler = null;
     mockState.lastWillNavigate = null;
     for (const k of Object.keys(mockState.exposed)) delete mockState.exposed[k];
@@ -193,5 +207,69 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
       apiToken: "tok-update",
     });
     expect(mockState.createdWindowOpts.length).toBe(2);
+  });
+
+  it("preload replays cached backend_ready when sidecar resolves before renderer subscribes", async () => {
+    sendSyncMock.mockReturnValue({ apiBaseUrl: "", apiToken: "" });
+    vi.resetModules();
+    await import("../preload");
+
+    const emitReady = (auth: { apiBaseUrl: string; apiToken: string }) => {
+      for (const listener of Array.from(ipcListeners.get("backend_ready") ?? [])) {
+        listener({}, auth);
+      }
+    };
+    emitReady({ apiBaseUrl: "http://127.0.0.1:18777", apiToken: "tok-early" });
+
+    const bridge = mockState.exposed.electronDesktop as {
+      on_backend_ready: (cb: (auth: { apiBaseUrl: string; apiToken: string }) => void) => () => void;
+    };
+    const received: Array<{ apiBaseUrl: string; apiToken: string }> = [];
+    const unsub = bridge.on_backend_ready((auth) => received.push(auth));
+    await Promise.resolve();
+    expect(received).toEqual([{ apiBaseUrl: "http://127.0.0.1:18777", apiToken: "tok-early" }]);
+    unsub();
+  });
+
+  it("preload pulls latest auth via get_api_auth if sidecar finished before subscribe without event", async () => {
+    sendSyncMock
+      .mockReturnValueOnce({ apiBaseUrl: "", apiToken: "" })
+      .mockReturnValueOnce({ apiBaseUrl: "http://127.0.0.1:18780", apiToken: "tok-pulled" });
+    vi.resetModules();
+    await import("../preload");
+
+    const bridge = mockState.exposed.electronDesktop as {
+      on_backend_ready: (cb: (auth: { apiBaseUrl: string; apiToken: string }) => void) => () => void;
+    };
+    const received: Array<{ apiBaseUrl: string; apiToken: string }> = [];
+    const unsub = bridge.on_backend_ready((auth) => received.push(auth));
+    await Promise.resolve();
+    expect(received).toEqual([{ apiBaseUrl: "http://127.0.0.1:18780", apiToken: "tok-pulled" }]);
+    unsub();
+  });
+
+  it("preload notifies renderer when sidecar resolves after subscribe and stops after unsubscribe", async () => {
+    sendSyncMock.mockReturnValue({ apiBaseUrl: "", apiToken: "" });
+    vi.resetModules();
+    await import("../preload");
+
+    const bridge = mockState.exposed.electronDesktop as {
+      on_backend_ready: (cb: (auth: { apiBaseUrl: string; apiToken: string }) => void) => () => void;
+    };
+    const received: Array<{ apiBaseUrl: string; apiToken: string }> = [];
+    const unsub = bridge.on_backend_ready((auth) => received.push(auth));
+    await Promise.resolve();
+    expect(received).toEqual([]);
+
+    for (const listener of Array.from(ipcListeners.get("backend_ready") ?? [])) {
+      listener({}, { apiBaseUrl: "http://127.0.0.1:18778", apiToken: "tok-late" });
+    }
+    expect(received).toEqual([{ apiBaseUrl: "http://127.0.0.1:18778", apiToken: "tok-late" }]);
+
+    unsub();
+    for (const listener of Array.from(ipcListeners.get("backend_ready") ?? [])) {
+      listener({}, { apiBaseUrl: "http://127.0.0.1:18779", apiToken: "tok-after-unsub" });
+    }
+    expect(received).toHaveLength(1);
   });
 });
