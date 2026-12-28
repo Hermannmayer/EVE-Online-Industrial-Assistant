@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
+import { useSystemCharacters } from "../../../pages/industry/hooks/useSystemCharacters";
 import { getHangarDisplayLabel, type HangarOption } from "../StorageDialogs";
 import { DECRYPTOR_OPTIONS, RUNNING_STATUSES } from "./constants";
 import type { IndustryPlanRow } from "./types";
@@ -43,9 +44,18 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
   const [notes, setNotes] = useState("");
   const [hangars, setHangars] = useState<HangarOption[]>([]);
   const [saving, setSaving] = useState(false);
+  const [depositManuallyEdited, setDepositManuallyEdited] = useState(false);
+  const { names: systemCharacters } = useSystemCharacters(open);
 
   const isRunning = !isBatch && RUNNING_STATUSES.has(String(plan?.status ?? "").toLowerCase());
-  const isInvention = !isBatch && String(plan?.activity ?? "").toLowerCase() === "invention";
+  const activityKey = String(plan?.activity ?? "").toLowerCase();
+  const isInvention = !isBatch && activityKey === "invention";
+  const isCopying = !isBatch && activityKey === "copying";
+  const isResearchMe = !isBatch && activityKey === "researching_material_efficiency";
+  const isResearchTe = !isBatch && activityKey === "researching_time_efficiency";
+  const isSubItem = !isBatch && Number((plan as { indent?: number; child_level?: number } | null)?.indent ?? (plan as { child_level?: number } | null)?.child_level ?? 0) > 0;
+  const anyBatchRunning = isBatch && Boolean(batchPlans?.some((bp) => RUNNING_STATUSES.has(String(bp.status ?? "").toLowerCase())));
+  const isOrphanChar = Boolean(charName.trim()) && systemCharacters.length > 0 && !systemCharacters.includes(charName.trim());
 
   const toggleBatchField = (k: string) => {
     setBatchFields((prev) => {
@@ -74,6 +84,7 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
     setFacility(String(plan.facility ?? ""));
     setMatHangarId(plan.mat_hangar_id ? String(plan.mat_hangar_id) : "");
     setDepositHangarId(plan.deposit_hangar_id ? String(plan.deposit_hangar_id) : "");
+    setDepositManuallyEdited(false);
     setMaterialsReady(Boolean(plan.materials_ready));
     setDecryptorId(plan.decryptor_type_id ? String(plan.decryptor_type_id) : "");
     setSuccessRatePct(
@@ -194,7 +205,9 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
                 ["deposit_hangar_id", t("dialogs.industry.planEdit.field.depositHangar")],
                 ["notes", t("dialogs.industry.planEdit.field.notes")],
               ] as const
-            ).map(([k, lbl]) => (
+            )
+              .filter(([k]) => !anyBatchRunning || k === "deposit_hangar_id" || k === "notes")
+              .map(([k, lbl]) => (
               <label key={k} className="flex items-center gap-1 cursor-pointer text-[var(--text-primary)]">
                 <input
                   type="checkbox"
@@ -218,12 +231,39 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
             {t("dialogs.industry.planEdit.runningLock.suffix")}
           </div>
         )}
+        {isSubItem && (
+          <div className="px-2.5 py-2 bg-[var(--accent-cyan)]/10 border border-[var(--accent-cyan)]/40 rounded-[2px] text-[11px] text-[var(--accent-cyan)]">
+            {t("dialogs.industry.planEdit.subItemHint")}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
-          <RhineInput label={t("dialogs.industry.planEdit.field.runs")} type="number" min={1} disabled={isRunning} value={runs} onChange={(e) => setRuns(e.target.value)} className="w-full" />
+          <RhineInput label={isCopying ? t("dialogs.industry.planEdit.label.copyRuns") : t("dialogs.industry.planEdit.field.runs")} type="number" min={1} disabled={isRunning} value={runs} onChange={(e) => setRuns(e.target.value)} className="w-full" />
           <RhineInput label={t("dialogs.industry.planEdit.field.parallels")} type="number" min={1} disabled={isRunning} value={parallels} onChange={(e) => setParallels(e.target.value)} className="w-full" />
-          <RhineInput label="ME" type="number" min={0} max={10} disabled={isRunning} value={meLevel} onChange={(e) => setMeLevel(e.target.value)} className="w-full" />
-          <RhineInput label="TE" type="number" min={0} max={20} disabled={isRunning} value={teLevel} onChange={(e) => setTeLevel(e.target.value)} className="w-full" />
-          <RhineInput label={t("dialogs.industry.planEdit.field.character")} disabled={isRunning} value={charName} onChange={(e) => setCharName(e.target.value)} className="w-full" />
+          <RhineInput label={isResearchMe ? t("dialogs.industry.planEdit.label.targetMe") : "ME"} type="number" min={0} max={10} disabled={isRunning} value={meLevel} onChange={(e) => setMeLevel(e.target.value)} className="w-full" />
+          <RhineInput label={isResearchTe ? t("dialogs.industry.planEdit.label.targetTe") : "TE"} type="number" min={0} max={20} disabled={isRunning} value={teLevel} onChange={(e) => setTeLevel(e.target.value)} className="w-full" />
+          <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+            <span className="shrink-0">{t("dialogs.industry.planEdit.field.character")}</span>
+            <select
+              disabled={isRunning}
+              value={charName}
+              onChange={(e) => setCharName(e.target.value)}
+              className={`flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] disabled:opacity-45 ${
+                isOrphanChar ? "text-[var(--accent-orange)]" : "text-[var(--text-primary)]"
+              }`}
+            >
+              <option value="">{t("dialogs.industry.planEdit.option.unassignedChar")}</option>
+              {isOrphanChar && (
+                <option value={charName.trim()}>
+                  {t("dialogs.industry.planEdit.option.orphanChar", { name: charName.trim() })}
+                </option>
+              )}
+              {systemCharacters.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
           <RhineInput label={t("dialogs.industry.planEdit.field.facility")} disabled={isRunning} value={facility} onChange={(e) => setFacility(e.target.value)} className="w-full" />
 
           <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
@@ -231,7 +271,13 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
             <select
               disabled={isRunning}
               value={matHangarId}
-              onChange={(e) => setMatHangarId(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setMatHangarId(next);
+                if (!depositManuallyEdited && !isBatch) {
+                  setDepositHangarId(next);
+                }
+              }}
               className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] disabled:opacity-45"
             >
               <option value="">{t("dialogs.industry.planEdit.option.unspecified")}</option>
@@ -246,7 +292,10 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
             <span className="shrink-0">{t("dialogs.industry.planEdit.label.depositHangar")}</span>
             <select
               value={depositHangarId}
-              onChange={(e) => setDepositHangarId(e.target.value)}
+              onChange={(e) => {
+                setDepositManuallyEdited(true);
+                setDepositHangarId(e.target.value);
+              }}
               className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
             >
               <option value="">{t("dialogs.industry.planEdit.option.inheritDefault")}</option>

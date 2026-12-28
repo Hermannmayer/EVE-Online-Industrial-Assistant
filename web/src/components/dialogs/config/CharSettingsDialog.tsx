@@ -224,7 +224,7 @@ export const CharSettingsDialog: React.FC = () => {
             </div>
           )}
 
-          {orphanNames.length > 0 && (
+          {tab !== "esi" && orphanNames.length > 0 && (
             <div
               className="flex flex-col gap-1.5 px-2.5 py-2 rounded-[2px] bg-[var(--accent-orange)]/10 border border-[var(--accent-orange)]/60"
               style={{ fontSize: "var(--fs-xs)" }}

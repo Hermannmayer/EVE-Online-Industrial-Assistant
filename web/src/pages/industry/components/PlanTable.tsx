@@ -1,6 +1,6 @@
 /** 工业计划 20 列树形表：表头排序/右键列显隐/列宽拖拽、虚拟滚动与行级选择事件编排。 */
 
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
 import { COMPACT_COL_WIDTHS, CATEGORY_ICON_META } from "../constants";
@@ -41,6 +41,9 @@ export interface PlanTableProps {
   onOpenBlueprintInline: (id: number) => void;
   onOpenBpAudit: (p: ExtendedPlanRow) => void;
   onOpenWorkbench: (id: number) => void;
+  onContainerWidthChange?: (width: number) => void;
+  systemCharacters?: string[];
+  onPatchPlan?: (planId: number, patch: Record<string, unknown>) => Promise<unknown> | unknown;
 }
 
 export const PlanTable: React.FC<PlanTableProps> = ({
@@ -70,9 +73,22 @@ export const PlanTable: React.FC<PlanTableProps> = ({
   onOpenBlueprintInline,
   onOpenBpAudit,
   onOpenWorkbench,
+  onContainerWidthChange,
+  systemCharacters,
+  onPatchPlan,
 }) => {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!onContainerWidthChange || !scrollRef.current) return;
+    const el = scrollRef.current;
+    const emit = () => onContainerWidthChange(el.clientWidth);
+    emit();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(emit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [onContainerWidthChange]);
   const rowVirtualizer = useVirtualizer({
     count: visibleRows.length,
     getScrollElement: () => scrollRef.current,
@@ -92,12 +108,12 @@ export const PlanTable: React.FC<PlanTableProps> = ({
           <tr>
             {visibleColumns.map((col) => {
               const width =
-                tableMode === "compact"
-                  ? (COMPACT_COL_WIDTHS[col.index] ?? col.defaultWidth)
-                  : (colWidths[col.index] ?? col.defaultWidth);
+                tableMode === "full"
+                  ? (colWidths[col.index] ?? col.defaultWidth)
+                  : (colWidths[col.index] ?? COMPACT_COL_WIDTHS[col.index] ?? col.defaultWidth);
               const isSorted = sortCol === col.index;
               const headerTitle =
-                tableMode === "compact" && col.index === 17
+                tableMode !== "full" && col.index === 17
                   ? t("industry.columns.profitMarginCompact")
                   : t(col.title);
               return (
@@ -120,13 +136,11 @@ export const PlanTable: React.FC<PlanTableProps> = ({
                       <span className="text-[var(--primary)] text-[9px] shrink-0">{sortAsc ? "▲" : "▼"}</span>
                     )}
                   </div>
-                  {tableMode === "full" && (
-                    <span
-                      onMouseDown={(e) => onStartResize(col, e, width)}
-                      onClick={(e) => e.stopPropagation()}
-                      className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-[var(--primary)]/50"
-                    />
-                  )}
+                  <span
+                    onMouseDown={(e) => onStartResize(col, e, width)}
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-[var(--primary)]/50"
+                  />
                 </th>
               );
             })}
@@ -224,6 +238,8 @@ export const PlanTable: React.FC<PlanTableProps> = ({
                           onOpenBlueprintInline={onOpenBlueprintInline}
                           onOpenBpAudit={onOpenBpAudit}
                           onOpenWorkbench={onOpenWorkbench}
+                          systemCharacters={systemCharacters}
+                          onPatchPlan={onPatchPlan}
                         />
                       );
                     })}

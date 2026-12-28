@@ -220,7 +220,9 @@
       "timePerJob": "Per job: {{time}}",
       "totalDuration": "Estimated total duration: {{duration}}",
       "totalRunsShort": "Blueprint total runs short by {{count}}",
-      "viewMissingChildrenTip": "Click to view sub-items missing blueprints"
+      "viewMissingChildrenTip": "Click to view sub-items missing blueprints",
+      "unassignedChar": "Unassigned",
+      "orphanCharTag": "{{name}} (Unconfigured)"
     },
     "columns": {
       "blueprint": "Blueprint",
@@ -536,7 +538,9 @@
       "smartAdjust": "Batch decomposition / parallelism",
       "start": "Start plans",
       "startWithCount": "Start plans ({{count}})",
-      "toggleShared": "Expand/collapse shared components"
+      "toggleShared": "Expand/collapse shared components",
+      "editPlan": "Edit plan",
+      "editPlanWithCount": "Batch edit ({{count}})"
     },
     "startable": {
       "aiSuggest": "AI recommendations",
@@ -642,7 +646,10 @@
       "searchPlaceholder": "Search blueprint name or paste from clipboard...",
       "showWorkbench": "Show workbench",
       "toggleExpandAllTip": "Expand or collapse all parent sub-processes and shared components",
-      "toggleTableModeTip": "Switch between compact 5-column / full 20-column"
+      "toggleTableModeTip": "Switch between compact 5-column / full 20-column",
+      "densityAuto": "Auto",
+      "densityFull": "All cols",
+      "densityCompact": "Compact"
     },
     "tree": {
       "autoPromotedTip": "{{reason}}; buy orders are hard to fill, so pricing switched to sell orders; click [Sell] on the right to switch back to buy",

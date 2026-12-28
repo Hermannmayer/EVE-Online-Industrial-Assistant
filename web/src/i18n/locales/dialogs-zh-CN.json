@@ -1070,12 +1070,17 @@
         "label": {
           "decryptor": "解码器",
           "depositHangar": "入库机库",
-          "successRate": "成功率 %"
+          "successRate": "成功率 %",
+          "targetMe": "目标 ME",
+          "targetTe": "目标 TE",
+          "copyRuns": "拷贝流程"
         },
         "materialsReady": "材料已备齐（materials_ready）",
         "option": {
           "inheritDefault": "沿用默认",
-          "unspecified": "未指定"
+          "unspecified": "未指定",
+          "unassignedChar": "未分配",
+          "orphanChar": "{{name}}（未配置）"
         },
         "placeholder": {
           "successRate": "留空按解码器重算"
@@ -1102,7 +1107,8 @@
           "batch": "批量编辑计划（共 {{count}} 项）",
           "single": "编辑计划",
           "withId": "编辑计划 #{{id}}"
-        }
+        },
+        "subItemHint": "当前为子件计划：修改仓库或人物会影响该子工序的排产与物料计算。"
       },
       "researchCost": {
         "action": {
@@ -1344,6 +1350,30 @@
         "deleteError": "删除失败：{{error}}",
         "saveSuccess": "机库配置与默认机库已保存",
         "saveError": "保存失败：{{error}}"
+      },
+      "esiAuth": {
+        "cancelAuth": "取消授权",
+        "cancelledTitle": "已取消授权",
+        "cancelledMsg": "已停止等待浏览器回调并释放 8721 端口。",
+        "authSuccessTitle": "ESI 授权成功",
+        "authSuccessFallback": "已完成「{{name}}」授权",
+        "partialTitle": "授权已保存（技能待同步）",
+        "partialFallback": "已保存「{{name}}」令牌，但技能同步失败，请稍后刷新重试。",
+        "authFailedFallback": "授权失败，请重试",
+        "pollFailed": "查询授权进度失败：{{err}}",
+        "startFailed": "发起授权失败：{{err}}",
+        "privacyToggleOpen": "收起隐私与安全说明",
+        "privacyToggleClosed": "本地加密与隐私说明",
+        "ccpDeveloperPortal": "CCP 开发者后台",
+        "ccpAuthManage": "CCP 授权管理",
+        "step1": "1. 等待浏览器回调",
+        "step2": "2. 换取授权令牌",
+        "step3": "3. 同步技能与增效体",
+        "clientIdToggle": "自定义 CCP Client ID（高级）",
+        "clientIdHint": "内置 Client ID 仅开通 5 项核心权限；扩展权限请在 developers.eveonline.com 创建应用并填写回调地址",
+        "otherGroupTitle": "其他扩展（可选）",
+        "otherGroupSubtitle": "声望、合同、游戏内开窗与定位；需使用已开通对应 Scope 的自定义 CCP 应用",
+        "authorizingBtn": "授权进行中…"
       }
     },
     "extended": {

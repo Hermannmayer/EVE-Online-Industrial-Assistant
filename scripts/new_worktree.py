@@ -44,6 +44,8 @@ def path_exists(p: Path) -> bool:
 def _long(p: str | Path) -> str:
     """带 \\\\?\\ 前缀的绝对路径 —— 深层虚拟环境依赖路径可能超 MAX_PATH，裸路径访问报 WinError 145/206。"""
     s = os.path.abspath(str(p))
+    if not IS_WINDOWS:
+        return s
     return s if s.startswith("\\\\?\\") else "\\\\?\\" + s
 
 

@@ -49,6 +49,8 @@ export interface PlanTableCellProps {
   onOpenBlueprintInline: (id: number) => void;
   onOpenBpAudit: (p: ExtendedPlanRow) => void;
   onOpenWorkbench: (id: number) => void;
+  systemCharacters?: string[];
+  onPatchPlan?: (planId: number, patch: Record<string, unknown>) => Promise<unknown> | unknown;
 }
 
 const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
@@ -69,6 +71,8 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
   onOpenBlueprintInline,
   onOpenBpAudit,
   onOpenWorkbench,
+  systemCharacters = [],
+  onPatchPlan,
 }) => {
   const { t } = useTranslation();
   const { isSyn, isSelected, st, catKey, catMeta, gid, indent, canFold, isCollapsed, bpInfo, stInfo } = rowMeta;
@@ -155,10 +159,10 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
           ) : (
             <span className="w-[17px] shrink-0" aria-hidden="true" />
           )}
-          {tableMode === "compact" && !isSyn && iconTid ? (
+          {tableMode !== "full" && !isSyn && iconTid ? (
             <ItemIcon typeId={iconTid} size={20} className="shrink-0" />
           ) : null}
-          {tableMode === "compact" && !isSyn && (
+          {tableMode !== "full" && !isSyn && (
             <span
               className="w-1.5 h-1.5 rounded-full shrink-0"
               style={{ backgroundColor: catMeta.color }}
@@ -171,17 +175,12 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
           >
             {displayName}
           </span>
-          {tableMode === "compact" && !isSyn && (
-            <span className="text-[10px] text-[var(--text-secondary)] shrink-0 tabular-nums">
-              {p.parallels ?? 1}×{p.runs ?? 0}
-            </span>
-          )}
-          {tableMode === "compact" && childCnt > 0 && (
+          {tableMode !== "full" && childCnt > 0 && (
             <span className="px-1 py-px rounded-[2px] text-[9px] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-secondary)] shrink-0">
               {t("industry.cell.stepCount", { count: childCnt })}
             </span>
           )}
-          {tableMode === "compact" && p.notes ? (
+          {tableMode !== "full" && p.notes ? (
             <span
               className="text-[9px] text-[var(--accent-yellow)] shrink-0"
               title={t("industry.cell.notesBadgeTip", { notes: p.notes })}
@@ -333,35 +332,58 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
           );
       }
       break;
-    case 8: // 人物（可双击编辑）
-      cellTitle = isSyn ? undefined : p.char_name || "-";
-      content = isEditingThis ? (
-        <input
-          autoFocus
-          value={editValue}
-          onChange={(e) => onEditChange(e.target.value)}
-          onBlur={() => void onEditCommit()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void onEditCommit();
-            if (e.key === "Escape") onEditCancel();
-          }}
-          onClick={(e) => e.stopPropagation()}
-          className="w-full px-1 py-0.5 bg-[var(--bg-dark)] border border-[var(--primary)] rounded-[2px] text-[12px] outline-none"
-        />
-      ) : (
-        <span
-          onDoubleClick={(e) => {
-            if (isSyn || isDoneStatus(st)) return;
-            e.stopPropagation();
-            onStartEdit(p.id, 8, p.char_name || "");
-          }}
-          className="block truncate cursor-text"
+    case 8: { // 人物（下拉直选系统已配置人物）
+      if (isSyn) {
+        content = "";
+        break;
+      }
+      const curChar = String(p.char_name || "").trim();
+      const isOrphan = Boolean(curChar) && systemCharacters.length > 0 && !systemCharacters.includes(curChar);
+      cellTitle = isOrphan
+        ? t("industry.cell.orphanCharTag", { name: curChar })
+        : curChar || t("industry.cell.unassignedChar");
+      if (isDoneStatus(st) || isRunningStatus(st) || !onPatchPlan) {
+        content = (
+          <span
+            className={`block truncate ${isOrphan ? "text-[var(--accent-orange)]" : ""}`}
+            title={cellTitle}
+          >
+            {cellTitle}
+          </span>
+        );
+        break;
+      }
+      content = (
+        <select
+          value={curChar}
           title={cellTitle}
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            e.stopPropagation();
+            void onPatchPlan(p.id, { char_name: e.target.value });
+          }}
+          className={`w-full h-6 px-1 bg-transparent hover:bg-[var(--bg-surface-light)] border border-transparent hover:border-[var(--border)] focus:border-[var(--primary)] rounded-[2px] text-[12px] outline-none cursor-pointer truncate ${
+            isOrphan ? "text-[var(--accent-orange)]" : "text-[var(--text-primary)]"
+          }`}
         >
-          {isSyn ? "" : p.char_name || "-"}
-        </span>
+          <option value="" className="bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
+            {t("industry.cell.unassignedChar")}
+          </option>
+          {isOrphan && (
+            <option value={curChar} className="bg-[var(--bg-elevated)] text-[var(--accent-orange)]">
+              {t("industry.cell.orphanCharTag", { name: curChar })}
+            </option>
+          )}
+          {systemCharacters.map((name) => (
+            <option key={name} value={name} className="bg-[var(--bg-elevated)] text-[var(--text-primary)]">
+              {name}
+            </option>
+          ))}
+        </select>
       );
       break;
+    }
     case 9: { // 流程 / 排布（点击打开工作台调整并行线数与单线流程）
       if (isSyn) {
         content = "";

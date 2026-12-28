@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
+import threading
+import time
 import urllib.error
+import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -23,6 +26,156 @@ from .common import _CHAR_CONFIG_LOCK
 
 router = APIRouter()
 _ESI_EXPECTED_ERRORS = (RuntimeError, ValueError, OSError, urllib.error.URLError, TimeoutError)
+_AUTH_JOBS_LOCK = threading.Lock()
+_AUTH_JOBS: dict[str, dict[str, Any]] = {}
+_AUTH_JOB_TTL_S = 600.0
+
+
+def _prune_auth_jobs_locked() -> None:
+    now = time.monotonic()
+    stale = [
+        jid
+        for jid, job in _AUTH_JOBS.items()
+        if job["state"] not in {"running"} and now - float(job.get("_updated_mono") or now) > _AUTH_JOB_TTL_S
+    ]
+    for jid in stale:
+        _AUTH_JOBS.pop(jid, None)
+
+
+def _format_esi_error(exc: Exception) -> str:
+    msg = str(exc or "").strip()
+    low = msg.lower()
+    if "invalid_scope" in low:
+        return t(
+            f"授权失败：CCP 应用未开通所选权限（invalid_scope）。请仅勾选核心 5 项权限，或在自定义 Client ID 的 CCP 开发者后台勾选对应 Scope。详情：{msg}",
+            f"Authorization failed: selected scope is not enabled in the CCP app (invalid_scope). Use the 5 core scopes or enable the scope in your custom CCP developer app. Details: {msg}",
+        )
+    if "8721" in msg or "被占用" in msg or "address already in use" in low:
+        return t(
+            "回调端口 8721 被占用，请先取消上一个授权任务或关闭占用 8721 端口的程序后重试。",
+            "Callback port 8721 is already in use. Cancel any previous authorization job or close the process using port 8721 and retry.",
+        )
+    if "已取消" in msg or "cancel" in low:
+        return t("已取消授权。", "Authorization cancelled.")
+    if "超时" in msg or "timeout" in low:
+        return t(
+            "授权等待超时（未收到浏览器回调），请确认浏览器已完成登录并点击同意。",
+            "Authorization timed out waiting for the browser callback. Please complete sign-in in your browser and try again.",
+        )
+    return msg or t("ESI 授权失败，请重试", "ESI authorization failed; please retry")
+
+
+def _snapshot_auth_job(job: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "job_id": job["job_id"],
+        "state": job["state"],
+        "stage": job["stage"],
+        "character_name": job.get("character_name") or "",
+        "character_id": job.get("character_id"),
+        "token_saved": bool(job.get("token_saved", False)),
+        "skills_synced": bool(job.get("skills_synced", False)),
+        "skills_error": job.get("skills_error") or "",
+        "error": job.get("error") or "",
+        "note": job.get("note") or "",
+        "account": job.get("account"),
+    }
+
+
+def _update_auth_job(job_id: str, **fields: Any) -> None:
+    with _AUTH_JOBS_LOCK:
+        job = _AUTH_JOBS.get(job_id)
+        if job is not None:
+            job.update(fields)
+            job["_updated_mono"] = time.monotonic()
+
+
+def _run_authorize_job(
+    job_id: str,
+    target_name: str | None,
+    scopes: list[str] | None,
+    import_skills: bool,
+    cancel_event: threading.Event,
+) -> None:
+    def _on_stage(stage: str) -> None:
+        if not cancel_event.is_set():
+            _update_auth_job(job_id, stage=stage)
+
+    try:
+        if import_skills:
+            esi_payload = esi_oauth_service.import_character_esi_payload(
+                character_name=target_name,
+                force_browser=True,
+                requested_scopes=scopes,
+                cancel_event=cancel_event,
+                on_stage=_on_stage,
+                decouple_skills=True,
+            )
+            cid = int(esi_payload.get("character_id") or 0)
+            esi_name = str(esi_payload.get("character_name") or target_name or "")
+            accounts = esi_oauth_service.list_esi_auth_status()
+            account = next((a for a in accounts if int(a["character_id"]) == cid), None)
+            skills_synced = bool(esi_payload.get("skills_synced", True))
+            skills_error = str(esi_payload.get("skills_error") or "")
+            if not skills_synced:
+                note = t(
+                    f"已完成「{esi_name}」授权并保存令牌，但技能同步失败：{skills_error}（可稍后点击刷新重试）。",
+                    f'Saved token for "{esi_name}", but syncing skills failed: {skills_error} (you can refresh later).',
+                )
+                _update_auth_job(
+                    job_id,
+                    state="partial",
+                    stage="partial",
+                    character_id=cid or None,
+                    character_name=esi_name,
+                    token_saved=True,
+                    skills_synced=False,
+                    skills_error=skills_error,
+                    note=note,
+                    account=account,
+                )
+                return
+            result = _persist_esi_character(esi_payload, target_name)
+            _update_auth_job(
+                job_id,
+                state="done",
+                stage="done",
+                character_id=cid or None,
+                character_name=str(result.get("character_name") or esi_name),
+                token_saved=True,
+                skills_synced=True,
+                skills_error="",
+                note=str(result.get("note") or ""),
+                account=account,
+            )
+            return
+
+        account = esi_oauth_service.authorize_character_scopes(
+            character_name=target_name,
+            scopes=scopes,
+            force_browser=True,
+            cancel_event=cancel_event,
+            on_stage=_on_stage,
+        )
+        _update_auth_job(
+            job_id,
+            state="done",
+            stage="done",
+            character_id=int(account["character_id"]),
+            character_name=str(account["character_name"]),
+            token_saved=True,
+            skills_synced=False,
+            note=t(
+                f"已完成「{account['character_name']}」授权并保存令牌。",
+                f'Authorized "{account["character_name"]}" and saved token.',
+            ),
+            account=account,
+        )
+    except _ESI_EXPECTED_ERRORS as exc:
+        if cancel_event.is_set() or "已取消" in str(exc):
+            _update_auth_job(job_id, state="cancelled", stage="cancelled", error=_format_esi_error(exc))
+        else:
+            log.warning("异步 ESI 授权失败 job=%s target=%s scopes=%s: %s", job_id, target_name, scopes, exc)
+            _update_auth_job(job_id, state="error", stage="error", error=_format_esi_error(exc))
 
 
 def _new_character_dict() -> dict[str, Any]:
@@ -269,9 +422,89 @@ def authorize_esi_scopes(payload: dict[str, Any] | None = None) -> dict[str, Any
         }
     except _ESI_EXPECTED_ERRORS as exc:
         log.warning("ESI 授权失败 target=%s scopes=%s: %s", target_name, scopes, exc)
-        raise HTTPException(
-            status_code=502, detail=t("ESI 授权失败，请重试", "ESI authorization failed; please retry")
-        ) from exc
+        raise HTTPException(status_code=502, detail=_format_esi_error(exc)) from exc
+
+
+@router.post("/esi/authorize/start")
+def start_authorize_esi_job(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """异步发起浏览器 PKCE 授权任务，立即返回 job_id 供前端轮询与取消。"""
+    body = payload if isinstance(payload, dict) else {}
+    target_name = str(body.get("character_name") or "").strip() or None
+    scopes = _parse_scopes(body.get("scopes"))
+    import_skills = bool(body.get("import_skills", True))
+
+    with _AUTH_JOBS_LOCK:
+        _prune_auth_jobs_locked()
+        for existing in _AUTH_JOBS.values():
+            if existing["state"] == "running" and not existing["_cancel_event"].is_set():
+                raise HTTPException(
+                    status_code=409,
+                    detail=t(
+                        "已有进行中的授权任务，请先取消后再发起新授权。",
+                        "An authorization job is already running; cancel it before starting a new one.",
+                    ),
+                )
+        job_id = uuid.uuid4().hex[:12]
+        cancel_event = threading.Event()
+        job: dict[str, Any] = {
+            "job_id": job_id,
+            "state": "running",
+            "stage": "waiting_browser",
+            "character_name": target_name or "",
+            "character_id": None,
+            "token_saved": False,
+            "skills_synced": False,
+            "skills_error": "",
+            "error": "",
+            "note": "",
+            "account": None,
+            "_cancel_event": cancel_event,
+            "_updated_mono": time.monotonic(),
+        }
+        _AUTH_JOBS[job_id] = job
+        snap = _snapshot_auth_job(job)
+
+    worker = threading.Thread(
+        target=_run_authorize_job,
+        args=(job_id, target_name, scopes, import_skills, cancel_event),
+        name=f"esi-auth-{job_id}",
+        daemon=True,
+    )
+    worker.start()
+    return {"ok": True, **snap}
+
+
+@router.get("/esi/authorize/status/{job_id}")
+def get_authorize_esi_status(job_id: str) -> dict[str, Any]:
+    """查询指定异步 ESI 授权任务的阶段、结果或错误详情。"""
+    with _AUTH_JOBS_LOCK:
+        _prune_auth_jobs_locked()
+        job = _AUTH_JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(
+                status_code=404,
+                detail=t("未找到该授权任务或任务已过期。", "Authorization job not found or expired."),
+            )
+        return {"ok": True, **_snapshot_auth_job(job)}
+
+
+@router.post("/esi/authorize/cancel/{job_id}")
+def cancel_authorize_esi_job(job_id: str) -> dict[str, Any]:
+    """取消等待浏览器回调的授权任务并尽快释放 8721 端口。"""
+    with _AUTH_JOBS_LOCK:
+        job = _AUTH_JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(
+                status_code=404,
+                detail=t("未找到该授权任务或任务已过期。", "Authorization job not found or expired."),
+            )
+        if job["state"] == "running":
+            job["_cancel_event"].set()
+            job["state"] = "cancelled"
+            job["stage"] = "cancelled"
+            job["error"] = t("已取消授权。", "Authorization cancelled.")
+            job["_updated_mono"] = time.monotonic()
+        return {"ok": True, **_snapshot_auth_job(job)}
 
 
 @router.post("/esi/refresh")

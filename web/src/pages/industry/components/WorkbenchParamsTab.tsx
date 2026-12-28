@@ -3,6 +3,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { RhineButton, RhineInput } from "../../../components/ui/RhineControls";
+import { useSystemCharacters } from "../hooks/useSystemCharacters";
 import type { WorkbenchPlanSummary } from "../types";
 
 export interface WorkbenchParamsTabProps {
@@ -43,6 +44,9 @@ export const WorkbenchParamsTab: React.FC<WorkbenchParamsTabProps> = ({
   onOpenResearchWindow,
 }) => {
   const { t } = useTranslation();
+  const { names: systemCharacters } = useSystemCharacters();
+  const isOrphanChar = Boolean(charDraft.trim()) && systemCharacters.length > 0 && !systemCharacters.includes(charDraft.trim());
+  const isRunningPlan = ["in_progress", "running"].includes((plan.status || "").toLowerCase());
   return (
     <div className="p-3 space-y-3 text-[12px]">
       {isChild && (
@@ -74,7 +78,26 @@ export const WorkbenchParamsTab: React.FC<WorkbenchParamsTabProps> = ({
       </div>
       <label className="block space-y-1">
         <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.params.character")}</span>
-        <RhineInput value={charDraft} onChange={(e) => onCharDraftChange(e.target.value)} />
+        <select
+          disabled={isRunningPlan}
+          value={charDraft}
+          onChange={(e) => onCharDraftChange(e.target.value)}
+          className={`w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[12px] outline-none disabled:opacity-45 ${
+            isOrphanChar ? "text-[var(--accent-orange)]" : "text-[var(--text-primary)]"
+          }`}
+        >
+          <option value="">{t("industry.cell.unassignedChar")}</option>
+          {isOrphanChar && (
+            <option value={charDraft.trim()}>
+              {t("industry.cell.orphanCharTag", { name: charDraft.trim() })}
+            </option>
+          )}
+          {systemCharacters.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
       </label>
       <label className="block space-y-1">
         <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.params.facility")}</span>

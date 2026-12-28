@@ -10,7 +10,7 @@ import secrets
 import threading
 import time
 import webbrowser
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
@@ -270,8 +270,11 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             return
         self.server.pending = params
         body = (
-            "<!doctype html><html><head><meta charset='utf-8'><title>授权完成</title></head>"
-            "<body style='font-family:sans-serif;padding:2rem'>授权完成，可以关闭此窗口并回到助手。</body></html>"
+            "<!doctype html><html><head><meta charset='utf-8'><title>已收到授权回调</title></head>"
+            "<body style='font-family:sans-serif;padding:2rem;line-height:1.6'>"
+            "<h2 style='margin:0 0 .5rem'>已收到授权回调</h2>"
+            "<p style='margin:0'>正在助手内换取令牌并同步角色技能，请返回软件查看进度；此窗口可随时关闭。</p>"
+            "</body></html>"
         ).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -352,6 +355,8 @@ async def _authorize_via_browser(
     client: Any,
     fallback_name: str | None = None,
     requested_scopes: Sequence[str] | None = None,
+    cancel_event: threading.Event | None = None,
+    on_stage: Callable[[str], None] | None = None,
 ) -> tuple[str, int, str]:
     from . import esi_oauth_service as _svc
 
@@ -370,6 +375,8 @@ async def _authorize_via_browser(
         pending_task: asyncio.Task[None] | None = None
         try:
             while server.pending is None:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise RuntimeError("已取消授权")
                 if time.monotonic() > deadline:
                     raise RuntimeError(f"授权超时（{_AUTH_TIMEOUT_S} 秒内没收到回调），请重试")
                 pending_task = asyncio.create_task(asyncio.to_thread(server.handle_request))
@@ -392,6 +399,8 @@ async def _authorize_via_browser(
     finally:
         server.server_close()
 
+    if on_stage is not None:
+        on_stage("exchanging_token")
     try:
         payload = await _svc._post_token(
             client,
@@ -414,6 +423,8 @@ async def _obtain_token(
     force_browser: bool = False,
     allow_browser: bool = True,
     requested_scopes: Sequence[str] | None = None,
+    cancel_event: threading.Event | None = None,
+    on_stage: Callable[[str], None] | None = None,
 ) -> tuple[str, int, str]:
     from . import esi_oauth_service as _svc
 
@@ -459,7 +470,13 @@ async def _obtain_token(
                 lock.release()
     if not allow_browser:
         raise EsiAuthRevoked("授权已失效或未绑定，请在角色设置中重新授权")
-    return await _svc._authorize_via_browser(client, fallback_name=character_name, requested_scopes=requested_scopes)
+    return await _svc._authorize_via_browser(
+        client,
+        fallback_name=character_name,
+        requested_scopes=requested_scopes,
+        cancel_event=cancel_event,
+        on_stage=on_stage,
+    )
 
 
 async def get_valid_access_token(character_id: int) -> tuple[str, int, str]:
@@ -674,6 +691,8 @@ async def _authorize_character_scopes_async(
     character_name: str | None = None,
     scopes: Sequence[str] | None = None,
     force_browser: bool = True,
+    cancel_event: threading.Event | None = None,
+    on_stage: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     from services.esi.client import APIClient
 
@@ -686,6 +705,8 @@ async def _authorize_character_scopes_async(
             force_browser=force_browser,
             allow_browser=True,
             requested_scopes=scopes,
+            cancel_event=cancel_event,
+            on_stage=on_stage,
         )
     status = _load_auth_status_by_id(char_id)
     if status is None:
@@ -698,6 +719,8 @@ def authorize_character_scopes(
     character_name: str | None = None,
     scopes: Sequence[str] | None = None,
     force_browser: bool = True,
+    cancel_event: threading.Event | None = None,
+    on_stage: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """同步入口：按指定 scope 发起或重新进行浏览器 PKCE 授权，返回最新授权状态。"""
     from . import esi_oauth_service as _svc
@@ -709,6 +732,8 @@ def authorize_character_scopes(
                 character_name=character_name,
                 scopes=scopes,
                 force_browser=force_browser,
+                cancel_event=cancel_event,
+                on_stage=on_stage,
             )
         )
     finally:

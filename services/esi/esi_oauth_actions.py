@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+import threading
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -34,6 +35,9 @@ async def _import_async(
     *,
     force_browser: bool = False,
     requested_scopes: Sequence[str] | None = None,
+    cancel_event: threading.Event | None = None,
+    on_stage: Callable[[str], None] | None = None,
+    decouple_skills: bool = False,
 ) -> dict[str, Any]:
     from services.esi.client import APIClient
 
@@ -45,11 +49,29 @@ async def _import_async(
             character_name,
             force_browser=force_browser,
             requested_scopes=requested_scopes,
+            cancel_event=cancel_event,
+            on_stage=on_stage,
         )
+        if on_stage is not None:
+            on_stage("syncing_skills")
         base = f"{_svc.ESI_BASE}/characters/{char_id}"
-        skills_raw = await _svc._get_json(client, f"{base}/skills/", access) or {}
-        queue_raw = await _svc._get_json(client, f"{base}/skillqueue/", access) or []
-        implants_raw = await _svc._get_json(client, f"{base}/implants/", access) or []
+        try:
+            skills_raw = await _svc._get_json(client, f"{base}/skills/", access) or {}
+            queue_raw = await _svc._get_json(client, f"{base}/skillqueue/", access) or []
+            implants_raw = await _svc._get_json(client, f"{base}/implants/", access) or []
+        except Exception as exc:
+            if not decouple_skills:
+                raise
+            log.warning("ESI 令牌已保存，但技能/增效体同步失败 char_id=%s: %s", char_id, exc)
+            return {
+                "character_id": char_id,
+                "character_name": resolved_name,
+                "skills": {},
+                "implants": [],
+                "token_saved": True,
+                "skills_synced": False,
+                "skills_error": str(exc),
+            }
 
     levels: dict[int, int] = {}
     for entry in skills_raw.get("skills", []) if isinstance(skills_raw, dict) else []:
@@ -68,6 +90,9 @@ async def _import_async(
         "character_name": resolved_name,
         "skills": esi_skills,
         "implants": implants,
+        "token_saved": True,
+        "skills_synced": True,
+        "skills_error": "",
     }
 
 
@@ -76,6 +101,9 @@ def import_character_esi_payload(
     *,
     force_browser: bool = False,
     requested_scopes: Sequence[str] | None = None,
+    cancel_event: threading.Event | None = None,
+    on_stage: Callable[[str], None] | None = None,
+    decouple_skills: bool = False,
 ) -> dict[str, Any]:
     """同步入口：从 ESI 获取单个角色的技能与增效体（有绑定且非强制浏览器则静默刷新）。
 
@@ -90,6 +118,9 @@ def import_character_esi_payload(
                 character_name,
                 force_browser=force_browser,
                 requested_scopes=requested_scopes,
+                cancel_event=cancel_event,
+                on_stage=on_stage,
+                decouple_skills=decouple_skills,
             )
         )
     finally:

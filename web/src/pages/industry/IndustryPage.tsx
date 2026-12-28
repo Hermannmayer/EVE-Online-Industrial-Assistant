@@ -30,6 +30,7 @@ import { useIndustryPriceSettings } from "./hooks/useIndustryPriceSettings";
 import { useIndustryRowMenu } from "./hooks/useIndustryRowMenu";
 import { useIndustryStartable } from "./hooks/useIndustryStartable";
 import { useIndustryTable } from "./hooks/useIndustryTable";
+import { useSystemCharacters } from "./hooks/useSystemCharacters";
 import { useIndustryViewSync } from "./hooks/useIndustryViewSync";
 import { useIndustryWorkbench } from "./hooks/useIndustryWorkbench";
 import type { IndustryView } from "./types";
@@ -80,6 +81,7 @@ export const IndustryPage: React.FC = () => {
   });
   const dialogs = useIndustryDialogs();
   const workbench = useIndustryWorkbench(plansState.plans);
+  const systemChars = useSystemCharacters();
   const table = useIndustryTable(plansState.plans, workbench.setWorkbenchPlanId);
   const actions = useIndustryActions({
     pushToast,
@@ -206,7 +208,7 @@ export const IndustryPage: React.FC = () => {
           categoryFilter={plansState.categoryFilter}
           onCategoryFilterChange={plansState.setCategoryFilter}
           tableMode={table.tableMode}
-          onToggleTableMode={() => table.setTableMode((m) => (m === "compact" ? "full" : "compact"))}
+          onToggleTableMode={() => table.setTableMode((m) => (m === "auto" ? "full" : m === "full" ? "compact" : "auto"))}
           allExpandableGroupIdsLength={table.allExpandableGroupIds.length}
           hasExpandedAny={table.hasExpandedAny}
           onToggleExpandAll={table.toggleExpandAllGroups}
@@ -267,6 +269,9 @@ export const IndustryPage: React.FC = () => {
                   dialogs.setBpAuditOpen(true);
                 }}
                 onOpenWorkbench={workbench.openWorkbench}
+                onContainerWidthChange={table.setContainerWidth}
+                systemCharacters={systemChars.names}
+                onPatchPlan={actions.handlePatchPlan}
               />
             );
             if (!workbench.workbenchOpen) return tablePane;

@@ -230,7 +230,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
           onClick={onToggleTableMode}
           title={t("industry.toolbar.toggleTableModeTip")}
         >
-          {tableMode === "compact" ? t("industry.toolbar.compactMode") : t("industry.toolbar.fullMode")}
+          {tableMode === "auto" ? t("industry.toolbar.densityAuto") : tableMode === "full" ? t("industry.toolbar.densityFull") : t("industry.toolbar.densityCompact")}
         </RhineButton>
         {allExpandableGroupIdsLength > 0 && (
           <RhineButton

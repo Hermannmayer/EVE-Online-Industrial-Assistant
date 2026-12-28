@@ -79,29 +79,31 @@ export const GANTT_BAR_COLORS = [
 ];
 
 export const PLAN_COLUMNS: PlanColumnDef[] = [
-  { index: 0, title: "☐", defaultWidth: 34, minWidth: 30, align: "center", sortable: true, numeric: true, sortKey: "materials_ready" },
-  { index: 1, title: "industry.columns.category", defaultWidth: 46, minWidth: 40, align: "center", sortable: true, sortKey: "category" },
-  { index: 2, title: "industry.columns.icon", defaultWidth: 44, minWidth: 40, align: "center", sortable: false },
-  { index: 3, title: "industry.columns.product", defaultWidth: 230, minWidth: 180, align: "left", sortable: true, sortKey: "product_name" },
-  { index: 4, title: "industry.columns.notes", defaultWidth: 110, minWidth: 56, align: "left", sortable: true, sortKey: "notes" },
-  { index: 5, title: "industry.columns.group", defaultWidth: 54, minWidth: 44, align: "center", sortable: true, numeric: true, sortKey: "group_id" },
-  { index: 6, title: "industry.columns.childLevel", defaultWidth: 48, minWidth: 40, align: "center", sortable: true, numeric: true, sortKey: "child_level" },
-  { index: 7, title: "industry.columns.status", defaultWidth: 96, minWidth: 68, align: "center", sortable: true, sortKey: "status" },
-  { index: 8, title: "industry.columns.character", defaultWidth: 96, minWidth: 56, align: "left", sortable: true, sortKey: "char_name" },
-  { index: 9, title: "industry.columns.runs", defaultWidth: 70, minWidth: 52, align: "center", sortable: true, numeric: true, sortKey: "runs" },
-  { index: 10, title: "industry.columns.blueprint", defaultWidth: 152, minWidth: 96, align: "left", sortable: true, numeric: true, sortKey: "me_level" },
-  { index: 11, title: "industry.columns.duration", defaultWidth: 96, minWidth: 64, align: "left", sortable: true, numeric: true, sortKey: "calculated_time" },
-  { index: 12, title: "industry.columns.capacity", defaultWidth: 88, minWidth: 56, align: "right", sortable: true, numeric: true, sortKey: "daily_output" },
-  { index: 13, title: "industry.columns.facility", defaultWidth: 104, minWidth: 56, align: "right", sortable: true, sortKey: "facility" },
-  { index: 14, title: "industry.columns.output", defaultWidth: 92, minWidth: 56, align: "right", sortable: true, sortKey: "output_hangar" },
-  { index: 15, title: "industry.columns.cost", defaultWidth: 102, minWidth: 64, align: "right", sortable: true, numeric: true, sortKey: "material_cost" },
-  { index: 16, title: "industry.columns.makeCostPerUnit", defaultWidth: 102, minWidth: 76, align: "right", sortable: true, numeric: true, sortKey: "make_cost" },
-  { index: 17, title: "industry.columns.profit", defaultWidth: 102, minWidth: 64, align: "right", sortable: true, numeric: true, sortKey: "profit" },
-  { index: 18, title: "industry.columns.marketMargin", defaultWidth: 90, minWidth: 74, align: "right", sortable: true, numeric: true, sortKey: "market_margin" },
-  { index: 19, title: "industry.columns.personalMargin", defaultWidth: 90, minWidth: 74, align: "right", sortable: true, numeric: true, sortKey: "personal_margin" },
+  { index: 0, group: "core", title: "☐", defaultWidth: 34, minWidth: 30, align: "center", sortable: true, numeric: true, sortKey: "materials_ready" },
+  { index: 1, group: "detail", title: "industry.columns.category", defaultWidth: 46, minWidth: 40, align: "center", sortable: true, sortKey: "category" },
+  { index: 2, group: "detail", title: "industry.columns.icon", defaultWidth: 44, minWidth: 40, align: "center", sortable: false },
+  { index: 3, group: "core", title: "industry.columns.product", defaultWidth: 230, minWidth: 180, align: "left", sortable: true, sortKey: "product_name" },
+  { index: 4, group: "detail", title: "industry.columns.notes", defaultWidth: 110, minWidth: 56, align: "left", sortable: true, sortKey: "notes" },
+  { index: 5, group: "detail", title: "industry.columns.group", defaultWidth: 54, minWidth: 44, align: "center", sortable: true, numeric: true, sortKey: "group_id" },
+  { index: 6, group: "detail", title: "industry.columns.childLevel", defaultWidth: 48, minWidth: 40, align: "center", sortable: true, numeric: true, sortKey: "child_level" },
+  { index: 7, group: "core", title: "industry.columns.status", defaultWidth: 96, minWidth: 68, align: "center", sortable: true, sortKey: "status" },
+  { index: 8, group: "wide", title: "industry.columns.character", defaultWidth: 96, minWidth: 56, align: "left", sortable: true, sortKey: "char_name" },
+  { index: 9, group: "core", title: "industry.columns.runs", defaultWidth: 70, minWidth: 52, align: "center", sortable: true, numeric: true, sortKey: "runs" },
+  { index: 10, group: "wide", title: "industry.columns.blueprint", defaultWidth: 152, minWidth: 96, align: "left", sortable: true, numeric: true, sortKey: "me_level" },
+  { index: 11, group: "core", title: "industry.columns.duration", defaultWidth: 96, minWidth: 64, align: "left", sortable: true, numeric: true, sortKey: "calculated_time" },
+  { index: 12, group: "detail", title: "industry.columns.capacity", defaultWidth: 88, minWidth: 56, align: "right", sortable: true, numeric: true, sortKey: "daily_output" },
+  { index: 13, group: "detail", title: "industry.columns.facility", defaultWidth: 104, minWidth: 56, align: "right", sortable: true, sortKey: "facility" },
+  { index: 14, group: "wide", title: "industry.columns.output", defaultWidth: 92, minWidth: 56, align: "right", sortable: true, sortKey: "output_hangar" },
+  { index: 15, group: "core", title: "industry.columns.cost", defaultWidth: 102, minWidth: 64, align: "right", sortable: true, numeric: true, sortKey: "material_cost" },
+  { index: 16, group: "detail", title: "industry.columns.makeCostPerUnit", defaultWidth: 102, minWidth: 76, align: "right", sortable: true, numeric: true, sortKey: "make_cost" },
+  { index: 17, group: "core", title: "industry.columns.profit", defaultWidth: 102, minWidth: 64, align: "right", sortable: true, numeric: true, sortKey: "profit" },
+  { index: 18, group: "detail", title: "industry.columns.marketMargin", defaultWidth: 90, minWidth: 74, align: "right", sortable: true, numeric: true, sortKey: "market_margin" },
+  { index: 19, group: "detail", title: "industry.columns.personalMargin", defaultWidth: 90, minWidth: 74, align: "right", sortable: true, numeric: true, sortKey: "personal_margin" },
 ];
 
 export const COMPACT_COL_INDICES = new Set<number>([0, 3, 9, 11, 7, 15, 17]);
+export const WIDE_COL_ORDER: number[] = [8, 10, 14];
+export const WIDE_COL_INDICES = new Set<number>(WIDE_COL_ORDER);
 export const COMPACT_COL_WIDTHS: Record<number, number> = {
   0: 30,
   3: 220,

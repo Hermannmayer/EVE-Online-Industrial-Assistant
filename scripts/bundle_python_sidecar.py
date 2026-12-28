@@ -208,7 +208,10 @@ def _ignore_for(source_root: Path, *, is_database: bool, is_data: bool) -> Any:
                 or fnmatch.fnmatch(lower, "*_test.py")
             ):
                 ignored.add(name)
-            elif is_database and (lower.startswith(("user.db", "market.db", "items.db")) or lower == "backups"):
+            elif is_database and (
+                lower.startswith(("user.db", "market.db", "items.db", "reference.db", "blueprint.db"))
+                or lower == "backups"
+            ):
                 ignored.add(name)
             elif is_data and (
                 name in SKIP_FILES
@@ -346,7 +349,7 @@ def bundle(
 ) -> None:
     """构建完整 backend 目录：python/、site-packages/、app/ 与可选 seed/sde-seed.zip。"""
     output = output.resolve()
-    if output == ROOT or ROOT in output.parents and output == ROOT:
+    if output == ROOT or output in ROOT.parents:
         raise SystemExit("拒绝写入仓库根目录")
     staged_seed: Path | None = None
     seed_holder: tempfile.TemporaryDirectory[str] | None = None

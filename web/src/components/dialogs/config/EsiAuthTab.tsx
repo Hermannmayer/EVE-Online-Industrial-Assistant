@@ -2,7 +2,8 @@
  * ESI 全生命周期管理标签页：本地加密声明、已授权角色列表、验活/续期/撤销与权限范围定制。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import { RhineBadge, RhineButton } from "../../ui/RhineControls";
@@ -15,7 +16,7 @@ interface ScopeItem {
   access_type: "read_only" | "ui_action";
   privacy_note: string;
   tier: "core" | "optional";
-  group?: "core" | "personal_industry" | "corp_industry";
+  group?: "core" | "personal_industry" | "corp_industry" | "other_extensions";
   required_role?: string;
   default_enabled: boolean;
 }
@@ -74,6 +75,7 @@ function formatUpdatedAt(iso: string): string {
 }
 
 export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
   const [status, setStatus] = useState<EsiStatusResponse | null>(null);
@@ -83,11 +85,24 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
   const [scopesInitialized, setScopesInitialized] = useState(false);
 
   const [authorizingKey, setAuthorizingKey] = useState<string | null>(null);
+  const [authJobId, setAuthJobId] = useState<string | null>(null);
+  const [authStage, setAuthStage] = useState<string>("");
+  const [partialWarning, setPartialWarning] = useState("");
   const [refreshingId, setRefreshingId] = useState<number | null>(null);
   const [revokingId, setRevokingId] = useState<number | null>(null);
   const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
   const [clientIdInput, setClientIdInput] = useState("");
   const [savingClientId, setSavingClientId] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [clientIdOpen, setClientIdOpen] = useState(false);
+  const pollTimerRef = useRef<number | null>(null);
+  const stopPoll = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => () => stopPoll(), [stopPoll]);
 
   /** 拉取 ESI 授权状态与权限目录；默认仅勾选 core 核心基础权限（开箱即用不报 invalid_scope）。 */
   const loadStatus = useCallback(async () => {
@@ -144,13 +159,23 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
     return map;
   }, [status]);
 
-  const resolveScopeGroup = (item: ScopeItem): "core" | "personal_industry" | "corp_industry" => {
-    if (item.group === "core" || item.group === "personal_industry" || item.group === "corp_industry") {
+  const resolveScopeGroup = (
+    item: ScopeItem
+  ): "core" | "personal_industry" | "corp_industry" | "other_extensions" => {
+    if (
+      item.group === "core" ||
+      item.group === "personal_industry" ||
+      item.group === "corp_industry" ||
+      item.group === "other_extensions"
+    ) {
       return item.group;
     }
     if (item.tier === "core") return "core";
     if (item.scope.includes(".corporations.") || item.scope.includes("corporation")) {
       return "corp_industry";
+    }
+    if (item.scope.startsWith("esi-ui.") || item.scope.startsWith("esi-location.") || item.scope.startsWith("esi-contracts.") || item.scope.includes("standings")) {
+      return "other_extensions";
     }
     return "personal_industry";
   };
@@ -159,13 +184,15 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
     const core: ScopeItem[] = [];
     const personal: ScopeItem[] = [];
     const corp: ScopeItem[] = [];
+    const other: ScopeItem[] = [];
     for (const item of status?.scope_catalog ?? []) {
       const g = resolveScopeGroup(item);
       if (g === "core") core.push(item);
       else if (g === "corp_industry") corp.push(item);
+      else if (g === "other_extensions") other.push(item);
       else personal.push(item);
     }
-    return { core, personal, corp };
+    return { core, personal, corp, other };
   }, [status]);
 
   const toggleScope = (scope: string) => {
@@ -174,7 +201,23 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
     );
   };
 
-  /** 按当前勾选权限发起浏览器 OAuth 授权（新建或指定角色重新授权）。 */
+  /** 取消进行中的异步授权任务并释放回调端口 8721。 */
+  const handleCancelAuthorize = async () => {
+    stopPoll();
+    const jid = authJobId;
+    setAuthJobId(null);
+    setAuthStage("");
+    setAuthorizingKey(null);
+    if (!jid) return;
+    try {
+      await apiSend("POST", `/api/system/esi/authorize/cancel/${jid}`);
+      pushToast(t("dialogs.config.esiAuth.cancelledTitle"), t("dialogs.config.esiAuth.cancelledMsg"), "info");
+    } catch {
+      // 任务可能已结束，忽略取消错误
+    }
+  };
+
+  /** 按当前勾选权限发起异步浏览器 OAuth 授权并轮询 3 步进度。 */
   const handleAuthorize = async (characterName?: string) => {
     const key = characterName ? `reauth:${characterName}` : "new";
     if (authorizingKey) return;
@@ -182,29 +225,75 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
       setError("请至少勾选一项授权权限。");
       return;
     }
+    stopPoll();
     setAuthorizingKey(key);
+    setAuthStage("waiting_browser");
     setError("");
+    setPartialWarning("");
     try {
-      const res = await apiSend<{ ok: boolean; character_name: string; note?: string }>(
+      const started = await apiSend<{ ok: boolean; job_id: string; stage: string }>(
         "POST",
-        "/api/system/esi/authorize",
+        "/api/system/esi/authorize/start",
         {
           ...(characterName ? { character_name: characterName } : {}),
           scopes: selectedScopes,
           import_skills: true,
         }
       );
-      pushToast(
-        "ESI 授权成功",
-        res.note || `已完成「${res.character_name}」授权`,
-        "success"
-      );
-      await loadStatus();
-      onAuthChanged?.();
+      const jid = started.job_id;
+      setAuthJobId(jid);
+      setAuthStage(started.stage || "waiting_browser");
+
+      const poll = async () => {
+        try {
+          const st = await apiGet<{
+            state: string;
+            stage: string;
+            character_name?: string;
+            note?: string;
+            error?: string;
+            token_saved?: boolean;
+            skills_synced?: boolean;
+          }>(`/api/system/esi/authorize/status/${jid}`);
+          setAuthStage(st.stage || st.state);
+          if (st.state === "running") {
+            pollTimerRef.current = window.setTimeout(() => void poll(), 700);
+            return;
+          }
+          stopPoll();
+          setAuthJobId(null);
+          setAuthorizingKey(null);
+          setAuthStage("");
+          if (st.state === "done") {
+            pushToast(t("dialogs.config.esiAuth.authSuccessTitle"), st.note || t("dialogs.config.esiAuth.authSuccessFallback", { name: st.character_name || "" }), "success");
+            await loadStatus();
+            onAuthChanged?.();
+          } else if (st.state === "partial") {
+            const msg = st.note || t("dialogs.config.esiAuth.partialFallback", { name: st.character_name || "" });
+            setPartialWarning(msg);
+            pushToast(t("dialogs.config.esiAuth.partialTitle"), msg, "warning");
+            await loadStatus();
+            onAuthChanged?.();
+          } else if (st.state === "cancelled") {
+            // 用户主动取消
+          } else {
+            setError(st.error || t("dialogs.config.esiAuth.authFailedFallback"));
+          }
+        } catch (err) {
+          stopPoll();
+          setAuthJobId(null);
+          setAuthorizingKey(null);
+          setAuthStage("");
+          setError(t("dialogs.config.esiAuth.pollFailed", { err: String(err) }));
+        }
+      };
+
+      pollTimerRef.current = window.setTimeout(() => void poll(), 500);
     } catch (err) {
-      setError(`授权失败：${String(err)}`);
-    } finally {
       setAuthorizingKey(null);
+      setAuthStage("");
+      setAuthJobId(null);
+      setError(t("dialogs.config.esiAuth.startFailed", { err: String(err) }));
     }
   };
 
@@ -285,35 +374,79 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
 
   return (
     <div className="h-full overflow-auto space-y-3 pr-1">
-      {/* 顶部隐私与本地安全声明 */}
-      <div className="p-2.5 rounded-[2px] bg-[var(--accent-cyan)]/8 border border-[var(--accent-cyan)]/40 flex flex-wrap items-start justify-between gap-2.5">
-        <div className="flex-1 min-w-[260px] space-y-1">
-          <div className="flex items-center gap-1.5 font-semibold text-[var(--accent-cyan)]" style={{ fontSize: "var(--fs-sm)" }}>
+      {/* 顶部精简操作栏（隐私说明默认折叠） */}
+      <div className="p-2 rounded-[2px] bg-[var(--accent-cyan)]/8 border border-[var(--accent-cyan)]/40 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen((v) => !v)}
+            className="flex items-center gap-1.5 font-semibold text-[var(--accent-cyan)] cursor-pointer hover:underline"
+            style={{ fontSize: "var(--fs-sm)" }}
+          >
             <RhineIcon name="shield" size={14} />
-            <span>本地安全与隐私声明</span>
+            <span>{privacyOpen ? t("dialogs.config.esiAuth.privacyToggleOpen") : t("dialogs.config.esiAuth.privacyToggleClosed")}</span>
+          </button>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <RhineButton
+              size="compact"
+              onClick={() => void loadStatus()}
+              disabled={loading || anyBusy}
+            >
+              {loading ? "刷新中…" : "刷新状态"}
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              onClick={() => window.open("https://developers.eveonline.com", "_blank", "noopener,noreferrer")}
+              title="https://developers.eveonline.com"
+            >
+              {t("dialogs.config.esiAuth.ccpDeveloperPortal")}
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              onClick={() => window.open(ccpManageUrl, "_blank", "noopener,noreferrer")}
+              title={ccpManageUrl}
+            >
+              {t("dialogs.config.esiAuth.ccpAuthManage")}
+            </RhineButton>
           </div>
-          <p className="text-[var(--text-primary)] leading-snug" style={{ fontSize: "var(--fs-xs)" }}>
+        </div>
+        {privacyOpen && (
+          <p className="text-[var(--text-primary)] leading-snug pt-1 border-t border-[var(--accent-cyan)]/25" style={{ fontSize: "var(--fs-xs)" }}>
             {status?.privacy_notice ||
               "所有 ESI 令牌均通过 Windows DPAPI / 系统钥匙串加密，仅保存在本机 user.db 中，绝不上传至任何第三方服务器。核心 5 项权限均为「纯只读」（无法转移 ISK、无法修改合同/挂单/制造任务）。"}
           </p>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <RhineButton
-            size="compact"
-            onClick={() => void loadStatus()}
-            disabled={loading || anyBusy}
-          >
-            {loading ? "刷新中…" : "刷新状态"}
-          </RhineButton>
-          <RhineButton
-            size="compact"
-            onClick={() => window.open(ccpManageUrl, "_blank", "noopener,noreferrer")}
-            title={ccpManageUrl}
-          >
-            打开 CCP 第三方应用管理页
-          </RhineButton>
-        </div>
+        )}
       </div>
+
+      {authorizingKey && (
+        <div className="p-2.5 rounded-[2px] bg-[var(--primary)]/10 border border-[var(--primary)]/50 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3 text-[var(--text-primary)]" style={{ fontSize: "var(--fs-xs)" }}>
+            <span className={authStage === "waiting_browser" ? "text-[var(--primary)] font-semibold" : "text-[var(--accent-green)]"}>
+              {t("dialogs.config.esiAuth.step1")}
+            </span>
+            <span className="text-[var(--text-secondary)]">→</span>
+            <span className={authStage === "exchanging_token" ? "text-[var(--primary)] font-semibold" : authStage === "syncing_skills" ? "text-[var(--accent-green)]" : "text-[var(--text-secondary)]"}>
+              {t("dialogs.config.esiAuth.step2")}
+            </span>
+            <span className="text-[var(--text-secondary)]">→</span>
+            <span className={authStage === "syncing_skills" ? "text-[var(--primary)] font-semibold" : "text-[var(--text-secondary)]"}>
+              {t("dialogs.config.esiAuth.step3")}
+            </span>
+          </div>
+          <RhineButton size="compact" variant="danger" onClick={() => void handleCancelAuthorize()}>
+            {t("dialogs.config.esiAuth.cancelAuth")}
+          </RhineButton>
+        </div>
+      )}
+
+      {partialWarning && (
+        <div
+          className="px-2.5 py-1.5 rounded-[2px] bg-[var(--accent-yellow)]/10 border border-[var(--accent-yellow)]/50 text-[var(--accent-yellow)]"
+          style={{ fontSize: "var(--fs-xs)" }}
+        >
+          {partialWarning}
+        </div>
+      )}
 
       {error && (
         <div
@@ -489,38 +622,46 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
           </div>
         </div>
 
-        {/* 自定义 CCP Client ID 配置条 */}
-        <div className="p-2 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)]/35 flex flex-wrap items-center gap-2">
-          <div className="text-[11px] text-[var(--text-secondary)] shrink-0">
-            CCP 应用 Client ID：
+        {/* 自定义 CCP Client ID（默认折叠） */}
+        <div className="p-2 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)]/35 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setClientIdOpen((v) => !v)}
+              className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer flex items-center gap-1.5"
+            >
+              <span>{clientIdOpen ? "▼" : "▶"} {t("dialogs.config.esiAuth.clientIdToggle")}</span>
+              {status?.is_custom_client_id && <RhineBadge tone="green">自定义</RhineBadge>}
+            </button>
           </div>
-          <input
-            type="text"
-            value={clientIdInput}
-            onChange={(e) => setClientIdInput(e.target.value)}
-            placeholder={
-              status?.default_client_id
-                ? `留空使用内置默认（${status.default_client_id.slice(0, 8)}…，仅含 5 项核心权限）`
-                : "留空使用内置默认（仅含 5 项核心权限）"
-            }
-            className="flex-1 min-w-[220px] h-[24px] px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] outline-none focus:border-[var(--primary)] font-mono"
-          />
-          <RhineButton
-            size="compact"
-            disabled={savingClientId}
-            onClick={() => void handleSaveClientId()}
-          >
-            {savingClientId ? "保存中…" : "保存 Client ID"}
-          </RhineButton>
-          {status?.is_custom_client_id && (
-            <RhineBadge tone="green">自定义</RhineBadge>
+          {clientIdOpen && (
+            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]/50">
+              <input
+                type="text"
+                value={clientIdInput}
+                onChange={(e) => setClientIdInput(e.target.value)}
+                placeholder={
+                  status?.default_client_id
+                    ? `留空使用内置默认（${status.default_client_id.slice(0, 8)}…，仅含 5 项核心权限）`
+                    : "留空使用内置默认（仅含 5 项核心权限）"
+                }
+                className="flex-1 min-w-[220px] h-[24px] px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] outline-none focus:border-[var(--primary)] font-mono"
+              />
+              <RhineButton
+                size="compact"
+                disabled={savingClientId}
+                onClick={() => void handleSaveClientId()}
+              >
+                {savingClientId ? "保存中…" : "保存 Client ID"}
+              </RhineButton>
+              <div className="w-full text-[10px] text-[var(--text-secondary)] leading-relaxed">
+                {t("dialogs.config.esiAuth.clientIdHint")}{" "}
+                <code className="font-mono text-[var(--text-primary)]">
+                  {status?.callback_url || "http://localhost:8721/callback"}
+                </code>
+              </div>
+            </div>
           )}
-          <div className="w-full text-[10px] text-[var(--text-secondary)] leading-relaxed">
-            内置 Client ID 仅在 CCP 开发者后台勾选了 5 项核心权限；如需使用「个人/军团仓库、蓝图、产线、合同、游戏内开窗」等扩展权限，请在 developers.eveonline.com 创建应用并勾选对应 Scope，回调地址填写{" "}
-            <code className="font-mono text-[var(--text-primary)]">
-              {status?.callback_url || "http://localhost:8721/callback"}
-            </code>
-          </div>
         </div>
 
         {/* 3 张分组卡片：核心基础 / 个人仓库与工业 / 小军团仓库与工业 */}
@@ -548,6 +689,14 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
             items: scopeGroups.corp,
             borderActive: "border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/5",
             cardClass: "border-[var(--accent-yellow)]/35 bg-[var(--accent-yellow)]/5",
+          },
+          {
+            key: "other_extensions" as const,
+            title: t("dialogs.config.esiAuth.otherGroupTitle"),
+            subtitle: t("dialogs.config.esiAuth.otherGroupSubtitle"),
+            items: scopeGroups.other,
+            borderActive: "border-[var(--text-secondary)]/50 bg-[var(--bg-surface-light)]/50",
+            cardClass: "border-[var(--border)] bg-[var(--bg-surface-light)]/20",
           },
         ]
           .filter((group) => group.items.length > 0)
@@ -621,13 +770,18 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
             </div>
           ))}
 
-        <div className="flex items-center justify-end pt-1">
+        <div className="flex items-center justify-end gap-2 pt-1">
+          {authorizingKey && (
+            <RhineButton variant="danger" onClick={() => void handleCancelAuthorize()}>
+              {t("dialogs.config.esiAuth.cancelAuth")}
+            </RhineButton>
+          )}
           <RhineButton
             variant="primary"
             disabled={anyBusy || selectedScopes.length === 0}
             onClick={() => void handleAuthorize()}
           >
-            {authorizingKey === "new" ? "等待浏览器完成授权…" : "按所选权限授权 / 添加新角色"}
+            {authorizingKey === "new" ? t("dialogs.config.esiAuth.authorizingBtn") : "按所选权限授权 / 添加新角色"}
           </RhineButton>
         </div>
       </div>

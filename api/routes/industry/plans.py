@@ -239,9 +239,12 @@ def update_plan(plan_id: int, body: PlanPatchRequest) -> dict[str, Any]:
             updates["success_rate"] = None
 
     c = get_container()
+    if "mat_hangar_id" in updates:
+        from services.storage.inventory_manager import get_hangar_system_id
+
+        updates["solar_system_id"] = get_hangar_system_id(updates["mat_hangar_id"])
     c.plan_repo.update(plan_id, **updates)
     merged = {**existing, **updates}
-
     recalc_keys = {
         "runs",
         "parallels",
@@ -251,6 +254,7 @@ def update_plan(plan_id: int, body: PlanPatchRequest) -> dict[str, Any]:
         "facility",
         "mat_hub",
         "sell_hub",
+        "mat_hangar_id",
         "decryptor_type_id",
         "success_rate",
     }

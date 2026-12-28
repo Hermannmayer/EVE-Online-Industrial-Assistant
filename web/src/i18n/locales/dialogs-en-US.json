@@ -1070,12 +1070,17 @@
         "label": {
           "decryptor": "Decryptor",
           "depositHangar": "Deposit hangar",
-          "successRate": "Success rate %"
+          "successRate": "Success rate %",
+          "targetMe": "Target ME",
+          "targetTe": "Target TE",
+          "copyRuns": "Copy runs"
         },
         "materialsReady": "Materials ready (materials_ready)",
         "option": {
           "inheritDefault": "Use default",
-          "unspecified": "Unspecified"
+          "unspecified": "Unspecified",
+          "unassignedChar": "Unassigned",
+          "orphanChar": "{{name}} (Unconfigured)"
         },
         "placeholder": {
           "successRate": "Leave blank to recalculate from decryptor"
@@ -1102,7 +1107,8 @@
           "batch": "Bulk edit plans ({{count}} total)",
           "single": "Edit plan",
           "withId": "Edit plan #{{id}}"
-        }
+        },
+        "subItemHint": "Sub-component plan: changing hangars or character affects this step's scheduling and material cost."
       },
       "researchCost": {
         "action": {
@@ -1344,6 +1350,30 @@
         "deleteError": "Delete failed: {{error}}",
         "saveSuccess": "Hangar configuration and default hangars saved",
         "saveError": "Save failed: {{error}}"
+      },
+      "esiAuth": {
+        "cancelAuth": "Cancel authorization",
+        "cancelledTitle": "Authorization cancelled",
+        "cancelledMsg": "Stopped waiting for the browser callback and released port 8721.",
+        "authSuccessTitle": "ESI authorization succeeded",
+        "authSuccessFallback": "Authorized \"{{name}}\"",
+        "partialTitle": "Token saved (skills pending sync)",
+        "partialFallback": "Saved token for \"{{name}}\", but syncing skills failed. Please refresh later.",
+        "authFailedFallback": "Authorization failed; please retry",
+        "pollFailed": "Failed to check authorization status: {{err}}",
+        "startFailed": "Failed to start authorization: {{err}}",
+        "privacyToggleOpen": "Hide privacy & security notice",
+        "privacyToggleClosed": "Local encryption & privacy notice",
+        "ccpDeveloperPortal": "CCP Developer Portal",
+        "ccpAuthManage": "CCP App Management",
+        "step1": "1. Waiting for browser callback",
+        "step2": "2. Exchanging token",
+        "step3": "3. Syncing skills & implants",
+        "clientIdToggle": "Custom CCP Client ID (Advanced)",
+        "clientIdHint": "The built-in Client ID only enables the 5 core scopes; for extra scopes, create an app at developers.eveonline.com with callback URL",
+        "otherGroupTitle": "Other extensions (optional)",
+        "otherGroupSubtitle": "Standings, contracts, in-game UI actions, and location; requires a custom CCP app with matching scopes",
+        "authorizingBtn": "Authorizing…"
       }
     },
     "extended": {

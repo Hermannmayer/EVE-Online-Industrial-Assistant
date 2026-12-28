@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
-import { COMPACT_COL_INDICES, COMPACT_COL_WIDTHS, PLAN_COLUMNS, TABLE_MODE_KEY, TABLE_PREF_KEY } from "../constants";
+import { COMPACT_COL_INDICES, COMPACT_COL_WIDTHS, PLAN_COLUMNS, TABLE_MODE_KEY, TABLE_PREF_KEY, WIDE_COL_ORDER } from "../constants";
 import { buildChildCounts, buildVisibleRows, isReadyStatus, readTablePrefs } from "../helpers";
 import type {
   EditingCell,
@@ -27,11 +27,14 @@ export function useIndustryTable(plans: ExtendedPlanRow[], onRowSelected: (planI
   const resizeStateRef = useRef<{ col: number; startX: number; startW: number } | null>(null);
   const [tableMode, setTableMode] = useState<TableMode>(() => {
     try {
-      return window.localStorage.getItem(TABLE_MODE_KEY) === "full" ? "full" : "compact";
+      const saved = window.localStorage.getItem(TABLE_MODE_KEY);
+      if (saved === "full" || saved === "compact" || saved === "auto") return saved;
+      return "auto";
     } catch {
-      return "compact";
+      return "auto";
     }
   });
+  const [containerWidth, setContainerWidth] = useState<number>(0);
 
   const childCounts = useMemo(() => buildChildCounts(plans), [plans]);
 
@@ -116,16 +119,34 @@ export function useIndustryTable(plans: ExtendedPlanRow[], onRowSelected: (planI
     if (tableMode === "compact") {
       return PLAN_COLUMNS.filter((c) => COMPACT_COL_INDICES.has(c.index));
     }
-    return PLAN_COLUMNS.filter((c) => !hiddenCols.has(c.index));
-  }, [tableMode, hiddenCols]);
+    if (tableMode === "full") {
+      return PLAN_COLUMNS.filter((c) => !hiddenCols.has(c.index));
+    }
+    const allowed = new Set<number>(COMPACT_COL_INDICES);
+    if (containerWidth > 0) {
+      let used = Array.from(COMPACT_COL_INDICES).reduce(
+        (sum, idx) => sum + (colWidths[idx] ?? COMPACT_COL_WIDTHS[idx] ?? PLAN_COLUMNS[idx]!.defaultWidth),
+        0
+      );
+      for (const wideIdx of WIDE_COL_ORDER) {
+        if (hiddenCols.has(wideIdx)) continue;
+        const w = colWidths[wideIdx] ?? PLAN_COLUMNS[wideIdx]!.defaultWidth;
+        if (used + w <= containerWidth) {
+          allowed.add(wideIdx);
+          used += w;
+        }
+      }
+    }
+    return PLAN_COLUMNS.filter((c) => allowed.has(c.index) && !hiddenCols.has(c.index));
+  }, [tableMode, hiddenCols, containerWidth, colWidths]);
 
   const effectiveTableMinWidth = useMemo(
     () =>
       visibleColumns.reduce((sum, col) => {
         const w =
-          tableMode === "compact"
-            ? (COMPACT_COL_WIDTHS[col.index] ?? col.defaultWidth)
-            : (colWidths[col.index] ?? col.defaultWidth);
+          tableMode === "full"
+            ? (colWidths[col.index] ?? col.defaultWidth)
+            : (colWidths[col.index] ?? COMPACT_COL_WIDTHS[col.index] ?? col.defaultWidth);
         return sum + w;
       }, 0),
     [visibleColumns, tableMode, colWidths]
@@ -236,6 +257,8 @@ export function useIndustryTable(plans: ExtendedPlanRow[], onRowSelected: (planI
   return {
     tableMode,
     setTableMode,
+    containerWidth,
+    setContainerWidth,
     expandedGroups,
     setExpandedGroups,
     selectedIds,

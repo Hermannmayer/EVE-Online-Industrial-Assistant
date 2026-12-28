@@ -160,9 +160,10 @@ export interface PlanColumnDef {
   sortable: boolean;
   numeric?: boolean;
   sortKey?: string;
+  group?: "core" | "wide" | "detail";
 }
 
-export type TableMode = "compact" | "full";
+export type TableMode = "auto" | "compact" | "full";
 export type IndustryView = "data" | "gantt" | "startable" | "manufacturable";
 export type PriceMode = "tiered" | "sell" | "buy";
 export type BpReuseStrategy = "slot_saver" | "speed" | "clear_scraps";

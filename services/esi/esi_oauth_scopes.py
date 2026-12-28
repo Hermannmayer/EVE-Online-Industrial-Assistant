@@ -95,6 +95,7 @@ SCOPE_CATALOG: tuple[dict[str, Any], ...] = (
         "access_type": "read_only",
         "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 scope。",
         "tier": "optional",
+        "group": "other_extensions",
         "default_enabled": False,
     },
     {
@@ -104,6 +105,7 @@ SCOPE_CATALOG: tuple[dict[str, Any], ...] = (
         "access_type": "read_only",
         "privacy_note": "可选扩展；需在 CCP 开发者应用勾选对应 scope。",
         "tier": "optional",
+        "group": "other_extensions",
         "default_enabled": False,
     },
     {
@@ -113,6 +115,7 @@ SCOPE_CATALOG: tuple[dict[str, Any], ...] = (
         "access_type": "ui_action",
         "privacy_note": "仅触发客户端窗口打开指令，不读取额外隐私数据。",
         "tier": "optional",
+        "group": "other_extensions",
         "default_enabled": False,
     },
     {
@@ -122,6 +125,7 @@ SCOPE_CATALOG: tuple[dict[str, Any], ...] = (
         "access_type": "ui_action",
         "privacy_note": "仅设置游戏内航点，不读取角色其他数据。",
         "tier": "optional",
+        "group": "other_extensions",
         "default_enabled": False,
     },
     {
@@ -131,6 +135,7 @@ SCOPE_CATALOG: tuple[dict[str, Any], ...] = (
         "access_type": "read_only",
         "privacy_note": "仅用于航线与跑商起点辅助，本地保存不外传。",
         "tier": "optional",
+        "group": "other_extensions",
         "default_enabled": False,
     },
     {

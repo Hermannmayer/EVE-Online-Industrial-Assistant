@@ -27,7 +27,7 @@ export function renderCostCell(p: ExtendedPlanRow, tableMode: TableMode): Financ
       })
     : `${costVal.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} ISK`;
   const content =
-    tableMode === "compact"
+    tableMode !== "full"
       ? fmtIsk(costVal, 1)
       : costVal.toLocaleString("zh-CN", { maximumFractionDigits: 0 });
   return { content, cellTitle };
@@ -144,7 +144,7 @@ export function renderProfitCell(p: ExtendedPlanRow, tableMode: TableMode, inden
       cellTitle,
       content: (
         <span className={sv >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"}>
-          {tableMode === "compact"
+          {tableMode !== "full"
             ? sv >= 0
               ? i18n.t("industry.finance.save", { value: fmtIsk(sv, 1) })
               : i18n.t("industry.finance.extra", { value: fmtIsk(Math.abs(sv), 1) })
@@ -162,7 +162,7 @@ export function renderProfitCell(p: ExtendedPlanRow, tableMode: TableMode, inden
   const tier = getMarginTierMeta(mv);
   cellTitle = `${pv.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} ISK (${mv.toFixed(1)}%)`;
   const content =
-    tableMode === "compact" ? (
+    tableMode !== "full" ? (
       <span className="inline-flex items-center gap-1.5 justify-end tabular-nums">
         <span className={pv > 0 ? "text-[var(--accent-green)]" : pv < 0 ? "text-[var(--accent-red)]" : ""}>
           {pv > 0 ? `+${fmtIsk(pv, 1)}` : pv < 0 ? `-${fmtIsk(Math.abs(pv), 1)}` : "0"}

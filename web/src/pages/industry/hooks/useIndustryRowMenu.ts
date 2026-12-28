@@ -20,6 +20,8 @@ export function useIndustryRowMenu({ toggleGroupCollapse, setWorkbenchPlanId, pu
   const { t } = useTranslation();
   const { handleStatusAction, handleBatchMaterialsReady, handleDelete } = actions;
   const {
+    setEditingPlan,
+    setBatchEditingPlans,
     setPartialTarget,
     setCompleteTargets,
     setDecomposeTargets,
@@ -85,6 +87,18 @@ export function useIndustryRowMenu({ toggleGroupCollapse, setWorkbenchPlanId, pu
       key: "toggle-ready",
       label: isReadyFlag ? t("industry.rowMenu.materialsReadyOff") : t("industry.rowMenu.materialsReadyOn"),
       onClick: () => void handleBatchMaterialsReady(targets, isReadyFlag ? 0 : 1),
+    });
+
+    items.push({
+      key: "edit-plan",
+      label:
+        targets.length > 1
+          ? t("industry.rowMenu.editPlanWithCount", { count: targets.length })
+          : t("industry.rowMenu.editPlan"),
+      onClick: () => {
+        setEditingPlan(row);
+        setBatchEditingPlans(targets.length > 1 ? targets : []);
+      },
     });
 
     items.push({
