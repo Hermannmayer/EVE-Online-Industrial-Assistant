@@ -123,13 +123,13 @@ DB_PATH_MAP: dict[str, str] = _DynamicDbPathMap(_INITIAL_DB_DEFAULTS)
 _BUSY_TIMEOUT_MS = 30000
 _JOURNAL_SIZE_LIMIT_BYTES = 67108864  # 64 MB
 _MMAP_DB_ALIASES = frozenset({"ref", "mkt", "bp"})
-_MMAP_SIZE_BYTES = 16 * 1024 * 1024  # 16 MB
+_MMAP_SIZE_BYTES = 64 * 1024 * 1024  # 64 MB
 _MAX_CONNS_PER_THREAD = 4
 _CACHE_SIZE_MAP = {
-    "ref": -8000,
-    "mkt": -8000,
-    "user": -4000,
-    "bp": -8000,
+    "ref": -32000,
+    "mkt": -32000,
+    "user": -8000,
+    "bp": -16000,
 }
 
 

@@ -15,6 +15,7 @@ export const AiAssistantWindow: React.FC = () => {
     markAiPopoutAlive();
     publishAiBridge({ type: "ai_popout_opened", ts: Date.now() });
     const heartbeatTimer = window.setInterval(() => {
+      if (document.hidden) return;
       markAiPopoutAlive();
     }, 3000);
     const onBeforeUnload = () => {

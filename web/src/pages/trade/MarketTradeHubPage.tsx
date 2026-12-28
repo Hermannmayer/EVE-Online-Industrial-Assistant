@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { apiGet } from "../../lib/api";
 import { openToolWindow } from "../../lib/desktop";
+import { safeStorageGet, safeStorageSet } from "../../lib/safeStorage";
 import { RhineButton, RhineTabs } from "../../components/ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
 import { StationTradingPage } from "../stationTrading/StationTradingPage";
@@ -21,7 +22,7 @@ export interface MarketTradeHubPageProps {
 export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active = true }) => {
   const cartTick = useShellStore((s) => s.eventVersion.trade_cart_changed || 0);
   const [subTab, setSubTab] = useState<TradeSubTab>(() => {
-    const saved = window.localStorage.getItem(SUBTAB_STORAGE_KEY);
+    const saved = safeStorageGet(SUBTAB_STORAGE_KEY);
     return saved === "station" ? "station" : "hauling";
   });
   const [mountedTabs, setMountedTabs] = useState<Set<TradeSubTab>>(() => new Set([subTab]));
@@ -46,7 +47,7 @@ export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active =
 
   const switchTab = (next: TradeSubTab) => {
     setSubTab(next);
-    window.localStorage.setItem(SUBTAB_STORAGE_KEY, next);
+    safeStorageSet(SUBTAB_STORAGE_KEY, next);
     setMountedTabs((prev) => {
       if (prev.has(next)) return prev;
       const copy = new Set(prev);

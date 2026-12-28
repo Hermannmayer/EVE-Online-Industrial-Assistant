@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import sqlite3
 import time
@@ -603,7 +604,9 @@ def maybe_run_daily_maintenance(
     result = run_daily_maintenance(target_dir, keep_days=keep_days)
     try:
         if target_dir.is_dir():
-            marker.write_text(f"{now:.3f}\n", encoding="utf-8")
+            tmp = target_dir / f"{_MARKER_NAME}.{os.getpid()}.tmp"
+            tmp.write_text(f"{now:.3f}\n", encoding="utf-8")
+            os.replace(tmp, marker)
     except OSError:
         log.debug("写入数据库维护时间戳失败", exc_info=True)
     return result

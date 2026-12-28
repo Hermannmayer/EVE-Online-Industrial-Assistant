@@ -170,7 +170,7 @@ def _dir_size_bytes(root: Path) -> int:
 
 def _export_via_sqlite_cursor(mkt_db_path: Path, con: duckdb.DuckDBPyConnection) -> int:
     """离线安全回退：通过 Python sqlite3 分批读取并写入 DuckDB 内存/临时表。"""
-    src = sqlite3.connect(str(mkt_db_path))
+    src = sqlite3.connect(str(mkt_db_path), timeout=30.0)
     try:
         cols_info = src.execute("PRAGMA table_info(price_history)").fetchall()
         if not cols_info:

@@ -905,6 +905,23 @@ class TestBlueprintBinding:
         assert get_plan_blueprints(pid) == [b1]
         assert b2 not in get_occupied_blueprint_ids(user_env.db)
 
+    def test_batch_bind_mixed_bpo_bpc_conflict_and_truncate(self, user_env):
+        """多蓝图批量绑定：BPO 可跨计划共享，任意一张 BPC 冲突整体拦截，超产线截断。"""
+        bpo = _insert_blueprint(user_env.db, 3001, is_bpo=True)
+        bpc_free = _insert_blueprint(user_env.db, 3001, is_bpo=False, runs=10)
+        bpc_busy = _insert_blueprint(user_env.db, 3001, is_bpo=False, runs=10)
+        bpc_extra = _insert_blueprint(user_env.db, 3001, is_bpo=False, runs=10)
+        p_holder = _insert_plan(user_env.db, parallels=2, runs=2)
+        assert bind_blueprints(p_holder, [bpo, bpc_busy])
+
+        p_conflict = _insert_plan(user_env.db, parallels=3, runs=2)
+        assert not bind_blueprints(p_conflict, [bpo, bpc_free, bpc_busy])
+        assert get_plan_blueprints(p_conflict) == []
+
+        p_ok = _insert_plan(user_env.db, parallels=2, runs=2)
+        assert bind_blueprints(p_ok, [bpo, bpc_free, bpc_extra])
+        assert set(get_plan_blueprints(p_ok)) == {bpo, bpc_free}
+
     def test_binding_state_reports_need_and_runs(self, user_env):
         b1 = _insert_blueprint(user_env.db, 3001, is_bpo=False, runs=10)
         pid = _insert_plan(user_env.db, parallels=3, runs=4)

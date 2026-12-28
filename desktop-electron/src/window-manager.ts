@@ -102,25 +102,26 @@ export class WindowManager {
     win.webContents.on("will-redirect", handle);
   }
 
+  private writeStateAtomic(): void {
+    const tmp = `${this.options.stateFile}.${process.pid}.tmp`;
+    try {
+      fs.mkdirSync(path.dirname(this.options.stateFile), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), "utf8");
+      fs.renameSync(tmp, this.options.stateFile);
+    } catch (error) {
+      try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+      throw error;
+    }
+  }
+
   private saveState(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       const win = this.main;
       if (win && !win.isDestroyed()) {
-        const bounds = win.getBounds();
-        this.state = {
-          ...this.state,
-          ...bounds,
-          maximized: win.isMaximized(),
-          onTop: win.isAlwaysOnTop(),
-        };
+        this.state = { ...this.state, ...win.getBounds(), maximized: win.isMaximized(), onTop: win.isAlwaysOnTop() };
       }
-      try {
-        fs.mkdirSync(path.dirname(this.options.stateFile), { recursive: true });
-        fs.writeFileSync(this.options.stateFile, JSON.stringify(this.state, null, 2), "utf8");
-      } catch (error) {
-        console.error("[window-state] 保存失败", error);
-      }
+      try { this.writeStateAtomic(); } catch (error) { console.error("[window-state] 保存失败", error); }
     }, 200);
   }
 
@@ -391,12 +392,7 @@ export class WindowManager {
     if (this.main && !this.main.isDestroyed()) {
       const bounds = this.main.getBounds();
       this.state = { ...this.state, ...bounds, maximized: this.main.isMaximized(), onTop: this.main.isAlwaysOnTop() };
-      try {
-        fs.mkdirSync(path.dirname(this.options.stateFile), { recursive: true });
-        fs.writeFileSync(this.options.stateFile, JSON.stringify(this.state, null, 2), "utf8");
-      } catch {
-        // 退出期持久化失败不阻塞进程清理。
-      }
+      try { this.writeStateAtomic(); } catch { /* 退出期持久化失败不阻塞进程清理。 */ }
       this.main.destroy();
     }
     for (const entry of this.tools.values()) if (!entry.window.isDestroyed()) entry.window.destroy();

@@ -222,7 +222,7 @@ def _restore_user_db_locked(source: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> 
     tmp_restore = ""
     try:
         uri_path = quote(os.path.abspath(source).replace("\\", "/"), safe="/:")
-        probe = sqlite3.connect(f"file:{uri_path}?mode=ro", uri=True)
+        probe = sqlite3.connect(f"file:{uri_path}?mode=ro", uri=True, timeout=30.0)
         try:
             quick = probe.execute("PRAGMA quick_check").fetchone()
             if not quick or quick[0] != "ok":
@@ -251,7 +251,7 @@ def _restore_user_db_locked(source: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> 
             target_core: set[str] = set()
             try:
                 t_uri = quote(os.path.abspath(target).replace("\\", "/"), safe="/:")
-                t_probe = sqlite3.connect(f"file:{t_uri}?mode=ro", uri=True)
+                t_probe = sqlite3.connect(f"file:{t_uri}?mode=ro", uri=True, timeout=30.0)
                 try:
                     t_tables = {
                         r[0]

@@ -189,3 +189,28 @@ def test_cold_start_packaging_and_cors_invariants() -> None:
     app_py = (REPO_ROOT / "api" / "app.py").read_text(encoding="utf-8")
     assert 'allow_origins=["*"]' not in app_py, "api/app.py 禁止将 CORS 放宽为通配符 *"
     assert "app://eve" in app_py, "api/app.py CORS 必须显式放行 app://eve 桌面协议源"
+
+
+def test_services_sqlite_connect_requires_timeout() -> None:
+    """services/ 生产代码调用 sqlite3.connect 时必须显式传入 timeout 参数。"""
+    offenders: list[str] = []
+    for p in sorted((REPO_ROOT / "services").rglob("*.py")):
+        rel_str = p.relative_to(REPO_ROOT).as_posix()
+        tree = ast.parse(p.read_text(encoding="utf-8", errors="ignore"), filename=rel_str)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            is_sqlite_connect = (
+                isinstance(func, ast.Attribute)
+                and func.attr == "connect"
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "sqlite3"
+            )
+            if not is_sqlite_connect:
+                continue
+            has_timeout_kw = any(kw.arg == "timeout" for kw in node.keywords)
+            has_timeout_pos = len(node.args) >= 2
+            if not has_timeout_kw and not has_timeout_pos:
+                offenders.append(f"{rel_str}:{node.lineno}")
+    assert offenders == [], "services/ 存在未显式指定 timeout 的 sqlite3.connect 调用：\n" + "\n".join(offenders)

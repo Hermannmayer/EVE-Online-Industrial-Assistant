@@ -6,6 +6,7 @@ from typing import Any
 
 from core.constants import PLAN_LOCKED_STATUSES, PLAN_TERMINAL_STATUSES
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 
 
 def _container():
@@ -86,30 +87,42 @@ def bind_blueprints(
         parallels = max(int(prow[1]), 1)
         activity = str(prow[2] or "manufacturing")
         max_lines = binding_line_need(activity, parallels)
+        bp_meta: dict[int, tuple[int, bool]] = {}
+        unique_bp_ids = list(dict.fromkeys(blueprint_ids))
+        for batch in chunked(unique_bp_ids):
+            ph = in_placeholders(len(batch))
+            for bid, qty, is_bpo in conn.execute(
+                f"SELECT id, COALESCE(quantity, 1), is_bpo FROM user_blueprints WHERE id IN ({ph})",
+                batch,
+            ).fetchall():
+                bp_meta[int(bid)] = (int(qty or 1), bool(is_bpo))
         kept_ids: list[int] = []
         used_cap = 0
         for bp_id in blueprint_ids:
             if used_cap >= max_lines:
                 log.warning("绑定蓝图总产能超过需求产线 %d 条，截断多余蓝图", max_lines)
                 break
-            qrow = conn.execute("SELECT COALESCE(quantity, 1) FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
-            bp_cap = blueprint_line_capacity(int(qrow[0] or 1)) if qrow else 1
+            meta = bp_meta.get(int(bp_id))
+            bp_cap = blueprint_line_capacity(meta[0]) if meta is not None else 1
             kept_ids.append(bp_id)
             used_cap += bp_cap
         blueprint_ids = kept_ids
-        for bp_id in blueprint_ids:
-            row = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
-            if row is None or row[0]:
-                continue
-            cur = conn.execute(
-                "SELECT COUNT(*) FROM plan_blueprint_bindings b "
-                "JOIN production_plans pp ON pp.id=b.plan_id "
-                f"WHERE b.blueprint_id=? AND b.plan_id<>? "
-                f"AND pp.status NOT IN ({_placeholders(PLAN_TERMINAL_STATUSES)})",
-                (bp_id, plan_id, *PLAN_TERMINAL_STATUSES),
-            )
-            if cur.fetchone()[0] > 0:
-                return False
+        bpc_ids = list(
+            dict.fromkeys(bp_id for bp_id in blueprint_ids if int(bp_id) in bp_meta and not bp_meta[int(bp_id)][1])
+        )
+        if bpc_ids:
+            term_ph = _placeholders(PLAN_TERMINAL_STATUSES)
+            for batch in chunked(bpc_ids):
+                ph = in_placeholders(len(batch))
+                cur = conn.execute(
+                    "SELECT COUNT(*) FROM plan_blueprint_bindings b "
+                    "JOIN production_plans pp ON pp.id=b.plan_id "
+                    f"WHERE b.blueprint_id IN ({ph}) AND b.plan_id<>? "
+                    f"AND pp.status NOT IN ({term_ph})",
+                    (*batch, plan_id, *PLAN_TERMINAL_STATUSES),
+                )
+                if cur.fetchone()[0] > 0:
+                    return False
         try:
             conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,))
             for bp_id in blueprint_ids:

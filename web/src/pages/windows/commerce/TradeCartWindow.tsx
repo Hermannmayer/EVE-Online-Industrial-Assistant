@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiSend, fmtEvePrice, fmtNum } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
+import { safeStorageGet, safeStorageSet } from "../../../lib/safeStorage";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -77,7 +78,7 @@ export const TradeCartWindow: React.FC = () => {
 
   const [tab, setTab] = useState<CartTab>("hauling_buy");
   const [copyLang, setCopyLang] = useState<CopyLang>(() => {
-    const saved = window.localStorage.getItem(COPY_LANG_KEY);
+    const saved = safeStorageGet(COPY_LANG_KEY);
     return saved === "ZH" ? "ZH" : "EN";
   });
   const [groups, setGroups] = useState<CartGroup[]>([]);
@@ -129,7 +130,7 @@ export const TradeCartWindow: React.FC = () => {
 
   const switchCopyLang = (next: CopyLang) => {
     setCopyLang(next);
-    window.localStorage.setItem(COPY_LANG_KEY, next);
+    safeStorageSet(COPY_LANG_KEY, next);
   };
 
   const flashCopy = (key: string, value: string, label: string) => {

@@ -319,7 +319,7 @@ def _add_columns(
 
 def _open(db_path: str) -> sqlite3.Connection:
     """打开连接（带 busy_timeout=30000，容忍启动期短暂写锁/被强杀后的句柄未释放）"""
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=30.0)
     conn.execute("PRAGMA busy_timeout = 30000")
     return conn
 

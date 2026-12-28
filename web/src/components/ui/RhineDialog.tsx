@@ -6,6 +6,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useTranslation } from "react-i18next";
+import { safeStorageGet, safeStorageSet } from "../../lib/safeStorage";
 import { RhineIcon } from "./RhineIcon";
 
 const DIALOG_SIZES_KEY = "rhine_dialog_sizes";
@@ -21,7 +22,7 @@ function readSavedDialogSize(
   minHeight: number
 ): { width: number; height: number } | null {
   try {
-    const raw = window.localStorage.getItem(DIALOG_SIZES_KEY);
+    const raw = safeStorageGet(DIALOG_SIZES_KEY);
     if (!raw) return null;
     const map = JSON.parse(raw) as Record<string, { width?: number; height?: number }>;
     const entry = map?.[key];
@@ -39,7 +40,7 @@ function readSavedDialogSize(
 
 function writeSavedDialogSize(key: string, width: number, height: number): void {
   try {
-    const raw = window.localStorage.getItem(DIALOG_SIZES_KEY);
+    const raw = safeStorageGet(DIALOG_SIZES_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, { width: number; height: number }>) : {};
     if (key in map) delete map[key];
     map[key] = { width: Math.round(width), height: Math.round(height) };
@@ -47,7 +48,7 @@ function writeSavedDialogSize(key: string, width: number, height: number): void 
     if (keys.length > DIALOG_SIZES_MAX_ENTRIES) {
       keys.slice(0, keys.length - DIALOG_SIZES_MAX_ENTRIES).forEach((k) => delete map[k]);
     }
-    window.localStorage.setItem(DIALOG_SIZES_KEY, JSON.stringify(map));
+    safeStorageSet(DIALOG_SIZES_KEY, JSON.stringify(map));
   } catch {
     // ignore storage quota errors
   }
