@@ -18,6 +18,7 @@ vi.mock("electron", () => ({
 import {
   APP_ORIGIN,
   APP_SCHEME,
+  readThemeStyle,
   registerAppProtocol,
   registerAppScheme,
   renderThemedIndexHtml,
@@ -110,5 +111,42 @@ describe("app-protocol security, SPA fallback, theme injection and icon cache", 
 
     const apiResp = await handler(new Request(`${APP_ORIGIN}/api/system/settings`));
     expect(apiResp.status).toBe(404);
+  });
+
+  it("serves static assets and themed index.html asynchronously via protocol handler", async () => {
+    fs.writeFileSync(
+      path.join(userDataDir, "data", "settings.json"),
+      JSON.stringify({ theme: "rhine-lab-light", rhine: { accent: "green" } }),
+      "utf-8",
+    );
+    registerAppProtocol(distDir, userDataDir, () => "");
+    const handler = handleMock.mock.calls[0][1] as (req: Request) => Promise<Response>;
+
+    const jsResp = await handler(new Request(`${APP_ORIGIN}/assets/main.js`));
+    expect(jsResp.status).toBe(200);
+    expect(jsResp.headers.get("Content-Type")).toContain("text/javascript");
+    expect(await jsResp.text()).toBe("console.log(1);");
+
+    const htmlResp = await handler(new Request(`${APP_ORIGIN}/`));
+    expect(htmlResp.status).toBe(200);
+    expect(htmlResp.headers.get("Content-Type")).toContain("text/html");
+    const html = await htmlResp.text();
+    expect(html).toContain('data-theme="rhine-lab-light"');
+    expect(html).toContain('data-accent="green"');
+  });
+
+  it("caches readThemeStyle and refreshes when settings.json mtime changes", () => {
+    const settingsPath = path.join(userDataDir, "data", "settings.json");
+    fs.writeFileSync(settingsPath, JSON.stringify({ theme: "rhine-lab-dark", rhine: { accent: "orange" } }), "utf-8");
+    const first = readThemeStyle(userDataDir);
+    const second = readThemeStyle(userDataDir);
+    expect(first).toEqual({ themeId: "rhine-lab-dark", accent: "orange", bg: "#0d1015" });
+    expect(second).toBe(first);
+
+    fs.writeFileSync(settingsPath, JSON.stringify({ theme: "rhine-lab-light", rhine: { accent: "crimson" } }), "utf-8");
+    const nextTime = new Date(Date.now() + 5000);
+    fs.utimesSync(settingsPath, nextTime, nextTime);
+    const refreshed = readThemeStyle(userDataDir);
+    expect(refreshed).toEqual({ themeId: "rhine-lab-light", accent: "crimson", bg: "#f3f0e8" });
   });
 });

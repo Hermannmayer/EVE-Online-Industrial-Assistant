@@ -1,5 +1,6 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
+import { safeStorageGet, safeStorageSet } from "../lib/safeStorage";
 import commonZh from "./locales/common-zh-CN.json";
 import contractZh from "./locales/contract-zh-CN.json";
 import dialogsZh from "./locales/dialogs-zh-CN.json";
@@ -27,13 +28,8 @@ export function detectSystemLanguage(): AppLanguage {
 
 /** 读取本地缓存的语言偏好设置（未配置或非法值回退为 auto）。 */
 export function getStoredLanguagePreference(): LanguagePreference {
-  try {
-    const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (raw === "zh-CN" || raw === "en-US") return raw;
-  } catch {
-    // 存储不可用时回退跟随系统。
-  }
-  return "auto";
+  const raw = safeStorageGet(LANGUAGE_STORAGE_KEY);
+  return raw === "zh-CN" || raw === "en-US" ? raw : "auto";
 }
 
 function normalizeLanguagePreference(value: unknown): LanguagePreference {
@@ -142,11 +138,7 @@ if (initialLanguage === "en-US") {
 /** 保存原始语言偏好（auto | zh-CN | en-US）并切换当前实际界面语言。 */
 export function applyAppLanguage(value: unknown): AppLanguage {
   const pref = normalizeLanguagePreference(value);
-  try {
-    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, pref);
-  } catch {
-    // 存储禁用时仍保持本次会话语言。
-  }
+  safeStorageSet(LANGUAGE_STORAGE_KEY, pref);
   const language = normalizeLanguage(pref);
   if (language === "en-US" && !englishLoaded) {
     void ensureLanguageLoaded("en-US")

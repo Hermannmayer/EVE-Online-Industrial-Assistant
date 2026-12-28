@@ -22,73 +22,73 @@ const MIME_MAP: Record<string, string> = {
   ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf",
 };
 const VALID_ACCENTS = new Set(["orange", "green", "blue", "crimson"]);
-
-/** 在 app.whenReady() 之前注册 app:// 为标准安全协议，支持 Fetch 与 localStorage。 */
-export function registerAppScheme(): void {
-  protocol.registerSchemesAsPrivileged([
-    { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
-  ]);
-}
-
-/** 读取持久化主题设置并返回首帧背景色、theme id 与强调色，异常回退暗色。 */
-export function readThemeStyle(userDataDir: string): { themeId: string; accent: string; bg: string } {
-  const settingsPath = [
-    process.env.EVE_ASSISTANT_APP_ROOT ? path.join(process.env.EVE_ASSISTANT_APP_ROOT, "data", "settings.json") : "",
-    path.join(userDataDir, "data", "settings.json"),
-    path.resolve(__dirname, "..", "..", "data", "settings.json"),
-    path.join(userDataDir, "settings.json"),
-  ].find((p) => p && fs.existsSync(p));
-  let themeId = "rhine-lab-dark";
-  let accent = "orange";
-  if (settingsPath) {
-    try {
-      const s = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as { theme?: string; rhine?: { accent?: string } };
-      if (String(s.theme ?? "").includes("light")) themeId = "rhine-lab-light";
-      if (VALID_ACCENTS.has(String(s.rhine?.accent ?? ""))) accent = String(s.rhine?.accent);
-    } catch { /* 读取失败回退默认暗色 */ }
-  }
-  return { themeId, accent, bg: themeId === "rhine-lab-light" ? "#f3f0e8" : "#0d1015" };
-}
-
-/** 读取 index.html 并注入持久化主题属性与首帧背景色，消除启动闪白。 */
-export function renderThemedIndexHtml(indexPath: string, userDataDir: string): string {
-  const { themeId, accent, bg } = readThemeStyle(userDataDir);
-  const html = fs.readFileSync(indexPath, "utf8").replace('data-theme="rhine-lab-dark"', `data-theme="${themeId}"`).replace('data-accent="orange"', `data-accent="${accent}"`);
-  const bootStyle = `<style id="rhine-boot-bg">html,body,#root{background-color:${bg};}</style>`;
-  return html.includes("</head>") ? html.replace("</head>", `${bootStyle}</head>`) : html;
-}
-
-/** 严格解析 dist 静态资源路径（防路径穿越）；非 /api/ 非 /assets/ 缺失时回退 index.html。 */
-export function resolveDistFile(distDir: string, pathname: string): { file: string; isIndex: boolean } | null {
-  const distRoot = path.resolve(distDir);
-  let rel = "";
+let themeCache: { path: string; mtimeMs: number; style: { themeId: string; accent: string; bg: string } } | null = null;
+const normalizeTarget = (distDir: string, pathname: string): { distRoot: string; rel: string; target: string; indexFile: string } | null => {
+  const distRoot = path.resolve(distDir); let rel = "";
   try { rel = decodeURIComponent(pathname).replace(/^\/+/, ""); } catch { return null; }
   if (rel.startsWith("api/")) return null;
   const target = path.resolve(distRoot, rel);
-  if (target !== distRoot && !target.startsWith(distRoot + path.sep)) return null;
-  const indexFile = path.join(distRoot, "index.html");
-  if (rel && fs.existsSync(target) && fs.statSync(target).isFile()) return { file: target, isIndex: target === indexFile };
-  return rel.startsWith("assets/") || !fs.existsSync(indexFile) ? null : { file: indexFile, isIndex: true };
+  return target !== distRoot && !target.startsWith(distRoot + path.sep) ? null : { distRoot, rel, target, indexFile: path.join(distRoot, "index.html") };
+};
+/** 在 app.whenReady() 之前注册 app:// 为标准安全协议，支持 Fetch 与 localStorage。 */
+export function registerAppScheme(): void {
+  protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+}
+/** 读取持久化主题设置（按 settingsPath + mtimeMs 缓存），返回首帧背景色、theme id 与强调色。 */
+export function readThemeStyle(userDataDir: string): { themeId: string; accent: string; bg: string } {
+  const settingsPath = [
+    process.env.EVE_ASSISTANT_APP_ROOT ? path.join(process.env.EVE_ASSISTANT_APP_ROOT, "data", "settings.json") : "",
+    path.join(userDataDir, "data", "settings.json"), path.resolve(__dirname, "..", "..", "data", "settings.json"), path.join(userDataDir, "settings.json"),
+  ].find((p) => p && fs.existsSync(p));
+  if (!settingsPath) return { themeId: "rhine-lab-dark", accent: "orange", bg: "#0d1015" };
+  let mtimeMs = -1; try { mtimeMs = fs.statSync(settingsPath).mtimeMs; } catch { /* ignore */ }
+  if (themeCache && themeCache.path === settingsPath && themeCache.mtimeMs === mtimeMs) return themeCache.style;
+  let themeId = "rhine-lab-dark", accent = "orange";
+  try {
+    const s = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as { theme?: string; rhine?: { accent?: string } };
+    if (String(s.theme ?? "").includes("light")) themeId = "rhine-lab-light";
+    if (VALID_ACCENTS.has(String(s.rhine?.accent ?? ""))) accent = String(s.rhine?.accent);
+  } catch { /* 读取失败回退默认暗色 */ }
+  return (themeCache = { path: settingsPath, mtimeMs, style: { themeId, accent, bg: themeId === "rhine-lab-light" ? "#f3f0e8" : "#0d1015" } }).style;
 }
 
-/** 注册 app://eve 协议处理器，静态资源直读本地、图标优先查缓存并回退 Sidecar。 */
+const injectThemeHtml = (html: string, userDataDir: string): string => {
+  const { themeId, accent, bg } = readThemeStyle(userDataDir);
+  const p = html.replace('data-theme="rhine-lab-dark"', `data-theme="${themeId}"`).replace('data-accent="orange"', `data-accent="${accent}"`);
+  return p.includes("</head>") ? p.replace("</head>", `<style id="rhine-boot-bg">html,body,#root{background-color:${bg};}</style></head>`) : p;
+};
+/** 读取 index.html 并注入持久化主题属性与首帧背景色，消除启动闪白。 */
+export const renderThemedIndexHtml = (indexPath: string, userDataDir: string): string => injectThemeHtml(fs.readFileSync(indexPath, "utf8"), userDataDir);
+/** 严格解析 dist 静态资源路径（防路径穿越）；非 /api/ 非 /assets/ 缺失时回退 index.html。 */
+export function resolveDistFile(distDir: string, pathname: string): { file: string; isIndex: boolean } | null {
+  const norm = normalizeTarget(distDir, pathname);
+  if (!norm) return null;
+  if (norm.rel && fs.existsSync(norm.target) && fs.statSync(norm.target).isFile()) return { file: norm.target, isIndex: norm.target === norm.indexFile };
+  return norm.rel.startsWith("assets/") || !fs.existsSync(norm.indexFile) ? null : { file: norm.indexFile, isIndex: true };
+}
+async function resolveDistFileAsync(distDir: string, pathname: string): Promise<{ file: string; isIndex: boolean } | null> {
+  const norm = normalizeTarget(distDir, pathname);
+  if (!norm) return null;
+  if (norm.rel) try { if ((await fs.promises.stat(norm.target)).isFile()) return { file: norm.target, isIndex: norm.target === norm.indexFile }; } catch { /* fallback */ }
+  if (norm.rel.startsWith("assets/")) return null;
+  try { return (await fs.promises.stat(norm.indexFile)).isFile() ? { file: norm.indexFile, isIndex: true } : null; } catch { return null; }
+}
+/** 注册 app://eve 协议处理器，静态资源与图标异步直读本地缓存并回退 Sidecar。 */
 export function registerAppProtocol(distDir: string, userDataDir: string, getBackendUrl: () => string, appDir?: string): void {
   protocol.handle(APP_SCHEME, async (req) => {
     const url = new URL(req.url);
     const iconMatch = /^\/api\/icons\/(\d+)\.png$/.exec(url.pathname);
     if (iconMatch) {
-      for (const dir of [path.join(userDataDir, "data", "caches", "icons"), ...(appDir ? [path.join(appDir, "data", "caches", "icons")] : [])]) {
-        const iconPath = path.join(dir, `${iconMatch[1]}.png`);
-        if (fs.existsSync(iconPath)) return new Response(fs.readFileSync(iconPath), { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" } });
-      }
+      for (const dir of [path.join(userDataDir, "data", "caches", "icons"), ...(appDir ? [path.join(appDir, "data", "caches", "icons")] : [])]) try { return new Response(await fs.promises.readFile(path.join(dir, `${iconMatch[1]}.png`)), { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" } }); } catch { /* next */ }
       const backend = getBackendUrl();
       if (backend) try { return await fetch(`${backend}${url.pathname}`); } catch { return new Response("icon unavailable", { status: 404 }); }
       return new Response("icon not found", { status: 404 });
     }
     if (url.pathname.startsWith("/api/")) return new Response("not found", { status: 404 });
-    const resolved = resolveDistFile(distDir, url.pathname);
+    const resolved = await resolveDistFileAsync(distDir, url.pathname);
     if (!resolved) return new Response("not found", { status: 404 });
-    if (resolved.isIndex) return new Response(renderThemedIndexHtml(resolved.file, userDataDir), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
-    return new Response(fs.readFileSync(resolved.file), { headers: { "Content-Type": MIME_MAP[path.extname(resolved.file).toLowerCase()] ?? "application/octet-stream" } });
+    const body = resolved.isIndex ? injectThemeHtml(await fs.promises.readFile(resolved.file, "utf8"), userDataDir) : await fs.promises.readFile(resolved.file);
+    const headers: Record<string, string> = resolved.isIndex ? { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } : { "Content-Type": MIME_MAP[path.extname(resolved.file).toLowerCase()] ?? "application/octet-stream" };
+    return new Response(body, { headers });
   });
 }
