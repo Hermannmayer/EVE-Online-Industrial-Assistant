@@ -442,12 +442,20 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                                 danger: true,
                               });
                               if (!ok) return;
-                              await apiSend("POST", "/api/system/backups/restore", { path: entry.path });
-                              pushToast(
-                                t("dialogs.settings.backupSettings.restoreSuccessTitle"),
-                                t("dialogs.settings.backupSettings.restoreSuccessMessage"),
-                                "warning"
-                              );
+                              try {
+                                await apiSend("POST", "/api/system/backups/restore", { path: entry.path });
+                                pushToast(
+                                  t("dialogs.settings.backupSettings.restoreSuccessTitle"),
+                                  t("dialogs.settings.backupSettings.restoreSuccessMessage"),
+                                  "warning"
+                                );
+                              } catch (err) {
+                                pushToast(
+                                  t("dialogs.settings.backupSettings.restore"),
+                                  String(err),
+                                  "error"
+                                );
+                              }
                             }}
                           >
                             {t("dialogs.settings.backupSettings.restore")}

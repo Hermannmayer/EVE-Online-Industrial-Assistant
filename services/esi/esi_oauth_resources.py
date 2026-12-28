@@ -78,8 +78,18 @@ async def _get_paged_json_async(
             try:
                 await GLOBAL_ESI_LIMITER.acquire()
                 async with session.get(page_url, headers=headers) as resp:
+                    err_rem = resp.headers.get("X-ESI-Error-Limit-Remain")
+                    if err_rem and str(err_rem).isdigit() and int(err_rem) <= 5:
+                        err_rst = resp.headers.get("X-ESI-Error-Limit-Reset")
+                        try:
+                            await asyncio.sleep(min(max(float(err_rst or 1.0), 0.5), 15.0))
+                        except (TypeError, ValueError):
+                            await asyncio.sleep(1.0)
                     if resp.status == 200:
-                        data = await resp.json()
+                        try:
+                            data = await resp.json(content_type=None)
+                        except (ValueError, aiohttp.ContentTypeError) as exc:
+                            return 0, [], 1, f"JSON 解码失败: {exc}"
                         pages = (
                             int(resp.headers.get("X-Pages") or "1")
                             if str(resp.headers.get("X-Pages") or "").isdigit()
@@ -161,9 +171,12 @@ async def _get_paged_json_async(
 
 
 async def _fetch_character_corp_id_async(session: aiohttp.ClientSession, char_id: int) -> int:
+    from services.esi.client import GLOBAL_ESI_LIMITER
+
     from . import esi_oauth_service as _svc
 
     try:
+        await GLOBAL_ESI_LIMITER.acquire()
         async with session.get(f"{_svc.ESI_BASE}/characters/{int(char_id)}/") as resp:
             if resp.status == 200:
                 data = await resp.json()
@@ -211,8 +224,11 @@ async def _fetch_corp_divisions_map_async(
         if warnings_out is not None:
             warnings_out.append(msg)
         return defaults
+    from services.esi.client import GLOBAL_ESI_LIMITER
+
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
+        await GLOBAL_ESI_LIMITER.acquire()
         async with session.get(f"{_svc.ESI_BASE}/corporations/{int(corp_id)}/divisions/", headers=headers) as resp:
             if resp.status != 200:
                 msg = f"读取军团分部名称失败（HTTP {resp.status}），已使用默认分部名称"

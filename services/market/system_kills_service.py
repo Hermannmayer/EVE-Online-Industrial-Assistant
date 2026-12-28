@@ -48,18 +48,32 @@ def _load_from_db() -> tuple[dict[int, tuple[int, int]], str]:
     return out, latest
 
 
+def _db_fetched_age_seconds(latest_iso: str) -> float | None:
+    if not latest_iso:
+        return None
+    try:
+        dt = datetime.fromisoformat(latest_iso.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return max(0.0, (datetime.now(UTC) - dt).total_seconds())
+    except ValueError:
+        return None
+
+
 def get_system_kill_map() -> dict[int, tuple[int, int]]:
     """同步读取内存或 SQLite 缓存中的星系近 1 小时击毁映射 `{system_id: (ship_kills, pod_kills)}`。"""
     global _KILL_MAP_MEM, _KILL_MAP_TS
     now = time.monotonic()
     with _CACHE_LOCK:
         if _KILL_MAP_MEM and now - _KILL_MAP_TS < _CACHE_TTL_S:
-            return _KILL_MAP_MEM
-    data, _latest = _load_from_db()
+            return dict(_KILL_MAP_MEM)
+    data, latest = _load_from_db()
+    age_s = _db_fetched_age_seconds(latest)
     with _CACHE_LOCK:
         if data:
             _KILL_MAP_MEM = data
-            _KILL_MAP_TS = now
+            # 仅当 DB 抓取时间仍在 TTL 内时按真实剩余寿命回填缓存时间戳，避免陈旧 DB 被标记为全新
+            _KILL_MAP_TS = (now - age_s) if (age_s is not None and age_s < _CACHE_TTL_S) else 0.0
         return dict(_KILL_MAP_MEM)
 
 

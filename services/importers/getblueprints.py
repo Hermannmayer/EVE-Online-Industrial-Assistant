@@ -213,33 +213,37 @@ async def run_blueprint_update(progress_cb=None):
         raise ValueError(f"期望 dict，实际为 {type(blueprints)}")
     log.info(f"共 {len(blueprints)} 个蓝图，写入数据库...")
 
-    # 分批写入（复用单个连接，每批 commit 缩短锁持有时间）
+    # 单事务全量写入，避免中途中断后留下 >1000 行半成品触发下次永久跳过
     batch_size = 200
     bp_items = list(blueprints.items())
     total = len(bp_items)
 
     async with aiosqlite.connect(_db_path(), timeout=30) as db:
-        for i in tqdm(range(0, total, batch_size), desc="蓝图"):
-            batch = bp_items[i : i + batch_size]
-            for bp_id_str, bp_data in batch:
-                bp_id = int(bp_id_str)
-                a_rows, m_rows, p_rows, s_rows = parse_activities(bp_id, bp_data)
-                for rows, table in [
-                    (a_rows, "blueprint_activities"),
-                    (m_rows, "blueprint_materials"),
-                    (p_rows, "blueprint_products"),
-                    (s_rows, "blueprint_skills"),
-                ]:
-                    if rows:
-                        placeholders = ",".join("?" * len(rows[0]))
-                        await db.executemany(
-                            f"INSERT OR REPLACE INTO {table} VALUES ({placeholders})",
-                            rows,
-                        )
+        try:
+            for i in tqdm(range(0, total, batch_size), desc="蓝图"):
+                batch = bp_items[i : i + batch_size]
+                for bp_id_str, bp_data in batch:
+                    bp_id = int(bp_id_str)
+                    a_rows, m_rows, p_rows, s_rows = parse_activities(bp_id, bp_data)
+                    for rows, table in [
+                        (a_rows, "blueprint_activities"),
+                        (m_rows, "blueprint_materials"),
+                        (p_rows, "blueprint_products"),
+                        (s_rows, "blueprint_skills"),
+                    ]:
+                        if rows:
+                            placeholders = ",".join("?" * len(rows[0]))
+                            await db.executemany(
+                                f"INSERT OR REPLACE INTO {table} VALUES ({placeholders})",
+                                rows,
+                            )
+                if progress_cb:
+                    done = min(i + len(batch), total)
+                    progress_cb(15 + int(done / max(total, 1) * 80), f"写入蓝图 {done}/{total}")
             await db.commit()
-            if progress_cb:
-                done = min(i + len(batch), total)
-                progress_cb(15 + int(done / max(total, 1) * 80), f"写入蓝图 {done}/{total}")
+        except Exception:
+            await db.rollback()
+            raise
 
     # 统计
     async with aiosqlite.connect(_db_path(), timeout=30) as db:

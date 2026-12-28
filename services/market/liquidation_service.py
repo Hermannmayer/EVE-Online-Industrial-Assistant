@@ -270,16 +270,21 @@ async def analyze_liquidation(
     if matched_cogs > 0:
         gross_profit = matched_sales_rev - matched_cogs
         matched_ratio = min(1.0, matched_sales_rev / total_sales) if total_sales > 0 else 1.0
+        effective_broker_fees = total_broker_fees * matched_ratio
         realized_net = gross_profit - (total_broker_fees + total_sales_taxes) * matched_ratio
         avg_roi = realized_net / matched_cogs * 100.0
         profit_basis = "weighted_avg_cost"
     else:
         gross_profit = total_sales - total_purchases
+        effective_broker_fees = total_broker_fees
         realized_net = net_cash_flow
         avg_roi = (realized_net / total_purchases * 100.0) if total_purchases > 0 else 0.0
         profit_basis = "cash_flow_fallback"
-    relist_ratio = (
-        (total_broker_fees / gross_profit * 100.0) if gross_profit > 0 else (100.0 if total_broker_fees > 0 else 0.0)
+    # ESI 钱包流水将首单中介费与改单费统一记作 brokers_fee，此处按同口径毛利分母计算总中介费占比
+    broker_fee_ratio = (
+        (effective_broker_fees / gross_profit * 100.0)
+        if gross_profit > 0
+        else (100.0 if effective_broker_fees > 0 else 0.0)
     )
 
     sell_orders = [o for o in orders if not o.get("is_buy_order")]
@@ -396,8 +401,10 @@ async def analyze_liquidation(
             "total_purchases": round(total_purchases, 0),
             "total_broker_fees": round(total_broker_fees, 0),
             "total_sales_taxes": round(total_sales_taxes, 0),
-            "relist_fee_to_gross_pct": round(relist_ratio, 1),
-            "over_competitive_warning": relist_ratio > 30.0,
+            "relist_fee_to_gross_pct": round(broker_fee_ratio, 1),
+            "broker_fee_to_gross_pct": round(broker_fee_ratio, 1),
+            "broker_fee_includes_initial": True,
+            "over_competitive_warning": broker_fee_ratio > 30.0,
         },
         "items": items,
     }

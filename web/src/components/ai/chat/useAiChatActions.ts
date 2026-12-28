@@ -1,7 +1,7 @@
 /**
  * AI 助手停靠栏的会话操作、重命名、置顶、搜索、导出、压缩、图片校验与提案动作。
  */
-import { useCallback, type ChangeEvent, type ClipboardEvent } from "react";
+import { useCallback, useRef, type ChangeEvent, type ClipboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { copyToClipboard } from "../../../lib/desktop";
 import { apiFetch, apiGet, apiSend } from "../../../lib/api";
@@ -25,6 +25,7 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
   const {
     running,
     runningBySession,
+    runningBySessionRef,
     messagesBySession,
     activeSessionId,
     setActiveSessionId,
@@ -49,6 +50,8 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     loadUsage,
   } = state;
 
+  const switchReqIdRef = useRef(0);
+
   const handleNewSession = async () => {
     try {
       const res = await apiSend<{ session: SessionSummary; items: SessionSummary[] }>(
@@ -64,8 +67,8 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
       setStatusText(t("common.ai.session.createdStatus"));
       publishAiBridge({ type: "ai_session_sync", sessionId: res.session.id, ts: Date.now() });
       void loadUsage(res.session.id);
-    } catch {
-      // ignore
+    } catch (err) {
+      pushToast(t("shell.ai"), String(err), "error");
     }
   };
 
@@ -84,8 +87,8 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
       void loadSessions(false);
       void loadUsage(activeSessionId);
       pushToast(t("shell.ai"), t("common.ai.session.clearedMessage"), "info");
-    } catch {
-      // ignore
+    } catch (err) {
+      pushToast(t("shell.ai"), String(err), "error");
     }
   };
 
@@ -93,13 +96,14 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     if (!sid) return;
     clearUnreadDone(sid);
     if (sid === activeSessionId) return;
+    const reqId = ++switchReqIdRef.current;
     setActiveSessionId(sid);
     clearAllProposals();
     setBannerDismissed(false);
     setStatusText("");
     publishAiBridge({ type: "ai_session_sync", sessionId: sid, ts: Date.now() });
 
-    const isTargetRunning = Boolean(runningBySession[sid]);
+    const isTargetRunning = Boolean(runningBySessionRef.current[sid]);
     if (isTargetRunning && messagesBySession[sid]) {
       void loadUsage(sid);
       return;
@@ -108,12 +112,15 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
       const res = await apiGet<{ messages: Record<string, unknown>[] }>(
         `/api/ai/sessions/${encodeURIComponent(sid)}/messages`
       );
-      if (!runningBySession[sid]) {
+      if (reqId !== switchReqIdRef.current) return;
+      if (!runningBySessionRef.current[sid]) {
         setSessionMessages(sid, Array.isArray(res.messages) ? res.messages.map(normalizeMsg) : []);
       }
       void loadUsage(sid);
-    } catch {
-      // ignore
+    } catch (err) {
+      if (reqId === switchReqIdRef.current) {
+        pushToast(t("shell.ai"), String(err), "error");
+      }
     }
   };
 
@@ -123,8 +130,8 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     try {
       await apiSend("PATCH", `/api/ai/sessions/${encodeURIComponent(sid)}`, { title: trimmed });
       setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, title: trimmed } : s)));
-    } catch {
-      // ignore
+    } catch (err) {
+      pushToast(t("shell.ai"), String(err), "error");
     }
   };
 
@@ -134,8 +141,8 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
       await apiSend("PATCH", `/api/ai/sessions/${encodeURIComponent(sid)}`, { pinned });
       setSessions((prev) => prev.map((s) => (s.id === sid ? { ...s, pinned } : s)));
       void loadSessions(false);
-    } catch {
-      // ignore
+    } catch (err) {
+      pushToast(t("shell.ai"), String(err), "error");
     }
   };
 
@@ -173,8 +180,8 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
       clearUnreadDone(sid);
       clearAllProposals();
       void loadUsage(nextActive || undefined);
-    } catch {
-      // ignore
+    } catch (err) {
+      pushToast(t("shell.ai"), String(err), "error");
     }
   };
 

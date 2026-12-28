@@ -133,17 +133,24 @@ export function useInitWizardController(opts: {
     }
   }, []);
 
+  const statusReqIdRef = React.useRef(0);
+  const aliveRef = React.useRef(false);
+
   const fetchStatus = React.useCallback(
     async (probeEsi = true) => {
+      const reqId = ++statusReqIdRef.current;
       try {
         const res = await apiGet<InitStatusResp>(
           probeEsi ? "/api/system/init/status" : "/api/system/init/status?probe_esi=false"
         );
+        if (!aliveRef.current || reqId !== statusReqIdRef.current) return null;
         applySnapshot(res, probeEsi);
         setError("");
         return res;
       } catch (err) {
-        setError(i18n.t("dialogs.extended.initWizardController.fetchFailed", { error: String(err) }));
+        if (aliveRef.current && reqId === statusReqIdRef.current) {
+          setError(i18n.t("dialogs.extended.initWizardController.fetchFailed", { error: String(err) }));
+        }
         return null;
       }
     },
@@ -176,6 +183,7 @@ export function useInitWizardController(opts: {
       return;
     }
     let alive = true;
+    aliveRef.current = true;
     void fetchStatus(true).then((res) => {
       if (!alive || !res || !autoStart || autoStartedRef.current) return;
       const missing = (res.steps || []).some((s) => !(s.ready ?? s.done));
@@ -189,7 +197,10 @@ export function useInitWizardController(opts: {
     const onProgress = (ev: MessageEvent) => {
       try {
         const payload = JSON.parse(ev.data) as InitStatusResp;
-        if (alive) applySnapshot(payload, false);
+        if (alive) {
+          statusReqIdRef.current += 1;
+          applySnapshot(payload, false);
+        }
       } catch {
         // ignore malformed sse frame
       }
@@ -203,6 +214,8 @@ export function useInitWizardController(opts: {
 
     return () => {
       alive = false;
+      aliveRef.current = false;
+      statusReqIdRef.current += 1;
       es.removeEventListener("init_progress", onProgress as EventListener);
       es.close();
       window.clearInterval(fallbackTimer);

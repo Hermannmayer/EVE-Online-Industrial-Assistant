@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 import math
-from datetime import date, timedelta
+import threading
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from core.logger import log
@@ -55,30 +56,29 @@ def _estimate_accelerator_specs(name: str) -> tuple[int, float] | None:
     return None
 
 
+_ACCEL_TYPE_LOCK = threading.Lock()
 _ACCEL_TYPE_CACHE: list[tuple[int, str, str]] | None = None
 
 
 def _get_cached_accelerator_types(conn) -> list[tuple[int, str, str]]:
-    """进程级缓存脑部加速器 type_id，避免每次查询对 4.5 万行 ref.item 做 LIKE '%...%' 全表扫。"""
+    """进程级缓存脑部加速器 type_id，避免每次查询对 4.5 万行 ref.item 做全表扫。"""
     global _ACCEL_TYPE_CACHE
-    if _ACCEL_TYPE_CACHE is not None:
-        return _ACCEL_TYPE_CACHE
+    with _ACCEL_TYPE_LOCK:
+        if _ACCEL_TYPE_CACHE is not None:
+            return list(_ACCEL_TYPE_CACHE)
     rows: list[tuple[int, str, str]] = []
     try:
         if _table_exists_in(conn, "ref", "item"):
             for tid, zh, en in conn.execute(
-                """SELECT type_id,
-                          COALESCE(NULLIF(zh_name, ''), NULLIF(en_name, ''), CAST(type_id AS TEXT)),
-                          COALESCE(en_name, '')
-                   FROM ref.item
-                   WHERE zh_name LIKE '%脑部加速器%' OR en_name LIKE '%Cerebral Accelerator%'
-                   LIMIT 20"""
+                "SELECT type_id, COALESCE(NULLIF(zh_name, ''), NULLIF(en_name, ''), CAST(type_id AS TEXT)), COALESCE(en_name, '') "
+                "FROM ref.item WHERE zh_name LIKE '%脑部加速器%' OR en_name LIKE '%Cerebral Accelerator%' LIMIT 20"
             ).fetchall():
                 rows.append((int(tid), str(zh), str(en)))
     except Exception:
         log.debug("查询脑部加速器类型列表失败", exc_info=True)
-    _ACCEL_TYPE_CACHE = rows
-    return rows
+    with _ACCEL_TYPE_LOCK:
+        _ACCEL_TYPE_CACHE = rows
+        return list(rows)
 
 
 def get_economic_barometer(
@@ -208,10 +208,11 @@ def get_economic_barometer(
                 "plex_candles": [],
             }
 
+        utc_today = datetime.now(UTC).date()
         anchor = (
-            (_latest_history_date(conn, region_id) or _latest_history_date(conn, PLEX_REGION_ID) or date.today())
+            (_latest_history_date(conn, region_id) or _latest_history_date(conn, PLEX_REGION_ID) or utc_today)
             if has_history
-            else date.today()
+            else utc_today
         )
         start_s = (anchor - timedelta(days=max(1, int(days)) - 1)).isoformat()
         end_s = anchor.isoformat()
@@ -851,4 +852,5 @@ def recompute_economic_barometer_in_memory(
 def clear_accel_type_cache() -> None:
     """清空脑部加速器类型缓存（同步新行情后调用）。"""
     global _ACCEL_TYPE_CACHE
-    _ACCEL_TYPE_CACHE = None
+    with _ACCEL_TYPE_LOCK:
+        _ACCEL_TYPE_CACHE = None

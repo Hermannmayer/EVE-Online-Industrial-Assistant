@@ -83,12 +83,30 @@ export const ProcurementWindow: React.FC = () => {
   // 批量完成结算弹窗
   const [completePlans, setCompletePlans] = useState<IndustryPlanRow[]>([]);
 
+  const loadReqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+  const hintTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadReqIdRef.current += 1;
+      if (hintTimerRef.current !== null) {
+        window.clearTimeout(hintTimerRef.current);
+        hintTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const loadData = useCallback(
     (resetLocal = false) => {
+      const reqId = ++loadReqIdRef.current;
       void apiGet<ProcurementPayload>(
         `/api/industry/procurement?hub=${encodeURIComponent(hub)}&price_type=${priceType}`
       )
         .then((res) => {
+          if (!mountedRef.current || reqId !== loadReqIdRef.current) return;
           setData(res);
           if (resetLocal) {
             setHiddenIds(new Set());
@@ -96,6 +114,7 @@ export const ProcurementWindow: React.FC = () => {
           }
         })
         .catch((err) => {
+          if (!mountedRef.current || reqId !== loadReqIdRef.current) return;
           if (resetLocal) pushToast(t("windows.procurement.toast.readFailed"), String(err), "error");
         });
     },
@@ -155,7 +174,15 @@ export const ProcurementWindow: React.FC = () => {
 
   const flashHint = (msg: string) => {
     setCopyHint(msg);
-    window.setTimeout(() => setCopyHint((cur) => (cur === msg ? "" : cur)), 5000);
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+    }
+    hintTimerRef.current = window.setTimeout(() => {
+      hintTimerRef.current = null;
+      if (mountedRef.current) {
+        setCopyHint((cur) => (cur === msg ? "" : cur));
+      }
+    }, 5000);
   };
 
   const toggleOnTop = async () => {
@@ -239,7 +266,8 @@ export const ProcurementWindow: React.FC = () => {
     const text = rows
       .map((r) => `${procDisplayName(r)} ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
       .join("\n");
-    await copyToClipboard(text);
+    const ok = await copyToClipboard(text);
+    if (!ok) return;
     flashHint(t("windows.procurement.toast.copiedGroupCount", { label, count: rows.length }));
     pushToast(
       t("windows.procurement.toast.copiedGroup", { label }),
@@ -279,13 +307,13 @@ export const ProcurementWindow: React.FC = () => {
           ? Number(row.need ?? row.needed ?? 0)
           : Number(row.to_buy ?? row.need ?? row.needed ?? 0)
       );
-      await copyToClipboard(String(qty));
-      flashHint(t("windows.procurement.toast.copiedQuantity", { qty }));
+      const ok = await copyToClipboard(String(qty));
+      if (ok) flashHint(t("windows.procurement.toast.copiedQuantity", { qty }));
       return;
     }
     const name = formatBlueprintGameName(procDisplayName(row));
-    await copyToClipboard(name);
-    flashHint(t("windows.procurement.toast.copiedName", { name }));
+    const ok = await copyToClipboard(name);
+    if (ok) flashHint(t("windows.procurement.toast.copiedName", { name }));
   };
 
   const copyAll = async () => {
@@ -300,7 +328,8 @@ export const ProcurementWindow: React.FC = () => {
     const text = needBuy
       .map((r) => `${procDisplayName(r)} ${Math.ceil(Number(r.to_buy ?? r.need ?? r.needed ?? 0))}`)
       .join("\n");
-    await copyToClipboard(text);
+    const ok = await copyToClipboard(text);
+    if (!ok) return;
     flashHint(t("windows.procurement.toast.copiedMultibuyHint", { count: needBuy.length }));
     pushToast(
       t("windows.procurement.toast.copiedProcurementList"),
@@ -380,23 +409,26 @@ export const ProcurementWindow: React.FC = () => {
         label: t("windows.common.copyRow"),
         onClick: () => {
           const text = `${formatBlueprintGameName(name)} ${qty}`;
-          void copyToClipboard(text);
-          flashHint(t("windows.procurement.menu.copiedFullRow", { text }));
+          void copyToClipboard(text).then((ok) => {
+            if (ok) flashHint(t("windows.procurement.menu.copiedFullRow", { text }));
+          });
         },
       },
       {
         label: t("windows.procurement.menu.copyQuantity"),
         onClick: () => {
-          void copyToClipboard(String(qty));
-          flashHint(t("windows.procurement.toast.copiedQuantity", { qty }));
+          void copyToClipboard(String(qty)).then((ok) => {
+            if (ok) flashHint(t("windows.procurement.toast.copiedQuantity", { qty }));
+          });
         },
       },
       {
         label: t("windows.common.copyName"),
         onClick: () => {
           const gameName = formatBlueprintGameName(name);
-          void copyToClipboard(gameName);
-          flashHint(t("windows.procurement.toast.copiedName", { name: gameName }));
+          void copyToClipboard(gameName).then((ok) => {
+            if (ok) flashHint(t("windows.procurement.toast.copiedName", { name: gameName }));
+          });
         },
       },
       ...(editable

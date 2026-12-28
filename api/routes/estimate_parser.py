@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -44,30 +45,34 @@ _VOLUME_KEYWORDS = ("m3", "m³", "星币", "isk")
 
 
 def _parse_int(value: Any, default: int = 0) -> int:
-    """将输入值安全解析为整数，失败时返回 `default`。"""
+    """将输入值安全解析为整数，失败或非有限数时返回 `default`。"""
     try:
-        return int(float(str(value).replace(",", "").strip()))
-    except (TypeError, ValueError):
+        val = float(str(value).replace(",", "").strip())
+        if not math.isfinite(val):
+            return default
+        return int(val)
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
 def _parse_float(value: Any, default: float = 0.0) -> float:
-    """将输入值安全解析为浮点数，失败时返回 `default`。"""
+    """将输入值安全解析为有限浮点数，失败或 NaN/Inf 时返回 `default`。"""
     try:
-        return float(str(value).replace(",", "").strip())
-    except (TypeError, ValueError):
+        val = float(str(value).replace(",", "").strip())
+        return val if math.isfinite(val) else default
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
 def _parse_opt_nonneg_float(value: Any) -> float | None:
-    """解析可选的非负浮点数；空值、非法值或负数返回 `None`。"""
+    """解析可选的非负有限浮点数；空值、非法值、非有限数或负数返回 `None`。"""
     if value is None or value == "":
         return None
     try:
         val = float(str(value).replace(",", "").strip())
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    return val if val >= 0 else None
+    return val if math.isfinite(val) and val >= 0 else None
 
 
 def _clean_number_token(token: str) -> str:

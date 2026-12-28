@@ -373,8 +373,29 @@ async def _download_zip(progress_cb: Callable[[int, str], None] | None = None, u
                     await asyncio.sleep(wait)
                     continue
                 if resp.status == 206:  # 断点续传
-                    mode = "ab"
-                    total = int(resp.headers.get("Content-Range", "/0").rsplit("/", 1)[1])
+                    cr = str(resp.headers.get("Content-Range") or "").strip()
+                    range_ok = False
+                    total = 0
+                    if cr.lower().startswith("bytes ") and "/" in cr:
+                        span_part, total_part = cr[6:].split("/", 1)
+                        if "-" in span_part:
+                            start_str = span_part.split("-", 1)[0].strip()
+                            if start_str.isdigit() and int(start_str) == offset:
+                                range_ok = True
+                                total = int(total_part) if total_part.strip().isdigit() else 0
+                    if range_ok:
+                        mode = "ab"
+                    else:
+                        log.warning(
+                            "SDE 206 Content-Range 异常或偏移不匹配 (%s, expected=%s)，回退全量重下", cr, offset
+                        )
+                        offset = 0
+                        mode = "wb"
+                        total = (
+                            int(resp.headers.get("Content-Length", 0))
+                            if str(resp.headers.get("Content-Length", "")).isdigit()
+                            else 0
+                        )
                 elif resp.status == 200:  # 服务器不支持 Range → 全量重下
                     offset = 0
                     mode = "wb"

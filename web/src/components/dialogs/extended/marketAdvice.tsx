@@ -1,6 +1,6 @@
 /** 单品 1-tick 市场挂单建议弹窗。 */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, fmtNum } from "../../../lib/api";
 import i18n from "../../../i18n";
@@ -141,6 +141,20 @@ export const MarketAdviceDialog: React.FC<{
     if (!typeId) setAdvice(null);
   }, [open, typeId, itemName, region, brokerPct, salesTaxPct, minDailyVolume]);
 
+  const adviceReqIdRef = useRef(0);
+  const searchReqIdRef = useRef(0);
+
+  useEffect(() => {
+    if (!open) {
+      adviceReqIdRef.current += 1;
+      searchReqIdRef.current += 1;
+    }
+    return () => {
+      adviceReqIdRef.current += 1;
+      searchReqIdRef.current += 1;
+    };
+  }, [open]);
+
   const fetchAdvice = async (
     targetTid: number,
     targetHub: string,
@@ -148,6 +162,7 @@ export const MarketAdviceDialog: React.FC<{
     taxRaw: string,
     minVolRaw: string
   ) => {
+    const reqId = ++adviceReqIdRef.current;
     setLoading(true);
     setError("");
     try {
@@ -159,13 +174,17 @@ export const MarketAdviceDialog: React.FC<{
       if (Number.isFinite(tNum) && tNum >= 0) params.set("sales_tax_pct", String(tNum));
       if (Number.isFinite(vNum) && vNum >= 0) params.set("min_daily_volume", String(vNum));
       const res = await apiGet<ItemAdviceResp>(`/api/query/item/${targetTid}/advice?${params.toString()}`);
+      if (reqId !== adviceReqIdRef.current) return;
       setAdvice(res);
       if (res.name) setActiveName(res.name);
     } catch (err) {
+      if (reqId !== adviceReqIdRef.current) return;
       setAdvice(null);
       setError(t("dialogs.extended.marketAdvice.fetchFailed", { error: String(err) }));
     } finally {
-      setLoading(false);
+      if (reqId === adviceReqIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -176,6 +195,7 @@ export const MarketAdviceDialog: React.FC<{
   }, [open, activeTypeId, hub]);
 
   const handleSearch = async (q: string) => {
+    const reqId = ++searchReqIdRef.current;
     const kw = q.trim();
     if (!kw) {
       setSearchHits([]);
@@ -183,9 +203,13 @@ export const MarketAdviceDialog: React.FC<{
     }
     try {
       const res = await apiGet<AdviceSuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(kw)}&limit=12`);
-      setSearchHits(Array.isArray(res) ? res : []);
+      if (reqId === searchReqIdRef.current) {
+        setSearchHits(Array.isArray(res) ? res : []);
+      }
     } catch {
-      setSearchHits([]);
+      if (reqId === searchReqIdRef.current) {
+        setSearchHits([]);
+      }
     }
   };
 

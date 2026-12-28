@@ -78,12 +78,17 @@ def estimate_batch(payload: dict[str, Any]) -> dict[str, Any]:
             )
         try:
             int(entry.get("type_id") or 0)
-            float(entry.get("quantity") or 0)
-        except (TypeError, ValueError) as exc:
+            qty_val = float(entry.get("quantity") or 0)
+        except (TypeError, ValueError, OverflowError) as exc:
             raise HTTPException(
                 status_code=400,
                 detail=text("items 的 type_id/quantity 必须为数字", "type_id/quantity must be numeric"),
             ) from exc
+        if not math.isfinite(qty_val):
+            raise HTTPException(
+                status_code=400,
+                detail=text("items 的 quantity 必须为有限数字", "quantity must be a finite number"),
+            )
     raw_discount = payload.get("discount")
     if raw_discount is None:
         discount = 1.0

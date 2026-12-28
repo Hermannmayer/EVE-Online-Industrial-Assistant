@@ -159,7 +159,10 @@ async def discover_pages(client: APIClient, targets: list[tuple[str, int]] | Non
         if headers is None:
             log.warning("页数发现失败（非 200/限流）: %s", url)
             return
-        pages = int(headers.get("X-Pages", 1))
+        try:
+            pages = max(1, int(headers.get("X-Pages", 1)))
+        except (TypeError, ValueError):
+            pages = 1
         _PAGE_CACHE[cache_key] = pages
         _PAGE_CACHE_TIME[cache_key] = time.time()
         keys[cache_key] = pages

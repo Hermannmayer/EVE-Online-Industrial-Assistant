@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiSend, fmtNum } from "../../lib/api";
+import i18n from "../../i18n";
 import { RhineButton } from "../../components/ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
 import type { CartRow } from "../windows/commerce/types";
@@ -246,7 +247,12 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
     }
   };
 
+  const cartBusyRef = useRef(false);
+
   const toggleCartItem = async (row: HaulingItem, verified?: DepthVerifyResult | null) => {
+    if (cartBusyRef.current) return;
+    cartBusyRef.current = true;
+    try {
     const existing = scopeCartByTypeId.get(row.type_id);
     if (existing) {
       try {
@@ -289,9 +295,13 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
     } catch (err) {
       pushToast("加入失败", String(err), "error");
     }
+    } finally {
+      cartBusyRef.current = false;
+    }
   };
 
   const autoFillCart = async () => {
+    if (cartBusyRef.current) return;
     const capBudget = Math.min(budgetIsk, maxCol);
     const singleCap = capBudget * (singleBudgetPct / 100);
     let usedVol = 0;
@@ -327,6 +337,11 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
       usedVol += qty * row.unit_volume;
       usedCost += qty * row.src_price;
     }
+    if (picked.length === 0) {
+      pushToast(i18n.t("common.actions.autoFillEmptyTitle"), i18n.t("common.actions.autoFillEmptyMessage"), "info");
+      return;
+    }
+    cartBusyRef.current = true;
     try {
       const res = await apiSend<{ items?: CartRow[]; added_count?: number }>("POST", "/api/commerce/trade/cart/items/batch", {
         list_type: currentListType,
@@ -338,10 +353,14 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
       pushToast("已自动拼船写入购物车", `${srcRegion} → ${dstRegion} · 共 ${res.added_count ?? picked.length} 种`, "success");
     } catch (err) {
       pushToast("自动拼船失败", String(err), "error");
+    } finally {
+      cartBusyRef.current = false;
     }
   };
 
   const clearScopeCart = async () => {
+    if (cartBusyRef.current) return;
+    cartBusyRef.current = true;
     try {
       const qs = new URLSearchParams({
         list_type: currentListType,
@@ -353,6 +372,8 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
       pushToast("已清空本航线购物车", `${srcRegion} → ${dstRegion}`, "info");
     } catch (err) {
       pushToast("清空失败", String(err), "error");
+    } finally {
+      cartBusyRef.current = false;
     }
   };
 
@@ -402,7 +423,11 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
         onToggleSort={toggleSort}
         selectedRow={selectedRow}
         onSelectRow={(row) => void handleSelectRow(row)}
-        onCloseSelectedRow={() => setSelectedRow(null)}
+        onCloseSelectedRow={() => {
+          verifyReqIdRef.current += 1;
+          setVerifying(false);
+          setSelectedRow(null);
+        }}
         verifyData={verifyData}
         verifying={verifying}
         scopeCartByTypeId={scopeCartByTypeId}

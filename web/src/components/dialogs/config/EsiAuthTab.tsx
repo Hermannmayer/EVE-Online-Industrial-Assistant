@@ -276,7 +276,10 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
     }
   };
 
-  const ccpManageUrl = status?.ccp_manage_url || "https://community.eveonline.com/support/third-party-applications/";
+  const rawCcpUrl = status?.ccp_manage_url || "";
+  const ccpManageUrl = /^https:\/\//i.test(rawCcpUrl)
+    ? rawCcpUrl
+    : "https://community.eveonline.com/support/third-party-applications/";
   const accounts = status?.accounts ?? [];
   const anyBusy = authorizingKey !== null || refreshingId !== null || revokingId !== null;
 

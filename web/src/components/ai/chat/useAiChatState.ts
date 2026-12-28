@@ -62,6 +62,7 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
   const activeSessionIdRef = useRef<string>("");
   const runningBySessionRef = useRef<Record<string, boolean>>({});
   const hasLoadedSessionsRef = useRef(false);
+  const sessionsReqIdRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   runningBySessionRef.current = runningBySession;
@@ -119,6 +120,13 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
   );
 
   const setSessionRunning = useCallback((sid: string, isRunning: boolean) => {
+    if (isRunning) {
+      runningBySessionRef.current = { ...runningBySessionRef.current, [sid]: true };
+    } else if (sid in runningBySessionRef.current) {
+      const nextRef = { ...runningBySessionRef.current };
+      delete nextRef[sid];
+      runningBySessionRef.current = nextRef;
+    }
     setRunningBySession((prev) => {
       if (Boolean(prev[sid]) === isRunning) return prev;
       const next = { ...prev };
@@ -238,11 +246,13 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
 
   const loadSessions = useCallback(
     async (syncMessages = false, query?: string) => {
+      const reqId = ++sessionsReqIdRef.current;
       try {
         const qs = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
         const res = await apiGet<{ items: SessionSummary[]; active_session_id?: string }>(
           `/api/ai/sessions${qs}`
         );
+        if (reqId !== sessionsReqIdRef.current && (!query || !query.trim())) return res.items || [];
         const items = res.items || [];
         if (!query || !query.trim()) {
           setSessions(items);
@@ -258,7 +268,9 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
             const mres = await apiGet<{ messages: Record<string, unknown>[] }>(
               `/api/ai/sessions/${encodeURIComponent(aid)}/messages`
             );
-            setSessionMessages(aid, Array.isArray(mres.messages) ? mres.messages.map(normalizeMsg) : []);
+            if (reqId === sessionsReqIdRef.current && !runningBySessionRef.current[aid]) {
+              setSessionMessages(aid, Array.isArray(mres.messages) ? mres.messages.map(normalizeMsg) : []);
+            }
             void loadUsage(aid);
           }
         }
@@ -374,6 +386,7 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
     setAppliedUndoMap,
     scrollRef,
     autoFollowRef,
+    runningBySessionRef,
     abortMapRef,
     reqIdMapRef,
     fileInputRef,

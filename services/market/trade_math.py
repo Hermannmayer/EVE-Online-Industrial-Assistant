@@ -77,9 +77,9 @@ def relist_multiplier(abr_level: int) -> float:
 
 
 def relist_fee_per_update(order_value: float, broker_rate: float, abr_level: int) -> float:
-    """单次改单手续费（ISK），每次对剩余整单收费，最低 100 ISK。"""
+    """单次改单手续费（ISK），每次对剩余整单收费，最低 100 ISK；订单额或费率 ≤ 0 返回 0。"""
     if order_value <= 0 or broker_rate <= 0:
-        return 100.0
+        return 0.0
     return max(100.0, float(broker_rate) * relist_multiplier(abr_level) * float(order_value))
 
 

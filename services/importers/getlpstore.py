@@ -142,7 +142,7 @@ CREATE TABLE IF NOT EXISTS lp_store_offers (
 )
 """
 
-#: 进程内 ETag 缓存（corp_id -> ETag）
+_ETAG_LOCK = threading.Lock()
 _ETAG_CACHE: dict[int, str] = {}
 
 
@@ -164,7 +164,8 @@ async def _fetch_corp_offers(
     """拉取单个军团 LP 商店列表；返回 (corp_id, offers_or_none, etag, not_modified)。"""
     url = ESI_LP_OFFERS_URL.format(corp_id=int(corp_id))
     headers: dict[str, str] = {}
-    cached_etag = _ETAG_CACHE.get(int(corp_id))
+    with _ETAG_LOCK:
+        cached_etag = _ETAG_CACHE.get(int(corp_id))
     if cached_etag:
         headers["If-None-Match"] = cached_etag
 
@@ -247,7 +248,8 @@ async def sync_lp_store_offers_async(
                 failed_corps += 1
                 continue
             if etag:
-                _ETAG_CACHE[corp_id] = etag
+                with _ETAG_LOCK:
+                    _ETAG_CACHE[corp_id] = etag
             conn.execute("DELETE FROM lp_store_offers WHERE corp_id = ?", (corp_id,))
             batch = [
                 (

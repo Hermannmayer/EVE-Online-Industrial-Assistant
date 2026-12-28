@@ -68,6 +68,7 @@ export function useAiChatStream({
     activeSessionIdRef,
     setActiveSessionId,
     runningBySession,
+    runningBySessionRef,
     setSessionRunning,
     updateSessionMessages,
     migrateSessionKey,
@@ -112,7 +113,7 @@ export function useAiChatStream({
       const text = rawText.trim();
       const regenerate = Boolean(options?.regenerate);
       const startSid = activeSessionIdRef.current || "";
-      if ((!text && !imgDataUrl && !regenerate) || Boolean(runningBySession[startSid])) return;
+      if ((!text && !imgDataUrl && !regenerate) || Boolean(runningBySessionRef.current[startSid])) return;
 
       let streamKey = startSid;
       const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -175,7 +176,7 @@ export function useAiChatStream({
         if (!resp.ok || !resp.body) {
           throw new Error(`HTTP ${resp.status}`);
         }
-        if (!regenerate && pillsSnapshot.length > 0) {
+        if (!regenerate && pillsSnapshot.length > 0 && activeSessionIdRef.current === startSid) {
           clearContextPills?.();
         }
 
@@ -463,9 +464,11 @@ export function useAiChatStream({
 
   useEffect(() => {
     if (!pendingPrompt) return;
+    const curSid = activeSessionIdRef.current || "";
+    if (runningBySessionRef.current[curSid]) return;
     const p = consumePendingAiPrompt();
     if (p) void sendPrompt(p);
-  }, [pendingPrompt, consumePendingAiPrompt, sendPrompt, activeSessionId]);
+  }, [pendingPrompt, consumePendingAiPrompt, sendPrompt, activeSessionId, runningBySession, activeSessionIdRef, runningBySessionRef]);
 
   return { stopStream, sendPrompt };
 }

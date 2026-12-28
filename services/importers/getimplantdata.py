@@ -109,7 +109,8 @@ async def main(progress_cb=None):
 
     if progress_cb:
         progress_cb(5, "初始化数据库")
-    init_db(DB_PATH)
+    async with get_db_write_lock("ref"):
+        init_db(DB_PATH)
 
     type_ids = get_industry_type_ids(DB_PATH)
     log.info(f"共计 {len(type_ids)} 个工业/发明植入体")

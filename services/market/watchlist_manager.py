@@ -3,6 +3,7 @@
 """
 
 import json
+import threading
 
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
@@ -55,22 +56,25 @@ _ADDED_PRICE_REGION_ID = TRADE_HUB_IDS["Jita"]
 
 #: 进程内按条件独立冷却表：{(type_id, region_id, alert_type): last_ts_epoch}
 _MAX_COOLDOWN_ENTRIES = 4096
+_WATCHLIST_STATE_LOCK = threading.Lock()
 _CONDITION_COOLDOWN: dict[tuple[int, int, str], float] = {}
 
 
 def _record_condition_cooldown(key: tuple[int, int, str], now_ts: float) -> None:
-    if len(_CONDITION_COOLDOWN) >= _MAX_COOLDOWN_ENTRIES and key not in _CONDITION_COOLDOWN:
-        # 淘汰最早记录的一批，保持有界
-        oldest = sorted(_CONDITION_COOLDOWN.items(), key=lambda kv: kv[1])[: _MAX_COOLDOWN_ENTRIES // 4]
-        for old_k, _ in oldest:
-            _CONDITION_COOLDOWN.pop(old_k, None)
-    _CONDITION_COOLDOWN[key] = now_ts
+    with _WATCHLIST_STATE_LOCK:
+        if len(_CONDITION_COOLDOWN) >= _MAX_COOLDOWN_ENTRIES and key not in _CONDITION_COOLDOWN:
+            # 淘汰最早记录的一批，保持有界
+            oldest = sorted(_CONDITION_COOLDOWN.items(), key=lambda kv: kv[1])[: _MAX_COOLDOWN_ENTRIES // 4]
+            for old_k, _ in oldest:
+                _CONDITION_COOLDOWN.pop(old_k, None)
+        _CONDITION_COOLDOWN[key] = now_ts
 
 
 def _in_condition_cooldown(key: tuple[int, int, str], now_ts: float, cooldown_minutes: float) -> bool:
     if cooldown_minutes <= 0:
         return False
-    prev_ts = _CONDITION_COOLDOWN.get(key)
+    with _WATCHLIST_STATE_LOCK:
+        prev_ts = _CONDITION_COOLDOWN.get(key)
     if prev_ts is None:
         return False
     return (now_ts - prev_ts) < (cooldown_minutes * 60.0)
@@ -96,8 +100,9 @@ def _ensure_extra_columns(conn, *, force: bool = False) -> None:
     """惰性为既有 watchlist_items 表补齐可选阈值与告警冷却列，并确保 (type_id, region_id) 唯一索引。"""
     global _EXTRA_COLS_ENSURED
     db_key = _db_file_key(conn)
-    if not force and db_key and db_key in _ENSURED_DB_PATHS:
-        return
+    with _WATCHLIST_STATE_LOCK:
+        if not force and db_key and db_key in _ENSURED_DB_PATHS:
+            return
     try:
         cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(watchlist_items)").fetchall()}
     except Exception:
@@ -128,9 +133,10 @@ def _ensure_extra_columns(conn, *, force: bool = False) -> None:
         )
     except Exception:
         log.debug("services/watchlist_manager.py:117 suppressed exception", exc_info=True)
-    if db_key:
-        _ENSURED_DB_PATHS.add(db_key)
-    _EXTRA_COLS_ENSURED = True
+    with _WATCHLIST_STATE_LOCK:
+        if db_key:
+            _ENSURED_DB_PATHS.add(db_key)
+        _EXTRA_COLS_ENSURED = True
 
 
 def init_db():
@@ -626,7 +632,7 @@ def check_price_changes(
                 alert_updates.append(
                     (new_buy, new_sell, now_iso, json.dumps(alert_map, ensure_ascii=False), now_sql, w_id)
                 )
-            elif price_changed or old_buy == 0 or old_sell == 0:
+            elif price_changed or (old_buy == 0 and new_buy > 0) or (old_sell == 0 and new_sell > 0):
                 price_updates.append((new_buy, new_sell, now_sql, w_id))
         if alert_updates:
             c.executemany(

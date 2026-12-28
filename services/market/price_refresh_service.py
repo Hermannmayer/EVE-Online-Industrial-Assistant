@@ -10,8 +10,26 @@ from core.paths import market_db_path
 from core.sql_utils import SQLITE_IN_CHUNK, chunked, in_placeholders
 from services.infra.db_locks import get_db_write_lock
 
-MKT_DB = market_db_path()
+MKT_DB: str | None = None
 CACHE_TTL_SECONDS = 300
+
+
+def _resolve_mkt_db() -> str:
+    return MKT_DB or market_db_path()
+
+
+def _parse_fetch_time_utc(ft_str: str) -> datetime | None:
+    raw = str(ft_str or "").strip()
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            dt = datetime.strptime(raw, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            return None
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
 async def check_stale_type_ids(type_ids: set[int], region_id: int = 10000002) -> set[int]:
@@ -20,7 +38,7 @@ async def check_stale_type_ids(type_ids: set[int], region_id: int = 10000002) ->
         return set()
     stale: set[int] = set()
     rows: list[tuple[int, str]] = []
-    async with aiosqlite.connect(MKT_DB) as db:
+    async with aiosqlite.connect(_resolve_mkt_db()) as db:
         for batch in chunked(type_ids, SQLITE_IN_CHUNK):
             ph = in_placeholders(len(batch))
             cursor = await db.execute(
@@ -32,12 +50,8 @@ async def check_stale_type_ids(type_ids: set[int], region_id: int = 10000002) ->
     stale.update(type_ids - fetched)
     now = datetime.now(UTC)
     for tid, ft_str in rows:
-        try:
-            ft = datetime.strptime(ft_str, "%Y-%m-%d %H:%M:%S")
-            ft = ft.replace(tzinfo=UTC)
-            if (now - ft).total_seconds() > CACHE_TTL_SECONDS:
-                stale.add(tid)
-        except (ValueError, TypeError):
+        ft = _parse_fetch_time_utc(ft_str)
+        if ft is None or (now - ft).total_seconds() > CACHE_TTL_SECONDS:
             stale.add(tid)
     return stale
 
@@ -46,7 +60,7 @@ async def save_refreshed_prices(type_orders: dict[int, dict], region_id: int = 1
     """把拉取到的价格写入 market_prices，保留 adjusted_price。返回写入条数。"""
     count = 0
     async with get_db_write_lock("market"):
-        async with aiosqlite.connect(MKT_DB) as db:
+        async with aiosqlite.connect(_resolve_mkt_db()) as db:
             for tid, p in type_orders.items():
                 cur = await db.execute(
                     """UPDATE market_prices

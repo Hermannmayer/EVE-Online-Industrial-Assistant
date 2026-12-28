@@ -7,7 +7,9 @@
       "copy": "Copy",
       "send": "Send",
       "retry": "Retry",
-      "apply": "Apply"
+      "apply": "Apply",
+      "autoFillEmptyTitle": "No eligible items",
+      "autoFillEmptyMessage": "No items match the current filters, budget, and cargo constraints"
     },
     "search": {
       "placeholder": "Search..."

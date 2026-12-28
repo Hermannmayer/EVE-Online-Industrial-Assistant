@@ -568,12 +568,14 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
                 flat_systems = _mod._flat_zip_systems(zf)
                 log.info("新源扁平布局：从 mapSolarSystems.yaml 解析 %s 个星系", len(flat_systems))
                 try:
-                    with open(universe_cache_path, "w", encoding="utf-8") as f:
+                    tmp_path = universe_cache_path + ".tmp"
+                    with open(tmp_path, "w", encoding="utf-8") as f:
                         json.dump(
                             {"systems": flat_systems, "source": _mod.SDE_SOURCE_STATIC_DATA},
                             f,
                             ensure_ascii=False,
                         )
+                    os.replace(tmp_path, universe_cache_path)
                     log.info("Universe 数据已缓存至: %s（source=static-data）", universe_cache_path)
                 except Exception as e:
                     log.warning("Universe JSON 缓存写入失败（不影响使用）: %s", e)
@@ -649,8 +651,10 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
 
     # 缓存为 JSON（下次启动秒级加载）
     try:
-        with open(universe_cache_path, "w", encoding="utf-8") as f:
+        tmp_path = universe_cache_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump({"systems": systems}, f, ensure_ascii=False)
+        os.replace(tmp_path, universe_cache_path)
         log.info(f"Universe 数据已缓存至: {universe_cache_path}")
     except Exception as e:
         log.warning(f"Universe JSON 缓存写入失败（不影响使用）: {e}")

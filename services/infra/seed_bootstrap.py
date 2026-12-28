@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import sqlite3
 import tempfile
@@ -14,7 +13,7 @@ from pathlib import Path
 from core.logger import log
 from core.paths import app_root, blueprint_db_path, reference_db_path
 from core.version import __version__
-from services.infra import update_service, user_settings
+from services.infra import db_backup, update_mirror_fallback, update_service, user_settings
 
 SEED_FILENAME = "sde-seed.zip"
 SEED_COVERED_STEPS: frozenset[str] = frozenset({"items", "blueprints", "sde_core", "sde_data", "implants", "rigs"})
@@ -62,7 +61,7 @@ def _download_seed_zip(dest: Path, progress_cb: Callable[[int, str], None] | Non
             if progress_cb:
                 progress_cb(5, f"正在通过 {label} 下载静态种子库 ({idx}/{len(candidates)})...")
             req = urllib.request.Request(cand_url, headers={"User-Agent": _USER_AGENT})
-            with urllib.request.urlopen(req, timeout=_SEED_DOWNLOAD_TIMEOUT) as resp:
+            with update_mirror_fallback.safe_urlopen(req, timeout=_SEED_DOWNLOAD_TIMEOUT) as resp:
                 content_type = str(resp.headers.get("Content-Type") or "").lower()
                 if "text/html" in content_type:
                     raise ValueError("代理返回 HTML 错误页")
@@ -115,15 +114,13 @@ def _sqlite_online_restore(src: Path, target: Path) -> None:
 
 
 def _replace_db_atomic(src: Path, target: Path) -> None:
-    """清理残留 WAL/SHM 后原子替换目标数据库文件；若遇 PermissionError 则回退 SQLite 在线 backup。"""
+    """先暂存文件再以 WAL 守护原子替换目标数据库；若遇 PermissionError 则回退 SQLite 在线 backup。"""
     target.parent.mkdir(parents=True, exist_ok=True)
-    for suffix in ("-wal", "-shm"):
-        target.with_name(target.name + suffix).unlink(missing_ok=True)
     staged = target.with_name(f".{target.name}.seed_tmp")
     try:
         shutil.copy2(src, staged)
         try:
-            os.replace(staged, target)
+            db_backup.replace_db_with_wal_guard(str(staged), str(target))
         except PermissionError:
             log.info("目标库被占用，回退 SQLite 在线 backup 恢复: %s", target)
             _sqlite_online_restore(src, target)

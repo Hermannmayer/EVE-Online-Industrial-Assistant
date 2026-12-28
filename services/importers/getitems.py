@@ -386,7 +386,11 @@ async def fill_missing_blueprint_names():
                     updates.append((en, zh, tid))
             if updates:
                 async with _ref_db() as db:
-                    await db.executemany("UPDATE item SET en_name=?, zh_name=? WHERE type_id=?", updates)
+                    await db.executemany(
+                        "UPDATE item SET en_name=COALESCE(NULLIF(?, ''), en_name), "
+                        "zh_name=COALESCE(NULLIF(?, ''), zh_name) WHERE type_id=?",
+                        updates,
+                    )
                     await db.commit()
                 fixed += len(updates)
                 log.info(f"  已修复 {fixed}/{len(missing)}")
@@ -452,7 +456,8 @@ async def fill_missing_item_names_from_esi(progress_cb: Callable[[int, str], Non
             if updates:
                 async with _ref_db() as db:
                     await db.executemany(
-                        "UPDATE item SET en_name=?, zh_name=? WHERE type_id=?",
+                        "UPDATE item SET en_name=COALESCE(NULLIF(?, ''), en_name), "
+                        "zh_name=COALESCE(NULLIF(?, ''), zh_name) WHERE type_id=?",
                         updates,
                     )
                     await db.commit()

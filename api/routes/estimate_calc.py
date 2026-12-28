@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import threading
 from typing import Any
 
 from fastapi import HTTPException
@@ -31,6 +33,7 @@ _PLAYER_FACILITY_TOKENS = frozenset(
     }
 )
 _STRUCTURE_TYPES = frozenset({"citadel", "engineering_complex", "athanor", "tatara"})
+_PORTION_COL_LOCK = threading.Lock()
 _PORTION_COL_CACHE: dict[str, bool] = {}
 
 #: EVE 舰船标准打包体积表（category_id=6，按 group_id 映射）。
@@ -122,6 +125,8 @@ def _resolve_discount(payload: dict[str, Any]) -> float:
     """解析价格折扣乘数，约束到 `[0.01, 10.0]`（默认 `1.0`）。"""
     raw_disc = payload.get("discount")
     disc = _parse_float(raw_disc, 1.0) if raw_disc is not None and raw_disc != "" else 1.0
+    if not math.isfinite(disc):
+        disc = 1.0
     return max(0.01, min(10.0, disc))
 
 
@@ -236,11 +241,13 @@ def _has_portion_size_column() -> bool:
         try:
             db_list = conn.execute("PRAGMA database_list").fetchall()
             cache_key = str(db_list[0][2]) if db_list else "ref"
-            if cache_key in _PORTION_COL_CACHE:
-                return _PORTION_COL_CACHE[cache_key]
+            with _PORTION_COL_LOCK:
+                if cache_key in _PORTION_COL_CACHE:
+                    return _PORTION_COL_CACHE[cache_key]
             cols = conn.execute("PRAGMA table_info(item)").fetchall()
             has_col = any(str(col[1]).lower() == "portion_size" for col in cols)
-            _PORTION_COL_CACHE[cache_key] = has_col
+            with _PORTION_COL_LOCK:
+                _PORTION_COL_CACHE[cache_key] = has_col
             return has_col
         finally:
             conn.close()
@@ -711,8 +718,12 @@ def execute_estimate_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
                 sell_hub=hub,
                 facility=facility,
                 solar_system_id=solar_system_id,
-                mat_hangar_id=int(mat_hangar_id) if mat_hangar_id not in (None, "") else None,
-                deposit_hangar_id=int(deposit_hangar_id) if deposit_hangar_id not in (None, "") else None,
+                mat_hangar_id=_parse_int(mat_hangar_id, -1)
+                if mat_hangar_id not in (None, "") and _parse_int(mat_hangar_id, -1) >= 0
+                else None,
+                deposit_hangar_id=_parse_int(deposit_hangar_id, -1)
+                if deposit_hangar_id not in (None, "") and _parse_int(deposit_hangar_id, -1) >= 0
+                else None,
                 metrics=metrics,
             )
             if plan_id > 0:

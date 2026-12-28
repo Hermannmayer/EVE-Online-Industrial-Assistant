@@ -177,7 +177,8 @@ async def main(progress_cb=None):
 
     if progress_cb:
         progress_cb(5, "初始化数据库")
-    init_db(DB_PATH)
+    async with get_db_write_lock("ref"):
+        init_db(DB_PATH)
 
     type_ids = get_rig_type_ids(DB_PATH)
     log.info(f"共计 {len(type_ids)} 个结构改装件")
@@ -201,7 +202,7 @@ async def main(progress_cb=None):
 
     if progress_cb:
         progress_cb(20, f"从 ESI 拉取 {len(to_fetch)} 个改装件加成")
-    rows: list[tuple[int, float, float, float]] = []
+    rows: list[tuple[int, float, float, float, float, float, float]] = []
     BATCH = 20
     async with APIClient(concurrency=10, timeout=15) as client:
         for start in range(0, len(to_fetch), BATCH):
@@ -209,7 +210,17 @@ async def main(progress_cb=None):
             results = await asyncio.gather(*[fetch_rig_bonuses(client, tid) for tid in batch])
             for r in results:
                 if r:
-                    rows.append((r["type_id"], r["mat_bonus"], r["time_bonus"], r["cost_bonus"]))
+                    rows.append(
+                        (
+                            r["type_id"],
+                            r["mat_bonus"],
+                            r["time_bonus"],
+                            r["cost_bonus"],
+                            r["sec_high_mult"],
+                            r["sec_low_mult"],
+                            r["sec_null_mult"],
+                        )
+                    )
             pct = 20 + int((start + BATCH) / max(len(to_fetch), 1) * 70)
             if progress_cb:
                 progress_cb(min(pct, 92), f"ESI 拉取 {min(start + BATCH, len(to_fetch))}/{len(to_fetch)}")
@@ -224,7 +235,9 @@ async def main(progress_cb=None):
         conn = sqlite3.connect(DB_PATH, timeout=30)
         try:
             conn.executemany(
-                "INSERT OR REPLACE INTO structure_rigs (type_id, mat_bonus, time_bonus, cost_bonus) VALUES (?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO structure_rigs "
+                "(type_id, mat_bonus, time_bonus, cost_bonus, sec_high_mult, sec_low_mult, sec_null_mult) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 rows,
             )
             conn.commit()

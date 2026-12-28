@@ -83,9 +83,21 @@ export const BlueprintImportReviewDialog: React.FC<{
 
   const effectiveMode = normalizeBpMode(mode);
 
+  const previewReqIdRef = useRef(0);
+
+  useEffect(() => {
+    if (!open) {
+      previewReqIdRef.current += 1;
+    }
+    return () => {
+      previewReqIdRef.current += 1;
+    };
+  }, [open]);
+
   const handlePreview = async (overrideText?: string, overrideMode?: BpImportMode, overrideHangarId?: number) => {
     const payloadText = overrideText ?? text;
     if (!payloadText.trim()) return;
+    const reqId = ++previewReqIdRef.current;
     const reqMode = normalizeBpMode(overrideMode ?? mode);
     const reqHangarId = overrideHangarId ?? hangarId;
     setLoading(true);
@@ -95,6 +107,7 @@ export const BlueprintImportReviewDialog: React.FC<{
         "/api/inventory/blueprints/import-preview",
         { text: payloadText, hangar_id: reqHangarId, mode: reqMode }
       );
+      if (reqId !== previewReqIdRef.current) return;
       const list = Array.isArray(res.items) ? res.items : [];
       setRows(
         list.map((r) => {
@@ -133,9 +146,13 @@ export const BlueprintImportReviewDialog: React.FC<{
       setUnresolvedCount(Number(res.unresolved_count ?? 0));
       setUnmatched(Array.isArray(res.unmatched) ? res.unmatched : []);
     } catch (err) {
-      onError(String(err));
+      if (reqId === previewReqIdRef.current) {
+        onError(String(err));
+      }
     } finally {
-      setLoading(false);
+      if (reqId === previewReqIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 

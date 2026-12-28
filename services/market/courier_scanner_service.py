@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -22,6 +23,7 @@ from services.market.system_kills_service import get_system_kill_map
 
 _STRUCTURE_403_TTL_S = 6 * 3600.0
 _PUBLIC_STRUCTURE_TTL_S = 24 * 3600.0
+_PUBLIC_STRUCTURES_LOCK = threading.Lock()
 _PUBLIC_STRUCTURES_CACHE: tuple[float, set[int]] = (0.0, set())
 
 STRUCTURE_ACCESS_DDL = """
@@ -71,18 +73,20 @@ def _is_player_structure(location_id: int) -> bool:
 
 async def _get_public_structure_ids(client: APIClient) -> set[int]:
     global _PUBLIC_STRUCTURES_CACHE
-    ts, ids = _PUBLIC_STRUCTURES_CACHE
-    if ids and time.monotonic() - ts < _PUBLIC_STRUCTURE_TTL_S:
-        return ids
+    with _PUBLIC_STRUCTURES_LOCK:
+        ts, ids = _PUBLIC_STRUCTURES_CACHE
+        if ids and time.monotonic() - ts < _PUBLIC_STRUCTURE_TTL_S:
+            return set(ids)
     try:
         raw = await client.fetch_raw(f"{ESI_BASE}/universe/structures/")
         if isinstance(raw, list):
-            ids = {int(x) for x in raw if int(x) > 0}
-            _PUBLIC_STRUCTURES_CACHE = (time.monotonic(), ids)
-            return ids
+            fresh = {int(x) for x in raw if int(x) > 0}
+            with _PUBLIC_STRUCTURES_LOCK:
+                _PUBLIC_STRUCTURES_CACHE = (time.monotonic(), fresh)
+            return set(fresh)
     except Exception:
         log.warning("拉取 /universe/structures/ 公开建筑列表失败", exc_info=True)
-    return ids
+    return set(ids)
 
 
 def _load_structure_cache() -> dict[int, dict[str, Any]]:
@@ -336,7 +340,7 @@ def scan_courier_contracts(
     """纯本地秒读公开快递合同快照（目标 10,000 条 `< 50ms`），附加三档路由避险跳数、离我跳数、沿途绕路与建筑风险标签。"""
     t0 = time.perf_counter()
     _ensure_tables()
-    now_iso = datetime.now(UTC).isoformat(timespec="seconds")
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     effective_mode = (
         str(route_mode).strip().lower()

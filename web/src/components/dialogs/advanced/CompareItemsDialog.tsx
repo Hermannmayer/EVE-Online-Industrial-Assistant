@@ -1,5 +1,5 @@
 /** 多物品 3 模式横向对比弹窗。 */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
@@ -73,8 +73,19 @@ export const CompareItemsDialog: React.FC<{
     setHits([]);
   };
 
+  const suggestReqIdRef = useRef(0);
+  const compareReqIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      suggestReqIdRef.current += 1;
+      compareReqIdRef.current += 1;
+    };
+  }, []);
+
   const runCompare = async () => {
     if (items.length === 0) return;
+    const reqId = ++compareReqIdRef.current;
     setComparing(true);
     setError("");
     setStatusText(t("dialogs.advanced.compareItems.computing"));
@@ -92,6 +103,7 @@ export const CompareItemsDialog: React.FC<{
         te,
         tax,
       });
+      if (reqId !== compareReqIdRef.current) return;
       setResult(res);
       const bestText = res.best
         ? t("dialogs.advanced.compareItems.bestSuffix", { name: res.best.name })
@@ -104,11 +116,14 @@ export const CompareItemsDialog: React.FC<{
         })
       );
     } catch (err) {
+      if (reqId !== compareReqIdRef.current) return;
       setResult(null);
       setError(t("dialogs.advanced.compareItems.compareFailed", { error: String(err) }));
       setStatusText("");
     } finally {
-      setComparing(false);
+      if (reqId === compareReqIdRef.current) {
+        setComparing(false);
+      }
     }
   };
 
@@ -180,15 +195,20 @@ export const CompareItemsDialog: React.FC<{
               value={query}
               onChange={setQuery}
               onDebouncedChange={async (q) => {
+                const reqId = ++suggestReqIdRef.current;
                 if (!q.trim()) {
                   setHits([]);
                   return;
                 }
                 try {
                   const res = await apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(q.trim())}&limit=12`);
-                  setHits(Array.isArray(res) ? res : []);
+                  if (reqId === suggestReqIdRef.current) {
+                    setHits(Array.isArray(res) ? res : []);
+                  }
                 } catch {
-                  setHits([]);
+                  if (reqId === suggestReqIdRef.current) {
+                    setHits([]);
+                  }
                 }
               }}
               onSubmit={() => {
@@ -268,6 +288,8 @@ export const CompareItemsDialog: React.FC<{
                 key={m.key}
                 type="button"
                 onClick={() => {
+                  compareReqIdRef.current += 1;
+                  setComparing(false);
                   setMode(m.key);
                   setResult(null);
                 }}
@@ -428,10 +450,13 @@ export const CompareItemsDialog: React.FC<{
                   }),
                   icon: "copy",
                   onClick: () => {
-                    void copyToClipboard(rowMenu.row.name);
-                    setStatusText(
-                      t("dialogs.advanced.compareItems.nameCopied", { name: rowMenu.row.name })
-                    );
+                    void copyToClipboard(rowMenu.row.name).then((ok) => {
+                      if (ok) {
+                        setStatusText(
+                          t("dialogs.advanced.compareItems.nameCopied", { name: rowMenu.row.name })
+                        );
+                      }
+                    });
                   },
                 },
                 {
@@ -441,10 +466,13 @@ export const CompareItemsDialog: React.FC<{
                   }),
                   icon: "copy",
                   onClick: () => {
-                    void copyToClipboard(String(rowMenu.row.type_id));
-                    setStatusText(
-                      t("dialogs.advanced.compareItems.typeIdCopied", { id: rowMenu.row.type_id })
-                    );
+                    void copyToClipboard(String(rowMenu.row.type_id)).then((ok) => {
+                      if (ok) {
+                        setStatusText(
+                          t("dialogs.advanced.compareItems.typeIdCopied", { id: rowMenu.row.type_id })
+                        );
+                      }
+                    });
                   },
                 },
                 {
@@ -457,10 +485,13 @@ export const CompareItemsDialog: React.FC<{
                     const line = result.columns
                       .map((c) => formatCompareCell(c.key, rowMenu.row[c.key], t))
                       .join("\t");
-                    void copyToClipboard(line);
-                    setStatusText(
-                      t("dialogs.advanced.compareItems.rowCopied", { name: rowMenu.row.name })
-                    );
+                    void copyToClipboard(line).then((ok) => {
+                      if (ok) {
+                        setStatusText(
+                          t("dialogs.advanced.compareItems.rowCopied", { name: rowMenu.row.name })
+                        );
+                      }
+                    });
                   },
                 },
                 { key: "div-1", divider: true },

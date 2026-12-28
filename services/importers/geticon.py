@@ -139,13 +139,21 @@ async def download_icon_for_group(
     step = len(type_ids) if count is None else max(0, int(count))
     noicon_path = cache_dir / f"{representative}.noicon"
 
+    def _write_png_atomic(target: Path, payload: bytes) -> None:
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_bytes(payload)
+            os.replace(tmp, target)
+        finally:
+            tmp.unlink(missing_ok=True)
+
     # 检查代表 type_id 的缓存状态；命中时补齐组内缺失的复制文件
     if dest_path.exists():
         icon_data = dest_path.read_bytes()
         for dup_tid in type_ids[1:]:
             dup_path = cache_dir / f"{dup_tid}.png"
             if not dup_path.exists():
-                dup_path.write_bytes(icon_data)
+                _write_png_atomic(dup_path, icon_data)
         progress[0] += step
         return True
     if noicon_path.exists():
@@ -161,12 +169,12 @@ async def download_icon_for_group(
                 async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
                     if resp.status == 200:
                         icon_data = await resp.read()
-                        dest_path.write_bytes(icon_data)
+                        _write_png_atomic(dest_path, icon_data)
                         # 为组内其他 type_id 复制图标（不重复下载）
                         for dup_tid in type_ids[1:]:
                             dup_path = cache_dir / f"{dup_tid}.png"
                             if not dup_path.exists():
-                                dup_path.write_bytes(icon_data)
+                                _write_png_atomic(dup_path, icon_data)
                         progress[1] += 1
                         progress[0] += step
                         return True
@@ -194,7 +202,7 @@ async def download_icon_for_group(
 
     # 3 次重试耗尽（瞬态失败）：跳过本次，不写 noicon，下次初始化可重试
     log.warning(f"  icon_id={icon_id} 重试 3 次仍失败，跳过（未标记 noicon）")
-    progress[0] += len(type_ids)
+    progress[0] += step
     return False
 
 

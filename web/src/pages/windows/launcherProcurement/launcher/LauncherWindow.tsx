@@ -61,8 +61,20 @@ export const LauncherWindow: React.FC = () => {
   const [noteDraft, setNoteDraft] = useState("");
   const [ctxMenu, setCtxMenu] = useState<LauncherContextMenu | null>(null);
 
+  const loadReqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadReqIdRef.current += 1;
+    };
+  }, []);
+
   const loadLauncher = useCallback(
     (silent = false) => {
+      const reqId = ++loadReqIdRef.current;
       const savedScroll = listScrollRef.current?.scrollTop ?? 0;
       const params = new URLSearchParams();
       if (charFilter) params.set("char_name", charFilter);
@@ -70,6 +82,7 @@ export const LauncherWindow: React.FC = () => {
       const qs = params.toString() ? `?${params.toString()}` : "";
       void apiGet<LauncherPayload>(`/api/industry/launcher${qs}`)
         .then((res) => {
+          if (!mountedRef.current || reqId !== loadReqIdRef.current) return;
           setData(res);
           setTickOffset(0);
           window.requestAnimationFrame(() => {
@@ -79,6 +92,7 @@ export const LauncherWindow: React.FC = () => {
           });
         })
         .catch((err) => {
+          if (!mountedRef.current || reqId !== loadReqIdRef.current) return;
           if (!silent) pushToast(t("windows.launcher.toast.refreshFailed"), String(err), "error");
         });
     },

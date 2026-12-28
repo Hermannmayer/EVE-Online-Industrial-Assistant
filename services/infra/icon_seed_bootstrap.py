@@ -244,7 +244,12 @@ def _try_restore_icons_seed_locked(progress_cb: Callable[[int, str], None] | Non
                         target_png = (dedup_dir / f"{stem}.png").resolve()
                         if target_png.parent != dedup_dir.resolve():
                             continue
-                        target_png.write_bytes(zf.read(info))
+                        tmp_png = target_png.with_name(f".{target_png.name}.tmp")
+                        try:
+                            tmp_png.write_bytes(zf.read(info))
+                            os.replace(tmp_png, target_png)
+                        finally:
+                            tmp_png.unlink(missing_ok=True)
                         extracted_pngs += 1
         except Exception as exc:
             log.warning("解压去重图标包失败: %s", exc)

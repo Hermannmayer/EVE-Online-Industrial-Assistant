@@ -84,7 +84,10 @@ function mapEntityChildren(
 }
 
 function csvEscape(cell: string): string {
-  const cleaned = cell.replace(/\r?\n/g, " ").trim();
+  let cleaned = cell.replace(/\r?\n/g, " ").trim();
+  if (/^[=+\-@\t\r]/.test(cleaned)) {
+    cleaned = `'${cleaned}`;
+  }
   if (/[",]/.test(cleaned)) {
     return `"${cleaned.replace(/"/g, '""')}"`;
   }

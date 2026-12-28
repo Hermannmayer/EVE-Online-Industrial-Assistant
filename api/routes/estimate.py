@@ -519,8 +519,12 @@ def estimate_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
                 sell_hub=hub,
                 facility=facility,
                 solar_system_id=solar_system_id,
-                mat_hangar_id=int(mat_hangar_id) if mat_hangar_id not in (None, "") else None,
-                deposit_hangar_id=int(deposit_hangar_id) if deposit_hangar_id not in (None, "") else None,
+                mat_hangar_id=_parse_int(mat_hangar_id, -1)
+                if mat_hangar_id not in (None, "") and _parse_int(mat_hangar_id, -1) >= 0
+                else None,
+                deposit_hangar_id=_parse_int(deposit_hangar_id, -1)
+                if deposit_hangar_id not in (None, "") and _parse_int(deposit_hangar_id, -1) >= 0
+                else None,
                 metrics=metrics,
             )
             if plan_id > 0:

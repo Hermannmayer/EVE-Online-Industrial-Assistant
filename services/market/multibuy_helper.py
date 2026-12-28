@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
@@ -126,12 +127,25 @@ def estimate_hauling(
             continue
 
         raw_tid = raw.get("type_id")
-        tid = int(raw_tid) if raw_tid is not None else None
+        try:
+            tid = int(raw_tid) if raw_tid not in (None, "") else None
+        except (TypeError, ValueError, OverflowError):
+            tid = None
         name = str(raw.get("name") or "").strip()
         raw_price = raw.get("unit_price", raw.get("price", 0.0))
-        unit_price = float(raw_price) if raw_price is not None else 0.0
+        try:
+            parsed_price = float(raw_price) if raw_price not in (None, "") else 0.0
+            unit_price = parsed_price if math.isfinite(parsed_price) and parsed_price >= 0 else 0.0
+        except (TypeError, ValueError, OverflowError):
+            unit_price = 0.0
         raw_vol = raw.get("volume")
-        explicit_vol = float(raw_vol) if raw_vol is not None else None
+        try:
+            parsed_vol = float(raw_vol) if raw_vol not in (None, "") else None
+            explicit_vol = (
+                parsed_vol if parsed_vol is not None and math.isfinite(parsed_vol) and parsed_vol >= 0 else None
+            )
+        except (TypeError, ValueError, OverflowError):
+            explicit_vol = None
 
         if explicit_vol is None:
             if tid is not None:

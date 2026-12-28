@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
@@ -67,13 +68,25 @@ def _build_where(region_id: int, contract_type: str, filters: dict[str, Any] | N
     params: list[Any] = [region_id, contract_type]
 
     f = filters or {}
+
+    def _safe_pos_float(val: Any) -> float | None:
+        try:
+            num = float(val)
+            return num if math.isfinite(num) else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
     # 价格取「一口价优先，其次当前出价」，与 domain 的 entry_cost 口径一致
-    if f.get("price_min"):
-        where.append("COALESCE(NULLIF(buyout, 0), price) >= ?")
-        params.append(float(f["price_min"]))
-    if f.get("price_max"):
-        where.append("COALESCE(NULLIF(buyout, 0), price) <= ?")
-        params.append(float(f["price_max"]))
+    if f.get("price_min") not in (None, ""):
+        pmin = _safe_pos_float(f["price_min"])
+        if pmin is not None:
+            where.append("COALESCE(NULLIF(buyout, 0), price) >= ?")
+            params.append(pmin)
+    if f.get("price_max") not in (None, ""):
+        pmax = _safe_pos_float(f["price_max"])
+        if pmax is not None:
+            where.append("COALESCE(NULLIF(buyout, 0), price) <= ?")
+            params.append(pmax)
     if f.get("blueprint_only"):
         where.append("volume <= ?")
         params.append(BLUEPRINT_VOLUME_MAX)
@@ -87,10 +100,12 @@ def _build_where(region_id: int, contract_type: str, filters: dict[str, Any] | N
         where.append("date_expired > ?")
         params.append(datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
     # 剩余时间下限（小时）
-    if f.get("min_hours_left"):
-        floor = datetime.now(UTC) + timedelta(hours=float(f["min_hours_left"]))
-        where.append("date_expired >= ?")
-        params.append(floor.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    if f.get("min_hours_left") not in (None, ""):
+        hrs = _safe_pos_float(f["min_hours_left"])
+        if hrs is not None:
+            floor = datetime.now(UTC) + timedelta(hours=hrs)
+            where.append("date_expired >= ?")
+            params.append(floor.strftime("%Y-%m-%dT%H:%M:%SZ"))
 
     return " AND ".join(where), params
 
@@ -100,7 +115,7 @@ def _contract_rows(region_id: int, contract_type: str, filters: dict[str, Any] |
     with get_container().db.connect("mkt") as conn:
         try:
             rows = conn.execute(
-                f"SELECT * FROM public_contracts WHERE {clause} ORDER BY COALESCE(NULLIF(buyout, 0), price) DESC LIMIT ?",
+                f"SELECT * FROM public_contracts WHERE {clause} ORDER BY COALESCE(NULLIF(buyout, 0), price) DESC, contract_id DESC LIMIT ?",
                 (*params, limit),
             ).fetchall()
         except sqlite3.OperationalError as ex:

@@ -586,6 +586,7 @@ async def _refresh_character_token_async(character_id: int) -> dict[str, Any]:
                 await _svc._refresh_token(client, latest)
             except _TokenError as exc:
                 if exc.code == "invalid_grant":
+                    _svc.delete_token_row(cid)
                     raise EsiAuthRevoked("授权已失效或被撤销，请重新授权") from exc
                 raise RuntimeError(f"刷新授权失败：{exc}") from exc
     finally:

@@ -160,14 +160,18 @@ def get_cached_history(type_id: int, region_id: int = REGION_ID, _db=None) -> li
     Returns cached data if fresh (within CACHE_TTL), None otherwise.
     """
     conn_mgr = _db or get_db()
-    _ensure_table(conn_mgr)
     with conn_mgr.connect("mkt") as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='price_history'").fetchone():
+            return None
         row = conn.execute(
             "SELECT MAX(fetched_at) as latest FROM price_history WHERE type_id=? AND region_id=?",
             (type_id, region_id),
         ).fetchone()
         if row and row["latest"]:
-            fetched = datetime.fromisoformat(row["latest"])
+            try:
+                fetched = datetime.fromisoformat(str(row["latest"]).replace("Z", "+00:00"))
+            except ValueError:
+                return None
             now = datetime.now(UTC).replace(tzinfo=None)
             if fetched.tzinfo:
                 fetched = fetched.replace(tzinfo=None)
@@ -270,7 +274,7 @@ def get_history_summary(
         return {}
 
     window = max(1, int(days))
-    end_day = today or date.today()
+    end_day = today or datetime.now(UTC).date()
     start = (end_day - timedelta(days=window - 1)).isoformat()
     end = end_day.isoformat()
 

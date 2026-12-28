@@ -455,35 +455,56 @@ export const useShellStore = create<ShellState>((set, get) => ({
   },
 
   setThemeId: (id) => {
-    const { rhine, fontSize } = get();
+    const { themeId: prevId, rhine, fontSize } = get();
     applyDomTheme(id, rhine.accent, fontSize);
     set({ themeId: id });
-    void apiSend("PATCH", "/api/system/settings", { theme: id });
+    void apiSend("PATCH", "/api/system/settings", { theme: id }).catch(() => {
+      if (get().themeId === id) {
+        applyDomTheme(prevId, get().rhine.accent, get().fontSize);
+        set({ themeId: prevId });
+      }
+    });
   },
 
   setRhineOption: (key, value) => {
-    const { themeId, rhine, fontSize } = get();
-    const nextRhine = { ...rhine, [key]: value };
+    const { themeId, rhine: prevRhine, fontSize } = get();
+    const nextRhine = { ...prevRhine, [key]: value };
     applyDomTheme(themeId, nextRhine.accent, fontSize);
     set({ rhine: nextRhine });
-    void apiSend("PATCH", "/api/system/settings", { rhine: { [key]: value } });
+    void apiSend("PATCH", "/api/system/settings", { rhine: { [key]: value } }).catch(() => {
+      if (get().rhine[key] === value) {
+        const reverted = { ...get().rhine, [key]: prevRhine[key] };
+        applyDomTheme(get().themeId, reverted.accent, get().fontSize);
+        set({ rhine: reverted });
+      }
+    });
   },
 
   setFontSize: (px) => {
     const clamped = Math.min(20, Math.max(10, Math.round(px)));
-    const { themeId, rhine } = get();
+    const { themeId, rhine, fontSize: prevSize } = get();
     applyDomTheme(themeId, rhine.accent, clamped);
     set({ fontSize: clamped });
-    void apiSend("PATCH", "/api/system/settings", { font_size: clamped });
+    void apiSend("PATCH", "/api/system/settings", { font_size: clamped }).catch(() => {
+      if (get().fontSize === clamped) {
+        applyDomTheme(get().themeId, get().rhine.accent, prevSize);
+        set({ fontSize: prevSize });
+      }
+    });
   },
 
   setPinnedOnTop: (val) => set({ pinnedOnTop: val }),
 
   toggleAutoUpdate: () => {
-    const next = !get().autoUpdateEnabled;
+    const prev = get().autoUpdateEnabled;
+    const next = !prev;
     const interval = get().autoUpdateInterval;
     set({ autoUpdateEnabled: next });
-    void apiSend("PATCH", "/api/system/settings", { auto_update_enabled: next });
+    void apiSend("PATCH", "/api/system/settings", { auto_update_enabled: next }).catch(() => {
+      if (get().autoUpdateEnabled === next) {
+        set({ autoUpdateEnabled: prev });
+      }
+    });
     get().pushToast(
       i18n.t("store.autoUpdateTitle"),
       next && interval > 0 ? i18n.t("store.autoUpdateOn", { minutes: interval }) : i18n.t("store.autoUpdateOff"),
@@ -496,7 +517,11 @@ export const useShellStore = create<ShellState>((set, get) => ({
     const current = get().updateRegions;
     const next = current.includes(region) ? current.filter((r) => r !== region) : [...current, region];
     set({ updateRegions: next });
-    void apiSend("PATCH", "/api/system/settings", { update_regions: next });
+    void apiSend("PATCH", "/api/system/settings", { update_regions: next }).catch(() => {
+      if (get().updateRegions === next) {
+        set({ updateRegions: current });
+      }
+    });
   },
 
   setStatusText: (text) => set({ statusText: text }),
@@ -554,7 +579,9 @@ export const useShellStore = create<ShellState>((set, get) => ({
 
   setUiLayout: (key, value) => {
     set((s) => ({ uiLayout: { ...s.uiLayout, [key]: value } }));
-    void apiSend("PUT", `/api/system/ui-layout/${encodeURIComponent(key)}`, { value });
+    void apiSend("PUT", `/api/system/ui-layout/${encodeURIComponent(key)}`, { value }).catch(() => {
+      // 持久化失败时不阻断当前布局交互，避免 unhandled rejection
+    });
   },
 
   bumpEvent: (name) =>

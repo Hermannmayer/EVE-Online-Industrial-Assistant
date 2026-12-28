@@ -213,22 +213,32 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
   };
 
   const toggleOnTop = async () => {
-    const next = !pinnedOnTop;
+    const prev = pinnedOnTop;
+    const next = !prev;
     setPinnedOnTop(next);
     const api = getDesktopApi();
     if (api?.window_set_on_top) {
-      await api.window_set_on_top(next);
-      pushToast(
-        t("common.shell.alwaysOnTop"),
-        next ? t("common.shell.pinOn") : t("common.shell.pinOff"),
-        "info"
-      );
+      try {
+        await api.window_set_on_top(next);
+        pushToast(
+          t("common.shell.alwaysOnTop"),
+          next ? t("common.shell.pinOn") : t("common.shell.pinOff"),
+          "info"
+        );
+      } catch (err) {
+        setPinnedOnTop(prev);
+        pushToast(t("common.shell.alwaysOnTop"), String(err), "error");
+      }
     }
   };
 
   const toggleMaximize = async () => {
-    const res = await getDesktopApi()?.window_toggle_maximize?.();
-    if (res && typeof res.maximized === "boolean") setMaximized(res.maximized);
+    try {
+      const res = await getDesktopApi()?.window_toggle_maximize?.();
+      if (res && typeof res.maximized === "boolean") setMaximized(res.maximized);
+    } catch {
+      // ignore desktop bridge maximize errors
+    }
   };
 
   const handleHeaderDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
@@ -270,7 +280,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
         else refreshSyncStatus();
       })
       .catch(() => {
-        void apiSend("PATCH", "/api/system/settings", { auto_update_enabled: next });
+        void apiSend("PATCH", "/api/system/settings", { auto_update_enabled: next }).catch(() => {
+          useShellStore.setState({ autoUpdateEnabled: !next });
+        });
       });
     pushToast(
       t("store.autoUpdateTitle"),

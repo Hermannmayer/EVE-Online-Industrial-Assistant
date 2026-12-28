@@ -146,10 +146,14 @@ export const GeneralSettingsTab: React.FC<{
                         {downloadingUpdate ? "下载中..." : `下载 ${updateInfo.latest_version || "新版本"}`}
                       </RhineButton>
                     )}
-                    {updateInfo?.release_url && (
+                    {updateInfo?.release_url && /^https:\/\//i.test(updateInfo.release_url) && (
                       <RhineButton
                         size="compact"
-                        onClick={() => window.open(updateInfo.release_url, "_blank", "noopener,noreferrer")}
+                        onClick={() => {
+                          if (updateInfo?.release_url && /^https:\/\//i.test(updateInfo.release_url)) {
+                            window.open(updateInfo.release_url, "_blank", "noopener,noreferrer");
+                          }
+                        }}
                       >
                         打开 Release 页
                       </RhineButton>

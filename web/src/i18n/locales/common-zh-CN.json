@@ -7,7 +7,9 @@
       "copy": "复制",
       "send": "发送",
       "retry": "重试",
-      "apply": "应用"
+      "apply": "应用",
+      "autoFillEmptyTitle": "无可拼船标的",
+      "autoFillEmptyMessage": "当前筛选与预算/货舱约束下没有可加入的商品"
     },
     "search": {
       "placeholder": "搜索..."
