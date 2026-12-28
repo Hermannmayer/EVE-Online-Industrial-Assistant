@@ -88,4 +88,52 @@ describe("aiBridge cross-window communication", () => {
     expect(received).toContain("s-0-replay");
     unsub();
   });
+
+  it("uses Electron IPC window bus when electronDesktop bridge is available", () => {
+    const emitSpy = vi.fn();
+    const getOpenSpy = vi.fn(() => ["ai-assistant"]);
+    const holder: { listener: ((ev: { channel: string; payload: unknown }) => void) | null } = { listener: null };
+    const unsubSpy = vi.fn();
+
+    window.electronDesktop = {
+      emit_window_event: emitSpy,
+      get_open_tool_windows: getOpenSpy,
+      on_window_event: (cb) => {
+        holder.listener = cb;
+        return unsubSpy;
+      },
+    };
+
+    try {
+      expect(isAiPopoutAlive()).toBe(true);
+      markAiPopoutAlive();
+      clearAiPopoutAlive();
+      expect(window.localStorage.getItem("eve_ai_popout_alive")).toBeNull();
+
+      publishAiBridge({ type: "ai_session_sync", sessionId: "ipc-1", ts: 1 });
+      expect(emitSpy).toHaveBeenCalledTimes(1);
+      expect(emitSpy.mock.calls[0][0]).toBe("ai_bridge");
+
+      const received: AiBridgeMessage[] = [];
+      const unsub = subscribeAiBridge((msg) => received.push(msg));
+      holder.listener?.({ channel: "tool_window_state", payload: { key: "ai-assistant", open: true } });
+      holder.listener?.({ channel: "tool_window_state", payload: { key: "ai-assistant", open: true } });
+      holder.listener?.({ channel: "tool_window_state", payload: { key: "ai-assistant", open: false } });
+      holder.listener?.({ channel: "tool_window_state", payload: { key: "launcher", open: true } });
+      holder.listener?.({
+        channel: "ai_bridge",
+        payload: { id: "ipc-env-1", msg: { type: "ai_session_sync", sessionId: "ipc-2", ts: 2 } },
+      });
+      holder.listener?.({
+        channel: "ai_bridge",
+        payload: { id: "ipc-env-1", msg: { type: "ai_session_sync", sessionId: "ipc-2", ts: 2 } },
+      });
+
+      expect(received.map((m) => m.type)).toEqual(["ai_popout_opened", "ai_popout_closed", "ai_session_sync"]);
+      unsub();
+      expect(unsubSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      delete window.electronDesktop;
+    }
+  });
 });

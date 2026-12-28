@@ -28,9 +28,9 @@ const STORAGE_KEY = "eve-ai-bridge:msg";
 const POPOUT_ALIVE_KEY = "eve_ai_popout_alive";
 const POPOUT_ALIVE_TTL_MS = 8000;
 
-/** 刷新独立 AI 助手窗口的存活心跳时间戳。 */
+/** 刷新独立 AI 助手窗口的存活心跳时间戳（桌面态由主进程权威管理）。 */
 export function markAiPopoutAlive(): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || window.electronDesktop?.get_open_tool_windows) return;
   try {
     window.localStorage.setItem(POPOUT_ALIVE_KEY, String(Date.now()));
   } catch {
@@ -38,9 +38,9 @@ export function markAiPopoutAlive(): void {
   }
 }
 
-/** 清除独立 AI 助手窗口的存活心跳标记。 */
+/** 清除独立 AI 助手窗口的存活心跳标记（桌面态由主进程权威管理）。 */
 export function clearAiPopoutAlive(): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || window.electronDesktop?.get_open_tool_windows) return;
   try {
     window.localStorage.removeItem(POPOUT_ALIVE_KEY);
   } catch {
@@ -48,9 +48,18 @@ export function clearAiPopoutAlive(): void {
   }
 }
 
-/** 判断独立 AI 助手窗口当前是否存活（心跳超过 8 秒视为未开启）。 */
+/** 判断独立 AI 助手窗口当前是否存活（桌面态直查主进程，浏览器态走 8 秒 TTL 心跳）。 */
 export function isAiPopoutAlive(): boolean {
   if (typeof window === "undefined") return false;
+  const getOpen = window.electronDesktop?.get_open_tool_windows;
+  if (getOpen) {
+    try {
+      const list = getOpen();
+      return Array.isArray(list) && list.includes("ai-assistant");
+    } catch {
+      return false;
+    }
+  }
   try {
     const raw = window.localStorage.getItem(POPOUT_ALIVE_KEY);
     if (!raw) return false;
@@ -108,6 +117,12 @@ export function publishAiBridge(msg: AiBridgeMessage): void {
   const envelope: BridgeEnvelope = { id: makeEnvelopeId(), msg };
   rememberId(envelope.id);
 
+  const emit = window.electronDesktop?.emit_window_event;
+  if (emit) {
+    emit("ai_bridge", envelope);
+    return;
+  }
+
   const ch = getChannel();
   if (ch) {
     try {
@@ -144,6 +159,22 @@ export function subscribeAiBridge(handler: (msg: AiBridgeMessage) => void): () =
       handler(raw as AiBridgeMessage);
     }
   };
+
+  const onWindowEvent = window.electronDesktop?.on_window_event;
+  if (onWindowEvent) {
+    let lastPopoutOpen: boolean | null = null;
+    return onWindowEvent((ev) => {
+      if (ev?.channel === "ai_bridge") {
+        dispatch(ev.payload);
+      } else if (ev?.channel === "tool_window_state" && ev.payload && typeof ev.payload === "object") {
+        const st = ev.payload as { key?: unknown; open?: unknown };
+        if (st.key !== "ai-assistant" || typeof st.open !== "boolean") return;
+        if (lastPopoutOpen === st.open) return;
+        lastPopoutOpen = st.open;
+        handler({ type: st.open ? "ai_popout_opened" : "ai_popout_closed", ts: Date.now() });
+      }
+    });
+  }
 
   let bc: BroadcastChannel | null = null;
   const onBcMessage = (ev: MessageEvent) => {

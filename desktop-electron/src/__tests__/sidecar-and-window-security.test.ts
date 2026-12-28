@@ -137,9 +137,10 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(bridge).toBeDefined();
     expect(bridge.apiBaseUrl).toBe("http://127.0.0.1:19999");
     expect(bridge.apiToken).toBe("tok-xyz");
-    const fnKeys = Object.keys(bridge).filter((k) => typeof bridge[k] === "function" && k !== "on_backend_ready");
+    const nonInvokeKeys = new Set(["on_backend_ready", "emit_window_event", "get_open_tool_windows", "on_window_event"]);
+    const fnKeys = Object.keys(bridge).filter((k) => typeof bridge[k] === "function" && !nonInvokeKeys.has(k));
     expect(fnKeys.length).toBe(20);
-    expect(typeof bridge.on_backend_ready).toBe("function");
+    for (const k of nonInvokeKeys) expect(typeof bridge[k]).toBe("function");
 
     for (const key of fnKeys) {
       invokeMock.mockClear();

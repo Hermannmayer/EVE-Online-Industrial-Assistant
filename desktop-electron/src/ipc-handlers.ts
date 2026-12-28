@@ -4,16 +4,27 @@ import path from "node:path";
 import { safeOrigin } from "./app-protocol";
 import type { WindowManager } from "./window-manager";
 
+function isTrustedSender(event: Electron.IpcMainEvent, manager: WindowManager): boolean {
+  const auth = manager.getApiAuth();
+  const senderUrl = event.senderFrame?.url || "";
+  const isMainFrame = event.senderFrame === event.sender.mainFrame;
+  const origin = senderUrl ? safeOrigin(senderUrl) : "";
+  const apiOrigin = auth.apiBaseUrl ? safeOrigin(auth.apiBaseUrl) : "";
+  const pageOrigin = manager.getPageOrigin();
+  return Boolean(isMainFrame && origin && ((pageOrigin && origin === pageOrigin) || (apiOrigin && origin === apiOrigin)));
+}
+
 export function registerIpcHandlers(manager: WindowManager, quit: () => void): void {
   ipcMain.on("get_api_auth", (event) => {
-    const auth = manager.getApiAuth();
-    const senderUrl = event.senderFrame?.url || "";
-    const isMainFrame = event.senderFrame === event.sender.mainFrame;
-    const origin = senderUrl ? safeOrigin(senderUrl) : "";
-    const apiOrigin = auth.apiBaseUrl ? safeOrigin(auth.apiBaseUrl) : "";
-    const pageOrigin = manager.getPageOrigin();
-    const sameOrigin = Boolean(origin && ((pageOrigin && origin === pageOrigin) || (apiOrigin && origin === apiOrigin)));
-    event.returnValue = isMainFrame && sameOrigin ? auth : { apiBaseUrl: "", apiToken: "" };
+    event.returnValue = isTrustedSender(event, manager) ? manager.getApiAuth() : { apiBaseUrl: "", apiToken: "" };
+  });
+  ipcMain.on("get_open_tool_windows", (event) => {
+    event.returnValue = isTrustedSender(event, manager) ? manager.getOpenToolKeys() : [];
+  });
+  ipcMain.on("window_bus_emit", (event, channel: string, payload: unknown) => {
+    if (isTrustedSender(event, manager) && typeof channel === "string" && channel) {
+      manager.broadcastEvent(channel, payload, event.sender);
+    }
   });
   ipcMain.handle("is_desktop", () => true);
   ipcMain.handle("window_minimize", () => {
@@ -96,7 +107,7 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
 }
 
 export function unregisterIpcHandlers(): void {
-  ipcMain.removeAllListeners("get_api_auth");
+  for (const ch of ["get_api_auth", "get_open_tool_windows", "window_bus_emit"]) ipcMain.removeAllListeners(ch);
   for (const name of [
     "is_desktop", "window_minimize", "window_toggle_maximize", "window_get_state", "window_set_on_top",
     "window_hide_to_tray", "window_close", "open_tool_window", "set_tool_on_top", "get_tool_on_top",

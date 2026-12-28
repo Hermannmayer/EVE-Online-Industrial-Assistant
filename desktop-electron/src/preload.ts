@@ -29,6 +29,13 @@ const bridge = {
   open_path_in_explorer: (targetPath: string) => ipcRenderer.invoke("open_path_in_explorer", targetPath),
   read_clipboard: () => ipcRenderer.invoke("read_clipboard"),
   write_clipboard: (text: string) => ipcRenderer.invoke("write_clipboard", text),
+  emit_window_event: (channel: string, payload: unknown) => ipcRenderer.send("window_bus_emit", channel, payload),
+  get_open_tool_windows: () => (ipcRenderer.sendSync("get_open_tool_windows") as string[]) ?? [],
+  on_window_event: (cb: (ev: { channel: string; payload: unknown }) => void) => {
+    const fn = (_e: Electron.IpcRendererEvent, ev: { channel: string; payload: unknown }) => cb(ev);
+    ipcRenderer.on("window_bus_event", fn);
+    return () => ipcRenderer.removeListener("window_bus_event", fn);
+  },
   on_backend_ready: (cb: (auth: Auth) => void) => {
     const fn = (_e: Electron.IpcRendererEvent, a: Auth) => cb(a);
     ipcRenderer.on("backend_ready", fn);

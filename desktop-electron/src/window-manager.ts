@@ -3,38 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { readThemeStyle, safeOrigin } from "./app-protocol";
 
-interface SavedToolWindowState {
-  width: number;
-  height: number;
-  x?: number;
-  y?: number;
-  onTop?: boolean;
-}
-
+interface SavedToolWindowState { width: number; height: number; x?: number; y?: number; onTop?: boolean; }
 interface SavedState {
-  width: number;
-  height: number;
-  x?: number;
-  y?: number;
-  maximized?: boolean;
-  onTop?: boolean;
+  width: number; height: number; x?: number; y?: number; maximized?: boolean; onTop?: boolean;
   toolWindows?: Record<string, SavedToolWindowState>;
 }
-
-interface ToolEntry {
-  window: BrowserWindow;
-  url: string;
-  onTop: boolean;
-}
-
+interface ToolEntry { window: BrowserWindow; url: string; onTop: boolean; }
 export interface WindowManagerOptions {
-  pageUrl: string;
-  apiBaseUrl: string;
-  token: string;
-  preload: string;
-  stateFile: string;
-  userDataDir?: string;
-  icon?: string;
+  pageUrl: string; apiBaseUrl: string; token: string; preload: string; stateFile: string;
+  userDataDir?: string; icon?: string;
 }
 
 const REUSABLE_TOOL_KEYS = new Set([
@@ -77,12 +54,7 @@ export class WindowManager {
   }
 
   private prefs(): Electron.WebPreferences {
-    return {
-      preload: this.options.preload,
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    };
+    return { preload: this.options.preload, contextIsolation: true, nodeIntegration: false, sandbox: true };
   }
 
   /**
@@ -160,6 +132,21 @@ export class WindowManager {
     for (const win of [this.main, ...Array.from(this.tools.values(), (e) => e.window)]) {
       if (win && !win.isDestroyed()) win.webContents.send("backend_ready", payload);
     }
+  }
+
+  /** 向所有已打开窗口（可排除发送者）广播跨窗事件。 */
+  broadcastEvent(channel: string, payload: unknown, exclude?: Electron.WebContents): void {
+    const msg = { channel, payload };
+    for (const win of [this.main, ...Array.from(this.tools.values(), (e) => e.window)]) {
+      if (win && !win.isDestroyed() && win.webContents !== exclude) win.webContents.send("window_bus_event", msg);
+    }
+  }
+
+  /** 返回当前可见且未销毁的独立工具窗 key 列表。 */
+  getOpenToolKeys(): string[] {
+    const keys: string[] = [];
+    for (const [k, e] of this.tools.entries()) if (!e.window.isDestroyed() && e.window.isVisible()) keys.push(k);
+    return keys;
   }
 
   createMain(onShown?: () => void): BrowserWindow {
@@ -247,46 +234,30 @@ export class WindowManager {
       posOpts.y = Math.round(Math.min(Math.max(savedTool.y!, area.y), area.y + area.height - initHeight));
     }
     const win = new BrowserWindow({
-      ...posOpts,
-      width: initWidth,
-      height: initHeight,
-      minWidth: 340,
-      minHeight: 260,
-      title,
-      frame: false,
-      autoHideMenuBar: true,
-      resizable: true,
-      show: false,
-      alwaysOnTop: initOnTop,
-      backgroundColor: "#0d1015",
-      ...(this.options.icon ? { icon: this.options.icon } : {}),
-      webPreferences: this.prefs(),
+      ...posOpts, width: initWidth, height: initHeight, minWidth: 340, minHeight: 260, title, frame: false,
+      autoHideMenuBar: true, resizable: true, show: false, alwaysOnTop: initOnTop, backgroundColor: "#0d1015",
+      ...(this.options.icon ? { icon: this.options.icon } : {}), webPreferences: this.prefs(),
     });
     win.setMenuBarVisibility(false);
-    const entry: ToolEntry = { window: win, url, onTop: initOnTop };
-    this.tools.set(key, entry);
+    this.tools.set(key, { window: win, url, onTop: initOnTop });
     const saveToolBounds = () => {
       if (win.isDestroyed()) return;
-      const bounds = win.getBounds();
-      this.state.toolWindows = {
-        ...(this.state.toolWindows ?? {}),
-        [key]: { ...bounds, onTop: win.isAlwaysOnTop() },
-      };
+      this.state.toolWindows = { ...(this.state.toolWindows ?? {}), [key]: { ...win.getBounds(), onTop: win.isAlwaysOnTop() } };
       this.saveState();
     };
     const isReusable = REUSABLE_TOOL_KEYS.has(key);
     win.once("ready-to-show", () => win.show());
+    win.on("show", () => this.broadcastEvent("tool_window_state", { key, open: true }));
+    win.on("hide", () => this.broadcastEvent("tool_window_state", { key, open: false }));
     win.on("resize", saveToolBounds);
     win.on("move", saveToolBounds);
     win.on("close", (event) => {
       saveToolBounds();
-      if (isReusable && !this.destroying) {
-        event.preventDefault();
-        win.hide();
-      }
+      if (isReusable && !this.destroying) { event.preventDefault(); win.hide(); }
     });
     win.on("closed", () => {
       if (this.tools.get(key)?.window === win) this.tools.delete(key);
+      this.broadcastEvent("tool_window_state", { key, open: false });
     });
     this.guardNavigation(win);
     win.webContents.setWindowOpenHandler(({ url: next }) => {
@@ -382,6 +353,7 @@ export class WindowManager {
   closeToolWindow(key: string): object {
     const entry = this.tools.get(key);
     this.tools.delete(key);
+    this.broadcastEvent("tool_window_state", { key, open: false });
     if (entry && !entry.window.isDestroyed()) entry.window.destroy();
     return { ok: true, key };
   }

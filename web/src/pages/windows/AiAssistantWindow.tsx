@@ -1,6 +1,6 @@
 /** 独立 OS 窗口版 AI 助手工作台（支持置顶、宽屏常驻历史抽屉与跨窗口遥控主窗）。 */
 import React, { useEffect } from "react";
-import { closeToolWindow } from "../../lib/desktop";
+import { closeToolWindow, isDesktopEnv } from "../../lib/desktop";
 import {
   clearAiPopoutAlive,
   markAiPopoutAlive,
@@ -12,17 +12,21 @@ import { AiChatOverlay } from "../../components/ai/AiChatOverlay";
 
 export const AiAssistantWindow: React.FC = () => {
   useEffect(() => {
-    markAiPopoutAlive();
-    publishAiBridge({ type: "ai_popout_opened", ts: Date.now() });
-    const heartbeatTimer = window.setInterval(() => {
-      if (document.hidden) return;
-      markAiPopoutAlive();
-    }, 3000);
+    const desktop = isDesktopEnv();
+    let heartbeatTimer: number | null = null;
     const onBeforeUnload = () => {
       clearAiPopoutAlive();
       publishAiBridge({ type: "ai_popout_closed", ts: Date.now() });
     };
-    window.addEventListener("beforeunload", onBeforeUnload);
+    if (!desktop) {
+      markAiPopoutAlive();
+      publishAiBridge({ type: "ai_popout_opened", ts: Date.now() });
+      heartbeatTimer = window.setInterval(() => {
+        if (document.hidden) return;
+        markAiPopoutAlive();
+      }, 3000);
+      window.addEventListener("beforeunload", onBeforeUnload);
+    }
 
     const unsubscribe = subscribeAiBridge((msg) => {
       if (msg.type !== "ai_ask_prompt") return;
@@ -36,11 +40,13 @@ export const AiAssistantWindow: React.FC = () => {
     });
 
     return () => {
-      window.clearInterval(heartbeatTimer);
-      window.removeEventListener("beforeunload", onBeforeUnload);
+      if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
+      if (!desktop) {
+        window.removeEventListener("beforeunload", onBeforeUnload);
+        clearAiPopoutAlive();
+        publishAiBridge({ type: "ai_popout_closed", ts: Date.now() });
+      }
       unsubscribe();
-      clearAiPopoutAlive();
-      publishAiBridge({ type: "ai_popout_closed", ts: Date.now() });
     };
   }, []);
 

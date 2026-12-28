@@ -37,6 +37,12 @@ export interface DesktopBridgeApi {
   readonly apiToken?: string;
   /** Sidecar 就绪或重启换端口时推送最新地址与令牌，返回取消订阅函数。 */
   on_backend_ready?: (cb: (auth: { apiBaseUrl: string; apiToken: string }) => void) => () => void;
+  /** 通过主进程 IPC 向其他已打开窗口广播事件。 */
+  emit_window_event?: (channel: string, payload: unknown) => void;
+  /** 查询主进程权威维护的当前可见工具窗 key 列表。 */
+  get_open_tool_windows?: () => string[];
+  /** 订阅主进程广播的跨窗事件，返回取消订阅函数。 */
+  on_window_event?: (cb: (ev: { channel: string; payload: unknown }) => void) => () => void;
 }
 
 export interface ElectronPreloadEnv {
@@ -215,9 +221,27 @@ export async function closeToolWindow(key: string): Promise<void> {
   window.close();
 }
 
+/** 订阅主进程广播的指定频道跨窗事件；浏览器开发态平滑降级为空订阅。 */
+export function subscribeWindowEvent(
+  channel: string,
+  handler: (payload: unknown) => void
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  const sub = window.electronDesktop?.on_window_event;
+  if (!sub) return () => {};
+  return sub((ev) => {
+    if (ev?.channel === channel) handler(ev.payload);
+  });
+}
+
 export function dispatchAskAiFromToolWindow(prompt: string): void {
   const text = (prompt || "").trim();
   if (!text) return;
+  const emit = window.electronDesktop?.emit_window_event;
+  if (emit) {
+    emit("ask_ai", { prompt: text, ts: Date.now() });
+    return;
+  }
   try {
     window.localStorage.setItem(
       "eve_ask_ai_bridge",

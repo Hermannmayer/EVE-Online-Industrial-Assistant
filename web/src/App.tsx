@@ -7,7 +7,14 @@ import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import i18n from "./i18n";
 import { apiEventSourceUrl, apiGet } from "./lib/api";
-import { getApiBaseUrl, isDesktopEnv, openToolWindow, subscribeBackendReady, waitForBackendReady } from "./lib/desktop";
+import {
+  getApiBaseUrl,
+  isDesktopEnv,
+  openToolWindow,
+  subscribeBackendReady,
+  subscribeWindowEvent,
+  waitForBackendReady,
+} from "./lib/desktop";
 import { subscribeAiBridge } from "./lib/aiBridge";
 import { useShellStore, type JobSnapshot, type PriceFreshness } from "./stores/useShellStore";
 import type { NavKey } from "./theme/tokens";
@@ -295,22 +302,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const dispatchPrompt = (rawPrompt: unknown) => {
+      const prompt = typeof rawPrompt === "string" ? rawPrompt.trim() : "";
+      if (!prompt) return;
+      const store = useShellStore.getState();
+      store.setAiOpen(true);
+      store.askAi(prompt);
+      window.dispatchEvent(new CustomEvent("eve-ask-ai", { detail: { prompt } }));
+    };
     const onStorage = (e: StorageEvent) => {
       if (e.key !== "eve_ask_ai_bridge" || !e.newValue) return;
       try {
-        const payload = JSON.parse(e.newValue) as { prompt?: string };
-        const prompt = typeof payload?.prompt === "string" ? payload.prompt.trim() : "";
-        if (!prompt) return;
-        const store = useShellStore.getState();
-        store.setAiOpen(true);
-        store.askAi(prompt);
-        window.dispatchEvent(new CustomEvent("eve-ask-ai", { detail: { prompt } }));
+        dispatchPrompt((JSON.parse(e.newValue) as { prompt?: string })?.prompt);
       } catch {
         // ignore malformed bridge payload
       }
     };
+    const unsubIpc = subscribeWindowEvent("ask_ai", (payload) => {
+      dispatchPrompt((payload as { prompt?: string } | null)?.prompt);
+    });
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      unsubIpc();
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   useEffect(() => {
