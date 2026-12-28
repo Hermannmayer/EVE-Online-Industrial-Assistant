@@ -3,6 +3,7 @@
  */
 
 import React from "react";
+import i18n from "../../i18n";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { MetaGroupFilter } from "../../components/commerce/MetaGroupFilter";
 import { RhineBadge, RhineButton, RhineSearchField } from "../../components/ui/RhineControls";
@@ -573,7 +574,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               className="w-12 text-center bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] py-0.5 tabular-nums text-[var(--text-primary)]"
             />
           </label>
-          <label className="inline-flex items-center gap-1 cursor-pointer">
+          <label className="inline-flex items-center gap-1 cursor-pointer" title={i18n.t("onboarding.tips.highsec")}>
             <input
               type="checkbox"
               checked={filters.avoidLowsec}

@@ -136,7 +136,10 @@ export const PlanTable: React.FC<PlanTableProps> = ({
           {visibleRows.length === 0 ? (
             <tr>
               <td colSpan={visibleColumns.length} className="py-16 text-center text-[var(--text-secondary)]">
-                {t("industry.table.empty")}
+                <div className="space-y-1">
+                  <div>{t("onboarding.empty.industryTitle")}</div>
+                  <div className="text-[11px] opacity-80">{t("industry.table.empty")}</div>
+                </div>
               </td>
             </tr>
           ) : (

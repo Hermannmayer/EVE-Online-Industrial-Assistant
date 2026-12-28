@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
+import i18n from "../../../i18n";
 import {
   RhineBadge,
   RhineButton,
@@ -299,7 +300,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
             规避/白名单管理 (黑{avoidCount}/白{whitelistCount})
           </button>
 
-          <label className="inline-flex items-center gap-1 cursor-pointer">
+          <label className="inline-flex items-center gap-1 cursor-pointer" title={i18n.t("onboarding.tips.npcOnly")}>
             <input
               type="checkbox"
               checked={npcOnly}

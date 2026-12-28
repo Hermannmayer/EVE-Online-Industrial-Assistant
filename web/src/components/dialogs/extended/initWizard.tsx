@@ -6,6 +6,7 @@ import { RhineButton } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { closeToolWindow } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
+import { useOnboardingStore } from "../../../stores/useOnboardingStore";
 import { StandaloneToolWindowShell } from "../../../pages/windows/StandaloneToolWindowShell";
 import { InitWizardBody } from "./InitWizardBody";
 import { useInitWizardController } from "./initWizardController";
@@ -29,10 +30,20 @@ export const InitWizardDialog: React.FC<{
     onOpenChange(false);
   };
 
+  const closeWizard = () => {
+    if (!useOnboardingStore.getState().tourCompleted) {
+      useOnboardingStore.getState().reopenChecklist();
+    }
+    onOpenChange(false);
+  };
+
   return (
     <RhineDialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(o) => {
+        if (!o) closeWizard();
+        else onOpenChange(o);
+      }}
       title={t("dialogs.extended.initWizard.title")}
       subtitle="DATA INITIALIZATION WIZARD"
       width={720}
@@ -42,7 +53,7 @@ export const InitWizardDialog: React.FC<{
         <div className="flex items-center justify-between w-full gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             {ctrl.allDone ? (
-              <RhineButton size="compact" variant="primary" onClick={() => onOpenChange(false)}>
+              <RhineButton size="compact" variant="primary" onClick={closeWizard}>
                 {t("dialogs.extended.initWizard.completeClose")}
               </RhineButton>
             ) : (

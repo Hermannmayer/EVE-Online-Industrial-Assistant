@@ -33,13 +33,28 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   return (
   <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-auto p-3 space-y-2.5">
     {isEmptySession && (
-      <div className="h-full flex flex-col items-center justify-center text-center px-4 text-[var(--text-secondary)] space-y-2">
+      <div className="h-full flex flex-col items-center justify-center text-center px-4 text-[var(--text-secondary)] space-y-2.5">
         <RhineIcon name="spiral" size={26} className="text-[var(--accent-cyan)]/70" />
         <div style={{ fontSize: "var(--fs-base)" }}>
           {t("common.ai.empty.hint")}
         </div>
         <div style={{ fontSize: "var(--fs-xs)" }} className="opacity-75">
           {t("common.ai.empty.shortcuts")}
+        </div>
+        <div className="flex flex-col gap-1.5 w-full max-w-[300px] pt-1">
+          {(["mfg", "trade", "plans"] as const).map((k) => {
+            const promptText = t(`onboarding.aiPrompts.${k}`);
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => void sendPrompt(promptText)}
+                className="px-3 py-1.5 text-left text-[11px] rounded-[3px] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--primary)] hover:text-[var(--text-bright)] cursor-pointer transition-colors"
+              >
+                {promptText}
+              </button>
+            );
+          })}
         </div>
       </div>
     )}
