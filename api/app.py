@@ -156,6 +156,14 @@ def create_app(
             if not supplied or not secrets.compare_digest(supplied, app_token):
                 return JSONResponse(status_code=403, content={"detail": "无效或缺少 X-App-Token"})
         if (
+            path.startswith("/api/")
+            and path not in {"/api/health", "/api/system/shutdown"}
+            and not path.startswith("/api/icons/")
+        ):
+            from services.infra.startup_warmup import mark_foreground_activity
+
+            mark_foreground_activity()
+        if (
             not app.state.deferred_routes_loaded()
             and path.startswith("/api/")
             and not any(path == p or path.startswith(p) for p in _EAGER_API_PREFIXES)

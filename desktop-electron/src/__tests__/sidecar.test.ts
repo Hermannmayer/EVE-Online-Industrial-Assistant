@@ -143,4 +143,53 @@ describe("Sidecar packaged app root, legacy migration, and health polling", () =
     const sidecar = new Sidecar();
     await expect(sidecar.start()).rejects.toThrow("boom error");
   });
+
+  it("stopGraceful posts shutdown with token and skips forced kill when process exits cleanly", async () => {
+    const child = makeFakeChild();
+    spawnMock.mockImplementation(() => {
+      setTimeout(() => child.stdout.emit("data", '{"ready":true,"port":18767}\n'), 5);
+      return child;
+    });
+    const fetchSpy = vi.fn().mockImplementation(async () => {
+      setTimeout(() => {
+        child.exitCode = 0;
+        child.emit("exit", 0, null);
+      }, 5);
+      return new Response('{"ok":true}', { status: 200 });
+    });
+    globalThis.fetch = fetchSpy as unknown as typeof globalThis.fetch;
+
+    const sidecar = new Sidecar();
+    const info = await sidecar.start();
+    await sidecar.stopGraceful(500);
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "http://127.0.0.1:18767/api/system/shutdown",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "X-App-Token": info.token },
+      }),
+    );
+    expect(spawnSyncMock).not.toHaveBeenCalled();
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it("stopGraceful falls back to forced termination when child does not exit before timeout", async () => {
+    const child = makeFakeChild();
+    spawnMock.mockImplementation(() => {
+      setTimeout(() => child.stdout.emit("data", '{"ready":true,"port":18768}\n'), 5);
+      return child;
+    });
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 })) as unknown as typeof globalThis.fetch;
+
+    const sidecar = new Sidecar();
+    await sidecar.start();
+    await sidecar.stopGraceful(50);
+
+    if (process.platform === "win32") {
+      expect(spawnSyncMock).toHaveBeenCalledWith("taskkill", ["/pid", "4242", "/T", "/F"], { windowsHide: true });
+    } else {
+      expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+    }
+  });
 });

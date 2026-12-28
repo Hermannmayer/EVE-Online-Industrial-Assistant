@@ -178,6 +178,7 @@ def main(argv: list[str] | None = None) -> None:
         port = int(sock.getsockname()[1])
         config = uvicorn.Config(app, host=str(args.host), port=port, log_level="warning", access_log=False)
         server = _ReadyServer(config, port=port)
+        app.state.request_shutdown = lambda: setattr(server, "should_exit", True)
         _start_parent_watchdog(args.parent_pid, server)
         try:
             server.run(sockets=[sock])

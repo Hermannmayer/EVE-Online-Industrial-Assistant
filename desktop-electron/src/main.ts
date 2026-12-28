@@ -22,6 +22,7 @@ if (!hasLock) {
   let sidecar: Sidecar | null = null;
   let tray: Tray | null = null;
   let quitting = false;
+  let gracefulDone = false;
 
   const quit = (): void => {
     if (quitting) return;
@@ -102,6 +103,12 @@ if (!hasLock) {
   app.on("second-instance", () => manager?.showMain());
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") quit();
+  });
+  app.on("before-quit", (event) => {
+    if (sidecar?.running && !gracefulDone) {
+      event.preventDefault(); gracefulDone = true; quitting = true;
+      void sidecar.stopGraceful().finally(() => app.quit());
+    }
   });
   app.on("will-quit", () => {
     quitting = true;

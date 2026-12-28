@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from api.events import publish_event
 from api.scheduler import get_price_freshness
@@ -212,3 +212,19 @@ def set_ui_layout(key: str, payload: dict[str, Any]) -> dict[str, Any]:
 def price_freshness() -> dict[str, Any]:
     """返回当前市场价格缓存时效与颜色状态。"""
     return get_price_freshness()
+
+
+_LOCAL_SHUTDOWN_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+@router.post("/shutdown")
+def request_shutdown(request: Request) -> dict[str, Any]:
+    """接收本地桌面壳的优雅退出通知并触发 uvicorn 收尾与 WAL checkpoint。"""
+    client_host = request.client.host if request.client else ""
+    if client_host and client_host not in _LOCAL_SHUTDOWN_HOSTS:
+        raise HTTPException(status_code=403, detail="Shutdown endpoint is loopback-only")
+    callback = getattr(request.app.state, "request_shutdown", None)
+    if callable(callback):
+        callback()
+        return {"ok": True, "shutting_down": True}
+    return {"ok": True, "shutting_down": False}

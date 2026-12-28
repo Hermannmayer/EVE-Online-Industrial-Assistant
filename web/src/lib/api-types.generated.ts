@@ -123,7 +123,7 @@ export interface paths {
         head?: never;
         /**
          * Patch Settings
-         * @description 合并更新用户设置并向所有窗口广播 theme/settings 变更。
+         * @description 合并更新用户设置（白名单过滤 + 锁内原子写）并广播 theme/settings 变更。
          */
         patch: operations["patch_settings_api_system_settings_patch"];
         trace?: never;
@@ -138,7 +138,7 @@ export interface paths {
         get?: never;
         /**
          * Set Ui Layout
-         * @description 持久化表格列宽、分栏比例、侧栏折叠等 UI 布局状态。
+         * @description 原子持久化表格列宽、分栏比例、侧栏折叠等 UI 布局状态。
          */
         put: operations["set_ui_layout_api_system_ui_layout__key__put"];
         post?: never;
@@ -162,6 +162,26 @@ export interface paths {
         get: operations["price_freshness_api_system_price_freshness_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/shutdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Shutdown
+         * @description 接收本地桌面壳的优雅退出通知并触发 uvicorn 收尾与 WAL checkpoint。
+         */
+        post: operations["request_shutdown_api_system_shutdown_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -363,7 +383,7 @@ export interface paths {
         put?: never;
         /**
          * Restore Backup
-         * @description 还原指定的备份文件到 user.db。
+         * @description 还原指定的备份文件到 user.db（仅限备份目录内文件）。
          */
         post: operations["restore_backup_api_system_backups_restore_post"];
         delete?: never;
@@ -656,6 +676,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/esi/authorize/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Authorize Esi Job
+         * @description 异步发起浏览器 PKCE 授权任务，立即返回 job_id 供前端轮询与取消。
+         */
+        post: operations["start_authorize_esi_job_api_system_esi_authorize_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/esi/authorize/status/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Authorize Esi Status
+         * @description 查询指定异步 ESI 授权任务的阶段、结果或错误详情。
+         */
+        get: operations["get_authorize_esi_status_api_system_esi_authorize_status__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/esi/authorize/cancel/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Authorize Esi Job
+         * @description 取消等待浏览器回调的授权任务并尽快释放 8721 端口。
+         */
+        post: operations["cancel_authorize_esi_job_api_system_esi_authorize_cancel__job_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/esi/refresh": {
         parameters: {
             query?: never;
@@ -938,6 +1018,452 @@ export interface paths {
          * @description 仅打开 ``downloads/`` 下载目录，不直接执行安装包。
          */
         post: operations["open_dir_api_system_update_open_dir_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Watchlist
+         * @description 查询关注物品列表，支持 5 枢纽筛选、added_price 涨跌幅、距预警线距离与 icon_url。
+         */
+        get: operations["list_watchlist_api_pulse_watchlist_get"];
+        put?: never;
+        /**
+         * Add Watchlist Item
+         * @description 向关注列表添加或更新物品（新增时记录 added_price 锚点）。
+         */
+        post: operations["add_watchlist_item_api_pulse_watchlist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/watchlist/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist Alerts
+         * @description 60 秒关注列表告警轮询接口：复用 `watchlist_manager.check_price_changes` 返回触发条目与摘要。
+         */
+        get: operations["watchlist_alerts_api_pulse_watchlist_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/watchlist/{item_id}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist Item Detail
+         * @description 关注物品详情：5 周期价格对比(1d/7d/14d/30d/90d)、参考线、笔记、2 级 BOM 归一化曲线 + 6 列 BOM 成本表。
+         */
+        get: operations["watchlist_item_detail_api_pulse_watchlist__item_id__detail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/watchlist/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Watchlist Item
+         * @description 从关注列表移除物品（优先按主键 id 精确删除，兼容按 type_id 兜底）。
+         */
+        delete: operations["delete_watchlist_item_api_pulse_watchlist__item_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Watchlist Item
+         * @description 更新关注物品的买卖价阈值与备注（优先按主键 id 精确操作，兼容按 type_id 兜底）。
+         */
+        patch: operations["update_watchlist_item_api_pulse_watchlist__item_id__patch"];
+        trace?: never;
+    };
+    "/api/pulse/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Overview
+         * @description 市场脉冲概览：指数卡片、动态产业链剪刀差曲线与产业链目录表（带 30 秒 TTL 缓存）。
+         */
+        get: operations["pulse_overview_api_pulse_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/chain/{chain_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Single Chain
+         * @description 轻量单链查询：仅读取/计算指定产业链与目录，不重算 MER 与其他链。
+         */
+        get: operations["pulse_single_chain_api_pulse_chain__chain_key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/movers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Movers
+         * @description 市场异动：3 类核心交易信号表 + 涨跌/价差桶 + 影响我的生产计划成本异动表。
+         */
+        get: operations["pulse_movers_api_pulse_movers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/item/{type_id}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Item Detail
+         * @description 单品详情抽屉：价格带、工业锚点 pills、1-tick 市场建议、7 列上游 BOM 传导表与 K 线均线。
+         */
+        get: operations["pulse_item_detail_api_pulse_item__type_id__detail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/item/{type_id}/kline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Item Kline
+         * @description 读取单品日线（优先 DuckDB Parquet，回退 SQLite）并计算 MA5/MA10/MA20。
+         */
+        get: operations["item_kline_api_pulse_item__type_id__kline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/plex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Plex
+         * @description 返回 PLEX K 线、SP 训练档案、SP 成本表、1/3/5/10 账号收益曲线、90d/365d 分位线及持仓成本盈亏。
+         */
+        get: operations["pulse_plex_api_pulse_plex_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/plex/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Plex Holdings
+         * @description 保存 PLEX / 技能提取器 / 技能注入器持仓成本，或从机库自动同步数量。
+         */
+        post: operations["save_plex_holdings_api_pulse_plex_holdings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/lp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Lp
+         * @description LP 商店兑换排行：复用 `getlpstore.get_lp_exchange_rates`，含税费、BPC BOM 成本与 12 列完整指标。
+         */
+        get: operations["pulse_lp_api_pulse_lp_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/lp/{offer_id}/bpc-gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Lp Bpc Gaps
+         * @description 返回 LP BPC 兑品的缺口原料拆解（复用 `bom_cost_engine.get_bpc_material_gaps`）。
+         */
+        get: operations["pulse_lp_bpc_gaps_api_pulse_lp__offer_id__bpc_gaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/macro": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Macro
+         * @description 汇总 6 大宏观板块收益矩阵（支持 `include_components=true` 全成分展开与排序）。
+         */
+        get: operations["pulse_macro_api_pulse_macro_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/mer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Mer
+         * @description 经典 MER 5 指数视图：指数卡、归一化曲线含区间统计、市场宽度/背离、3 张异动/篮子表、5 枢纽状态。
+         */
+        get: operations["pulse_mer_api_pulse_mer_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/ai-brief/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ai Brief Alerts
+         * @description 0-token 事件驱动告警检测（复用 `market_chain_service.compute_ai_alert_triggers`）。
+         */
+        get: operations["ai_brief_alerts_api_pulse_ai_brief_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/ai-brief/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ai Brief Preview
+         * @description 返回 3 个作用域（market / watchlist / inventory）的 0-token 实时预览统计。
+         */
+        get: operations["ai_brief_preview_api_pulse_ai_brief_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/ai-brief/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Brief Profile
+         * @description 读取用户 AI 交易画像（资金规模 / 主攻方向 / 风险偏好）。
+         */
+        get: operations["get_ai_brief_profile_api_pulse_ai_brief_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Ai Brief Profile
+         * @description 更新并持久化用户 AI 交易画像。
+         */
+        patch: operations["update_ai_brief_profile_api_pulse_ai_brief_profile_patch"];
+        trace?: never;
+    };
+    "/api/pulse/ai-brief/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Ai Brief
+         * @description 生成结构化 AI 市场简报与机会/风险卡片；无 AI key 或调用失败时优雅降级本地规则简报。
+         */
+        post: operations["generate_ai_brief_api_pulse_ai_brief_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pulse/ai-brief/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Brief History
+         * @description 返回最近 AI 研判卡片的 7 日历史复盘列表与 KPI 胜率统计。
+         */
+        get: operations["get_ai_brief_history_api_pulse_ai_brief_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Health */
+        get: operations["health_api_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/icons/{type_id}.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Item Icon */
+        get: operations["get_item_icon_api_icons__type_id__png_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1893,7 +2419,7 @@ export interface paths {
         };
         /**
          * List Plans
-         * @description 读取生产计划（到期自动转 ready、父子树形排序、补齐 QML 20 列字段与状态栏统计）。
+         * @description 读取生产计划（到期自动转 ready、事件驱动缓存、父子树形排序与状态栏统计）。
          */
         get: operations["list_plans_api_industry_plans_get"];
         put?: never;
@@ -2041,7 +2567,7 @@ export interface paths {
         };
         /**
          * Get Gantt
-         * @description 返回甘特图排期数据（复用 `services/plan_gantt.py`）。
+         * @description 返回甘特图排期数据（复用 `services/plan_gantt.py` 并接入事件驱动缓存）。
          */
         get: operations["get_gantt_api_industry_gantt_get"];
         put?: never;
@@ -3548,418 +4074,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/pulse/watchlist": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Watchlist
-         * @description 查询关注物品列表，支持 5 枢纽筛选、added_price 涨跌幅、距预警线距离与 icon_url。
-         */
-        get: operations["list_watchlist_api_pulse_watchlist_get"];
-        put?: never;
-        /**
-         * Add Watchlist Item
-         * @description 向关注列表添加或更新物品（新增时记录 added_price 锚点）。
-         */
-        post: operations["add_watchlist_item_api_pulse_watchlist_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/watchlist/alerts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Watchlist Alerts
-         * @description 60 秒关注列表告警轮询接口：复用 `watchlist_manager.check_price_changes` 返回触发条目与摘要。
-         */
-        get: operations["watchlist_alerts_api_pulse_watchlist_alerts_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/watchlist/{item_id}/detail": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Watchlist Item Detail
-         * @description 关注物品详情：5 周期价格对比(1d/7d/14d/30d/90d)、参考线、笔记、2 级 BOM 归一化曲线 + 6 列 BOM 成本表。
-         */
-        get: operations["watchlist_item_detail_api_pulse_watchlist__item_id__detail_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/watchlist/{item_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete Watchlist Item
-         * @description 从关注列表移除物品（优先按主键 id 精确删除，兼容按 type_id 兜底）。
-         */
-        delete: operations["delete_watchlist_item_api_pulse_watchlist__item_id__delete"];
-        options?: never;
-        head?: never;
-        /**
-         * Update Watchlist Item
-         * @description 更新关注物品的买卖价阈值与备注（优先按主键 id 精确操作，兼容按 type_id 兜底）。
-         */
-        patch: operations["update_watchlist_item_api_pulse_watchlist__item_id__patch"];
-        trace?: never;
-    };
-    "/api/pulse/overview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Pulse Overview
-         * @description 市场脉冲概览：指数卡片、动态产业链剪刀差曲线与产业链目录表（带 30 秒 TTL 缓存）。
-         */
-        get: operations["pulse_overview_api_pulse_overview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/chain/{chain_key}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Pulse Single Chain
-         * @description 轻量单链查询：仅读取/计算指定产业链与目录，不重算 MER 与其他链。
-         */
-        get: operations["pulse_single_chain_api_pulse_chain__chain_key__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/movers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Pulse Movers
-         * @description 市场异动：3 类核心交易信号表 + 涨跌/价差桶 + 影响我的生产计划成本异动表。
-         */
-        get: operations["pulse_movers_api_pulse_movers_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/item/{type_id}/detail": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Pulse Item Detail
-         * @description 单品详情抽屉：价格带、工业锚点 pills、1-tick 市场建议、7 列上游 BOM 传导表与 K 线均线。
-         */
-        get: operations["pulse_item_detail_api_pulse_item__type_id__detail_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/item/{type_id}/kline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Item Kline
-         * @description 读取单品日线（优先 DuckDB Parquet，回退 SQLite）并计算 MA5/MA10/MA20。
-         */
-        get: operations["item_kline_api_pulse_item__type_id__kline_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/plex": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Pulse Plex
-         * @description 返回 PLEX K 线、SP 训练档案、SP 成本表、1/3/5/10 账号收益曲线、90d/365d 分位线及持仓成本盈亏。
-         */
-        get: operations["pulse_plex_api_pulse_plex_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/plex/holdings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Save Plex Holdings
-         * @description 保存 PLEX / 技能提取器 / 技能注入器持仓成本，或从机库自动同步数量。
-         */
-        post: operations["save_plex_holdings_api_pulse_plex_holdings_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/lp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Pulse Lp
-         * @description LP 商店兑换排行：复用 `getlpstore.get_lp_exchange_rates`，含税费、BPC BOM 成本与 12 列完整指标。
-         */
-        get: operations["pulse_lp_api_pulse_lp_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/lp/{offer_id}/bpc-gaps": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Pulse Lp Bpc Gaps
-         * @description 返回 LP BPC 兑品的缺口原料拆解（复用 `bom_cost_engine.get_bpc_material_gaps`）。
-         */
-        get: operations["pulse_lp_bpc_gaps_api_pulse_lp__offer_id__bpc_gaps_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/macro": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Pulse Macro
-         * @description 汇总 6 大宏观板块收益矩阵（支持 `include_components=true` 全成分展开与排序）。
-         */
-        get: operations["pulse_macro_api_pulse_macro_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/mer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Pulse Mer
-         * @description 经典 MER 5 指数视图：指数卡、归一化曲线含区间统计、市场宽度/背离、3 张异动/篮子表、5 枢纽状态。
-         */
-        get: operations["pulse_mer_api_pulse_mer_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/ai-brief/alerts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Ai Brief Alerts
-         * @description 0-token 事件驱动告警检测（复用 `market_chain_service.compute_ai_alert_triggers`）。
-         */
-        get: operations["ai_brief_alerts_api_pulse_ai_brief_alerts_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/ai-brief/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Ai Brief Preview
-         * @description 返回 3 个作用域（market / watchlist / inventory）的 0-token 实时预览统计。
-         */
-        get: operations["ai_brief_preview_api_pulse_ai_brief_preview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/ai-brief/profile": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Ai Brief Profile
-         * @description 读取用户 AI 交易画像（资金规模 / 主攻方向 / 风险偏好）。
-         */
-        get: operations["get_ai_brief_profile_api_pulse_ai_brief_profile_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Update Ai Brief Profile
-         * @description 更新并持久化用户 AI 交易画像。
-         */
-        patch: operations["update_ai_brief_profile_api_pulse_ai_brief_profile_patch"];
-        trace?: never;
-    };
-    "/api/pulse/ai-brief/generate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Generate Ai Brief
-         * @description 生成结构化 AI 市场简报与机会/风险卡片；无 AI key 或调用失败时优雅降级本地规则简报。
-         */
-        post: operations["generate_ai_brief_api_pulse_ai_brief_generate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/pulse/ai-brief/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Ai Brief History
-         * @description 返回最近 AI 研判卡片的 7 日历史复盘列表与 KPI 胜率统计。
-         */
-        get: operations["get_ai_brief_history_api_pulse_ai_brief_history_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/ai/sessions": {
         parameters: {
             query?: never;
@@ -4384,40 +4498,6 @@ export interface paths {
          * @description 返回最近 30 条 AI 提案操作与撤销审计记录。
          */
         get: operations["list_ai_audit_api_ai_audit_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Health */
-        get: operations["health_api_health_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/icons/{type_id}.png": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Item Icon */
-        get: operations["get_item_icon_api_icons__type_id__png_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5406,6 +5486,28 @@ export interface operations {
             };
         };
     };
+    request_shutdown_api_system_shutdown_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     sync_status_api_system_data_sync_status_get: {
         parameters: {
             query?: never;
@@ -6183,6 +6285,109 @@ export interface operations {
             };
         };
     };
+    start_authorize_esi_job_api_system_esi_authorize_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_authorize_esi_status_api_system_esi_authorize_status__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_authorize_esi_job_api_system_esi_authorize_cancel__job_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     refresh_esi_token_api_system_esi_refresh_post: {
         parameters: {
             query?: never;
@@ -6694,6 +6899,895 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_watchlist_api_pulse_watchlist_get: {
+        parameters: {
+            query?: {
+                region?: string | null;
+                region_id?: number | null;
+                sort?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_watchlist_item_api_pulse_watchlist_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_alerts_api_pulse_watchlist_alerts_get: {
+        parameters: {
+            query?: {
+                cooldown_minutes?: number;
+                accounting_level?: number;
+                broker_level?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_item_detail_api_pulse_watchlist__item_id__detail_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                include_materials?: boolean;
+            };
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_watchlist_item_api_pulse_watchlist__item_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_watchlist_item_api_pulse_watchlist__item_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_overview_api_pulse_overview_get: {
+        parameters: {
+            query?: {
+                region_id?: number;
+                days?: number;
+                chain_key?: string;
+                catalog_query?: string;
+                catalog_role?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_single_chain_api_pulse_chain__chain_key__get: {
+        parameters: {
+            query?: {
+                region_id?: number;
+                days?: number;
+                catalog_query?: string;
+                catalog_role?: string;
+            };
+            header?: never;
+            path: {
+                chain_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_movers_api_pulse_movers_get: {
+        parameters: {
+            query?: {
+                region_id?: number;
+                min_daily_isk?: number;
+                accounting_level?: number;
+                broker_level?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_item_detail_api_pulse_item__type_id__detail_get: {
+        parameters: {
+            query?: {
+                region_id?: number;
+                days?: number;
+                accounting_level?: number;
+                broker_level?: number;
+                hangar_id?: number | null;
+            };
+            header?: never;
+            path: {
+                type_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    item_kline_api_pulse_item__type_id__kline_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                region_id?: number;
+            };
+            header?: never;
+            path: {
+                type_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_plex_api_pulse_plex_get: {
+        parameters: {
+            query?: {
+                region_id?: number;
+                days?: number;
+                remap_mode?: string;
+                implant_bonus?: number;
+                biology_level?: number;
+                sp_tier?: string;
+                accounting_level?: number;
+                broker_level?: number;
+                monthly_plex?: number;
+                use_accounting_tax?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_plex_holdings_api_pulse_plex_holdings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_lp_api_pulse_lp_get: {
+        parameters: {
+            query?: {
+                region_id?: number;
+                limit?: number;
+                faction?: string;
+                corp_id?: number;
+                q?: string;
+                price_basis?: string;
+                offer_type?: string;
+                min_daily_isk?: number;
+                min_liquidity?: number;
+                min_profit?: number;
+                sort_by?: string;
+                fav_only?: boolean;
+                favorite_corps?: string;
+                accounting_level?: number;
+                broker_level?: number;
+                solar_system_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_lp_bpc_gaps_api_pulse_lp__offer_id__bpc_gaps_get: {
+        parameters: {
+            query?: {
+                hangar_id?: number | null;
+                region_id?: number;
+                runs?: number;
+                me?: number;
+            };
+            header?: never;
+            path: {
+                offer_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_macro_api_pulse_macro_get: {
+        parameters: {
+            query?: {
+                region_id?: number;
+                include_components?: boolean;
+                sort_by?: string;
+                sort_desc?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pulse_mer_api_pulse_mer_get: {
+        parameters: {
+            query?: {
+                region_id?: number;
+                days?: number;
+                key?: string;
+                show_ma7?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_brief_alerts_api_pulse_ai_brief_alerts_get: {
+        parameters: {
+            query?: {
+                region_id?: number;
+                hangar_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_brief_preview_api_pulse_ai_brief_preview_get: {
+        parameters: {
+            query?: {
+                scope?: string;
+                region_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_brief_profile_api_pulse_ai_brief_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    update_ai_brief_profile_api_pulse_ai_brief_profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_ai_brief_api_pulse_ai_brief_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_brief_history_api_pulse_ai_brief_history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    health_api_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    get_item_icon_api_icons__type_id__png_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -11561,842 +12655,6 @@ export interface operations {
             };
         };
     };
-    list_watchlist_api_pulse_watchlist_get: {
-        parameters: {
-            query?: {
-                region?: string | null;
-                region_id?: number | null;
-                sort?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    add_watchlist_item_api_pulse_watchlist_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    watchlist_alerts_api_pulse_watchlist_alerts_get: {
-        parameters: {
-            query?: {
-                cooldown_minutes?: number;
-                accounting_level?: number;
-                broker_level?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    watchlist_item_detail_api_pulse_watchlist__item_id__detail_get: {
-        parameters: {
-            query?: {
-                days?: number;
-                include_materials?: boolean;
-            };
-            header?: never;
-            path: {
-                item_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_watchlist_item_api_pulse_watchlist__item_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                item_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_watchlist_item_api_pulse_watchlist__item_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                item_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pulse_overview_api_pulse_overview_get: {
-        parameters: {
-            query?: {
-                region_id?: number;
-                days?: number;
-                chain_key?: string;
-                catalog_query?: string;
-                catalog_role?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pulse_single_chain_api_pulse_chain__chain_key__get: {
-        parameters: {
-            query?: {
-                region_id?: number;
-                days?: number;
-                catalog_query?: string;
-                catalog_role?: string;
-            };
-            header?: never;
-            path: {
-                chain_key: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pulse_movers_api_pulse_movers_get: {
-        parameters: {
-            query?: {
-                region_id?: number;
-                min_daily_isk?: number;
-                accounting_level?: number;
-                broker_level?: number;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pulse_item_detail_api_pulse_item__type_id__detail_get: {
-        parameters: {
-            query?: {
-                region_id?: number;
-                days?: number;
-                accounting_level?: number;
-                broker_level?: number;
-                hangar_id?: number | null;
-            };
-            header?: never;
-            path: {
-                type_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    item_kline_api_pulse_item__type_id__kline_get: {
-        parameters: {
-            query?: {
-                days?: number;
-                region_id?: number;
-            };
-            header?: never;
-            path: {
-                type_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pulse_plex_api_pulse_plex_get: {
-        parameters: {
-            query?: {
-                region_id?: number;
-                days?: number;
-                remap_mode?: string;
-                implant_bonus?: number;
-                biology_level?: number;
-                sp_tier?: string;
-                accounting_level?: number;
-                broker_level?: number;
-                monthly_plex?: number;
-                use_accounting_tax?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    save_plex_holdings_api_pulse_plex_holdings_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pulse_lp_api_pulse_lp_get: {
-        parameters: {
-            query?: {
-                region_id?: number;
-                limit?: number;
-                faction?: string;
-                corp_id?: number;
-                q?: string;
-                price_basis?: string;
-                offer_type?: string;
-                min_daily_isk?: number;
-                min_liquidity?: number;
-                min_profit?: number;
-                sort_by?: string;
-                fav_only?: boolean;
-                favorite_corps?: string;
-                accounting_level?: number;
-                broker_level?: number;
-                solar_system_id?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pulse_lp_bpc_gaps_api_pulse_lp__offer_id__bpc_gaps_get: {
-        parameters: {
-            query?: {
-                hangar_id?: number | null;
-                region_id?: number;
-                runs?: number;
-                me?: number;
-            };
-            header?: never;
-            path: {
-                offer_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pulse_macro_api_pulse_macro_get: {
-        parameters: {
-            query?: {
-                region_id?: number;
-                include_components?: boolean;
-                sort_by?: string;
-                sort_desc?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pulse_mer_api_pulse_mer_get: {
-        parameters: {
-            query?: {
-                region_id?: number;
-                days?: number;
-                key?: string;
-                show_ma7?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ai_brief_alerts_api_pulse_ai_brief_alerts_get: {
-        parameters: {
-            query?: {
-                region_id?: number;
-                hangar_id?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ai_brief_preview_api_pulse_ai_brief_preview_get: {
-        parameters: {
-            query?: {
-                scope?: string;
-                region_id?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_ai_brief_profile_api_pulse_ai_brief_profile_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    update_ai_brief_profile_api_pulse_ai_brief_profile_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    generate_ai_brief_api_pulse_ai_brief_generate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_ai_brief_history_api_pulse_ai_brief_history_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_chat_sessions_api_ai_sessions_get: {
         parameters: {
             query?: {
@@ -13195,59 +13453,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
-                };
-            };
-        };
-    };
-    health_api_health_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
-    get_item_icon_api_icons__type_id__png_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                type_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

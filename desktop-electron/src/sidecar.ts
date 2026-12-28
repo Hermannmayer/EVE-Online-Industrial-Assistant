@@ -4,50 +4,23 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-export interface SidecarInfo {
-  url: string;
-  port: number;
-  token: string;
-}
-
-interface SidecarOptions {
-  onRestart?: (info: SidecarInfo) => void;
-  onFatal?: () => void;
-}
-
-/**
- * 终止 Sidecar 及其子进程树：Windows 通过 taskkill /T /F 同步清理；
- * POSIX 先发 SIGTERM，500ms 后仍未退出再发 SIGKILL。无返回值，副作用为向进程发送终止信号。
- */
+export interface SidecarInfo { url: string; port: number; token: string; }
+interface SidecarOptions { onRestart?: (info: SidecarInfo) => void; onFatal?: () => void; }
+/** 终止 Sidecar 及其子进程树：Windows 用 taskkill /T /F；POSIX 先 SIGTERM 后 SIGKILL。 */
 function terminateTree(child: ChildProcessWithoutNullStreams): void {
   const pid = child.pid;
-  if (!pid) {
-    child.kill();
-    return;
-  }
-  if (process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
-    return;
-  }
-  try {
-    child.kill("SIGTERM");
-  } catch {
-    return;
-  }
-  const forceTimer = setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // 进程在宽限期结束后已自行退出。
-      }
-    }
+  if (!pid) { child.kill(); return; }
+  if (process.platform === "win32") { spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }); return; }
+  try { child.kill("SIGTERM"); } catch { return; }
+  const t = setTimeout(() => {
+    if (child.exitCode === null && child.signalCode === null) try { child.kill("SIGKILL"); } catch { /* exited */ }
   }, 500);
-  forceTimer.unref();
+  t.unref();
 }
 
 export class Sidecar {
   private child: ChildProcessWithoutNullStreams | null = null;
+  private info: SidecarInfo | null = null;
   private stopping = false;
   private restarts = 0;
   private restartTimer: NodeJS.Timeout | null = null;
@@ -146,10 +119,10 @@ export class Sidecar {
             const message = JSON.parse(line) as { ready?: boolean; port?: number };
             if (message.ready === true && Number.isInteger(message.port) && !readyReported && !settled) {
               const port = Number(message.port);
-              readyReported = true;
-              settled = true;
-              clearTimeout(timer);
-              resolve({ url: `http://127.0.0.1:${port}`, port, token });
+              const info = { url: `http://127.0.0.1:${port}`, port, token };
+              this.info = info;
+              readyReported = true; settled = true; clearTimeout(timer);
+              resolve(info);
             }
           } catch {
             console.log(`[sidecar] ${line}`);
@@ -157,7 +130,7 @@ export class Sidecar {
         }
       });
       child.on("exit", (code, signal) => {
-        if (this.child === child) this.child = null;
+        if (this.child === child) { this.child = null; this.info = null; }
         if (this.stopping) return;
         const detail = `Sidecar 意外退出（code=${code ?? "null"}, signal=${signal ?? "null"}）${stderrTail ? `\n${stderrTail}` : ""}`;
         if (!settled) fail(new Error(detail));
@@ -218,12 +191,30 @@ export class Sidecar {
     }
   }
 
-  stop(): void {
-    this.stopping = true;
+  private clearTimers(): void {
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
-    const child = this.child;
-    this.child = null;
+  }
+  async stopGraceful(timeoutMs = 700): Promise<void> {
+    this.stopping = true; this.clearTimers();
+    const child = this.child; const info = this.info; this.child = null; this.info = null;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    if (info) {
+      const exited = new Promise<void>((res) => {
+        const done = () => { clearTimeout(t); res(); };
+        const t = setTimeout(() => { child.removeListener("exit", done); res(); }, timeoutMs);
+        child.once("exit", done);
+      });
+      try {
+        await fetch(`${info.url}/api/system/shutdown`, { method: "POST", headers: { "X-App-Token": info.token }, signal: AbortSignal.timeout(Math.min(400, timeoutMs)) });
+      } catch { /* ignore network errors during shutdown */ }
+      await exited;
+    }
+    if (child.exitCode === null && child.signalCode === null) terminateTree(child);
+  }
+  stop(): void {
+    this.stopping = true; this.clearTimers();
+    const child = this.child; this.child = null; this.info = null;
     if (child && child.exitCode === null && child.signalCode === null) terminateTree(child);
   }
 }
