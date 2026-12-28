@@ -1,6 +1,7 @@
 import { app, dialog } from "electron";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 
 export interface SidecarInfo {
@@ -89,6 +90,8 @@ export class Sidecar {
       const backend = path.join(process.resourcesPath, "backend");
       const appDir = path.join(backend, "app");
       const site = path.join(backend, "site-packages");
+      const userDataDir = app.getPath("userData");
+      this.migrateLegacyAppData(appDir, userDataDir);
       const command =
         process.platform === "win32"
           ? path.join(backend, "python", "python.exe")
@@ -97,7 +100,11 @@ export class Sidecar {
         command,
         args: [path.join(appDir, "api", "server.py"), ...tail],
         cwd: appDir,
-        env: { ...process.env, PYTHONPATH: [site, appDir].join(path.delimiter) },
+        env: {
+          ...process.env,
+          EVE_ASSISTANT_APP_ROOT: userDataDir,
+          PYTHONPATH: [site, appDir].join(path.delimiter),
+        },
       };
     }
     const root = path.resolve(__dirname, "..", "..");
@@ -205,6 +212,22 @@ export class Sidecar {
           this.options.onFatal?.();
         });
     }, 1000);
+  }
+
+  private migrateLegacyAppData(legacyAppDir: string, userDataDir: string): void {
+    try {
+      const targetUserDb = path.join(userDataDir, "database", "user.db");
+      const legacyUserDb = path.join(legacyAppDir, "database", "user.db");
+      if (fs.existsSync(targetUserDb) || !fs.existsSync(legacyUserDb)) return;
+      for (const dirName of ["database", "data"]) {
+        const src = path.join(legacyAppDir, dirName);
+        if (!fs.existsSync(src)) continue;
+        fs.cpSync(src, path.join(userDataDir, dirName), { recursive: true, force: false, errorOnExist: false });
+      }
+      console.log(`[sidecar] 已自动迁移旧安装目录数据到 ${userDataDir}`);
+    } catch (error) {
+      console.error("[sidecar] 迁移旧目录数据失败（忽略并继续启动）", error);
+    }
   }
 
   stop(): void {

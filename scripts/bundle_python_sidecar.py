@@ -15,6 +15,7 @@ import tempfile
 import tomllib
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -219,6 +220,53 @@ def _prune_embedded_runtime(python_dir: Path, site_packages: Path) -> None:
             for item in list(root.rglob(pattern)):
                 if item.is_file():
                     item.unlink(missing_ok=True)
+
+    # 裁剪 site-packages 里的测试目录与静态类型存根，减少数千个零碎小文件以加速 NSIS 安装/卸载
+    if site_packages.is_dir():
+        for test_dir_name in ("tests", "test", "testing"):
+            for target_dir in list(site_packages.rglob(test_dir_name)):
+                if target_dir.is_dir() and target_dir.parent != site_packages:
+                    shutil.rmtree(target_dir, ignore_errors=True)
+        for pattern in ("*.pyi", "*.c", "*.h", "*.pxd"):
+            for item in list(site_packages.rglob(pattern)):
+                if item.is_file():
+                    item.unlink(missing_ok=True)
+
+    _compact_stdlib_to_zip(python_dir)
+
+
+def _compact_stdlib_to_zip(python_dir: Path) -> None:
+    """将纯 .py 标准库模块/包压入 python3XX.zip（CPython Windows 原生支持），把数千个小文件合并为 1 个文件。"""
+    lib_dir = python_dir / "Lib"
+    if not lib_dir.is_dir():
+        return
+    dll_match = next(python_dir.glob("python3[0-9][0-9].dll"), None)
+    if dll_match is None:
+        return
+    zip_path = python_dir / f"{dll_match.stem}.zip"
+    skip_top = {"site-packages", "encodings", "importlib", "ctypes", "venv", "distutils", "config"}
+    packed_files: list[Path] = []
+    packed_dirs: list[Path] = []
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for entry in sorted(lib_dir.iterdir()):
+            if entry.name in skip_top:
+                continue
+            if entry.is_file() and entry.suffix == ".py":
+                zf.write(entry, arcname=entry.name)
+                packed_files.append(entry)
+            elif entry.is_dir():
+                all_files = [f for f in entry.rglob("*") if f.is_file()]
+                if all_files and all(f.suffix == ".py" for f in all_files):
+                    for f in all_files:
+                        zf.write(f, arcname=f.relative_to(lib_dir).as_posix())
+                    packed_dirs.append(entry)
+    for f in packed_files:
+        f.unlink(missing_ok=True)
+    for d in packed_dirs:
+        shutil.rmtree(d, ignore_errors=True)
+    print(
+        f"[bundle] 已将 {len(packed_files)} 个顶层模块与 {len(packed_dirs)} 个纯 Python 标准库包合并进 {zip_path.name}"
+    )
 
 
 def _copy_sources(app_dir: Path) -> int:

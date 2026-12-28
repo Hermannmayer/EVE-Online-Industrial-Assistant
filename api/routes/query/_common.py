@@ -51,6 +51,9 @@ def _get_present_icon_ids() -> set[int]:
                 for entry in icon_dir.iterdir():
                     if entry.suffix.lower() == ".png" and entry.stem.isdigit():
                         ids.add(int(entry.stem))
+            from services.infra.icon_seed_bootstrap import present_dedup_type_ids
+
+            ids.update(present_dedup_type_ids())
         except OSError:
             log.debug("扫描本地图标目录失败", exc_info=True)
         _ICON_PRESENT_IDS = ids

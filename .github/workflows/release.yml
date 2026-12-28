@@ -1,10 +1,11 @@
 name: Release
 
-# push main 默认自动发版：semantic-release → Electron + 嵌入式 Python Sidecar → GitHub Release。
-# 不想发版时，在触发本次 push 的最后一个提交信息写 [skip release]。
+# 仅在显式推送版本标签（v*.*.*）或手动触发 workflow_dispatch 时发版；
+# 普通 push main 绝不自动发版，也不再自动创建无产物的空 Release。
 on:
   push:
-    branches: [main]
+    tags:
+      - "v*.*.*"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -14,14 +15,13 @@ on:
 
 concurrency:
   group: release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip release]') }}
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
@@ -53,20 +53,12 @@ jobs:
     - name: Install Python dependencies
       run: uv sync --dev
 
-    - name: Python Semantic Release
-      id: semver
-      if: ${{ github.event_name != 'workflow_dispatch' }}
-      run: uv run python -m semantic_release version
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        PYTHONUTF8: "1"
-
     - name: Resolve release tag
       id: rel
       shell: bash
       run: |
-        TAG="${{ steps.semver.outputs.tag }}"
-        if [ -n "$TAG" ]; then
+        if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+          TAG="${{ github.ref_name }}"
           VER="${TAG#v}"
         else
           VER=$(uv run python -c "import core.version as v; print(v.__version__)")
@@ -110,6 +102,13 @@ jobs:
     - name: Build SDE seed database archive
       if: steps.rel.outputs.needed == 'true'
       run: uv run python scripts/build_sde_seed.py --output sde-seed.zip
+      env:
+        PYTHONUTF8: "1"
+
+    - name: Build deduplicated icons seed archive
+      if: steps.rel.outputs.needed == 'true'
+      continue-on-error: true
+      run: uv run python scripts/build_icons_seed.py --output icons-seed.zip
       env:
         PYTHONUTF8: "1"
 
@@ -217,6 +216,7 @@ jobs:
       with:
         tag_name: ${{ steps.rel.outputs.tag }}
         body_path: ${{ steps.rel.outputs.body_path }}
+        fail_on_unmatched_files: false
         files: |
           desktop-electron/release/EVE-Industrial-Assistant-*-x64.exe
           desktop-electron/release/*.appx
@@ -225,5 +225,6 @@ jobs:
           desktop-electron/release/SHA256SUMS.txt
           desktop-electron/release/update.json
           sde-seed.zip
+          icons-seed.zip
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

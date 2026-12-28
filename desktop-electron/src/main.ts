@@ -1,9 +1,8 @@
-import { app, dialog, Menu, nativeImage, Tray } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeImage, Tray } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { registerIpcHandlers, unregisterIpcHandlers } from "./ipc-handlers";
 import { Sidecar, type SidecarInfo } from "./sidecar";
-import { setupAutoUpdater } from "./updater";
 import { WindowManager } from "./window-manager";
 
 const hasLock = app.requestSingleInstanceLock();
@@ -66,8 +65,28 @@ if (!hasLock) {
     tray.on("double-click", () => manager?.showMain());
   };
 
+  const createSplash = (): BrowserWindow => {
+    const win = new BrowserWindow({
+      width: 360,
+      height: 140,
+      frame: false,
+      resizable: false,
+      center: true,
+      show: true,
+      backgroundColor: "#0c1118",
+      icon: appIconPath() || undefined,
+      webPreferences: { contextIsolation: true, nodeIntegration: false },
+    });
+    const html = encodeURIComponent(
+      '<!doctype html><meta charset="utf-8"><style>body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0c1118;color:#e6edf3;font:14px/1.6 system-ui,sans-serif;user-select:none}small{color:#8b949e;margin-top:6px}</style><div>EVE Online 工业助手</div><small>正在启动本地数据引擎…</small>'
+    );
+    void win.loadURL(`data:text/html;charset=utf-8,${html}`);
+    return win;
+  };
+
   const boot = async (): Promise<void> => {
     await app.whenReady();
+    const splash = createSplash();
     sidecar = new Sidecar({
       onRestart: (info) => {
         if (quitting) return;
@@ -84,6 +103,7 @@ if (!hasLock) {
     try {
       info = await sidecar.start();
     } catch (error) {
+      if (!splash.isDestroyed()) splash.close();
       dialog.showErrorBox("启动失败", error instanceof Error ? error.message : String(error));
       quit();
       return;
@@ -92,7 +112,7 @@ if (!hasLock) {
     registerIpcHandlers(manager, quit);
     createTray();
     manager.createMain();
-    if (app.isPackaged) setupAutoUpdater();
+    if (!splash.isDestroyed()) splash.close();
   };
 
   app.on("second-instance", () => manager?.showMain());

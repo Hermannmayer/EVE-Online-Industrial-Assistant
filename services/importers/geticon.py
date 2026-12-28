@@ -305,8 +305,16 @@ async def download_all(session: aiohttp.ClientSession, type_ids: list, progress_
 
 
 async def main(progress_cb=None, type_ids: list[int] | None = None):
-    """批量拉取物品图标；未显式传入 `type_ids` 时从 SDE 缓存或参考库读取全量待处理物品。"""
+    """批量拉取物品图标；未显式传入 `type_ids` 时优先走国内镜像恢复去重图标包，失败后回退逐组拉取。"""
     _current_icon_cache_dir()
+    if type_ids is None:
+        from services.infra.icon_seed_bootstrap import try_restore_icons_seed
+
+        restored, msg = await asyncio.to_thread(try_restore_icons_seed, progress_cb)
+        if restored:
+            log.info("图标初始化完成（去重种子包）: %s", msg)
+            return
+        log.info("去重图标包未命中（%s），回退 EVE Image Server 逐组拉取", msg)
     if type_ids is not None:
         resolved_ids = [int(tid) for tid in type_ids if int(tid) > 0]
     else:

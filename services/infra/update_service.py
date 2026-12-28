@@ -505,16 +505,7 @@ def _enrich_sha256_from_official_manifest(result: dict[str, Any]) -> None:
 
 
 def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[str, Any]:
-    """双源检测更新，内置 12 小时内存节流缓存。
-
-    参数:
-        force: 为 True 时绕过 12 小时缓存强制重新请求远端。
-        mirror: 可选加速镜像前缀覆盖项。
-    返回:
-        含 ``ok``、``current_version``、``latest_version``、``has_update``、``source``、
-        ``channel``、``published_at``、``notes``、``release_notes``、``release_url``、
-        ``download_url``、``asset``、``cached``、``checked_at`` 的字典。
-    """
+    """双源检测更新（含国内镜像 update.json 兜底），内置 12 小时内存节流缓存。"""
     global _LAST_CHECK_TS, _LAST_CHECK_MIRROR, _LAST_CHECK_RESULT
 
     settings = user_settings.load_settings()
@@ -563,6 +554,11 @@ def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[
         except Exception as exc:
             log.warning("检查 GitHub Releases API 失败: %s", exc)
             errors.append(f"github: {exc}")
+
+    if result is None:
+        from services.infra.update_mirror_fallback import try_check_via_mirror_manifest
+
+        result = try_check_via_mirror_manifest(current_version=current_version, mirror_prefix=mirror_prefix)
 
     if result is None:
         result = {

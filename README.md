@@ -17,9 +17,13 @@ EVE Online Industrial Assistant is a local-first desktop workbench for industria
 - **数据与投资风险**：价格、评分、利润与采购建议仅供参考，不构成任何收益保证。游戏更新、市场波动、ESI 限流或本地数据陈旧都可能导致结果偏差；执行大额交易前请自行复核。
 - **透明构建**：前端、桌面壳与 Python 后端均可从源码构建；发布工作流定义在 `.github/workflows/release.yml`。开放源码不等于自动获得官方代码签名，签名与证书状态见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)。
 
-## 界面预览
+## 下载与安装（普通玩家）
 
-> 以下为仓库既有脱敏界面截图，沿用当前视觉稿；真实窗口行为以发布包实机验收为准。
+1. 前往 [GitHub Releases 最新版本](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/latest) 下载 `EVE-Industrial-Assistant-*-x64.exe`（Windows 10/11 64 位，免配 Python / Node 环境，开箱即用）。
+2. 双击安装运行；软件内置官方 SDE 种子库与国内镜像加速，首次启动按引导完成数据同步即可使用，无需登录也能离线计算制造与市场数据。
+3. **关于 Windows SmartScreen 提示**：本项目完全开源且由 GitHub Actions 自动构建（可在 Release 页核对 `SHA256SUMS.txt`），目前未购买商业 EV 代码签名证书，首次运行若弹出“Windows 已保护你的电脑”，点击 **「更多信息」→「仍要运行」** 即可。
+
+## 界面预览
 
 ![工业制造规划](docs/public/screenshots/industry.png)
 *工业生产规划：计划表、BOM 成本、利润率与排产工具。*

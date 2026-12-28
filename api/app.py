@@ -119,8 +119,14 @@ def create_app(
     def get_item_icon(type_id: str) -> FileResponse:
         if not type_id.isdigit() or int(type_id) <= 0:
             raise HTTPException(status_code=404, detail="无效的物品 type_id")
-        icon_path = (icon_root / f"{int(type_id)}.png").resolve()
-        if icon_path.parent != icon_root or not icon_path.is_file():
+        from core.paths import icon_cache_dir
+        from services.infra.icon_seed_bootstrap import resolve_cached_icon_path
+
+        cur_root = Path(icon_cache_dir()).resolve()
+        icon_path = resolve_cached_icon_path(int(type_id), icon_root=cur_root)
+        if icon_path is None and cur_root != icon_root:
+            icon_path = resolve_cached_icon_path(int(type_id), icon_root=icon_root)
+        if icon_path is None:
             raise HTTPException(status_code=404, detail="图标不存在")
         return FileResponse(
             path=str(icon_path),
