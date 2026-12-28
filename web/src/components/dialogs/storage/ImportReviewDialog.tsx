@@ -10,6 +10,7 @@ import { readFromClipboard } from "../../../lib/desktop";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { RhineContextMenu, type RhineMenuItem } from "../../ui/RhineContextMenu";
+import { useTableVirtualizer } from "../../table/useTableVirtualizer";
 import { ImportChangeDialog } from "./ImportChangeDialog";
 import { HangarPickDialog } from "./HangarPickDialog";
 import { useImportReviewController } from "./useImportReviewController";
@@ -40,6 +41,7 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
     handlePickedFromHangar, executeApply, handleApplyClick,
     otherHangars, handleRowSelect,
   } = useImportReviewController(props);
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(visibleRows.length, { estimateSize: 36 });
 
   return (
     <>
@@ -209,7 +211,7 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
             className="h-20 shrink-0 w-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-2 outline-none focus:border-[var(--primary)] resize-none selectable"
           />
 
-          <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
+          <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
             <table className="w-full border-collapse" style={{ fontSize: "var(--fs-base)" }}>
               <thead className="sticky top-0 z-10 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]">
                 <tr>
@@ -246,8 +248,15 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
                     </td>
                   </tr>
                 ) : (
-                  visibleRows.map((r, idx) => {
-                    const isSelected = selectedIds.has(r.type_id);
+                  <>
+                    {topPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={7} style={{ height: topPad, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
+                    {indices.map((idx) => {
+                      const r = visibleRows[idx];
+                      const isSelected = selectedIds.has(r.type_id);
                     const deltaCls =
                       r.delta > 0
                         ? "text-[var(--accent-green)]"
@@ -371,7 +380,13 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
                         </td>
                       </tr>
                     );
-                  })
+                    })}
+                    {bottomPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={7} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
+                  </>
                 )}
               </tbody>
             </table>

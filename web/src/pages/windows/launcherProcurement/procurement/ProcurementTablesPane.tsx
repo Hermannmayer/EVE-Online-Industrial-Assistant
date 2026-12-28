@@ -8,6 +8,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { RhineButton, RhineCard, RhineSplitView } from "../../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../../components/ui/RhineIcon";
 import { RhineDataTable } from "../../../../components/table/RhineDataTable";
+import { useTableVirtualizer } from "../../../../components/table/useTableVirtualizer";
 import type { TableContextItem } from "../../../../components/table/RhineDataTable";
 import { copyToClipboard, formatBlueprintGameName } from "../../../../lib/desktop";
 import { fmtNum } from "../../../../lib/api";
@@ -50,6 +51,7 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
   buildMenu,
 }) => {
   const { t } = useTranslation();
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(missingBlueprints.length, { estimateSize: 34 });
   return (
     <div className="flex-1 min-h-0">
       <RhineSplitView
@@ -67,7 +69,7 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
                   {t("windows.procurement.table.noMissing")}
                 </div>
               ) : (
-                <div className="h-full overflow-auto">
+                <div ref={scrollRef} className="h-full overflow-auto">
                   <table className="w-full text-left border-collapse text-[12px]">
                     <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
                       <tr>
@@ -89,7 +91,13 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border)]/60">
-                      {missingBlueprints.map((bp, i) => {
+                      {topPad > 0 && (
+                        <tr aria-hidden="true">
+                          <td colSpan={5} style={{ height: topPad, padding: 0, border: 0 }} />
+                        </tr>
+                      )}
+                      {indices.map((i) => {
+                        const bp = missingBlueprints[i];
                         const rawName = bp.blueprint_name || bp.name || bp.product_name || `#${bp.blueprint_type_id ?? i}`;
                         const gameName = formatBlueprintGameName(rawName);
                         return (
@@ -132,6 +140,11 @@ export const ProcurementTablesPane: React.FC<ProcurementTablesPaneProps> = ({
                           </tr>
                         );
                       })}
+                      {bottomPad > 0 && (
+                        <tr aria-hidden="true">
+                          <td colSpan={5} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>

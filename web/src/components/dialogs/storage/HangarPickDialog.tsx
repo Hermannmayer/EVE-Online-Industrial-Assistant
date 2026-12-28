@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { apiGet, fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton, RhineInput } from "../../ui/RhineControls";
+import { useTableVirtualizer } from "../../table/useTableVirtualizer";
 import { getHangarDisplayLabel, type HangarOption, type HangarPickItem } from "./types";
 
 export const HangarPickDialog: React.FC<{
@@ -66,6 +67,7 @@ export const HangarPickDialog: React.FC<{
     if (!q) return items;
     return items.filter((it) => it.name.toLowerCase().includes(q) || String(it.type_id).includes(q));
   }, [items, filter]);
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(visibleItems.length, { estimateSize: 30 });
 
   const toggleAll = (checked: boolean) => {
     setCheckedIds((prev) => {
@@ -129,7 +131,7 @@ export const HangarPickDialog: React.FC<{
           </RhineButton>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
           {loading ? (
             <div className="p-8 text-center text-[var(--text-secondary)]">
               {t("dialogs.storage.hangarPick.loading")}
@@ -152,7 +154,13 @@ export const HangarPickDialog: React.FC<{
                 </tr>
               </thead>
               <tbody>
-                {visibleItems.map((it, idx) => {
+                {topPad > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={3} style={{ height: topPad, padding: 0, border: 0 }} />
+                  </tr>
+                )}
+                {indices.map((idx) => {
+                  const it = visibleItems[idx];
                   const checked = checkedIds.has(it.type_id);
                   return (
                     <tr
@@ -189,6 +197,11 @@ export const HangarPickDialog: React.FC<{
                     </tr>
                   );
                 })}
+                {bottomPad > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={3} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                  </tr>
+                )}
               </tbody>
             </table>
           )}

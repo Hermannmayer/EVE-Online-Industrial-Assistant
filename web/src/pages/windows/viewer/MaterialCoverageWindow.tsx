@@ -8,6 +8,7 @@ import { useSearchParams } from "react-router-dom";
 import { apiGet, fmtNum } from "../../../lib/api";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { RhineButton } from "../../../components/ui/RhineControls";
+import { useTableVirtualizer } from "../../../components/table/useTableVirtualizer";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
 import { parseIntParam } from "./helpers";
 
@@ -66,6 +67,7 @@ export const MaterialCoverageWindow: React.FC = () => {
   const items = data?.items ?? [];
   const missingItems = useMemo(() => items.filter((it) => Number(it.missing ?? 0) > 0), [items]);
   const pct = Math.min(100, Math.max(0, Number(data?.coverage_pct ?? 100)));
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(items.length, { estimateSize: 32 });
 
   return (
     <StandaloneToolWindowShell
@@ -140,7 +142,7 @@ export const MaterialCoverageWindow: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
+            <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
               {items.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
                   {t("windows.viewer.materialCoverage.empty")}
@@ -156,7 +158,13 @@ export const MaterialCoverageWindow: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]/40">
-                    {items.map((it, idx) => {
+                    {topPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={4} style={{ height: topPad, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
+                    {indices.map((idx) => {
+                      const it = items[idx];
                       const nm = it.name || `#${it.type_id}`;
                       const missing = Number(it.missing ?? 0);
                       return (
@@ -190,6 +198,11 @@ export const MaterialCoverageWindow: React.FC = () => {
                         </tr>
                       );
                     })}
+                    {bottomPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={4} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               )}

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
 import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
+import { useTableVirtualizer } from "../../../components/table/useTableVirtualizer";
 import { calcRunsForDuration, formatBreakdownText } from "./mfgModel";
 import type {
   MfgAddPlanTarget,
@@ -176,6 +177,8 @@ export interface MfgMaterialsDialogProps {
 /** 展示物品制造材料清单（加载态 / 空态 / 四列表格）。 */
 export function MfgMaterialsDialog({ target, bpMe, hub, onClose }: MfgMaterialsDialogProps) {
   const { t } = useTranslation();
+  const mats = target?.mats ?? [];
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(mats.length, { estimateSize: 28 });
   return (
     <RhineDialog
       open={Boolean(target)}
@@ -200,26 +203,41 @@ export function MfgMaterialsDialog({ target, bpMe, hub, onClose }: MfgMaterialsD
           {t("windows.commerce.mfg.dialogs.noMaterials")}
         </div>
       ) : (
-        <table className="w-full text-[12px] border-collapse">
-          <thead className="bg-[var(--bg-surface-light)] text-[var(--text-secondary)] text-[11px]">
-            <tr>
-              <th className="p-1.5 text-left">{t("windows.common.column.material")}</th>
-              <th className="p-1.5 text-right">{t("windows.common.column.quantity")}</th>
-              <th className="p-1.5 text-right">{t("windows.commerce.mfg.dialogs.sellSubtotal")}</th>
-              <th className="p-1.5 text-right">{t("windows.commerce.mfg.dialogs.buySubtotal")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {target.mats.map((m) => (
-              <tr key={m.type_id} className="border-t border-[var(--border)]/40">
-                <td className="p-1.5">{m.name}</td>
-                <td className="p-1.5 text-right tabular-nums">{fmtNum(m.quantity, 0)}</td>
-                <td className="p-1.5 text-right tabular-nums">{fmtNum(m.sell_total, 2)}</td>
-                <td className="p-1.5 text-right tabular-nums">{fmtNum(m.buy_total, 2)}</td>
+        <div ref={scrollRef} className="max-h-[56vh] overflow-auto border border-[var(--border)] rounded-[2px]">
+          <table className="w-full text-[12px] border-collapse">
+            <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] text-[11px]">
+              <tr>
+                <th className="p-1.5 text-left">{t("windows.common.column.material")}</th>
+                <th className="p-1.5 text-right">{t("windows.common.column.quantity")}</th>
+                <th className="p-1.5 text-right">{t("windows.commerce.mfg.dialogs.sellSubtotal")}</th>
+                <th className="p-1.5 text-right">{t("windows.commerce.mfg.dialogs.buySubtotal")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {topPad > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={4} style={{ height: topPad, padding: 0, border: 0 }} />
+                </tr>
+              )}
+              {indices.map((idx) => {
+                const m = mats[idx];
+                return (
+                  <tr key={m.type_id} className="border-t border-[var(--border)]/40">
+                    <td className="p-1.5">{m.name}</td>
+                    <td className="p-1.5 text-right tabular-nums">{fmtNum(m.quantity, 0)}</td>
+                    <td className="p-1.5 text-right tabular-nums">{fmtNum(m.sell_total, 2)}</td>
+                    <td className="p-1.5 text-right tabular-nums">{fmtNum(m.buy_total, 2)}</td>
+                  </tr>
+                );
+              })}
+              {bottomPad > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={4} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
     </RhineDialog>
   );
@@ -366,6 +384,12 @@ export function MfgBatchAddPlanDialog({
       }))
     : [];
   const hasExceed = durationRows.some((x) => x.calc.exceedsTarget);
+  const {
+    scrollRef: batchScrollRef,
+    indices: batchIndices,
+    topPad: batchTopPad,
+    bottomPad: batchBottomPad,
+  } = useTableVirtualizer(durationRows.length, { estimateSize: 26 });
 
   return (
     <RhineDialog
@@ -412,7 +436,7 @@ export function MfgBatchAddPlanDialog({
             </div>
           ) : (
             <div className="flex flex-col gap-1">
-              <div className="max-h-40 overflow-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
+              <div ref={batchScrollRef} className="max-h-40 overflow-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
                 <table className="w-full text-[11px] border-collapse">
                   <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)]">
                     <tr>
@@ -422,26 +446,39 @@ export function MfgBatchAddPlanDialog({
                     </tr>
                   </thead>
                   <tbody>
-                    {durationRows.map(({ row, calc }) => (
-                      <tr
-                        key={row.type_id}
-                        className={`border-t border-[var(--border)]/40 ${
-                          calc.exceedsTarget ? "bg-[var(--accent-orange)]/10" : ""
-                        }`}
-                      >
-                        <td className="px-2 py-1 truncate max-w-[220px]">
-                          {row.zh_name || row.en_name || String(row.type_id)}
-                        </td>
-                        <td className="px-2 py-1 text-right tabular-nums font-semibold">{calc.runs}</td>
-                        <td
-                          className={`px-2 py-1 text-right tabular-nums ${
-                            calc.exceedsTarget ? "text-[var(--accent-orange)] font-semibold" : ""
+                    {batchTopPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={3} style={{ height: batchTopPad, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
+                    {batchIndices.map((idx) => {
+                      const { row, calc } = durationRows[idx];
+                      return (
+                        <tr
+                          key={row.type_id}
+                          className={`border-t border-[var(--border)]/40 ${
+                            calc.exceedsTarget ? "bg-[var(--accent-orange)]/10" : ""
                           }`}
                         >
-                          {t("windows.commerce.mfg.dialogs.hoursUnit", { hours: calc.estHours.toFixed(1) })}
-                        </td>
+                          <td className="px-2 py-1 truncate max-w-[220px]">
+                            {row.zh_name || row.en_name || String(row.type_id)}
+                          </td>
+                          <td className="px-2 py-1 text-right tabular-nums font-semibold">{calc.runs}</td>
+                          <td
+                            className={`px-2 py-1 text-right tabular-nums ${
+                              calc.exceedsTarget ? "text-[var(--accent-orange)] font-semibold" : ""
+                            }`}
+                          >
+                            {t("windows.commerce.mfg.dialogs.hoursUnit", { hours: calc.estHours.toFixed(1) })}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {batchBottomPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={3} style={{ height: batchBottomPad, padding: 0, border: 0 }} />
                       </tr>
-                    ))}
+                    )}
                   </tbody>
                 </table>
               </div>

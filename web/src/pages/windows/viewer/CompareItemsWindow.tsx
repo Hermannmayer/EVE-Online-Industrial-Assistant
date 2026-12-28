@@ -11,6 +11,7 @@ import { TRADE_HUBS } from "../../../theme/tokens";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineContextMenu, type RhineMenuItem } from "../../../components/ui/RhineContextMenu";
+import { useTableVirtualizer } from "../../../components/table/useTableVirtualizer";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
 import { INPUT_CLS } from "./helpers";
 import type { SuggestItem } from "./types";
@@ -243,6 +244,8 @@ export const CompareItemsWindow: React.FC = () => {
   const bestId = result?.best?.type_id ?? null;
   const activeMode = COMPARE_MODE_LABEL_KEYS.find((m) => m.key === mode);
   const modeLabel = activeMode ? t(activeMode.labelKey) : mode;
+  const compareRows = result?.rows ?? [];
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(compareRows.length, { estimateSize: 32 });
 
   return (
     <StandaloneToolWindowShell
@@ -477,7 +480,7 @@ export const CompareItemsWindow: React.FC = () => {
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
           {!result ? (
             <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
               {items.length === 0
@@ -501,7 +504,13 @@ export const CompareItemsWindow: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {result.rows.map((row, idx) => {
+                {topPad > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={result.columns.length} style={{ height: topPad, padding: 0, border: 0 }} />
+                  </tr>
+                )}
+                {indices.map((idx) => {
+                  const row = compareRows[idx];
                   const isBest = bestId !== null && row.type_id === bestId && !row.status;
                   return (
                     <tr
@@ -561,6 +570,11 @@ export const CompareItemsWindow: React.FC = () => {
                     </tr>
                   );
                 })}
+                {bottomPad > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={result.columns.length} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                  </tr>
+                )}
               </tbody>
             </table>
           )}

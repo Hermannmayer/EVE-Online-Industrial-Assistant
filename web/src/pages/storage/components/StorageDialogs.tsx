@@ -6,6 +6,7 @@ import React from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { RhineButton, RhineInput, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
+import { useTableVirtualizer } from "../../../components/table/useTableVirtualizer";
 import {
   BatchCostPriceDialog,
   BlueprintPlanDialog,
@@ -91,6 +92,12 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
     handlePlanCreated,
   } = actions;
   const { hangars, hangarId, currentHangarLabel, otherHangarsForPick, bpSummary, shortageItems } = data;
+  const {
+    scrollRef: coverageScrollRef,
+    indices: coverageIndices,
+    topPad: coverageTopPad,
+    bottomPad: coverageBottomPad,
+  } = useTableVirtualizer(shortageItems.length, { estimateSize: 30 });
 
   return (
     <>
@@ -252,7 +259,7 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
           </>
         }
       >
-        <div className="h-full overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
+        <div ref={coverageScrollRef} className="h-full overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
           <table className="w-full border-collapse" style={{ fontSize: "var(--fs-base)" }}>
             <thead className="sticky top-0 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]">
               <tr>
@@ -278,19 +285,34 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
                   </td>
                 </tr>
               ) : (
-                shortageItems.map((r, idx) => (
-                  <tr
-                    key={r.id}
-                    className={`border-b border-[var(--border)]/40 ${idx % 2 === 1 ? "bg-[var(--row-stripe-bg)]" : ""}`}
-                  >
-                    <td className="px-2.5 py-1.5">{itemDisplayName(r)}</td>
-                    <td className="px-2.5 py-1.5 text-right tabular-nums">{fmtNum(r.quantity)}</td>
-                    <td className="px-2.5 py-1.5 text-right tabular-nums">{fmtNum(r.plan_usage)}</td>
-                    <td className="px-2.5 py-1.5 text-right tabular-nums text-[var(--accent-red)] font-medium">
-                      {t("storage.itemColumns.shortageValue", { qty: fmtNum(r.shortage) })}
-                    </td>
-                  </tr>
-                ))
+                <>
+                  {coverageTopPad > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={4} style={{ height: coverageTopPad, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
+                  {coverageIndices.map((idx) => {
+                    const r = shortageItems[idx];
+                    return (
+                      <tr
+                        key={r.id}
+                        className={`border-b border-[var(--border)]/40 ${idx % 2 === 1 ? "bg-[var(--row-stripe-bg)]" : ""}`}
+                      >
+                        <td className="px-2.5 py-1.5">{itemDisplayName(r)}</td>
+                        <td className="px-2.5 py-1.5 text-right tabular-nums">{fmtNum(r.quantity)}</td>
+                        <td className="px-2.5 py-1.5 text-right tabular-nums">{fmtNum(r.plan_usage)}</td>
+                        <td className="px-2.5 py-1.5 text-right tabular-nums text-[var(--accent-red)] font-medium">
+                          {t("storage.itemColumns.shortageValue", { qty: fmtNum(r.shortage) })}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {coverageBottomPad > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={4} style={{ height: coverageBottomPad, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
+                </>
               )}
             </tbody>
           </table>

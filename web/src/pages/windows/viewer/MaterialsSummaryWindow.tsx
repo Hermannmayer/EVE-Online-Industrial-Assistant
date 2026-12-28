@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
 import { ItemIcon, RhineIcon } from "../../../components/ui/RhineIcon";
 import { RhineButton } from "../../../components/ui/RhineControls";
+import { useTableVirtualizer } from "../../../components/table/useTableVirtualizer";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
 import { compareSortValues, INPUT_CLS, toCsvText } from "./helpers";
 import { useTableSort } from "./useTableSort";
@@ -67,6 +68,7 @@ export const MaterialsSummaryWindow: React.FC = () => {
     });
     return [...filtered].sort((a, b) => compareSortValues(a[sortKey], b[sortKey], sortDir));
   }, [items, search, onlyMissing, sortKey, sortDir]);
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(displayItems.length, { estimateSize: 32 });
 
   return (
     <StandaloneToolWindowShell
@@ -145,7 +147,7 @@ export const MaterialsSummaryWindow: React.FC = () => {
             {t("windows.common.emptySummary")}
           </div>
         ) : (
-          <div className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
+          <div ref={scrollRef} className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
             <table className="w-full text-[12px] border-collapse">
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
@@ -171,7 +173,13 @@ export const MaterialsSummaryWindow: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]/40">
-                {displayItems.map((r) => {
+                {topPad > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={7} style={{ height: topPad, padding: 0, border: 0 }} />
+                  </tr>
+                )}
+                {indices.map((idx) => {
+                  const r = displayItems[idx];
                   const gap = Number(r.missing ?? 0);
                   return (
                     <tr key={r.type_id} className="hover:bg-[var(--row-hover-bg)]">
@@ -231,6 +239,11 @@ export const MaterialsSummaryWindow: React.FC = () => {
                     </tr>
                   );
                 })}
+                {bottomPad > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={7} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
+import { useTableVirtualizer } from "../../table/useTableVirtualizer";
 
 interface SummaryTableDialogProps {
   open: boolean;
@@ -15,6 +16,7 @@ export const SummaryTableDialog: React.FC<SummaryTableDialogProps> = ({ open, ki
   const { t } = useTranslation();
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(items.length, { estimateSize: 30 });
   const title =
     kind === "blueprints"
       ? t("dialogs.industry.summaryTable.title.blueprints")
@@ -56,7 +58,7 @@ export const SummaryTableDialog: React.FC<SummaryTableDialogProps> = ({ open, ki
       ) : items.length === 0 ? (
         <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">{t("dialogs.industry.summaryTable.empty")}</div>
       ) : (
-        <div className="border border-[var(--border)] rounded-[2px] overflow-auto max-h-[60vh]">
+        <div ref={scrollRef} className="border border-[var(--border)] rounded-[2px] overflow-auto max-h-[60vh]">
           <table className="w-full text-[12px] border-collapse">
             <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)]">
               {kind === "blueprints" ? (
@@ -89,8 +91,14 @@ export const SummaryTableDialog: React.FC<SummaryTableDialogProps> = ({ open, ki
               )}
             </thead>
             <tbody className="divide-y divide-[var(--border)]/50">
-              {items.map((r, i) =>
-                kind === "blueprints" ? (
+              {topPad > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={6} style={{ height: topPad, padding: 0, border: 0 }} />
+                </tr>
+              )}
+              {indices.map((i) => {
+                const r = items[i];
+                return kind === "blueprints" ? (
                   <tr key={i} className="hover:bg-[var(--bg-hover)]/40">
                     <td className="px-2.5 py-1.5">{String(r.name ?? r.blueprint_type_id ?? "—")}</td>
                     <td className="px-2.5 py-1.5 text-right font-mono">{fmtNum(Number(r.needed_runs ?? 0))}</td>
@@ -129,7 +137,12 @@ export const SummaryTableDialog: React.FC<SummaryTableDialogProps> = ({ open, ki
                     </td>
                     <td className="px-2.5 py-1.5 text-right">{String(r.overflow_text || r.status || "—")}</td>
                   </tr>
-                )
+                );
+              })}
+              {bottomPad > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={6} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                </tr>
               )}
             </tbody>
           </table>

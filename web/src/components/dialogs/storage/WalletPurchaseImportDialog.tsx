@@ -8,6 +8,7 @@ import { apiSend, fmtIsk, fmtNum } from "../../../lib/api";
 import { readFromClipboard } from "../../../lib/desktop";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineBadge, RhineButton, RhineSelect } from "../../ui/RhineControls";
+import { useTableVirtualizer } from "../../table/useTableVirtualizer";
 import { useShellStore } from "../../../stores/useShellStore";
 import { ImportChangeDialog } from "./ImportChangeDialog";
 import { getHangarDisplayLabel, type HangarOption, type ImportChangeItem } from "./types";
@@ -34,6 +35,7 @@ export const WalletPurchaseImportDialog: React.FC<{
   const [hangarId, setHangarId] = useState<number>(defaultHangarId ?? hangars[0]?.id ?? 0);
   const [rawText, setRawText] = useState("");
   const [rows, setRows] = useState<WalletPreviewRow[]>([]);
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(rows.length, { estimateSize: 30 });
   const [stats, setStats] = useState<{ sales?: number; unparsed?: number }>({});
   const [unmatched, setUnmatched] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -233,7 +235,7 @@ export const WalletPurchaseImportDialog: React.FC<{
             className="h-24 shrink-0 w-full bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-2 outline-none focus:border-[var(--primary)] resize-none selectable"
           />
 
-          <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
+          <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
             <table className="w-full border-collapse" style={{ fontSize: "var(--fs-base)" }}>
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]">
                 <tr>
@@ -270,34 +272,49 @@ export const WalletPurchaseImportDialog: React.FC<{
                     </td>
                   </tr>
                 ) : (
-                  rows.map((r, idx) => (
-                    <tr
-                      key={`${r.type_id}-${r.time}-${idx}`}
-                      className={`border-b border-[var(--border)]/40 ${idx % 2 === 1 ? "bg-[var(--row-stripe-bg)]" : ""}`}
-                    >
-                      <td className="p-1.5 text-center">
-                        <input
-                          type="checkbox"
-                          checked={r.checked}
-                          className="accent-[var(--primary)]"
-                          onChange={(e) =>
-                            setRows((prev) =>
-                              prev.map((it, i) => (i === idx ? { ...it, checked: e.target.checked } : it))
-                            )
-                          }
-                        />
-                      </td>
-                      <td className="p-1.5 truncate max-w-[240px]">{r.name}</td>
-                      <td className="p-1.5 text-right tabular-nums">{fmtNum(r.qty)}</td>
-                      <td className="p-1.5 text-right tabular-nums">{fmtIsk(r.unit_price, 2)}</td>
-                      <td className="p-1.5 text-right tabular-nums text-[var(--accent-cyan)]">
-                        {fmtIsk(r.qty * r.unit_price, 1)}
-                      </td>
-                      <td className="p-1.5 text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
-                        {r.time || "—"}
-                      </td>
-                    </tr>
-                  ))
+                  <>
+                    {topPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={6} style={{ height: topPad, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
+                    {indices.map((idx) => {
+                      const r = rows[idx];
+                      return (
+                        <tr
+                          key={`${r.type_id}-${r.time}-${idx}`}
+                          className={`border-b border-[var(--border)]/40 ${idx % 2 === 1 ? "bg-[var(--row-stripe-bg)]" : ""}`}
+                        >
+                          <td className="p-1.5 text-center">
+                            <input
+                              type="checkbox"
+                              checked={r.checked}
+                              className="accent-[var(--primary)]"
+                              onChange={(e) =>
+                                setRows((prev) =>
+                                  prev.map((it, i) => (i === idx ? { ...it, checked: e.target.checked } : it))
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="p-1.5 truncate max-w-[240px]">{r.name}</td>
+                          <td className="p-1.5 text-right tabular-nums">{fmtNum(r.qty)}</td>
+                          <td className="p-1.5 text-right tabular-nums">{fmtIsk(r.unit_price, 2)}</td>
+                          <td className="p-1.5 text-right tabular-nums text-[var(--accent-cyan)]">
+                            {fmtIsk(r.qty * r.unit_price, 1)}
+                          </td>
+                          <td className="p-1.5 text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-xs)" }}>
+                            {r.time || "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {bottomPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={6} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
+                  </>
                 )}
               </tbody>
             </table>

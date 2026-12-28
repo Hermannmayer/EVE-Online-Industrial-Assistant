@@ -7,6 +7,7 @@ import { copyToClipboard } from "../../../lib/desktop";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineBadge, RhineButton } from "../../ui/RhineControls";
 import { RhineContextMenu, type RhineMenuItem } from "../../ui/RhineContextMenu";
+import { useTableVirtualizer } from "../../table/useTableVirtualizer";
 
 interface BlueprintPickerOption {
   id: number;
@@ -97,6 +98,7 @@ export const BlueprintPickerDialog: React.FC<{
 
   const need = data?.need ?? 1;
   const options = data?.options ?? [];
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(options.length, { estimateSize: 32 });
 
   const toggleOption = (opt: BlueprintPickerOption, checked: boolean) => {
     if (opt.disabled) return;
@@ -244,7 +246,7 @@ export const BlueprintPickerDialog: React.FC<{
                 {data.empty_hint}
               </div>
             ) : (
-              <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
+              <div ref={scrollRef} className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
                 <table className="w-full text-left border-collapse text-[12px]">
                   <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                     <tr>
@@ -258,7 +260,13 @@ export const BlueprintPickerDialog: React.FC<{
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]/40">
-                    {options.map((opt) => {
+                    {topPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={7} style={{ height: topPad, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
+                    {indices.map((idx) => {
+                      const opt = options[idx];
                       const isChecked = selectedIds.has(opt.id);
                       return (
                         <tr
@@ -308,6 +316,11 @@ export const BlueprintPickerDialog: React.FC<{
                         </tr>
                       );
                     })}
+                    {bottomPad > 0 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={7} style={{ height: bottomPad, padding: 0, border: 0 }} />
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
