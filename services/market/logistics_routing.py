@@ -369,6 +369,19 @@ def compute_safe_route(
 
     graph, security = _mod._load_gate_graph()
     if not graph:
+        hub_by_sys = {int(v): k for k, v in TRADE_HUB_SYSTEM_IDS.items()}
+        src_name, dst_name = hub_by_sys.get(src), hub_by_sys.get(dst)
+        if src_name and dst_name:
+            fallback_jumps = _mod.TRADE_HUB_DISTANCES.get((src_name, dst_name))
+            if fallback_jumps is not None:
+                return {
+                    "jumps": int(fallback_jumps),
+                    "path": [src, dst],
+                    "high_risk_systems": [],
+                    "lowsec_systems": [],
+                    "route_mode": effective_mode,
+                    "fallback": True,
+                }
         return {"jumps": None, "path": [], "high_risk_systems": [], "lowsec_systems": [], "route_mode": effective_mode}
 
     blocked = {int(x) for x in (avoid_systems or set())} - {src, dst}

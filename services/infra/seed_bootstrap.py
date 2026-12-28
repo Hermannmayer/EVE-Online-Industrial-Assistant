@@ -128,6 +128,27 @@ def _replace_db_atomic(src: Path, target: Path) -> None:
         staged.unlink(missing_ok=True)
 
 
+def _is_ref_db_complete(ref_path: Path) -> bool:
+    """校验 reference.db 核心静态表均已就绪（含星门与星域表，防止跑商路由误判 0 跳）。"""
+    return (
+        _verify_sqlite_table(ref_path, "item", 50_000)
+        and _verify_sqlite_table(ref_path, "solar_system", 1_000)
+        and _verify_sqlite_table(ref_path, "stargate", 5_000)
+        and _verify_sqlite_table(ref_path, "region", 50)
+    )
+
+
+def try_repair_incomplete_ref_from_local_seed() -> bool:
+    """若本地已有 reference.db 但缺少星门/星域等核心表，则仅从本地内置种子包无感自愈（绝不联网）。"""
+    ref_target = Path(reference_db_path())
+    if not ref_target.is_file() or _is_ref_db_complete(ref_target):
+        return False
+    if find_local_seed_zip() is None:
+        return False
+    ok, _msg = try_restore_seed_dbs()
+    return ok
+
+
 def try_restore_seed_dbs(progress_cb: Callable[[int, str], None] | None = None) -> tuple[bool, str]:
     """尝试从本地内置包或加速镜像恢复 ``reference.db`` 与 ``blueprint.db``。
 
@@ -137,11 +158,7 @@ def try_restore_seed_dbs(progress_cb: Callable[[int, str], None] | None = None) 
     ref_target = Path(reference_db_path())
     bp_target = Path(blueprint_db_path())
 
-    if (
-        _verify_sqlite_table(ref_target, "item", 50_000)
-        and _verify_sqlite_table(ref_target, "solar_system", 1_000)
-        and _verify_sqlite_table(bp_target, "blueprint_products", 1_000)
-    ):
+    if _is_ref_db_complete(ref_target) and _verify_sqlite_table(bp_target, "blueprint_products", 1_000):
         return False, "静态数据库已就绪"
 
     with tempfile.TemporaryDirectory(prefix="eve-seed-restore-") as temp_name:
@@ -179,10 +196,7 @@ def try_restore_seed_dbs(progress_cb: Callable[[int, str], None] | None = None) 
             from services.infra.database_manager import get_db
 
             with get_db().suspend_for_maintenance(timeout=10.0):
-                if not (
-                    _verify_sqlite_table(ref_target, "item", 50_000)
-                    and _verify_sqlite_table(ref_target, "solar_system", 1_000)
-                ):
+                if not _is_ref_db_complete(ref_target):
                     _replace_db_atomic(extracted_ref, ref_target)
                 if not _verify_sqlite_table(bp_target, "blueprint_products", 1_000):
                     _replace_db_atomic(extracted_bp, bp_target)
@@ -190,6 +204,9 @@ def try_restore_seed_dbs(progress_cb: Callable[[int, str], None] | None = None) 
             log.warning("写入静态种子库失败: %s", exc)
             return False, f"写入种子库失败: {exc}"
 
+    from services.market.logistics import clear_gate_cache
+
+    clear_gate_cache()
     if progress_cb:
         progress_cb(100, "已从静态种子库极速恢复")
     log.info("已从静态种子库极速恢复 reference.db 与 blueprint.db")

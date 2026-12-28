@@ -15,6 +15,14 @@ def _run_warmup_tasks(delay_s: float) -> None:
     if delay_s > 0:
         time.sleep(delay_s)
 
+    try:
+        from services.infra.seed_bootstrap import try_repair_incomplete_ref_from_local_seed
+
+        if try_repair_incomplete_ref_from_local_seed():
+            log.info("已从本地内置种子包自动补全缺失的星门/星域静态表")
+    except Exception:
+        log.debug("静态库本地种子自愈跳过", exc_info=True)
+
     tasks: list[tuple[str, object]] = []
 
     def _warm_plans() -> None:

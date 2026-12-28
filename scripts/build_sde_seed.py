@@ -54,6 +54,8 @@ def _validate_seed_dbs(ref_db: Path, bp_db: Path) -> dict[str, int]:
     try:
         counts["item"] = _count_table(conn, "item")
         counts["solar_system"] = _count_table(conn, "solar_system")
+        counts["stargate"] = _count_table(conn, "stargate")
+        counts["region"] = _count_table(conn, "region")
         counts["market_tree"] = _count_table(conn, "market_tree")
         counts["structure_rigs"] = _count_table(conn, "structure_rigs")
     finally:
@@ -69,6 +71,10 @@ def _validate_seed_dbs(ref_db: Path, bp_db: Path) -> dict[str, int]:
         raise RuntimeError(f"种子库 item 表数据不足: {counts['item']}")
     if counts["solar_system"] <= 0:
         raise RuntimeError("种子库 solar_system 表为空")
+    if counts["stargate"] < 5_000:
+        raise RuntimeError(f"种子库 stargate 表数据不足: {counts['stargate']}")
+    if counts["region"] < 50:
+        raise RuntimeError(f"种子库 region 表数据不足: {counts['region']}")
     if counts["blueprint_products"] < 1_000:
         raise RuntimeError(f"种子库 blueprint_products 表数据不足: {counts['blueprint_products']}")
     return counts

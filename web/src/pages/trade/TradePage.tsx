@@ -45,6 +45,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const [treeOpen, setTreeOpen] = useState(false);
   const [dstHistoryCoverage, setDstHistoryCoverage] = useState<number | null>(null);
+  const [routeUnreachable, setRouteUnreachable] = useState(false);
   const [syncingHistory, setSyncingHistory] = useState(false);
   const [sortBy, setSortBy] = useState("turnover_score");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -153,6 +154,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
     try {
       const res = await apiGet<{
         jumps: number;
+        route_unreachable?: boolean;
         high_risk_systems: HighRiskSystem[];
         dst_history_coverage?: number;
         total_matched: number;
@@ -161,6 +163,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
       }>(`/api/commerce/hauling/scan?${params.toString()}`, { signal: ctrl.signal });
       if (ctrl.signal.aborted) return;
       setJumps(res.jumps || 0);
+      setRouteUnreachable(Boolean(res.route_unreachable));
       setHighRisk(res.high_risk_systems || []);
       setDstHistoryCoverage(typeof res.dst_history_coverage === "number" ? res.dst_history_coverage : null);
       setRows(res.items || []);
@@ -398,7 +401,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
         onResetFilters={resetFilters}
       />
 
-      {strategy !== "instant_flip" && dstHistoryCoverage !== null && dstHistoryCoverage < 500 && (
+      {strategy !== "instant_flip" && !routeUnreachable && dstHistoryCoverage !== null && dstHistoryCoverage < 500 && (
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/10 text-[11px] text-[var(--accent-yellow)] shrink-0">
           <span>
             当前目的地（{dstRegion}）本地历史行情仅覆盖 {dstHistoryCoverage} 种物品，可能漏掉大量铺货机会（一份 EVE Ref 归档自带五大中心 30 天历史）。
