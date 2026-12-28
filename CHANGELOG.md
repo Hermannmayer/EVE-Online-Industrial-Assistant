@@ -6,6 +6,22 @@
 
 <!-- version list -->
 
+## v1.0.2 (2026-12-28)
+
+### Features
+
+- **全物品制造与性能**: 重构「制造全物品」工具栏、树面板计数徽章、TTL/LRU 缓存与按目标时长规划；`RhineEChart` 启用 `lazyUpdate` 与 rAF `ResizeObserver`，`PlanTable` 接入虚拟滚动与 `React.memo` 隔离，多个轮询与倒计时补齐 `document.hidden` 守卫，后端同步查询与计划统计增加 `asyncio.to_thread` 卸载与缓存失效
+- **三层新手引导**: 新增引导清单卡片、分步高亮导览与快捷键速查弹窗，接入初始化向导完成联动、AI 示范提问胶囊与表单微提示（中英双语全量覆盖）
+- **工程门禁与测试底座**: 建立前后端 800 行单文件门禁与 Electron 薄壳行数门禁，接入双端 Vitest 与 OpenAPI 类型生成；补齐前后端与桌面壳 48 个高价值回归测试（前端 46 文件 / 106 用例、Electron 2 文件 / 5 用例、后端缓存与性能回归）并接入 CI
+
+### Bug Fixes
+
+- **在线升级与角色设置**: 修复 `UpdateBanner` 的 Rules of Hooks 违规与 `useCharSettings` 异步计算竞态丢弃；修复全物品制造单次挂载重复请求、`tiered` N+1 查询与 hub `region_id` 口径
+
+### Refactors
+
+- **架构拆分**: 零破坏拆分 14 个超长前后端上帝文件（前端 F1–F4、后端 B1–B10），保持 Facade 兼容与 monkeypatch 延迟读取安全
+
 ## v1.0.1 (2026-12-28)
 
 ### Features
