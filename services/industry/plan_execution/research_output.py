@@ -80,7 +80,12 @@ def _deposit_research_output(
             messages.append(t("发明失败，无产出蓝图入库", "Invention failed; no blueprint output to deposit"))
             return 0
         out_qty = max(1, int(actual_bpc_count or 1))
-        out_runs = max(1, int(actual_output_runs) // out_qty)
+        total_out_runs = int(actual_output_runs)
+        if total_out_runs < out_qty:
+            out_qty = total_out_runs
+            out_runs = 1
+        else:
+            out_runs = max(1, total_out_runs // out_qty)
         me, te = invention_output_me_te(get_decryptor(decryptor_type_id))
     else:
         out_runs = max(1, int(runs))

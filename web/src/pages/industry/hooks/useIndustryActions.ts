@@ -49,10 +49,11 @@ export function useIndustryActions({
   const [quickQuery, setQuickQuery] = useState("");
   const [quickHits, setQuickHits] = useState<SuggestHit[]>([]);
   const [optimizingAll, setOptimizingAll] = useState(false);
+  const quickAddingRef = useRef(false);
 
   const handleQuickAdd = async (nameOrHit: string | SuggestHit) => {
-    setQuickHits([]);
-    setQuickQuery("");
+    if (quickAddingRef.current) return;
+    quickAddingRef.current = true;
     try {
       let tid = 0;
       let label = "";
@@ -76,10 +77,14 @@ export function useIndustryActions({
         runs: 1,
         parallels: 1,
       });
+      setQuickHits([]);
+      setQuickQuery("");
       pushToast(t("industry.actions.quickAddSuccess"), label, "success");
       loadPlans();
     } catch (err) {
       pushToast(t("industry.actions.addFailed"), String(err), "error");
+    } finally {
+      quickAddingRef.current = false;
     }
   };
 
@@ -231,15 +236,19 @@ export function useIndustryActions({
     });
     if (!ok) return;
     let removed = 0;
+    let failed = 0;
     for (const r of valid) {
       try {
         const res = await apiSend<{ deleted_ids?: number[] }>("DELETE", `/api/industry/plans/${r.id}`);
         removed += res.deleted_ids?.length ?? 1;
       } catch (err) {
+        failed += 1;
         pushToast(t("industry.actions.deleteFailed"), String(err), "error");
       }
     }
-    clearSelection();
+    if (failed === 0) {
+      clearSelection();
+    }
     if (removed > 0) {
       pushToast(t("industry.actions.deleted"), t("industry.actions.deletedMsg", { count: removed }), "success");
     }

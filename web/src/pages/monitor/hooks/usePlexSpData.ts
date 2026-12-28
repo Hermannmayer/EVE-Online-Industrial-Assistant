@@ -1,6 +1,6 @@
 /** PLEX 与 SP 面板的参数状态、数据加载、持仓保存与派生行数据逻辑。 */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
@@ -32,9 +32,12 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
     injQty: "0",
     injCost: "",
   });
+  const draftDirtyRef = useRef(false);
+  const plexReqRef = useRef(0);
 
   const syncDraftFromHoldings = useCallback((h?: HoldingsView) => {
     if (!h) return;
+    draftDirtyRef.current = false;
     setDraft({
       plexQty: String(h.plexQty ?? 0),
       plexCost: h.plexCost > 0 ? String(Math.round(h.plexCost)) : "",
@@ -45,7 +48,8 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
     });
   }, []);
 
-  const loadPlex = useCallback(async () => {
+  const loadPlex = useCallback(async (forceSyncDraft = false) => {
+    const reqId = ++plexReqRef.current;
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -61,12 +65,18 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
         use_accounting_tax: String(useAccountingTax),
       });
       const res = await apiGet<PlexResponse>(`/api/pulse/plex?${params.toString()}`);
+      if (reqId !== plexReqRef.current) return;
       setData(res);
-      syncDraftFromHoldings(res.holdings);
+      if (forceSyncDraft || !draftDirtyRef.current) {
+        syncDraftFromHoldings(res.holdings);
+      }
     } catch (err) {
+      if (reqId !== plexReqRef.current) return;
       pushToast(t("monitor.plex.barometerTitle"), t("monitor.common.loadFailed", { error: String(err) }), "error");
     } finally {
-      setLoading(false);
+      if (reqId === plexReqRef.current) {
+        setLoading(false);
+      }
     }
   }, [
     regionId,
@@ -86,6 +96,9 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
 
   useEffect(() => {
     void loadPlex();
+    return () => {
+      plexReqRef.current += 1;
+    };
   }, [loadPlex, refreshToken]);
 
   const commitHoldings = useCallback(
@@ -101,8 +114,9 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
           injQty: Math.max(0, parseInt(d.injQty, 10) || 0),
           injCost: Math.max(0, parseFloat(d.injCost) || 0),
         });
+        draftDirtyRef.current = false;
         pushToast(t("monitor.plex.holdingsCostTitle"), t("monitor.plex.holdingsSaved"), "success");
-        await loadPlex();
+        await loadPlex(true);
       } catch (err) {
         pushToast(t("monitor.plex.holdingsCostTitle"), t("monitor.common.saveFailed", { error: String(err) }), "error");
       } finally {
@@ -116,8 +130,9 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
     setSavingHoldings(true);
     try {
       await apiSend("POST", "/api/pulse/plex/holdings", { sync_from_assets: true });
+      draftDirtyRef.current = false;
       pushToast(t("monitor.plex.assetSyncTitle"), t("monitor.plex.holdingsSyncSuccess"), "success");
-      await loadPlex();
+      await loadPlex(true);
     } catch (err) {
       pushToast(t("monitor.plex.assetSyncTitle"), t("monitor.plex.syncFailed", { error: String(err) }), "error");
     } finally {
@@ -126,6 +141,7 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
   }, [loadPlex, pushToast, t]);
 
   const updateDraftField = (field: keyof HoldingsDraft, value: string) => {
+    draftDirtyRef.current = true;
     setDraft((prev) => ({ ...prev, [field]: value }));
   };
 

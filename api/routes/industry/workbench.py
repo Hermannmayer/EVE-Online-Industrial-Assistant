@@ -478,6 +478,8 @@ def import_procurement_wallet(body: ProcurementWalletImportRequest) -> dict[str,
             raise HTTPException(status_code=400, detail="导入条目单价必须为非负有限数值")
         if qty <= 0:
             continue
+        if isinstance(body.items, list):
+            total_cost += qty * up
         data.append((tid, qty, up, None))
 
     added, _moved = inventory_manager.apply_inventory_import(hangar_id, data, "incremental") if data else (0, 0)

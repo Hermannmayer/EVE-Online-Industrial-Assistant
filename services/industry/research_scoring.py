@@ -515,6 +515,7 @@ def calculate_research_metrics(
 
     is_cost_only = activity != ACTIVITY_INVENTION
     downstream: dict = {}
+    exp_runs_f = 0.0
     if activity == ACTIVITY_INVENTION:
         from domain.research import invention_output_me_te
 
@@ -580,8 +581,10 @@ def calculate_research_metrics(
         "revenue": revenue,
         "fees": round(fee, 2),
         "materials": materials_with_names(db, cost.get("materials", []), prices),
-        "revenue_per_run": revenue,
-        "fees_per_run": fee,
+        "revenue_per_run": round(
+            revenue / (exp_runs_f if (activity == ACTIVITY_INVENTION and exp_runs_f > 0) else max(1, job_k)), 2
+        ),
+        "fees_per_run": round(fee / max(1, job_k), 2),
         "structure_mat_saving": 1.0,
         "structure_time_mod": round(structure_time_mod, 4),
         "structure_cost_mult": round(structure_mult, 4),

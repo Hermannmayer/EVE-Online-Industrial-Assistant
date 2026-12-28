@@ -446,7 +446,6 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
             if not _in_scope(_parse_sources(row), _group_of(row), scope, scope_groups):
                 continue
             if _is_locked(row):
-                repo.update(int(row["id"]), source_mother_ids="", demand=0)
                 continue
             if (row.get("status") or "").lower() in _DONE_STATUSES:
                 continue

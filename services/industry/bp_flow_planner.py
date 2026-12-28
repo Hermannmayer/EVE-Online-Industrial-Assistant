@@ -448,7 +448,7 @@ def allocate_runs_across_selected_blueprints(
             f"SELECT id, is_bpo, COALESCE(quantity, 1), COALESCE(runs, 0) FROM user_blueprints WHERE id IN ({ph})",
             tuple(cleaned),
         ).fetchall():
-            avail = eff_total if bool(is_bpo) else max(1, int(qty or 1) * int(r or 0))
+            avail = eff_total if bool(is_bpo) else max(0, int(qty or 0) * int(r or 0))
             meta[int(bid)] = (bool(is_bpo), avail)
 
     bpo_ids = [bid for bid in cleaned if meta.get(bid, (False, eff_total))[0]]
@@ -465,6 +465,9 @@ def allocate_runs_across_selected_blueprints(
         share = max(1, math.ceil(target_total / new_p))
         for bid in bpc_ids:
             avail = meta.get(bid, (False, eff_limit))[1]
+            if avail <= 0:
+                runs_by_bp[bid] = 0
+                continue
             use_r = min(avail, share, remaining) if remaining > 0 else 1
             runs_by_bp[bid] = max(1, use_r)
             remaining = max(0, remaining - use_r)
@@ -475,7 +478,10 @@ def allocate_runs_across_selected_blueprints(
             runs_by_bp[bid] = max(1, use_r)
     else:
         bpc_caps = [(bid, meta.get(bid, (False, eff_limit))[1]) for bid in bpc_ids]
-        runs_by_bp = {bid: max(1, r) for bid, r in _waterfill_bpc_runs(bpc_caps, target_total).items()}
+        runs_by_bp = {
+            bid: (0 if meta.get(bid, (False, eff_limit))[1] <= 0 else max(1, r))
+            for bid, r in _waterfill_bpc_runs(bpc_caps, target_total).items()
+        }
 
     return new_p, new_runs, runs_by_bp
 

@@ -168,18 +168,33 @@ def _build_raw_tree(
 
     bp_id, act, out_qty, mats = rec
     if bp_id not in bp_cache:
-        bp_cache[bp_id] = best_inventory_blueprint(user_conn, bp_id)
+        raw_bp = best_inventory_blueprint(user_conn, bp_id)
+        if raw_bp is not None and "is_bpo" not in raw_bp and hasattr(user_conn, "execute"):
+            bp_row = user_conn.execute(
+                "SELECT is_bpo, COALESCE(runs, 0), COALESCE(quantity, 1) FROM user.user_blueprints "
+                "WHERE blueprint_type_id=? ORDER BY is_bpo DESC, me_level DESC, te_level DESC LIMIT 1",
+                (bp_id,),
+            ).fetchone()
+            if bp_row:
+                raw_bp = {
+                    **raw_bp,
+                    "is_bpo": bool(bp_row[0]),
+                    "runs": max(0, int(bp_row[1]) * max(1, int(bp_row[2]))),
+                }
+        bp_cache[bp_id] = raw_bp
     inv_bp = bp_cache[bp_id]
 
     if me_override is not None:
         eff_me = int(me_override)
     elif inv_bp is not None:
-        eff_me = int(inv_bp.get("me") or 0)
+        raw_me = inv_bp.get("me") if "me" in inv_bp else inv_bp.get("me_level")
+        eff_me = int(raw_me or 0)
     else:
         eff_me = 0
     if act == "reaction":
         eff_me = 0
 
+    raw_te = (inv_bp.get("te") if "te" in inv_bp else inv_bp.get("te_level")) if inv_bp else 0
     runs_needed = max(1, math.ceil(float(qty) / out_qty))
     node.update(
         {
@@ -190,7 +205,7 @@ def _build_raw_tree(
             "runs_needed": runs_needed,
             "has_blueprint": inv_bp is not None,
             "bp_me": eff_me,
-            "bp_te": int(inv_bp.get("te") or 0) if inv_bp else 0,
+            "bp_te": int(raw_te or 0),
             "bp_runs_avail": None if (not inv_bp or inv_bp.get("is_bpo")) else int(inv_bp.get("runs") or 0),
         }
     )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import threading
 import time
 from typing import Any
 
@@ -36,14 +37,16 @@ router = APIRouter()
 
 _HAULING_CACHE_TTL_S = 120.0
 _HAULING_CACHE_MAX = 64
+_HAULING_CACHE_LOCK = threading.RLock()
 _HAULING_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any], list[dict[str, Any]]]] = {}
 
 
 def _put_hauling_cache(key: tuple[Any, ...], meta: dict[str, Any], rows: list[dict[str, Any]]) -> None:
-    if len(_HAULING_CACHE) >= _HAULING_CACHE_MAX:
-        oldest_key = min(_HAULING_CACHE.items(), key=lambda kv: kv[1][0])[0]
-        _HAULING_CACHE.pop(oldest_key, None)
-    _HAULING_CACHE[key] = (time.monotonic(), meta, rows)
+    with _HAULING_CACHE_LOCK:
+        if len(_HAULING_CACHE) >= _HAULING_CACHE_MAX:
+            oldest_key = min(_HAULING_CACHE.items(), key=lambda kv: kv[1][0])[0]
+            _HAULING_CACHE.pop(oldest_key, None)
+        _HAULING_CACHE[key] = (time.monotonic(), meta, rows)
 
 
 _HUB_SYS_BY_REGION: dict[int, int] = {
@@ -184,7 +187,8 @@ async def scan_hauling(
         tuple(grp_filter),
         kw,
     )
-    cached_hit = _HAULING_CACHE.get(cache_key)
+    with _HAULING_CACHE_LOCK:
+        cached_hit = _HAULING_CACHE.get(cache_key)
     if cached_hit and (time.monotonic() - cached_hit[0]) < _HAULING_CACHE_TTL_S:
         sorted_rows = _sort_hauling_rows(cached_hit[2], sk, reverse)
         return {

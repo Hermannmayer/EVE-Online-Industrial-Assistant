@@ -68,7 +68,8 @@ def cancel_plan(plan: dict) -> dict:
 
         if mat_hangar_id:
             snap_unit = parse_cost_snapshot(cost_snap).get("unit") or {}
-            cost_map = snap_unit if snap_unit else inventory_manager.get_hangar_cost_map(mat_hangar_id)
+            current_cost_map = inventory_manager.get_hangar_cost_map(mat_hangar_id)
+            cost_map = {**current_cost_map, **snap_unit} if snap_unit else current_cost_map
             snapshot: dict[int, int] = {}
             has_valid_snapshot = False
             raw_snapshot = deducted_materials or ""
