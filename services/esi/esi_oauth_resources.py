@@ -70,10 +70,13 @@ async def _get_paged_json_async(
     headers = {"Authorization": f"Bearer {access_token}"}
     sep = "&" if "?" in url else "?"
 
+    from services.esi.client import GLOBAL_ESI_LIMITER
+
     async def _fetch_page(page: int) -> tuple[int, list[dict[str, Any]], int, str]:
         page_url = f"{url}{sep}page={page}"
         for attempt in range(3):
             try:
+                await GLOBAL_ESI_LIMITER.acquire()
                 async with session.get(page_url, headers=headers) as resp:
                     if resp.status == 200:
                         data = await resp.json()
@@ -86,8 +89,13 @@ async def _get_paged_json_async(
                         return 200, items, pages, ""
                     if resp.status in (401, 403):
                         return resp.status, [], 1, await resp.text()
-                    if resp.status in (429, 500, 502, 503, 504) and attempt < 2:
-                        await asyncio.sleep(min(2**attempt, 4))
+                    if resp.status in (420, 429, 500, 502, 503, 504) and attempt < 2:
+                        retry_hdr = resp.headers.get("Retry-After") or resp.headers.get("X-ESI-Error-Limit-Reset")
+                        try:
+                            delay = min(max(float(retry_hdr), 0.5), 30.0) if retry_hdr else float(min(2**attempt, 4))
+                        except (TypeError, ValueError):
+                            delay = float(min(2**attempt, 4))
+                        await asyncio.sleep(delay)
                         continue
                     return resp.status, [], 1, await resp.text()
             except (TimeoutError, aiohttp.ClientError) as exc:
@@ -432,9 +440,12 @@ async def _fetch_character_skillqueue_async(character_id: int | None = None) -> 
 
     granted = _svc._extract_granted_scopes(access_token)
     url = f"{_svc.ESI_BASE}/characters/{cid}/skillqueue/"
+    from services.esi.client import GLOBAL_ESI_LIMITER
+
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         headers = {"Authorization": f"Bearer {access_token}"}
         try:
+            await GLOBAL_ESI_LIMITER.acquire()
             async with session.get(url, headers=headers) as resp:
                 if resp.status == 401:
                     return {

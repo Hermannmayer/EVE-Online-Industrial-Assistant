@@ -238,10 +238,10 @@ def get_items(
                         COALESCE(SUM(CASE WHEN pp.status IN ({locked_placeholders})
                                          THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0)
                     FROM production_plans pp
-                    JOIN bp.blueprint_products bp ON bp.product_type_id = pp.product_type_id
-                        AND bp.activity = 'manufacturing'
-                    JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = bp.blueprint_type_id
-                        AND bm.activity = 'manufacturing'
+                    JOIN (SELECT product_type_id, activity, MIN(blueprint_type_id) AS blueprint_type_id
+                          FROM bp.blueprint_products GROUP BY product_type_id, activity) bp
+                        ON bp.product_type_id = pp.product_type_id AND bp.activity = COALESCE(NULLIF(pp.activity, ''), 'manufacturing')
+                    JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = bp.blueprint_type_id AND bm.activity = bp.activity
                     WHERE bm.material_type_id IN ({placeholders})
                     GROUP BY bm.material_type_id
                 """,

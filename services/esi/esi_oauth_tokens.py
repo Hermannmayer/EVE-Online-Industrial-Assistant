@@ -378,9 +378,9 @@ async def _authorize_via_browser(
         finally:
             if pending_task is not None and not pending_task.done():
                 try:
-                    await asyncio.wait_for(asyncio.shield(pending_task), timeout=1.0)
-                except Exception:
-                    log.debug("等待回调线程收尾超时或异常", exc_info=True)
+                    await asyncio.wait_for(asyncio.shield(pending_task), timeout=5.0)
+                except (TimeoutError, asyncio.CancelledError):
+                    log.debug("等待回调线程收尾超时或已取消", exc_info=True)
         got = server.pending
         if got.get("error"):
             raise RuntimeError(f"授权被拒绝：{got.get('error_description') or got['error']}")

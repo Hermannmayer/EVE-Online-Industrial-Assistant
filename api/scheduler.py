@@ -9,7 +9,7 @@ from typing import Any
 
 from api.events import publish_event
 from api.jobs import get_job_manager
-from api.routes.system.common import _format_sync_domain, _invalidate_scoring_caches
+from api.routes.system.common import _format_status_row, _invalidate_scoring_caches
 from core.logger import log
 from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_PRICES_UPDATED, get_event_bus
@@ -156,7 +156,7 @@ class BackgroundScheduler:
 
             publish_event(
                 "data_sync_status",
-                {"domains": [_format_sync_domain(r) for r in data_sync_service.get_sync_status()]},
+                {"domains": [_format_status_row(r) for r in data_sync_service.get_sync_status()]},
             )
             report(1, 1, f"自动同步完成（{', '.join(due_domains)}）")
             return {"ok": True, "domains": due_domains, "result": res}

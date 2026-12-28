@@ -144,35 +144,44 @@ class JobManager:
 
         def _runner() -> None:
             if rec.token.cancelled:
+                snap = None
                 with self._lock:
-                    rec.status = "cancelled"
-                    rec.updated_at = time.time()
-                    if dedup_key and self._dedup.get(dedup_key) == job_id:
-                        self._dedup.pop(dedup_key, None)
-                    snap = rec.to_dict()
-                self._emit("job_done", snap)
+                    if rec.status == "running":
+                        rec.status = "cancelled"
+                        rec.updated_at = time.time()
+                        if dedup_key and self._dedup.get(dedup_key) == job_id:
+                            self._dedup.pop(dedup_key, None)
+                        snap = rec.to_dict()
+                if snap is not None:
+                    self._emit("job_done", snap)
                 return
             try:
                 res = fn(rec.token, _report)
+                snap = None
                 with self._lock:
-                    rec.result = res
-                    rec.status = "cancelled" if rec.token.cancelled else "completed"
-                    rec.updated_at = time.time()
-                    if dedup_key and self._dedup.get(dedup_key) == job_id:
-                        self._dedup.pop(dedup_key, None)
-                    snap = rec.to_dict()
-                self._emit("job_done", snap)
+                    if rec.status == "running":
+                        rec.result = res
+                        rec.status = "cancelled" if rec.token.cancelled else "completed"
+                        rec.updated_at = time.time()
+                        if dedup_key and self._dedup.get(dedup_key) == job_id:
+                            self._dedup.pop(dedup_key, None)
+                        snap = rec.to_dict()
+                if snap is not None:
+                    self._emit("job_done", snap)
             except Exception as exc:
                 log.exception("后台任务执行失败: kind=%s id=%s", kind, job_id)
+                snap = None
                 with self._lock:
-                    rec.status = "cancelled" if rec.token.cancelled else "failed"
-                    rec.error = str(exc)
-                    rec.message = str(exc)
-                    rec.updated_at = time.time()
-                    if dedup_key and self._dedup.get(dedup_key) == job_id:
-                        self._dedup.pop(dedup_key, None)
-                    snap = rec.to_dict()
-                self._emit("job_done", snap)
+                    if rec.status == "running":
+                        rec.status = "cancelled" if rec.token.cancelled else "failed"
+                        rec.error = str(exc)
+                        rec.message = str(exc)
+                        rec.updated_at = time.time()
+                        if dedup_key and self._dedup.get(dedup_key) == job_id:
+                            self._dedup.pop(dedup_key, None)
+                        snap = rec.to_dict()
+                if snap is not None:
+                    self._emit("job_done", snap)
             finally:
                 try:
                     get_db().close_thread_connections()
@@ -206,8 +215,8 @@ class JobManager:
         self._emit("job_progress", snap)
         return True
 
-    def shutdown(self, *, wait: bool = True, cancel_futures: bool = True, timeout: float | None = 5.0) -> None:
-        """取消全部运行中任务并有界超时关闭后台线程池，避免退出阶段永久阻塞关库。"""
+    def shutdown(self, *, wait: bool = True, cancel_futures: bool = True, timeout: float | None = 5.0) -> bool:
+        """取消全部运行中任务并有界超时关闭后台线程池；返回是否已完整排空。"""
         cancelled_snaps: list[dict[str, Any]] = []
         now = time.time()
         with self._lock:
@@ -223,7 +232,7 @@ class JobManager:
             self._emit("job_done", snap)
         if not wait or timeout is None:
             self._executor.shutdown(wait=wait, cancel_futures=cancel_futures)
-            return
+            return bool(wait)
         done = threading.Event()
 
         def _do_shutdown() -> None:
@@ -237,6 +246,8 @@ class JobManager:
         if not done.wait(timeout=max(0.1, float(timeout))):
             log.warning("JobManager shutdown 等待 %.1fs 超时，继续推进关库流程", timeout)
             self._executor.shutdown(wait=False, cancel_futures=cancel_futures)
+            return False
+        return True
 
 
 _job_manager = JobManager()

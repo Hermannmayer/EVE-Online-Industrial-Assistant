@@ -246,11 +246,11 @@ class TradeCartService:
     def set_qty_for_row(self, row: dict, qty: int) -> bool:
         """按 6 元组定位条目并设置数量（避免原地累加时误改末尾无关商品）。"""
         key = (
-            int(row.get("t") or row.get("type_id") or 0),
+            int(row.get("t") or row.get("type_id") or row.get("id") or 0),
             _read_text(row.get("from_hub")),
             _read_text(row.get("to_hub")),
-            _read_text(row.get("from_mode")),
-            _read_text(row.get("to_mode")),
+            _read_text(row.get("from_mode")) or "sell",
+            _read_text(row.get("to_mode")) or "buy",
             _read_list_type(row.get("list_type")),
         )
         with self._lock:

@@ -261,7 +261,8 @@ def get_price_settings() -> dict:
     `ps["mat_hub"]`（旧实现由工具栏控件保证全量键），没存过设置的用户会拿到空
     dict，那些下标访问立刻 KeyError —— 实测会让工业页**整页加载失败**（报 'mat_hub'）。
     """
-    stored = load_settings().get("price_settings") or {}
+    raw_stored = load_settings().get("price_settings")
+    stored = raw_stored if isinstance(raw_stored, dict) else {}
     merged = _price_setting_defaults()
     merged.update({k: v for k, v in stored.items() if k in merged})
     return merged

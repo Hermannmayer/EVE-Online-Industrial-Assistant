@@ -656,7 +656,7 @@ def _attach_children_bp_short_summary(rows: list[dict[str, Any]], db: Any) -> No
     """将每行实际蓝图流程缺口与子项（含共享子项）蓝图缺口聚合透出到首页母项行（统一复用 evaluate_binding_coverage）。"""
     from services.industry.plan_bp_binding_analysis import evaluate_binding_coverage
 
-    bp_bound_cnt: dict[int, int] = {}
+    bp_cov_map: dict[int, dict[str, Any]] = {}
     bound_by_plan: dict[int, list[int]] = {}
     runs_by_plan: dict[int, dict[int, int]] = {}
     with db.connect("user") as conn:
@@ -688,7 +688,7 @@ def _attach_children_bp_short_summary(rows: list[dict[str, Any]], db: Any) -> No
                 activity=activity,
                 runs_map=runs_by_plan.get(rid),
             )
-            bp_bound_cnt[rid] = cov["capacity"]
+            bp_cov_map[rid] = cov
             r["bp_total_runs_needed"] = cov["total_runs_needed"]
             r["bp_bound_runs"] = cov["total_bound_runs"]
             r["bp_missing_runs"] = cov["missing_runs"]
@@ -708,10 +708,9 @@ def _attach_children_bp_short_summary(rows: list[dict[str, Any]], db: Any) -> No
         cid = int(ch.get("id") or 0)
         if not cid:
             continue
-        par = max(1, int(ch.get("parallels") or 1))
-        bound_c = bp_bound_cnt.get(cid, 0)
-        miss_r = int(ch.get("bp_missing_runs") or 0)
-        is_short = bound_c < par or miss_r > 0
+        cov_c = bp_cov_map.get(cid) or {}
+        par, bound_c = int(cov_c.get("need") or max(1, int(ch.get("parallels") or 1))), int(cov_c.get("capacity") or 0)
+        miss_r, is_short = int(ch.get("bp_missing_runs") or 0), not bool(cov_c.get("ready", False))
         if not is_short:
             continue
         bp_tid = ch.get("blueprint_type_id")

@@ -38,8 +38,7 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
             "id, product_type_id, group_number, status, runs, parallels, "
             f"{'source_mother_ids' if has_src else 'NULL'}, "
             f"{'started_at' if has_started else 'NULL'}, "
-            f"{'calculated_time' if has_calc_time else '0'}, "
-            f"{'COALESCE(activity, "")' if has_activity else '""'}"
+            f"{'calculated_time' if has_calc_time else '0'}, " + ("COALESCE(activity, '')" if has_activity else "''")
         )
         rows = conn.execute(
             f"SELECT {select_cols} FROM production_plans "

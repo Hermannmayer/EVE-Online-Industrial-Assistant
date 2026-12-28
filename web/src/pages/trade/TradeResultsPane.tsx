@@ -50,7 +50,8 @@ export interface DepthVerifyResult {
   weighted_sell_price: number;
   verified_unit_profit: number;
   verified_net_profit: number;
-  verified_isk_per_jump: number;
+  verified_isk_per_jump: number | null;
+  route_unreachable?: boolean;
   warnings: string[];
 }
 
@@ -341,6 +342,11 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                     {fmtNum(verifyData.verified_isk_per_jump, 0)}
                   </span>
                 </div>
+                {verifyData.route_unreachable && (
+                  <div className="p-2 rounded-[2px] border border-[var(--accent-red)]/50 bg-[var(--accent-red)]/10 text-[11px] text-[var(--accent-red)]">
+                    route_unreachable: no safe route (ISK/jump N/A)
+                  </div>
+                )}
                 {verifyData.warnings.length > 0 && (
                   <div className="p-2 rounded-[2px] border border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/10 text-[11px] text-[var(--accent-yellow)]">
                     提示：{verifyData.warnings.join(" / ")}

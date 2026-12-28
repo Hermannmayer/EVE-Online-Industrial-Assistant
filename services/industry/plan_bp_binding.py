@@ -69,9 +69,7 @@ def bind_blueprints(
         return False
     import sqlite3
 
-    with _container().db.connect("user") as conn:
-        if not conn.in_transaction:
-            conn.execute("BEGIN IMMEDIATE")
+    with _container().db.write_transaction("user") as conn:
         prow = conn.execute(
             "SELECT COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'manufacturing') "
             "FROM production_plans WHERE id=?",
@@ -117,7 +115,6 @@ def bind_blueprints(
                 )
         except sqlite3.OperationalError as exc:
             if "no such table" not in str(exc).lower():
-                conn.rollback()
                 raise
             log.debug("旧库无 plan_blueprint_bindings 表，仅写单列", exc_info=True)
         first = blueprint_ids[0] if blueprint_ids else None
@@ -135,9 +132,7 @@ def bind_blueprints_many(bindings: list[tuple[int, list[int]]]) -> bool:
     ok = True
     import sqlite3
 
-    with _container().db.connect("user") as conn:
-        if not conn.in_transaction:
-            conn.execute("BEGIN IMMEDIATE")
+    with _container().db.write_transaction("user") as conn:
         for plan_id, bp_ids in bindings:
             if not plan_id or not bp_ids:
                 ok = False
@@ -191,7 +186,6 @@ def bind_blueprints_many(bindings: list[tuple[int, list[int]]]) -> bool:
                     )
             except sqlite3.OperationalError as exc:
                 if "no such table" not in str(exc).lower():
-                    conn.rollback()
                     raise
                 log.debug("旧库无关联表，仅写单列", exc_info=True)
             conn.execute("UPDATE production_plans SET assigned_blueprint_id=? WHERE id=?", (bp_ids[0], plan_id))

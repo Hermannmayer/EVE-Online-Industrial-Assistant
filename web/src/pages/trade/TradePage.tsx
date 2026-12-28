@@ -222,17 +222,22 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
     setVerifyData(null);
     setVerifying(true);
     try {
-      const res = await apiSend<{ items: DepthVerifyResult[] }>("POST", "/api/commerce/hauling/verify-depth", {
-        src_region: srcRegion,
-        dst_region: dstRegion,
-        strategy,
-        target_qty: Math.max(1, row.suggested_qty),
-        type_ids: [row.type_id],
-        avoid_lowsec: filters.avoidLowsec,
-        avoid_gank_systems: filters.avoidGank,
-      });
+      const res = await apiSend<{ route_unreachable?: boolean; items: DepthVerifyResult[] }>(
+        "POST",
+        "/api/commerce/hauling/verify-depth",
+        {
+          src_region: srcRegion,
+          dst_region: dstRegion,
+          strategy,
+          target_qty: Math.max(1, row.suggested_qty),
+          type_ids: [row.type_id],
+          avoid_lowsec: filters.avoidLowsec,
+          avoid_gank_systems: filters.avoidGank,
+        }
+      );
       if (reqId !== verifyReqIdRef.current) return;
-      setVerifyData(res.items?.[0] || null);
+      const first = res.items?.[0] || null;
+      setVerifyData(first ? { ...first, route_unreachable: Boolean(res.route_unreachable) } : null);
     } catch {
       if (reqId !== verifyReqIdRef.current) return;
       setVerifyData(null);

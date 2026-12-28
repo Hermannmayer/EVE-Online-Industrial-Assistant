@@ -13,20 +13,9 @@ from services.esi import data_sync_service
 from services.infra.event_bus import EVENT_PRICES_UPDATED, get_event_bus
 
 from .._i18n_text import text as t
-from .common import _format_sync_domain, _invalidate_scoring_caches
+from .common import _format_status_row, _invalidate_scoring_caches
 
 router = APIRouter()
-
-
-def _format_status_row(item: dict[str, Any]) -> dict[str, Any]:
-    row = _format_sync_domain(item)
-    row["ttlSeconds"] = item.get("ttlSeconds", 0)
-    row["autoEnabled"] = bool(item.get("autoEnabled", False))
-    row["nextDueSeconds"] = item.get("nextDueSeconds", 0)
-    row["options"] = item.get("options") if isinstance(item.get("options"), dict) else {}
-    row["description"] = item.get("description", "")
-    row["lastSyncTs"] = item.get("lastSyncTs", 0.0)
-    return row
 
 
 @router.get("/data-sync/status")

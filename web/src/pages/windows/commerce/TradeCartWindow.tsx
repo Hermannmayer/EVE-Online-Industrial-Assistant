@@ -252,35 +252,55 @@ export const TradeCartWindow: React.FC = () => {
     setVerifyingGroupKey(groupKey);
     try {
       const strategy = tab === "hauling_order" ? "slow_buy" : activeRows[0]?.to_mode === "buy" ? "instant_flip" : "hub_seeding";
-      const targetQty = Math.max(1, ...activeRows.map((r) => Math.max(1, Math.round(r.qty))));
-      const res = await apiSend<{
-        items: Array<{
+      const byId = new Map<
+        number,
+        {
           type_id: number;
           max_executable_qty: number;
           weighted_buy_price: number;
+          weighted_sell_price: number;
           verified_unit_profit: number;
-        }>;
-      }>("POST", "/api/commerce/hauling/verify-depth", {
-        src_region: fromHub,
-        dst_region: toHub,
-        strategy,
-        target_qty: targetQty,
-        type_ids: activeRows.map((r) => r.type_id),
-        avoid_lowsec: true,
-        avoid_gank_systems: true,
-      });
-      const byId = new Map((res.items || []).map((x) => [x.type_id, x]));
+        }
+      >();
+      const qtyBuckets = new Map<number, number[]>();
+      for (const r of activeRows) {
+        const q = Math.max(1, Math.round(r.qty));
+        const list = qtyBuckets.get(q) || [];
+        list.push(r.type_id);
+        qtyBuckets.set(q, list);
+      }
+      for (const [bucketQty, typeIds] of qtyBuckets.entries()) {
+        const res = await apiSend<{
+          items: Array<{
+            type_id: number;
+            max_executable_qty: number;
+            weighted_buy_price: number;
+            weighted_sell_price: number;
+            verified_unit_profit: number;
+          }>;
+        }>("POST", "/api/commerce/hauling/verify-depth", {
+          src_region: fromHub,
+          dst_region: toHub,
+          strategy,
+          target_qty: bucketQty,
+          type_ids: typeIds,
+          avoid_lowsec: true,
+          avoid_gank_systems: true,
+        });
+        for (const x of res.items || []) byId.set(x.type_id, x);
+      }
       for (const r of activeRows) {
         const v = byId.get(r.type_id);
         if (!v) continue;
         const nextQty = v.max_executable_qty > 0 ? Math.min(r.qty, v.max_executable_qty) : r.qty;
+        const hasBothSides = v.weighted_buy_price > 0 && v.weighted_sell_price > 0;
         await apiSend("PATCH", "/api/commerce/trade/cart/items", {
           group_index: r.group_index,
           row_index: r.row_index,
           qty: nextQty,
           target_price: v.weighted_buy_price || r.price_a,
           cost_basis: v.weighted_buy_price || r.price_a,
-          net_profit: v.verified_unit_profit,
+          ...(hasBothSides ? { net_profit: v.verified_unit_profit } : {}),
         });
       }
       await loadCart();

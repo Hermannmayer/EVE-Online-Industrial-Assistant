@@ -272,8 +272,9 @@ def complete_plan(
                             continue
                         cost_lines_left -= cap
                         if not brow[1] and float(brow[2] or 0) > 0:
-                            per_line_runs = int(runs_map.get(int(bid), plan_runs)) if bid in runs_map else plan_runs
-                            weighted_bpc_cost += float(brow[2]) * max(1, per_line_runs) * cap
+                            raw_used = max(1, int(runs_map.get(int(bid), plan_runs)) if bid in runs_map else plan_runs)
+                            stack_runs = raw_used if (cap > 1 and raw_used > plan_runs) else raw_used * cap
+                            weighted_bpc_cost += float(brow[2]) * stack_runs
                     extra_cost += weighted_bpc_cost
                 except Exception:
                     log.debug("services/plan_execution.py:1146 suppressed exception", exc_info=True)
@@ -339,8 +340,8 @@ def complete_plan(
                 if cover <= 0:
                     continue
                 lines_left -= cover
-                per_copy_runs = int(runs_map[bid]) if bid in runs_map else plan_runs
-                use_runs = per_copy_runs * cover
+                raw_used = max(1, int(runs_map[bid]) if bid in runs_map else plan_runs)
+                use_runs = raw_used if (cover > 1 and raw_used > plan_runs) else raw_used * cover
                 res = plan_execution.consume_bpc_runs(conn, bid, use_runs)
                 if res.get("skipped"):
                     continue

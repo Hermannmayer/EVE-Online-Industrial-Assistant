@@ -122,12 +122,13 @@ def _cleanup_runtime() -> None:
         cancel_event.set()
 
     get_scheduler().stop(timeout=3.0)
-    get_job_manager().shutdown(wait=True, cancel_futures=True)
+    drained = get_job_manager().shutdown(wait=True, cancel_futures=True)
 
-    try:
-        get_db().checkpoint_all("TRUNCATE")
-    except Exception:
-        log.debug("退出前 WAL checkpoint 失败", exc_info=True)
+    if drained is not False:
+        try:
+            get_db().checkpoint_all("TRUNCATE")
+        except Exception:
+            log.debug("退出前 WAL checkpoint 失败", exc_info=True)
     get_db().close_all()
     release_idle_duckdb(force=True)
 

@@ -154,6 +154,7 @@ export class Sidecar {
         const healthy = await waitForHealth(port);
         if (settled) return;
         if (!healthy) {
+          this.stopping = true;
           terminateTree(child);
           fail(new Error(`Sidecar 已报告就绪但 /api/health 未返回 200（port=${port}）${stderrTail ? `: ${stderrTail}` : ""}`));
           return;

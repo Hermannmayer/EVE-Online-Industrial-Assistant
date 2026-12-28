@@ -203,7 +203,8 @@ def full_db(temp_db):
                 status TEXT DEFAULT 'pending',
                 mat_hangar_id INTEGER,
                 deposit_hangar_id INTEGER,
-                solar_system_id INTEGER
+                solar_system_id INTEGER,
+                activity TEXT DEFAULT 'manufacturing'
             )
             """
         )

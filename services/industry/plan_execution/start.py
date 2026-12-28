@@ -231,125 +231,140 @@ def start_plan(
     now = _now_str()
     new_solar = inventory_manager.get_hangar_system_id(mat_hangar_id) if mat_hangar_id else None
     unit_costs = inventory_manager.get_hangar_cost_map(mat_hangar_id) if mat_hangar_id else {}
+
+    class _StartRollback(Exception):
+        def __init__(self, result: dict) -> None:
+            self.result = result
+
     deducted_json = ""
-    with _container().db.connect("user") as conn:
-        cur = conn.execute(
-            "UPDATE production_plans SET status='in_progress', started_at=?, "
-            "assigned_blueprint_id=?, material_short=?, deducted_materials=?, "
-            "char_name=COALESCE(?, char_name), facility=COALESCE(?, facility), "
-            "mat_hangar_id=COALESCE(?, mat_hangar_id), solar_system_id=COALESCE(?, solar_system_id) "
-            "WHERE id=? AND status='pending' AND COALESCE(deducted_materials, '')=''",
-            (now, assigned_bp, short_json, deducted_json, char_name, facility, mat_hangar_id, new_solar, plan_id),
-        )
-        if cur.rowcount == 0:
-            row = conn.execute(
-                "SELECT status, deducted_materials FROM production_plans WHERE id=?", (plan_id,)
-            ).fetchone()
-            if row is None:
-                return {
-                    "ok": False,
-                    "code": "no_id",
-                    "message": t("计划不存在", "Plan not found"),
-                    "shortfalls": [],
-                    "plan_id": plan_id,
-                }
-            status = str(row[0] or "").lower()
-            if status == PLAN_STATUS_PENDING:
-                log.warning("计划 %s 残留启动扣料快照，拒绝再次启动（防覆盖快照）", plan_id)
-                return {
-                    "ok": False,
-                    "code": "snapshot_exists",
-                    "message": t(
-                        "计划残留上次启动的扣料快照，请先撤销启动或重置计划后再试",
-                        "Plan still holds a material-deduction snapshot from a previous start; undo the start or reset the plan first",
-                    ),
-                    "shortfalls": [],
-                    "plan_id": plan_id,
-                }
-            code, message = _status_rejection(status)
-            return {"ok": False, "code": code, "message": message, "shortfalls": [], "plan_id": plan_id}
-
-        if auto_bound and bound_ids:
-            import sqlite3
-
-            try:
-                for bid in bound_ids:
-                    b_row = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (int(bid),)).fetchone()
-                    if b_row is None or b_row[0]:
-                        continue
-                    conflict = conn.execute(
-                        "SELECT COUNT(*) FROM plan_blueprint_bindings b "
-                        "JOIN production_plans pp ON pp.id=b.plan_id "
-                        "WHERE b.blueprint_id=? AND b.plan_id<>? "
-                        "AND pp.status NOT IN ('completed', 'done', 'cancelled')",
-                        (int(bid), plan_id),
-                    ).fetchone()
-                    if conflict and int(conflict[0] or 0) > 0:
-                        conn.rollback()
-                        return {
-                            "ok": False,
-                            "code": "blueprint_conflict",
-                            "message": t(
-                                "自动绑定的蓝图已被其他活跃计划占用，请重试",
-                                "Auto-bound blueprint is occupied by another active plan",
-                            ),
-                            "shortfalls": [],
-                            "plan_id": plan_id,
-                        }
-                conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,))
-                for bid in bound_ids:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
-                        (plan_id, int(bid), plan_runs),
-                    )
-            except sqlite3.OperationalError as exc:
-                if "no such table" not in str(exc).lower():
-                    conn.rollback()
-                    log.exception("自动绑定写入关联表失败 plan_id=%s", plan_id)
+    try:
+        with _container().db.connect("user") as conn:
+            cur = conn.execute(
+                "UPDATE production_plans SET status='in_progress', started_at=?, "
+                "assigned_blueprint_id=?, material_short=?, deducted_materials=?, "
+                "char_name=COALESCE(?, char_name), facility=COALESCE(?, facility), "
+                "mat_hangar_id=COALESCE(?, mat_hangar_id), solar_system_id=COALESCE(?, solar_system_id) "
+                "WHERE id=? AND status='pending' AND COALESCE(deducted_materials, '')=''",
+                (now, assigned_bp, short_json, deducted_json, char_name, facility, mat_hangar_id, new_solar, plan_id),
+            )
+            if cur.rowcount == 0:
+                row = conn.execute(
+                    "SELECT status, deducted_materials FROM production_plans WHERE id=?", (plan_id,)
+                ).fetchone()
+                if row is None:
                     return {
                         "ok": False,
-                        "code": "start_failed",
+                        "code": "no_id",
+                        "message": t("计划不存在", "Plan not found"),
+                        "shortfalls": [],
+                        "plan_id": plan_id,
+                    }
+                status = str(row[0] or "").lower()
+                if status == PLAN_STATUS_PENDING:
+                    log.warning("计划 %s 残留启动扣料快照，拒绝再次启动（防覆盖快照）", plan_id)
+                    return {
+                        "ok": False,
+                        "code": "snapshot_exists",
                         "message": t(
-                            "自动绑定蓝图失败，已回滚启动", "Failed to save auto-bound blueprints; start rolled back"
+                            "计划残留上次启动的扣料快照，请先撤销启动或重置计划后再试",
+                            "Plan still holds a material-deduction snapshot from a previous start; undo the start or reset the plan first",
                         ),
                         "shortfalls": [],
                         "plan_id": plan_id,
                     }
-                log.debug("旧库无 plan_blueprint_bindings 表，跳过自动绑定写入 plan_id=%s", plan_id)
-            except Exception:
-                conn.rollback()
-                log.exception("自动绑定写入关联表失败 plan_id=%s", plan_id)
-                return {
-                    "ok": False,
-                    "code": "start_failed",
-                    "message": t(
-                        "自动绑定蓝图失败，已回滚启动", "Failed to save auto-bound blueprints; start rolled back"
-                    ),
-                    "shortfalls": [],
-                    "plan_id": plan_id,
-                }
+                code, message = _status_rejection(status)
+                return {"ok": False, "code": code, "message": message, "shortfalls": [], "plan_id": plan_id}
 
-        if mat_hangar_id:
-            deducted_snapshot: dict[str, int] = {}
-            cost_total = 0.0
-            for r in reqs:
-                deducted = inventory_manager.deduct_item(mat_hangar_id, r["type_id"], r["need"], conn=conn)
-                if deducted > 0:
-                    deducted_snapshot[str(r["type_id"])] = deducted
-                    cost_total += float(unit_costs.get(int(r["type_id"]), 0.0)) * deducted
-            deducted_json = json.dumps(deducted_snapshot, ensure_ascii=False)
-            cost_snapshot_json = json.dumps(
-                {
-                    "total": round(cost_total, 2),
-                    "unit": {k: round(float(unit_costs.get(int(k), 0.0)), 4) for k in deducted_snapshot},
-                },
-                ensure_ascii=False,
-            )
-            conn.execute(
-                "UPDATE production_plans SET deducted_materials=?, material_cost_snapshot=? WHERE id=?",
-                (deducted_json, cost_snapshot_json, plan_id),
-            )
+            if auto_bound and bound_ids:
+                import sqlite3
 
+                try:
+                    for bid in bound_ids:
+                        b_row = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (int(bid),)).fetchone()
+                        if b_row is None or b_row[0]:
+                            continue
+                        conflict = conn.execute(
+                            "SELECT COUNT(*) FROM plan_blueprint_bindings b "
+                            "JOIN production_plans pp ON pp.id=b.plan_id "
+                            "WHERE b.blueprint_id=? AND b.plan_id<>? "
+                            "AND pp.status NOT IN ('completed', 'done', 'cancelled')",
+                            (int(bid), plan_id),
+                        ).fetchone()
+                        if conflict and int(conflict[0] or 0) > 0:
+                            raise _StartRollback(
+                                {
+                                    "ok": False,
+                                    "code": "blueprint_conflict",
+                                    "message": t(
+                                        "自动绑定的蓝图已被其他活跃计划占用，请重试",
+                                        "Auto-bound blueprint is occupied by another active plan",
+                                    ),
+                                    "shortfalls": [],
+                                    "plan_id": plan_id,
+                                }
+                            )
+                    conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,))
+                    for bid in bound_ids:
+                        conn.execute(
+                            "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
+                            (plan_id, int(bid), plan_runs),
+                        )
+                except _StartRollback:
+                    raise
+                except sqlite3.OperationalError as exc:
+                    if "no such table" not in str(exc).lower():
+                        log.exception("自动绑定写入关联表失败 plan_id=%s", plan_id)
+                        raise _StartRollback(
+                            {
+                                "ok": False,
+                                "code": "start_failed",
+                                "message": t(
+                                    "自动绑定蓝图失败，已回滚启动",
+                                    "Failed to save auto-bound blueprints; start rolled back",
+                                ),
+                                "shortfalls": [],
+                                "plan_id": plan_id,
+                            }
+                        ) from exc
+                    log.debug("旧库无 plan_blueprint_bindings 表，跳过自动绑定写入 plan_id=%s", plan_id)
+                except Exception as exc:
+                    log.exception("自动绑定写入关联表失败 plan_id=%s", plan_id)
+                    raise _StartRollback(
+                        {
+                            "ok": False,
+                            "code": "start_failed",
+                            "message": t(
+                                "自动绑定蓝图失败，已回滚启动",
+                                "Failed to save auto-bound blueprints; start rolled back",
+                            ),
+                            "shortfalls": [],
+                            "plan_id": plan_id,
+                        }
+                    ) from exc
+
+            if mat_hangar_id:
+                deducted_snapshot: dict[str, int] = {}
+                cost_total = 0.0
+                for r in reqs:
+                    deducted = inventory_manager.deduct_item(mat_hangar_id, r["type_id"], r["need"], conn=conn)
+                    if deducted > 0:
+                        deducted_snapshot[str(r["type_id"])] = deducted
+                        cost_total += float(unit_costs.get(int(r["type_id"]), 0.0)) * deducted
+                deducted_json = json.dumps(deducted_snapshot, ensure_ascii=False)
+                cost_snapshot_json = json.dumps(
+                    {
+                        "total": round(cost_total, 2),
+                        "unit": {k: round(float(unit_costs.get(int(k), 0.0)), 4) for k in deducted_snapshot},
+                    },
+                    ensure_ascii=False,
+                )
+                conn.execute(
+                    "UPDATE production_plans SET deducted_materials=?, material_cost_snapshot=? WHERE id=?",
+                    (deducted_json, cost_snapshot_json, plan_id),
+                )
+
+    except _StartRollback as rb:
+        return rb.result
     if is_english():
         message = "Plan started"
         if shortfalls:

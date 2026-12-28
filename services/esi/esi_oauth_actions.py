@@ -343,6 +343,9 @@ async def _open_contract_in_game_async(character_id: int, contract_id: int) -> d
     url = f"{_svc.ESI_BASE}/ui/openwindow/contract/?contract_id={cid}"
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
+        from services.esi.client import GLOBAL_ESI_LIMITER
+
+        await GLOBAL_ESI_LIMITER.acquire()
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
             async with session.post(url, headers=headers) as resp:
                 if resp.status in (200, 204):
@@ -403,6 +406,9 @@ async def _open_market_in_game_async(character_id: int, type_id: int) -> dict[st
     url = f"{_svc.ESI_BASE}/ui/openwindow/marketdetails/?type_id={tid}"
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
+        from services.esi.client import GLOBAL_ESI_LIMITER
+
+        await GLOBAL_ESI_LIMITER.acquire()
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
             async with session.post(url, headers=headers) as resp:
                 if resp.status in (200, 204):
@@ -461,6 +467,9 @@ async def _set_autopilot_waypoint_async(
     }
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
+        from services.esi.client import GLOBAL_ESI_LIMITER
+
+        await GLOBAL_ESI_LIMITER.acquire()
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
             async with session.post(url, params=params, headers=headers) as resp:
                 if resp.status in (200, 204):
@@ -532,6 +541,9 @@ async def _get_character_location_async(character_id: int) -> dict[str, Any]:
     url = f"{_svc.ESI_BASE}/characters/{cid}/location/"
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
+        from services.esi.client import GLOBAL_ESI_LIMITER
+
+        await GLOBAL_ESI_LIMITER.acquire()
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
             async with session.get(url, headers=headers) as resp:
                 if resp.status == 200:

@@ -107,6 +107,17 @@ def _format_sync_domain(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _format_status_row(item: dict[str, Any]) -> dict[str, Any]:
+    row = _format_sync_domain(item)
+    row["ttlSeconds"] = item.get("ttlSeconds", 0)
+    row["autoEnabled"] = bool(item.get("autoEnabled", False))
+    row["nextDueSeconds"] = item.get("nextDueSeconds", 0)
+    row["options"] = item.get("options") if isinstance(item.get("options"), dict) else {}
+    row["description"] = item.get("description", "")
+    row["lastSyncTs"] = item.get("lastSyncTs", 0.0)
+    return row
+
+
 def _english_age_text(last_sync_ts: Any) -> str:
     """把最后同步时间戳渲染成英文相对时间；无时间戳返回空串（调用方回退原 ageText）。"""
     if last_sync_ts is None:
