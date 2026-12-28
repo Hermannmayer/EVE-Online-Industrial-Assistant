@@ -1,6 +1,7 @@
 /** 看板视图，组合顶部经营 KPI 概览条与产线详情、资产折线图、挂单列表三栏。 */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { apiGet } from "../../../lib/api";
 import { RhineSplitView } from "../../../components/ui/RhineControls";
 import { OnboardingChecklistCard } from "../../../components/onboarding/OnboardingChecklistCard";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -87,6 +88,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [dashboard]);
 
+  const [hasConfiguredChars, setHasConfiguredChars] = useState(false);
+  const [hasConfiguredHangars, setHasConfiguredHangars] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.allSettled([
+      apiGet<{ items?: unknown[]; characters?: unknown[] }>("/api/system/characters"),
+      apiGet<{ items?: unknown[]; hangars?: unknown[] }>("/api/system/hangars"),
+    ]).then(([charRes, hangarRes]) => {
+      if (cancelled) return;
+      if (charRes.status === "fulfilled" && charRes.value) {
+        const list = Array.isArray(charRes.value)
+          ? charRes.value
+          : charRes.value.items ?? charRes.value.characters ?? [];
+        setHasConfiguredChars(list.length > 0);
+      }
+      if (hangarRes.status === "fulfilled" && hangarRes.value) {
+        const list = Array.isArray(hangarRes.value)
+          ? hangarRes.value
+          : hangarRes.value.items ?? hangarRes.value.hangars ?? [];
+        setHasConfiguredHangars(list.length > 0);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleFocusOpenOrders = () => {
     openOrdersWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     setOrdersHighlighted(true);
@@ -101,7 +130,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="flex flex-col h-full gap-1.5 min-h-0">
       <OnboardingChecklistCard
-        hasCharacters={(dashboard?.occupancy?.by_char?.length ?? 0) > 0}
+        hasCharacters={hasConfiguredChars || (dashboard?.occupancy?.by_char?.length ?? 0) > 0}
+        hasHangars={hasConfiguredHangars}
         onOpenSyncCenter={() => useShellStore.getState().openDialog("sync-config")}
       />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 shrink-0">

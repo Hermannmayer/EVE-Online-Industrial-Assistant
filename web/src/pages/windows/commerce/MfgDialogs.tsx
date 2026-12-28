@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 /**
  * 可制造物品浏览器的三个弹窗：制造核算明细、制造材料明细、加入制造列表。
  */
@@ -36,6 +37,10 @@ function DurationModeControls({
   onChangeRounding: (r: MfgDurationRounding) => void;
 }) {
   const { t } = useTranslation();
+  const [hoursDraft, setHoursDraft] = useState(String(targetHours));
+  useEffect(() => {
+    setHoursDraft(String(targetHours));
+  }, [targetHours]);
   return (
     <div className="flex flex-col gap-2">
       <div className="inline-flex rounded-[3px] border border-[var(--border)] bg-[var(--bg-subtle)] p-0.5 self-start">
@@ -88,10 +93,21 @@ function DurationModeControls({
                 max={720}
                 step={0.5}
                 disabled={disabled}
-                value={targetHours}
-                onChange={(e) =>
-                  onChangeHours(Math.max(0.5, Math.min(720, Number(e.target.value) || 24)))
-                }
+                value={hoursDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setHoursDraft(raw);
+                  const n = Number(raw);
+                  if (raw.trim() !== "" && Number.isFinite(n) && n >= 0.5) {
+                    onChangeHours(Math.min(720, n));
+                  }
+                }}
+                onBlur={() => {
+                  const n = Number(hoursDraft);
+                  const clamped = Number.isFinite(n) && n >= 0.5 ? Math.min(720, n) : 24;
+                  setHoursDraft(String(clamped));
+                  onChangeHours(clamped);
+                }}
                 className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
               />
             </label>

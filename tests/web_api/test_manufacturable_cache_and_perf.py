@@ -120,9 +120,11 @@ def test_manufacturable_no_n_plus_1_and_response_cache(monkeypatch) -> None:
     from services.infra import user_settings
     from services.market import tiered_pricing
 
+    override_state: dict[int, dict[str, object]] = {}
+
     def fake_overrides():
         counts["overrides"] += 1
-        return {}
+        return dict(override_state)
 
     def fake_tiered(*_args, **_kwargs):
         counts["tiered"] += 1
@@ -143,7 +145,7 @@ def test_manufacturable_no_n_plus_1_and_response_cache(monkeypatch) -> None:
     res2 = _items_helpers._run_manufacturable_query(req)
     assert res2["cached"] is True
     assert counts["tiered"] == 1
-    assert counts["overrides"] == 1
+    assert counts["overrides"] == 2
 
     req_force = ManufacturableRequest(
         force_refresh=True,
@@ -152,7 +154,13 @@ def test_manufacturable_no_n_plus_1_and_response_cache(monkeypatch) -> None:
     res3 = _items_helpers._run_manufacturable_query(req_force)
     assert res3["cached"] is False
     assert counts["tiered"] == 2
-    assert counts["overrides"] == 2
+    assert counts["overrides"] == 3
+
+    # 覆盖价变更必须使响应缓存失效
+    override_state[34] = {"mode": "fixed", "price": 9.9}
+    res4 = _items_helpers._run_manufacturable_query(req)
+    assert res4["cached"] is False
+    assert counts["tiered"] == 3
 
 
 def test_plan_stats_cache_and_invalidation(monkeypatch) -> None:
@@ -248,3 +256,45 @@ def test_hauling_and_station_trading_use_to_thread(monkeypatch) -> None:
         )
     )
     assert calls["to_thread"] >= 1
+
+    class _EmptyCursor:
+        def fetchall(self):
+            return []
+
+    class _EmptyConn:
+        def execute(self, *_a, **_k):
+            return _EmptyCursor()
+
+    class _EmptyDb:
+        def connect(self, *_a, **_k):
+            class _Ctx:
+                def __enter__(self):
+                    return _EmptyConn()
+
+                def __exit__(self, *_a):
+                    return False
+
+            return _Ctx()
+
+    monkeypatch.setattr(station_trading, "get_region_7d_history_cached", lambda *_a, **_k: {})
+    monkeypatch.setattr(station_trading, "get_db", lambda: _EmptyDb())
+
+    before_st = calls["to_thread"]
+    asyncio.run(
+        station_trading.scan_station_trading(
+            region_id=10000002,
+            buy_relists=2,
+            sell_relists=2,
+            max_position_isk=100_000_000.0,
+            min_daily_isk=50_000_000.0,
+            min_daily_orders=5.0,
+            min_daily_volume=0.0,
+            min_buy_price=0.0,
+            max_buy_price=0.0,
+            min_breakeven_relists=0,
+            max_price_deviation_pct=45.0,
+            max_margin_anomaly_pct=60.0,
+            limit=20,
+        )
+    )
+    assert calls["to_thread"] > before_st

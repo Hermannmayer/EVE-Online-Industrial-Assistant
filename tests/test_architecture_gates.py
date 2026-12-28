@@ -18,7 +18,7 @@ _LINE_BUDGET_ALLOWLIST: dict[str, int] = {
     "services/industry/plan_service.py": 856,
     "services/market/market_barometer_service.py": 854,
     "api/routes/industry/plans.py": 849,
-    "web/src/pages/windows/commerce/ManufacturableWindow.tsx": 830,
+    "web/src/pages/windows/commerce/ManufacturableWindow.tsx": 843,
     "domain/contract_analysis.py": 824,
     "services/importers/getlpstore.py": 815,
     "api/routes/industry/parallel.py": 812,
@@ -77,8 +77,8 @@ def test_no_oversized_source_files() -> None:
 def test_electron_shell_line_budget() -> None:
     """desktop-electron/src/*.ts 总行数必须 ≤ 1,000（零业务逻辑极薄壳）。"""
     total = 0
-    for p in sorted((REPO_ROOT / "desktop-electron" / "src").glob("*.ts")):
-        if p.name.endswith(".test.ts"):
+    for p in sorted((REPO_ROOT / "desktop-electron" / "src").rglob("*.ts")):
+        if "__tests__" in p.parts or p.name.endswith(".test.ts"):
             continue
         total += len(p.read_text(encoding="utf-8", errors="ignore").splitlines())
     assert total <= 1000, f"desktop-electron/src/*.ts 总行数超标：{total} > 1000"

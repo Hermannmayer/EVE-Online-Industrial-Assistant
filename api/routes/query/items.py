@@ -23,7 +23,6 @@ from ._common import _icon_url
 from ._items_helpers import (
     _ALL_CATEGORIES,
     _MFG_CATEGORIES,
-    _flatten_market_tree,
     _get_cached_flat_tree,
     _mfg_category_sets,
     _mfg_tree_cache,
@@ -245,7 +244,7 @@ def list_all_items(
         if q.strip():
             raw_list = market_browser_service.search_items(q.strip(), region_id)
         elif group_id is not None:
-            flat = _flatten_market_tree(market_browser_service.fetch_market_tree())
+            flat = _get_cached_flat_tree(False)
             gids = _subtree_group_ids(flat, int(group_id))
             raw_list = market_browser_service.fetch_items(gids, region_id, manufacturable_only=False)
         else:

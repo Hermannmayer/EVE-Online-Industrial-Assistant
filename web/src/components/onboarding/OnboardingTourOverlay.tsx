@@ -2,7 +2,7 @@
  * 轻量级 5 步聚光灯引导浮层：零第三方依赖，基于 data-tour-id 与 ResizeObserver 自动定位与跳过缺失锚点。
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOnboardingStore } from "../../stores/useOnboardingStore";
 import { RhineButton } from "../ui/RhineControls";
@@ -63,23 +63,33 @@ export const OnboardingTourOverlay: React.FC = () => {
   const skipTour = useOnboardingStore((s) => s.skipTour);
 
   const [rect, setRect] = useState<SpotlightRect | null>(null);
+  const navDirRef = useRef<"next" | "prev">("next");
 
   const stepDef = TOUR_STEPS[tourStep] ?? null;
+
+  const stepPastMissingAnchor = useCallback(() => {
+    if (navDirRef.current === "prev" && tourStep > 0) {
+      prevTourStep();
+      return;
+    }
+    navDirRef.current = "next";
+    nextTourStep(TOUR_STEPS.length);
+  }, [tourStep, prevTourStep, nextTourStep]);
 
   const measureAnchor = useCallback(() => {
     if (!tourOpen || !stepDef) return;
     const el = document.querySelector(`[data-tour-id="${stepDef.anchor}"]`);
     if (!el) {
-      nextTourStep(TOUR_STEPS.length);
+      stepPastMissingAnchor();
       return;
     }
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) {
-      nextTourStep(TOUR_STEPS.length);
+      stepPastMissingAnchor();
       return;
     }
     setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
-  }, [tourOpen, stepDef, nextTourStep]);
+  }, [tourOpen, stepDef, stepPastMissingAnchor]);
 
   useEffect(() => {
     if (!tourOpen) {
@@ -110,9 +120,11 @@ export const OnboardingTourOverlay: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight") {
         e.preventDefault();
+        navDirRef.current = "next";
         nextTourStep(TOUR_STEPS.length);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
+        navDirRef.current = "prev";
         prevTourStep();
       } else if (e.key === "Escape") {
         e.preventDefault();
@@ -128,7 +140,10 @@ export const OnboardingTourOverlay: React.FC = () => {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
   const vh = typeof window !== "undefined" ? window.innerHeight : 720;
   const cardWidth = 320;
-  const cardTop = Math.min(vh - 180, Math.max(12, rect.top + rect.height + 12));
+  const preferAbove = rect.top + rect.height + 220 > vh && rect.top > 220;
+  const cardTop = preferAbove
+    ? Math.max(12, rect.top - 220)
+    : Math.min(vh - 240, Math.max(12, rect.top + rect.height + 12));
   const cardLeft = Math.min(vw - cardWidth - 12, Math.max(12, rect.left));
 
   return (
@@ -139,12 +154,12 @@ export const OnboardingTourOverlay: React.FC = () => {
       className="fixed inset-0 z-[1000] pointer-events-auto"
     >
       <div
-        className="fixed inset-0 bg-black/45"
+        className="fixed inset-0 bg-transparent"
         onClick={skipTour}
         aria-hidden="true"
       />
       <div
-        className="fixed rounded-[4px] border-2 border-[var(--primary)] shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] pointer-events-none transition-all duration-150"
+        className="fixed rounded-[4px] border-2 border-[var(--primary)] shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] pointer-events-none transition-all duration-150"
         style={{
           top: Math.max(0, rect.top - 4),
           left: Math.max(0, rect.left - 4),
@@ -177,13 +192,13 @@ export const OnboardingTourOverlay: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center justify-between gap-2 pt-1">
-          <RhineButton size="compact" disabled={tourStep === 0} onClick={prevTourStep}>
+          <RhineButton size="compact" disabled={tourStep === 0} onClick={() => { navDirRef.current = "prev"; prevTourStep(); }}>
             {t("onboarding.tour.prev")}
           </RhineButton>
           <RhineButton
             size="compact"
             variant="primary"
-            onClick={() => nextTourStep(TOUR_STEPS.length)}
+            onClick={() => { navDirRef.current = "next"; nextTourStep(TOUR_STEPS.length); }}
           >
             {tourStep + 1 >= TOUR_STEPS.length
               ? t("onboarding.tour.finish")

@@ -325,9 +325,19 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
     min_margin = req.min_margin
     force_refresh = bool(req.force_refresh)
 
+    from services.infra import user_settings as _us_cfg
+
+    _mat_overrides = _us_cfg.get_material_price_overrides() or {}
+    _overrides_sig = json.dumps(_mat_overrides, sort_keys=True, ensure_ascii=False)
+    _score_params_sig = json.dumps(
+        getattr(_us_cfg, "get_score_params", lambda: {})() or {}, sort_keys=True, ensure_ascii=False
+    )
+
     resp_cache_key = json.dumps(
         [
             _mfg_cache_version,
+            _overrides_sig,
+            _score_params_sig,
             req.q.strip(),
             req.group_id,
             cat_key,
@@ -498,11 +508,10 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
 
     tmap: dict[int, Any] = {}
     if use_tiered and all_mat_ids:
-        from services.infra import user_settings
         from services.market import tiered_pricing
 
         c_inst = get_container()
-        overrides = user_settings.get_material_price_overrides()
+        overrides = _mat_overrides
         tmap = (
             tiered_pricing.get_tiered_prices(
                 c_inst.db,
@@ -537,6 +546,10 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
             score_res["cost_per_unit"] = total_cost / out_qty
             score_res["profit_per_run"] = profit_r
             score_res["margin_pct"] = (profit_r / total_cost * 100.0) if total_cost > 0 else 0.0
+            _hpr = float(score_res.get("hours_per_run") or 1.0) or 1.0
+            score_res["isk_per_hour"] = profit_r / _hpr
+            bd["material_cost"] = eff_mat_cost
+            score_res["breakdown"] = bd
 
         margin_pct = score_res.get("margin_pct")
         if min_margin is not None:

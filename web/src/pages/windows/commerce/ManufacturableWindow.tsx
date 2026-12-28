@@ -10,6 +10,7 @@ import { copyToClipboard, dispatchAskAiFromToolWindow, getToolOnTop, setToolOnTo
 import { RhineSplitView } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import { useShellStore } from "../../../stores/useShellStore";
+import { useOnboardingStore } from "../../../stores/useOnboardingStore";
 import { CompareItemsDialog, ScoreParamsDialog } from "../../../components/dialogs/AdvancedDialogs";
 import { MarketAdviceDialog } from "../../../components/dialogs/ExtendedDialogs";
 import { buildMfgRowContextMenu } from "./mfgContextMenu";
@@ -342,8 +343,14 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
     ]
   );
 
+  const skipNextAutoFetchRef = useRef(false);
+
   useEffect(() => {
     if (!charsReady) return;
+    if (skipNextAutoFetchRef.current) {
+      skipNextAutoFetchRef.current = false;
+      return;
+    }
     void loadManufacturable();
   }, [charsReady, loadManufacturable]);
 
@@ -577,7 +584,10 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
           okCount > 0 ? "warning" : "error"
         );
       }
-      if (okCount > 0) onPlansAdded?.();
+      if (okCount > 0) {
+        useOnboardingStore.getState().markStepCompleted("first_action");
+        onPlansAdded?.();
+      }
     } finally {
       setBatchSubmitting(false);
     }
@@ -669,7 +679,10 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
         onSearchChange={setSearch}
         onSearchSubmit={(val) => {
           const nextQ = val ?? search;
-          setDebouncedSearch(nextQ);
+          if (nextQ !== debouncedSearch) {
+            skipNextAutoFetchRef.current = true;
+            setDebouncedSearch(nextQ);
+          }
           void loadManufacturable({ queryOverride: nextQ });
         }}
         categories={categories}

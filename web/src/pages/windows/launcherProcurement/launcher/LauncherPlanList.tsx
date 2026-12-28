@@ -24,7 +24,9 @@ const LiveRemainingText: React.FC<{ initialSec: number; resetKey: number }> = Re
       }, 1000);
       return () => window.clearInterval(timer);
     }, [initialSec, resetKey]);
-    if (rem <= 0) return <>{t("windows.launcher.planList.overdue")}</>;
+    if (rem <= 0) {
+      return <span className="text-[var(--accent-red)] font-medium">{t("windows.launcher.planList.overdue")}</span>;
+    }
     return <>{t("windows.launcher.planList.remaining", { time: fmtHms(rem) })}</>;
   }
 );

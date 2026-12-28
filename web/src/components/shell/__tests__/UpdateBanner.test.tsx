@@ -96,7 +96,7 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
     await waitFor(() => {
       expect(screen.getByText(/1\.0\.9/)).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: "打开 Release 页" }));
+    expect(screen.queryByRole("button", { name: "打开 Release 页" })).not.toBeInTheDocument();
     expect(openSpy).not.toHaveBeenCalled();
   });
 });

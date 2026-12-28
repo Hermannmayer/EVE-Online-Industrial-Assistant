@@ -99,8 +99,7 @@ export const UpdateBanner: React.FC = () => {
             setDownloading(false);
             setDownloaded(true);
             setProgress(100);
-            const verifiedHint =
-              st.sha256_verified === true ? "SHA-256 校验通过" : "Release 未提供 SHA-256";
+            const verifiedHint = st.sha256_verified === true ? "SHA-256 校验通过" : st.sha256_verified === false ? "SHA-256 校验失败，请谨慎安装" : "Release 未提供 SHA-256";
             pushToast(
               "更新下载完成",
               `${st.mirror_label || "默认线路"} · ${verifiedHint}`,
@@ -264,7 +263,7 @@ export const UpdateBanner: React.FC = () => {
             </RhineButton>
           </>
         )}
-        {info.release_url && (
+        {info.release_url && /^https:\/\//i.test(info.release_url) && (
           <RhineButton size="compact" onClick={handleOpenRelease}>
             打开 Release 页
           </RhineButton>

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { OnboardingChecklistCard } from "../OnboardingChecklistCard";
@@ -33,9 +33,12 @@ describe("OnboardingFlow (Batch 8)", () => {
     expect(persisted.checklistDismissed).toBe(true);
   });
 
-  it("recovers from corrupted localStorage JSON", () => {
+  it("recovers from corrupted localStorage JSON on fresh module hydration", async () => {
     window.localStorage.setItem(ONBOARDING_STORAGE_KEY, "{bad-json");
-    expect(useOnboardingStore.getState().version).toBe(1);
+    vi.resetModules();
+    const { useOnboardingStore: freshStore } = await import("../../../stores/useOnboardingStore");
+    expect(freshStore.getState().version).toBe(1);
+    expect(freshStore.getState().persona).toBeNull();
   });
 
   it("supports keyboard navigation and skips missing anchors in tour overlay", () => {
