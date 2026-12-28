@@ -27,7 +27,7 @@
 
 采用 [python-semantic-release](https://python-semantic-release.readthedocs.io/) v10 实现全自动发版：
 
-- **触发**：push 到 main
+- **触发**：仅允许 `git tag v*.*.*` 推送或手动 `workflow_dispatch`（严禁普通 `push main` 自动发版）
 - **解析**：Conventional Commits（`feat:`/`fix:`/`perf:`/…）
 - **自动执行**：bump 版本 → 更新 CHANGELOG → 打 tag → 创建 GitHub Release → 打包上传安装包
 
@@ -101,7 +101,7 @@ PSR 正常发版那条路径 `body_path` 留空，保留 PSR 自己写好的说�
 
 ## 本地一步发版（不依赖 CI）
 
-CI 那条路（push main → `release.yml`）是常规路径。需要**在本地一次做完**（改版本 →
+CI 那条路（推送 `v*.*.*` tag 或手动 `workflow_dispatch` → `release.yml`，且 `pyproject.toml` 保持 `upload_to_vcs_release = false`）是常规路径。需要**在本地一次做完**（改版本 →
 CHANGELOG → commit → tag → push → 建 GitHub Release）时：
 
 ```powershell

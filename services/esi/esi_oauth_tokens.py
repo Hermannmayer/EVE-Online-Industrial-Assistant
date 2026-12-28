@@ -262,6 +262,11 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         if parsed.path != "/callback" or not (params.get("code") or params.get("error")):
             self.send_error(404)
             return
+        expected_state = getattr(self.server, "expected_state", None)
+        got_state = params.get("state") or ""
+        if expected_state and not secrets.compare_digest(got_state, str(expected_state)):
+            self.send_error(400, "invalid state")
+            return
         self.server.pending = params
         body = (
             "<!doctype html><html><head><meta charset='utf-8'><title>授权完成</title></head>"
@@ -354,6 +359,7 @@ async def _authorize_via_browser(
     port = _svc.CALLBACK_PORT
     try:
         server = _CallbackServer(("127.0.0.1", port), _CallbackHandler)
+        server.expected_state = state  # type: ignore[attr-defined]
     except OSError as exc:
         raise RuntimeError(f"回调端口 {port} 被占用，请关掉占用它的程序后重试") from exc
     try:
@@ -367,7 +373,7 @@ async def _authorize_via_browser(
         got = server.pending
         if got.get("error"):
             raise RuntimeError(f"授权被拒绝：{got.get('error_description') or got['error']}")
-        if got.get("state") != state:
+        if not secrets.compare_digest(str(got.get("state") or ""), state):
             raise RuntimeError("回调 state 不匹配，已中止（防止 CSRF）")
         code = got.get("code")
         if not code:

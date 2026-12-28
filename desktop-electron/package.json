@@ -12,9 +12,6 @@
     "start": "npm run build && electron .",
     "dev": "node scripts/dev.cjs"
   },
-  "dependencies": {
-    "electron-updater": "^6.6.2"
-  },
   "devDependencies": {
     "@types/node": "^22.15.0",
     "electron": "^37.2.0",

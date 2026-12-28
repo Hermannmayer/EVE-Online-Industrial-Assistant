@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { IndustryPageHeader } from "../IndustryPageHeader";
 
-describe("IndustryPageHeader (Batch 1.1 segmented tab hierarchy)", () => {
+describe("IndustryPageHeader segmented tab hierarchy & toolbar switching", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -12,8 +12,8 @@ describe("IndustryPageHeader (Batch 1.1 segmented tab hierarchy)", () => {
     onViewChange: vi.fn(),
     plansLength: 5,
     totalPlans: 5,
-    bpAuditSummary: { short_count: 0, auto_fixable_count: 0, details: [] },
-    slotSummary: { running: 0, planned: 1, total: 10, overloaded: 0 },
+    bpAuditSummary: { short_count: 2, auto_fixable_count: 1, details: [] },
+    slotSummary: { running: 3, planned: 1, total: 10, overloaded: 1 },
     onOpenBlueprintList: vi.fn(),
     onOpenBpAuditAll: vi.fn(),
     onOpenMaterialsSummary: vi.fn(),
@@ -32,17 +32,23 @@ describe("IndustryPageHeader (Batch 1.1 segmented tab hierarchy)", () => {
     onOptimizeAll: vi.fn(),
   };
 
-  it("renders segmented role=tab navigation and hides L2 toolbar in manufacturable view", () => {
+  it("renders segmented role=tab navigation, triggers callbacks, and hides L2 toolbar in manufacturable view", () => {
     const { rerender } = render(<IndustryPageHeader {...baseProps} />);
     const tabs = screen.getAllByRole("tab");
     expect(tabs).toHaveLength(4);
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("industry.header.materialsSummary")).toBeInTheDocument();
+    expect(tabs[3]).toHaveAttribute("aria-selected", "false");
+
+    const materialsBtn = screen.getByText("industry.header.materialsSummary");
+    expect(materialsBtn).toBeInTheDocument();
+    fireEvent.click(materialsBtn);
+    expect(baseProps.onOpenMaterialsSummary).toHaveBeenCalledTimes(1);
 
     fireEvent.click(tabs[3]!);
     expect(baseProps.onViewChange).toHaveBeenCalledWith("manufacturable");
 
     rerender(<IndustryPageHeader {...baseProps} view="manufacturable" />);
+    expect(screen.getAllByRole("tab")[3]).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("industry.header.materialsSummary")).not.toBeInTheDocument();
   });
 });

@@ -109,6 +109,7 @@ export const SplashScreen: React.FC = () => {
   useEffect(() => {
     if (!visible) return;
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
       setTypeLen((prev) => (prev < fullTelemetry.length ? prev + 1 : prev));
     }, 36);
     return () => window.clearInterval(timer);

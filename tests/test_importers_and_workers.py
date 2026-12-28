@@ -195,7 +195,7 @@ class TestSdeCache:
         (tmp_path / sorted(sde_cache.YAML_FILES)[0]).write_text("", encoding="utf-8")
         assert sde_cache._all_cached() is False
 
-        assert sde_cache.cached_sde_build() is None or isinstance(sde_cache.cached_sde_build(), int)
+        assert sde_cache.cached_sde_build() is None
         sde_cache._write_manifest(build=3607705)
         assert sde_cache.cached_sde_build() == 3607705
         assert sde_cache.is_sde_stale(3607706, 3607705) is True

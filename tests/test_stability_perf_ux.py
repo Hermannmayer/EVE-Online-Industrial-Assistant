@@ -28,9 +28,60 @@ def test_char_config_missing_logs_debug_not_info(tmp_path: Path, caplog: pytest.
     assert debug_msgs
 
 
-def test_getprices_empty_history_logged_at_debug_not_warning() -> None:
+def test_getprices_empty_history_logged_at_debug_not_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     """回归：市场历史单条为空/404 降级为 debug，汇总行上报跳过总数。"""
-    src = (_ROOT / "services" / "importers" / "getprices.py").read_text(encoding="utf-8")
-    assert 'log.warning("市场历史为空/404' not in src
-    assert 'log.debug("市场历史为空/404，跳过 type=%s region=%s", tid, rid)' in src
-    assert "空/404 跳过 %s 条" in src
+    import asyncio
+    from types import SimpleNamespace
+
+    from services.importers import getprices
+
+    async def _fake_pending(_rids, _tids, _cutoff):
+        return [(10000002, 34, None)]
+
+    async def _fake_fetch(_client, _rid: int, _tid: int, _etag: str | None):
+        return ([], None)
+
+    async def _fake_save(_entries, _cutoff):
+        return 0
+
+    async def _fake_touch(_touched, _fetched_at):
+        return 0
+
+    class _DummyClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc):
+            return None
+
+    fake_bp_repo = SimpleNamespace(get_all_product_ids=lambda _act: [34] if _act == "manufacturing" else [])
+    fake_container = SimpleNamespace(blueprint_repo=fake_bp_repo)
+
+    monkeypatch.setattr(getprices, "get_container", lambda: fake_container)
+    monkeypatch.setattr(getprices, "_material_type_ids", lambda: set())
+    monkeypatch.setattr(getprices, "_pending_history_tasks", _fake_pending)
+    monkeypatch.setattr(getprices, "APIClient", _DummyClient)
+    monkeypatch.setattr(getprices, "_fetch_history_with_limit", _fake_fetch)
+    monkeypatch.setattr(getprices, "_save_histories", _fake_save)
+    monkeypatch.setattr(getprices, "_touch_histories", _fake_touch)
+
+    with caplog.at_level(logging.DEBUG, logger="eve-assistant"):
+        asyncio.run(getprices.fetch_and_save_histories([("Jita", 10000002)], use_everef=False, full_scan=True))
+
+    warn_msgs = [
+        r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING and "市场历史为空/404" in r.getMessage()
+    ]
+    debug_msgs = [
+        r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG and "市场历史为空/404" in r.getMessage()
+    ]
+    summary_msgs = [
+        r.getMessage() for r in caplog.records if r.levelno == logging.INFO and "空/404 跳过 2 条" in r.getMessage()
+    ]
+    assert not warn_msgs
+    assert debug_msgs
+    assert summary_msgs

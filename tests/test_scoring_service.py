@@ -796,7 +796,7 @@ class TestTradeScoreBasic:
             char_config=DEFAULT_CHAR,
         )
         assert result["status"] == ""
-        assert result["score"] >= 0
+        assert result["score"] > 0
         assert result["buy_cost"] > 0
         assert result["sell_revenue"] > 0
         assert result["gross_profit"] != 0  # 可正可负

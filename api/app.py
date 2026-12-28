@@ -89,6 +89,8 @@ def create_app(
 
         @app.middleware("http")
         async def _require_app_token(request: Request, call_next: Any) -> Any:
+            if request.method == "OPTIONS":
+                return await call_next(request)
             path = request.url.path
             if path.startswith("/api/") and path not in {"/api/health"} and not path.startswith("/api/icons/"):
                 supplied = request.headers.get("X-App-Token")

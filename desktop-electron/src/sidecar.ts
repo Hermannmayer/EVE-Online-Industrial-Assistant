@@ -72,6 +72,8 @@ export class Sidecar {
   private child: ChildProcessWithoutNullStreams | null = null;
   private stopping = false;
   private restarts = 0;
+  private restartTimer: NodeJS.Timeout | null = null;
+  private stabilityTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly options: SidecarOptions = {}) {}
 
@@ -199,12 +201,18 @@ export class Sidecar {
       this.options.onFatal?.();
       return;
     }
+    if (this.stopping) return;
     this.restarts += 1;
     console.error(`[sidecar] ${detail}；第 ${this.restarts} 次重启`);
-    setTimeout(() => {
+    if (this.restartTimer) clearTimeout(this.restartTimer);
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null;
+      if (this.stopping) return;
       this.start()
         .then((info) => {
-          this.restarts = 0;
+          if (this.stabilityTimer) clearTimeout(this.stabilityTimer);
+          this.stabilityTimer = setTimeout(() => { this.restarts = 0; this.stabilityTimer = null; }, 30_000);
+          this.stabilityTimer.unref?.();
           this.options.onRestart?.(info);
         })
         .catch((error: unknown) => {
@@ -215,23 +223,35 @@ export class Sidecar {
   }
 
   private migrateLegacyAppData(legacyAppDir: string, userDataDir: string): void {
+    const marker = path.join(userDataDir, ".legacy-migrated");
+    const targetUserDb = path.join(userDataDir, "database", "user.db");
+    const legacyUserDb = path.join(legacyAppDir, "database", "user.db");
+    if (fs.existsSync(marker) || fs.existsSync(targetUserDb) || !fs.existsSync(legacyUserDb)) return;
+    const stageDir = path.join(userDataDir, ".legacy-migration-stage");
     try {
-      const targetUserDb = path.join(userDataDir, "database", "user.db");
-      const legacyUserDb = path.join(legacyAppDir, "database", "user.db");
-      if (fs.existsSync(targetUserDb) || !fs.existsSync(legacyUserDb)) return;
-      for (const dirName of ["database", "data"]) {
-        const src = path.join(legacyAppDir, dirName);
-        if (!fs.existsSync(src)) continue;
-        fs.cpSync(src, path.join(userDataDir, dirName), { recursive: true, force: false, errorOnExist: false });
+      fs.rmSync(stageDir, { recursive: true, force: true });
+      fs.mkdirSync(stageDir, { recursive: true });
+      for (const d of ["database", "data"]) {
+        const src = path.join(legacyAppDir, d);
+        if (fs.existsSync(src)) fs.cpSync(src, path.join(stageDir, d), { recursive: true, force: true });
       }
+      for (const d of ["database", "data"]) {
+        const stg = path.join(stageDir, d);
+        if (fs.existsSync(stg)) fs.cpSync(stg, path.join(userDataDir, d), { recursive: true, force: false, errorOnExist: false });
+      }
+      fs.writeFileSync(marker, new Date().toISOString(), "utf8");
       console.log(`[sidecar] 已自动迁移旧安装目录数据到 ${userDataDir}`);
     } catch (error) {
-      console.error("[sidecar] 迁移旧目录数据失败（忽略并继续启动）", error);
+      console.error("[sidecar] 迁移旧目录数据失败", error);
+    } finally {
+      fs.rmSync(stageDir, { recursive: true, force: true });
     }
   }
 
   stop(): void {
     this.stopping = true;
+    if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
+    if (this.stabilityTimer) { clearTimeout(this.stabilityTimer); this.stabilityTimer = null; }
     const child = this.child;
     this.child = null;
     if (child && child.exitCode === null && child.signalCode === null) terminateTree(child);

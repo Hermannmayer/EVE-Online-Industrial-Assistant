@@ -116,6 +116,9 @@ def test_backups_structured_list_and_sanitized_export(isolated_web_env: dict[str
     conn = sqlite3.connect(str(exported_path))
     try:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        assert len(tables) > 0, "导出库不应为空库"
+        assert "hangars" in tables or "production_plans" in tables, f"导出库缺少核心业务表: {sorted(tables)}"
+        assert b"SUPER_SECRET_TOKEN" not in exp_resp.content
         if "esi_tokens" in tables:
             count = conn.execute("SELECT COUNT(*) FROM esi_tokens").fetchone()[0]
             assert count == 0, "导出库不应包含 esi_tokens 明文凭证"
@@ -505,11 +508,11 @@ def test_tiered_pricing_override_decision_tree_and_procurement_split(isolated_we
         )
     dt_shared = client.get(f"/api/industry/plans/{plan_id}/decision-tree?price_mode=tiered").json()
     shared_nodes = [c for c in dt_shared["tree"]["children"] if c.get("is_shared")]
-    if shared_nodes:
-        assert shared_nodes[0]["child_plan_id"] is not None
-        assert shared_nodes[0]["shared_mother_count"] == 2
-        if shared_nodes[0]["makeable"]:
-            assert shared_nodes[0]["current_mode"] == "make"
+    assert len(shared_nodes) >= 1, f"应识别出共享组件节点，实际 children={dt_shared['tree']['children']}"
+    assert shared_nodes[0]["child_plan_id"] is not None
+    assert shared_nodes[0]["shared_mother_count"] == 2
+    assert isinstance(shared_nodes[0]["makeable"], bool)
+    assert shared_nodes[0]["current_mode"] in ("make", "buy")
 
     cb_resp = client.get(f"/api/industry/plans/{plan_id}/cost-breakdown?price_type_mat=tiered")
     assert cb_resp.status_code == 200, cb_resp.text

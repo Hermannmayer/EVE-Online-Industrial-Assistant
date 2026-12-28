@@ -102,6 +102,7 @@ def get_item_kline(
                     for r in srows
                 ]
     except Exception:
+        log.debug("读取分时快照失败 (type_id=%s, region_id=%s)", tid, region_id, exc_info=True)
         intraday = []
 
     return {

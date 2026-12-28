@@ -78,7 +78,7 @@ async def _fetch_unique_icons(icon_rep: dict[int, int], out_dir: Path) -> set[in
                                 return
                         if resp.status == 404:
                             return
-                except Exception:
+                except (aiohttp.ClientError, TimeoutError, OSError):
                     await asyncio.sleep(0.3)
 
     timeout = aiohttp.ClientTimeout(total=20)
@@ -99,8 +99,9 @@ def build_icons_seed(output: Path) -> dict[str, int]:
         icons_dir = Path(temp_name) / "icons"
         icons_dir.mkdir(parents=True, exist_ok=True)
         succeeded = asyncio.run(_fetch_unique_icons(icon_rep, icons_dir))
-        if len(succeeded) < 100:
-            raise RuntimeError(f"成功下载的唯一图标过少: {len(succeeded)}/{len(icon_rep)}")
+        min_expected = max(100, int(len(icon_rep) * 0.85))
+        if len(succeeded) < min_expected:
+            raise RuntimeError(f"成功下载的唯一图标过少（低于阈值 {min_expected}）: {len(succeeded)}/{len(icon_rep)}")
 
         filtered_map = {tid: iid for tid, iid in type_to_icon.items() if iid in succeeded}
         manifest = {

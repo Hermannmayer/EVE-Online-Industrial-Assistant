@@ -20,7 +20,7 @@ def test_market_estimate_rejects_malformed_payload(isolated_web_env: dict[str, A
         {"items": [], "discount": "abc"},
     ):
         resp = client.post("/api/market/estimate", json=payload)
-        assert resp.status_code in (400, 422), f"{payload} -> {resp.status_code} {resp.text}"
+        assert resp.status_code == 400, f"{payload} -> {resp.status_code} {resp.text}"
 
     ok = client.post("/api/market/estimate", json={"items": [{"type_id": 34, "quantity": 2}], "discount": 1.0})
     assert ok.status_code == 200, ok.text
@@ -68,9 +68,13 @@ def test_market_estimate_discount_bounds(isolated_web_env: dict[str, Any]) -> No
 
 def test_wallet_preview_rejects_invalid_hangar_id(isolated_web_env: dict[str, Any]) -> None:
     client = isolated_web_env["client"]
-    for payload in ({"hangar_id": "abc"}, {"hangar_id": {"nested": True}}, {"hangar_id": [1]}):
+    for payload in (
+        {"hangar_id": "abc", "text": "Tritanium\t10\t5.0"},
+        {"hangar_id": {"nested": True}, "text": "Tritanium\t10\t5.0"},
+        {"hangar_id": [1], "text": "Tritanium\t10\t5.0"},
+    ):
         resp = client.post("/api/inventory/import/wallet-preview", json=payload)
-        assert resp.status_code in (400, 422), f"{payload} -> {resp.status_code} {resp.text}"
+        assert resp.status_code == 400, f"{payload} -> {resp.status_code} {resp.text}"
 
 
 @pytest.mark.parametrize(
@@ -89,7 +93,12 @@ def test_query_limit_bounds(isolated_web_env: dict[str, Any], path: str, bad_lim
     for bad in bad_limits:
         resp = client.get(path.format(bad))
         assert resp.status_code == 422, f"{path.format(bad)} -> {resp.status_code} {resp.text}"
-    assert client.get(path.format("1")).status_code == 200
+    ok = client.get(path.format("1"))
+    assert ok.status_code == 200, ok.text
+    body = ok.json()
+    rows = body if isinstance(body, list) else (body.get("items") or body.get("jobs") or body.get("results") or [])
+    assert isinstance(rows, list)
+    assert len(rows) <= 1
 
 
 def test_manufacturable_post_limit_bounds(isolated_web_env: dict[str, Any]) -> None:

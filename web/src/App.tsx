@@ -283,7 +283,7 @@ export default function App() {
 
     const startPoll = () => {
       if (pollTimer !== null) return;
-      pollTimer = window.setInterval(syncJobs, 5000);
+      pollTimer = window.setInterval(() => { if (!document.hidden) void syncJobs(); }, 5000);
     };
 
     const es = new EventSource(apiEventSourceUrl("/api/events/stream"));

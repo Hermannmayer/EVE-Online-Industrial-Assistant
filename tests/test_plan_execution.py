@@ -2203,7 +2203,8 @@ class TestBindingLineCapacity:
         db = user_env.db
         bpo = _insert_blueprint(db, 3001, is_bpo=True, runs=10)
         with db.connect("user") as conn:
-            assert _binding_shortfall(conn, [bpo], parallels=4, runs=2) is not None
+            msg = _binding_shortfall(conn, [bpo], parallels=4, runs=2)
+        assert msg is not None and "3" in msg
 
     def test_capacity_is_by_quantity_not_blueprint_kind(self, user_env):
         """份数决定条数，与 BPO/BPC 无关：两个 BPO 副本合成一行也能供 2 条线。"""

@@ -57,7 +57,7 @@ graph TB
 - `sidecar.ts`：开发态使用仓库 `.venv`，打包态使用 `resources/backend/python`；解析 stdout 单行就绪 JSON，失败弹窗/重启，`stop()` 结束子进程。
 - `window-manager.ts`：主窗与独立置顶工具窗（Map 管理），`window-state.json` 持久化；工具窗关闭必须 `destroy()` 并从 Map 移除。
 - `ipc-handlers.ts` / `preload.ts`：`contextIsolation: true`、`nodeIntegration: false`；暴露桌面能力，不包含业务计算或数据库访问。
-- `updater.ts`：通过 `electron-updater` 对接 GitHub Releases。
+- （已移除 `updater.ts` / `electron-updater`，应用更新统一收口至带国内镜像回退的 `UpdateBanner` + `services/infra/update_service.py`。）
 
 桌面壳源码总行数必须保持 ≤1,000 行。任何 EVE 计算、市场规则或 SQL 都应放在 Python 服务中。
 

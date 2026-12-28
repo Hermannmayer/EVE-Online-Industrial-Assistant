@@ -174,6 +174,8 @@ def export_user_db(dest_path: str) -> str | None:
             if has_tokens:
                 export_conn.execute("DELETE FROM esi_tokens")
                 export_conn.commit()
+                # 删除凭证行后必须 VACUUM 重建文件，防止明文 OAuth 令牌残留在 SQLite 自由页中
+                export_conn.execute("VACUUM")
         finally:
             export_conn.close()
         os.replace(tmp_dest, dest)
@@ -256,25 +258,32 @@ def restore_user_db(backup_path: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> boo
                 log.warning("还原失败：备份缺少核心业务表 %s", sorted(target_core - source_tables))
                 return False
 
+        # 先将目标备份拷贝到 tmp_restore，避免前置备份触发 _cleanup(keep) 把用户选中的老备份删掉
+        if os.path.exists(tmp_restore):
+            os.remove(tmp_restore)
+        shutil.copyfile(source, tmp_restore)
+        with open(tmp_restore, "r+b") as f:
+            f.flush()
+            os.fsync(f.fileno())
+
         pre_backup = backup_user_db(keep=keep)
         if pre_backup is None:
             log.warning("还原失败：前置备份失败，已中止还原")
+            if os.path.exists(tmp_restore):
+                os.remove(tmp_restore)
             return False
 
         from services.infra.database_manager import get_db
 
         with get_db().suspend_for_maintenance():
-            if os.path.exists(tmp_restore):
-                os.remove(tmp_restore)
-            shutil.copyfile(source, tmp_restore)
-            with open(tmp_restore, "r+b") as f:
-                f.flush()
-                os.fsync(f.fileno())
+            replace_db_with_wal_guard(tmp_restore, target)
 
-            for path in (target + "-wal", target + "-shm"):
-                if os.path.exists(path):
-                    os.remove(path)
-            os.replace(tmp_restore, target)
+        try:
+            from services.esi import esi_oauth_service
+
+            esi_oauth_service._ENSURED_PATHS.clear()
+        except Exception:
+            log.debug("清理 esi_oauth 表缓存失败", exc_info=True)
 
         log.info("已从备份还原用户数据：%s → %s", source, target)
         return True
@@ -287,3 +296,32 @@ def restore_user_db(backup_path: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> boo
                 pass
         log.exception("还原用户数据失败：%s", source)
         return False
+
+
+def replace_db_with_wal_guard(tmp_src: str, dst: str) -> None:
+    """安全替换 SQLite 主库：先暂存旧 -wal/-shm，替换失败时自动回滚恢复。"""
+    moved: list[tuple[str, str]] = []
+    try:
+        for sidecar in (f"{dst}-wal", f"{dst}-shm"):
+            if os.path.exists(sidecar):
+                bak = f"{sidecar}.restore.bak"
+                if os.path.exists(bak):
+                    os.remove(bak)
+                os.replace(sidecar, bak)
+                moved.append((sidecar, bak))
+        os.replace(tmp_src, dst)
+    except Exception:
+        for orig_sc, bak_sc in moved:
+            if os.path.exists(bak_sc) and not os.path.exists(orig_sc):
+                try:
+                    os.replace(bak_sc, orig_sc)
+                except OSError:
+                    pass
+        raise
+    else:
+        for _, bak_sc in moved:
+            if os.path.exists(bak_sc):
+                try:
+                    os.remove(bak_sc)
+                except OSError:
+                    pass

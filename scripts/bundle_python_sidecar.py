@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 import platform
@@ -62,7 +63,7 @@ def _github_headers() -> dict[str, str]:
     return headers
 
 
-def _python_asset(version: str, system: str, machine: str) -> tuple[str, str]:
+def _python_asset(version: str, system: str, machine: str) -> tuple[str, str, str]:
     """从 Astral python-build-standalone 锁定发行（或 PYTHON_STANDALONE_TAG 指定发行）中筛选匹配平台的资产名与下载地址。
 
     `version` 可为完整版本（如 3.12.16）或主次版本（如 3.12）；主次版本时取该系列最高补丁版。
@@ -102,7 +103,9 @@ def _python_asset(version: str, system: str, machine: str) -> tuple[str, str]:
         candidates,
         key=lambda item: (_asset_version(str(item["name"])), "stripped" not in str(item["name"])),
     )
-    return str(chosen["name"]), str(chosen["browser_download_url"])
+    digest = str(chosen.get("digest") or "")
+    sha256 = digest.split(":", 1)[1].strip().lower() if digest.lower().startswith("sha256:") else ""
+    return str(chosen["name"]), str(chosen["browser_download_url"]), sha256
 
 
 def _asset_version(name: str) -> tuple[int, ...]:
@@ -111,13 +114,19 @@ def _asset_version(name: str) -> tuple[int, ...]:
     return tuple(int(part) for part in match.group(1).split(".")) if match else ()
 
 
-def _download(url: str, target: Path) -> None:
-    """流式下载构建资产到目标路径。"""
+def _download(url: str, target: Path, expected_sha256: str = "") -> None:
+    """流式下载构建资产到目标路径，并在提供 expected_sha256 时校验完整性。"""
     request = urllib.request.Request(url, headers={"User-Agent": "eve-sidecar-bundler"})
     print(f"[bundle] 下载 {url}")
+    hasher = hashlib.sha256()
     with urllib.request.urlopen(request, timeout=120) as response, target.open("wb") as handle:
         while chunk := response.read(1024 * 1024):
             handle.write(chunk)
+            hasher.update(chunk)
+    actual = hasher.hexdigest().lower()
+    if expected_sha256 and actual != expected_sha256.lower():
+        target.unlink(missing_ok=True)
+        raise SystemExit(f"下载资产 SHA-256 校验失败: 期望 {expected_sha256}, 实际 {actual}")
 
 
 def _find_python_executable(root: Path) -> Path:
@@ -323,9 +332,9 @@ def bundle(
                 source_python_dir = python_dir.resolve()
             else:
                 if archive is None:
-                    asset_name, url = _python_asset(python_version, system, machine)
+                    asset_name, url, expected_sha256 = _python_asset(python_version, system, machine)
                     archive = temp / asset_name
-                    _download(url, archive)
+                    _download(url, archive, expected_sha256)
                 extracted = temp / "extracted"
                 extracted.mkdir()
                 with tarfile.open(archive, "r:gz") as tar:

@@ -169,7 +169,7 @@ class TestRateLimiter:
 
         from services.esi.client import RateLimiter
 
-        limiter = RateLimiter(rate=1000.0, burst=10)
+        limiter = RateLimiter(rate=50.0, burst=10)
         passed = []
 
         async def worker(i):
@@ -182,6 +182,10 @@ class TestRateLimiter:
 
         asyncio.run(run())
         assert len(passed) == 20
+        immediate = [dt for _, dt in passed if dt < 0.005]
+        delayed = [dt for _, dt in passed if dt >= 0.005]
+        assert len(immediate) <= 10, f"burst=10 不应一次放行超过 10 个任务，实际 {len(immediate)}"
+        assert len(delayed) >= 10, f"超出 burst 的任务应等待令牌补充，实际延迟数 {len(delayed)}"
 
 
 # ════════════════════════════════════════════════════════════

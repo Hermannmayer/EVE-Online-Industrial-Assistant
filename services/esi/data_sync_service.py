@@ -722,14 +722,17 @@ def run_data_sync(
                         should_stop=should_stop,
                     )
                     if isinstance(res_price, dict) and res_price.get("cancelled"):
-                        summary = "实时市场价格同步已取消"
-                        outcomes[key] = {"status": "cancelled", "summary": summary}
+                        outcomes[key] = {"status": "cancelled", "summary": "实时市场价格同步已取消"}
                     else:
-                        label_regions = f"（{', '.join(target_regions or ['Jita'])}）"
-                        summary = f"实时市场价格已更新{label_regions}"
-                        _record_sync_meta(key, "ok", summary, _db=_db)
-                        outcomes[key] = {"status": "ok", "summary": summary}
-                        any_updated = True
+                        failed_r = (res_price.get("failed_regions") or []) if isinstance(res_price, dict) else []
+                        p_st = "partial" if failed_r else "ok"
+                        summary = (
+                            f"实时市场价格部分失败（失败星域 {len(failed_r)}）"
+                            if failed_r
+                            else f"实时市场价格已更新（{', '.join(target_regions or ['Jita'])}）"
+                        )
+                        _record_sync_meta(key, p_st, summary, _db=_db)
+                        outcomes[key], any_updated = {"status": p_st, "summary": summary}, True
 
             elif key == "contracts":
                 source_pref = str(d_opts.get("source") or "everef").strip().lower()
@@ -869,15 +872,22 @@ def run_data_sync(
                 from services.importers.getlpstore import sync_lp_store_offers
 
                 res = sync_lp_store_offers()
-                if isinstance(res, dict):
+                if isinstance(res, dict) and res.get("ok") is False:
+                    lp_st, summary = (
+                        "error",
+                        str(res.get("error") or f"LP 商店同步失败（失败军团 {int(res.get('failed_corps') or 0)}）"),
+                    )
+                elif isinstance(res, dict):
                     cnt = int(res.get("offers_count") or res.get("total_offers") or 0)
-                    corps = int(res.get("corps_synced") or res.get("corps_count") or 0)
-                    summary = f"已同步 {corps} 家军团 / {cnt} 条 LP 兑换"
+                    corps = int(res.get("synced_corps") or res.get("corps_synced") or res.get("corps_count") or 0)
+                    lp_st, summary = (
+                        ("partial" if int(res.get("failed_corps") or 0) > 0 else "ok"),
+                        f"已同步 {corps} 家军团 / {cnt} 条 LP 兑换",
+                    )
                 else:
-                    summary = "LP 商店目录已更新"
-                _record_sync_meta(key, "ok", summary, _db=_db)
-                outcomes[key] = {"status": "ok", "summary": summary}
-                any_updated = True
+                    lp_st, summary = "ok", "LP 商店目录已更新"
+                _record_sync_meta(key, lp_st, summary, _db=_db)
+                outcomes[key], any_updated = {"status": lp_st, "summary": summary}, any_updated or lp_st != "error"
 
         except Exception as exc:
             log.warning("数据同步失败 domain=%s: %s", key, exc, exc_info=True)

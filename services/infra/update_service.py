@@ -33,6 +33,7 @@ from typing import Any
 from core.logger import log
 from core.paths import app_root
 from core.version import __version__ as DEFAULT_VERSION
+from services.infra import update_mirror_fallback as _umf
 from services.infra import user_settings
 
 __all__ = [
@@ -137,10 +138,8 @@ def _normalize_version_tuple(version_str: str) -> tuple[int, ...]:
 
 
 def _is_newer_version(latest: str, current: str) -> bool:
-    """判断 ``latest`` 是否严格高于 ``current``。"""
-    if not latest:
-        return False
-    return _normalize_version_tuple(latest) > _normalize_version_tuple(current)
+    """判断 ``latest`` 是否严格高于 ``current``（预发布版低于同号正式版）。"""
+    return _umf.is_newer_version(latest, current, _normalize_version_tuple)
 
 
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -315,8 +314,11 @@ def _fetch_json(url: str, *, timeout: float = _REQUEST_TIMEOUT_SECONDS) -> dict[
             "Accept": "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    with _umf.safe_urlopen(req, timeout=timeout) as resp:
+        raw = resp.read(_umf.MAX_JSON_BYTES + 1)
+        if len(raw) > _umf.MAX_JSON_BYTES:
+            raise ValueError("更新源 JSON 响应超出大小上限")
+        payload = json.loads(raw.decode("utf-8"))
     if not isinstance(payload, dict):
         raise ValueError("更新源响应不是 JSON 对象")
     return payload
@@ -645,7 +647,7 @@ def _download_worker(
 
         try:
             req = urllib.request.Request(cand_url, headers={"User-Agent": _USER_AGENT})
-            with urllib.request.urlopen(req, timeout=_DOWNLOAD_TIMEOUT_SECONDS) as resp:
+            with _umf.safe_urlopen(req, timeout=_DOWNLOAD_TIMEOUT_SECONDS) as resp:
                 content_type = str(resp.headers.get("Content-Type") or "").lower()
                 if "text/html" in content_type:
                     raise ValueError("代理返回了 HTML 错误页")

@@ -121,7 +121,10 @@ export const UpdateBanner: React.FC = () => {
         });
     };
     pollOnce();
-    pollTimerRef.current = window.setInterval(pollOnce, 600);
+    pollTimerRef.current = window.setInterval(() => {
+      if (document.hidden) return;
+      pollOnce();
+    }, 600);
   }, [pushToast, stopPolling]);
 
   useEffect(() => {

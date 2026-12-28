@@ -1311,10 +1311,9 @@ def _restore_from_backup(db_path: str, backup_path: str) -> bool:
         with open(tmp_restore, "r+b") as f:
             f.flush()
             os.fsync(f.fileno())
-        for sidecar in (f"{db_path}-wal", f"{db_path}-shm"):
-            if os.path.exists(sidecar):
-                os.remove(sidecar)
-        os.replace(tmp_restore, db_path)
+        from services.infra.db_backup import replace_db_with_wal_guard
+
+        replace_db_with_wal_guard(tmp_restore, db_path)
         return True
     except Exception:
         # 吞的是 OSError：回滚失败时由上层继续读取真实磁盘版本

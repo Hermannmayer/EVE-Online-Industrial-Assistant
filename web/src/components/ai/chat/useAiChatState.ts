@@ -222,15 +222,19 @@ export function useAiChatState({ aiOpen, settingsChangedVer }: UseAiChatStatePar
     setAppliedUndoMap({});
   }, []);
 
+  const usageReqSeqRef = useRef(0);
   const loadUsage = useCallback(async (sid?: string) => {
+    const seq = ++usageReqSeqRef.current;
     const query = sid ? `?session_id=${encodeURIComponent(sid)}` : "";
     try {
       const res = await apiGet<UsageResp>(`/api/ai/usage${query}`);
+      if (seq !== usageReqSeqRef.current) return;
+      if (sid && activeSessionIdRef.current && sid !== activeSessionIdRef.current) return;
       setUsage(res);
     } catch {
       // ignore if endpoint not ready
     }
-  }, []);
+  }, [activeSessionIdRef]);
 
   const loadSessions = useCallback(
     async (syncMessages = false, query?: string) => {

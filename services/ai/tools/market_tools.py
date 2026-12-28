@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.logger import log
 from services.ai.tools.common import JITA_RID, TRADE_HUBS, _names
 from services.infra.database_manager import get_db
 
@@ -313,6 +314,7 @@ def _h_market_orders_live(args: dict[str, Any]) -> dict[str, Any]:
             for r in my_rows
         ]
     except Exception:
+        log.debug("AI 查询我的挂单失败 (type_id=%s, region_id=%s)", type_id, region_id, exc_info=True)
         out["my_open_orders"] = []
 
     if fetch_live:
@@ -326,6 +328,7 @@ def _h_market_orders_live(args: dict[str, Any]) -> dict[str, Any]:
             out["buy_orders"] = buy_orders[:limit]
             out["sell_orders"] = sell_orders[:limit]
         except Exception as exc:
+            log.debug("AI 拉取实时盘口失败 (type_id=%s, region_id=%s)", type_id, region_id, exc_info=True)
             out["live_error"] = f"实时盘口拉取失败，已回退本地快照（{type(exc).__name__}: {exc}）"
             out["buy_orders"] = []
             out["sell_orders"] = []

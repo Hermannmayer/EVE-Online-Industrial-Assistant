@@ -1,16 +1,25 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { handlers, openExternal, showItemInFolder, openPath, writeText, readText } = vi.hoisted(() => ({
+const { handlers, openExternal, showItemInFolder, openPath, writeText, readText, mockState } = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   openExternal: vi.fn().mockResolvedValue(undefined),
   showItemInFolder: vi.fn(),
   openPath: vi.fn().mockResolvedValue(""),
   writeText: vi.fn(),
   readText: vi.fn(() => "clip-text"),
+  mockState: { allowedRoot: "/tmp" },
 }));
 
 vi.mock("electron", () => ({
-  app: { quit: vi.fn(), isPackaged: false, getPath: vi.fn(() => "/tmp") },
+  app: {
+    quit: vi.fn(),
+    isPackaged: false,
+    getPath: vi.fn(() => mockState.allowedRoot),
+    getAppPath: vi.fn(() => mockState.allowedRoot),
+  },
   BrowserWindow: { fromWebContents: vi.fn(() => null) },
   clipboard: { writeText, readText },
   shell: { openExternal, showItemInFolder, openPath },
@@ -46,9 +55,17 @@ function makeFakeManager() {
 }
 
 describe("ipc-handlers runtime security & channel contract", () => {
+  let tmpDir: string;
+
   beforeEach(() => {
     handlers.clear();
     vi.clearAllMocks();
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "eve-ipc-test-"));
+    mockState.allowedRoot = tmpDir;
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   it("registers all 20 IPC channels and cleans them up on unregister", () => {
@@ -80,12 +97,46 @@ describe("ipc-handlers runtime security & channel contract", () => {
     expect(openExternal).toHaveBeenCalledTimes(2);
   });
 
-  it("open_path_in_explorer rejects non-existent paths without invoking shell", async () => {
+  it("open_path_in_explorer rejects non-existent/outside paths and dispatches allowed file/dir paths", async () => {
     registerIpcHandlers(makeFakeManager(), vi.fn());
     const openExplorer = handlers.get("open_path_in_explorer")!;
-    const res = (await openExplorer({}, "/nonexistent/path/that/does/not/exist.txt")) as { ok: boolean };
-    expect(res.ok).toBe(false);
+    const missing = (await openExplorer({}, path.join(tmpDir, "missing.txt"))) as { ok: boolean };
+    expect(missing.ok).toBe(false);
     expect(showItemInFolder).not.toHaveBeenCalled();
     expect(openPath).not.toHaveBeenCalled();
+
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "eve-ipc-outside-"));
+    try {
+      const outsideFile = path.join(outsideDir, "secret.txt");
+      fs.writeFileSync(outsideFile, "secret");
+      const blocked = (await openExplorer({}, outsideFile)) as { ok: boolean };
+      expect(blocked.ok).toBe(false);
+      expect(showItemInFolder).not.toHaveBeenCalled();
+      expect(openPath).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+
+    const sampleFile = path.join(tmpDir, "sample.txt");
+    fs.writeFileSync(sampleFile, "ok");
+    const realSampleFile = fs.realpathSync(sampleFile);
+    const realTmpDir = fs.realpathSync(tmpDir);
+    const fileRes = (await openExplorer({}, sampleFile)) as { ok: boolean };
+    expect(fileRes.ok).toBe(true);
+    expect(showItemInFolder).toHaveBeenCalledWith(realSampleFile);
+
+    const dirRes = (await openExplorer({}, tmpDir)) as { ok: boolean };
+    expect(dirRes.ok).toBe(true);
+    expect(openPath).toHaveBeenCalledWith(realTmpDir);
+  });
+
+  it("supports clipboard read/write IPC handlers", () => {
+    registerIpcHandlers(makeFakeManager(), vi.fn());
+    const readCb = handlers.get("read_clipboard")!;
+    const writeCb = handlers.get("write_clipboard")!;
+
+    expect(readCb({})).toEqual({ ok: true, text: "clip-text" });
+    expect(writeCb({}, "hello")).toEqual({ ok: true });
+    expect(writeText).toHaveBeenCalledWith("hello");
   });
 });

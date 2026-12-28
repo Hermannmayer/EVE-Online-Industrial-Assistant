@@ -425,9 +425,11 @@ export function useAiChatStream({
           });
         }
       } finally {
-        delete abortMapRef.current[streamKey];
-        delete reqIdMapRef.current[streamKey];
-        setSessionRunning(streamKey, false);
+        if (reqIdMapRef.current[streamKey] === reqId) {
+          delete abortMapRef.current[streamKey];
+          delete reqIdMapRef.current[streamKey];
+          setSessionRunning(streamKey, false);
+        }
       }
     },
     [

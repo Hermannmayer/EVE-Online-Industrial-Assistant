@@ -40,7 +40,7 @@ describe("useStationTrading", () => {
 
     act(() => {
       result.current.setUseSatelliteBuy(true);
-      result.current.setRegionId(10000028); // Hek (no satellite)
+      result.current.setRegionId(10000042); // Hek (no satellite)
     });
 
     await act(async () => {
@@ -52,7 +52,7 @@ describe("useStationTrading", () => {
       await vi.advanceTimersByTimeAsync(150);
     });
     expect(scanUrls).toHaveLength(2);
-    expect(scanUrls[1]).toContain("region_id=10000028");
+    expect(scanUrls[1]).toContain("region_id=10000042");
     expect(scanUrls[1]).toContain("use_satellite_buy=false");
   });
 

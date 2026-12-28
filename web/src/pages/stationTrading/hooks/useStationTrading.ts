@@ -16,7 +16,7 @@ export const STATION_HUB_OPTIONS = [
   { id: 10000043, name: "Amarr", label: "艾玛 (Amarr)", satellite: "Ashab" },
   { id: 10000032, name: "Dodixie", label: "多迪谢 (Dodixie)", satellite: "Botane" },
   { id: 10000030, name: "Rens", label: "伦斯 (Rens)", satellite: null },
-  { id: 10000028, name: "Hek", label: "赫克 (Hek)", satellite: null },
+  { id: 10000042, name: "Hek", label: "赫克 (Hek)", satellite: null },
 ] as const;
 
 export function useStationTrading() {

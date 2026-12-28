@@ -253,13 +253,28 @@ def complete_plan(
             if bound_ids:
                 try:
                     bpc_rows = conn.execute(
-                        f"SELECT is_bpo, COALESCE(cost_per_run, 0) FROM user_blueprints "
+                        f"SELECT id, is_bpo, COALESCE(cost_per_run, 0), COALESCE(quantity, 1) FROM user_blueprints "
                         f"WHERE id IN ({','.join('?' for _ in bound_ids)})",
                         bound_ids,
                     ).fetchall()
-                    bpc_cprs = [float(r[1] or 0) for r in bpc_rows if not r[0] and float(r[1] or 0) > 0]
-                    if bpc_cprs:
-                        extra_cost += (sum(bpc_cprs) / len(bpc_cprs)) * total_mult
+                    # 按每张绑定蓝图实际覆盖产线折算（BPO 产线计 0，不把 BPC 单次成本摊到 BPO 产线）
+                    cost_lines_left = max(1, int(plan_parallels or 1))
+                    row_by_id = {int(r[0]): r for r in bpc_rows}
+                    weighted_bpc_cost = 0.0
+                    for bid in bound_ids:
+                        if cost_lines_left <= 0:
+                            break
+                        brow = row_by_id.get(int(bid))
+                        if not brow:
+                            continue
+                        cap = min(cost_lines_left, blueprint_line_capacity(brow[3]))
+                        if cap <= 0:
+                            continue
+                        cost_lines_left -= cap
+                        if not brow[1] and float(brow[2] or 0) > 0:
+                            per_line_runs = int(runs_map.get(int(bid), plan_runs)) if bid in runs_map else plan_runs
+                            weighted_bpc_cost += float(brow[2]) * max(1, per_line_runs) * cap
+                    extra_cost += weighted_bpc_cost
                 except Exception:
                     log.debug("services/plan_execution.py:1146 suppressed exception", exc_info=True)
             cost_basis = base_mat_cost + extra_cost
@@ -321,10 +336,8 @@ def complete_plan(
                 if cover <= 0:
                     continue
                 lines_left -= cover
-                has_hetero_runs = any(v != plan_runs for v in runs_map.values())
-                use_runs = (
-                    int(runs_map[bid]) if (bid in runs_map and (cover == 1 or has_hetero_runs)) else (plan_runs * cover)
-                )
+                per_copy_runs = int(runs_map[bid]) if bid in runs_map else plan_runs
+                use_runs = per_copy_runs * cover
                 res = plan_execution.consume_bpc_runs(conn, bid, use_runs)
                 if res.get("skipped"):
                     continue

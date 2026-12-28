@@ -153,7 +153,7 @@ def has_parquet_history(parquet_dir: str | Path | None = None) -> bool:
     root = _resolve_dir(parquet_dir)
     if not root.exists():
         return False
-    return any(root.rglob("*.parquet"))
+    return any(root.glob("year_month=*/*.parquet"))
 
 
 def _dir_size_bytes(root: Path) -> int:
@@ -454,11 +454,12 @@ def append_history_rows(
                     )
             finally:
                 con.close()
-            release_idle_duckdb(force=True)
-            os.replace(tmp_file, out_file)
-            for old_fp in existing_files:
-                if old_fp != out_file and old_fp.exists():
-                    old_fp.unlink()
+            with _DUCKDB_LOCK:
+                release_idle_duckdb(force=True)
+                os.replace(tmp_file, out_file)
+                for old_fp in existing_files:
+                    if old_fp != out_file and old_fp.exists():
+                        old_fp.unlink()
             written += len(batch)
         finally:
             if tmp_file.exists():

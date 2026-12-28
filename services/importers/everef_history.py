@@ -22,7 +22,7 @@ from services.infra.database_manager import get_db
 EVEREF_HISTORY_URL = "https://data.everef.net/market-history/{year}/market-history-{date_str}.csv.bz2"
 EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0 (history-archive-sync)"
 DEFAULT_REGION_ID = 10000002  # The Forge (Jita)
-DEFAULT_TRADE_HUB_REGION_IDS: tuple[int, ...] = (10000002, 10000043, 10000032, 10000030, 10000028)
+DEFAULT_TRADE_HUB_REGION_IDS: tuple[int, ...] = (10000002, 10000043, 10000032, 10000030, 10000042)
 SQLITE_HISTORY_KEEP_DAYS = 35
 
 HISTORY_ARCHIVE_META_DDL = """

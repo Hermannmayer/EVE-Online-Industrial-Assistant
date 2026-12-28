@@ -586,13 +586,6 @@ def test_getlpstore_lp_exchange_rates_fallback_and_calculation(tmp_path: Path) -
 
 
 @pytest.mark.fast
-def test_get_item_kline_and_everef_parser_when_present() -> None:
-    if not hasattr(market_chain_service, "get_item_kline"):
-        pytest.skip("get_item_kline not yet present in services.market.market_chain_service")
-    assert callable(market_chain_service.get_item_kline)
-
-
-@pytest.mark.fast
 def test_market_movers_filtered_movers_filters_low_isk() -> None:
     assert callable(market_movers_service.get_filtered_movers)
     res = market_movers_service.get_filtered_movers(days=3, min_daily_isk=200_000_000.0, limit=10)

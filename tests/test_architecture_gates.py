@@ -43,9 +43,31 @@ def test_no_silent_exception_swallows_in_core_pipelines() -> None:
             tree = ast.parse(src, filename=rel_str)
             for node in ast.walk(tree):
                 if isinstance(node, ast.ExceptHandler):
-                    if node.type is None or (isinstance(node.type, ast.Name) and node.type.id == "Exception"):
-                        if len(node.body) == 1 and isinstance(node.body[0], (ast.Pass, ast.Continue, ast.Return)):
-                            offenders.append(f"{rel_str}:{node.lineno}")
+                    is_broad = (
+                        node.type is None
+                        or (isinstance(node.type, ast.Name) and node.type.id in ("Exception", "BaseException"))
+                        or (
+                            isinstance(node.type, ast.Tuple)
+                            and any(
+                                isinstance(elt, ast.Name) and elt.id in ("Exception", "BaseException")
+                                for elt in node.type.elts
+                            )
+                        )
+                    )
+                    if (
+                        is_broad
+                        and len(node.body) == 1
+                        and isinstance(node.body[0], (ast.Pass, ast.Continue, ast.Return))
+                    ):
+                        stmt = node.body[0]
+                        if (
+                            isinstance(stmt, ast.Return)
+                            and node.name
+                            and stmt.value is not None
+                            and any(isinstance(sub, ast.Name) and sub.id == node.name for sub in ast.walk(stmt.value))
+                        ):
+                            continue
+                        offenders.append(f"{rel_str}:{node.lineno}")
     assert offenders == [], "全仓生产代码发现静默吞异常（请至少记录 log.debug(..., exc_info=True)）:\n" + "\n".join(
         offenders
     )
@@ -84,19 +106,40 @@ def test_electron_shell_line_budget() -> None:
     assert total <= 1000, f"desktop-electron/src/*.ts 总行数超标：{total} > 1000"
 
 
+def _strip_ts_comments(src: str) -> str:
+    """剥离 // 与 /* */ 注释，避免字符串检查被注释欺骗。"""
+    import re
+
+    without_block = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    return re.sub(r"//.*", "", without_block)
+
+
 def test_release_and_packaged_runtime_invariants() -> None:
     """锁死打包运行态与发版防呆不变量，防止老坑回归。"""
+    import json
+    import tomllib
+
     import yaml
 
-    sidecar_src = (REPO_ROOT / "desktop-electron" / "src" / "sidecar.ts").read_text(encoding="utf-8")
+    sidecar_src = _strip_ts_comments(
+        (REPO_ROOT / "desktop-electron" / "src" / "sidecar.ts").read_text(encoding="utf-8")
+    )
     assert "EVE_ASSISTANT_APP_ROOT" in sidecar_src, (
         "desktop-electron/src/sidecar.ts 打包态必须传入 EVE_ASSISTANT_APP_ROOT（指向 userData），"
         "禁止把 user.db 写进安装目录"
     )
 
-    main_src = (REPO_ROOT / "desktop-electron" / "src" / "main.ts").read_text(encoding="utf-8")
+    main_src = _strip_ts_comments((REPO_ROOT / "desktop-electron" / "src" / "main.ts").read_text(encoding="utf-8"))
     assert "setupAutoUpdater(" not in main_src, (
         "desktop-electron/src/main.ts 禁止启用与 UpdateBanner 冲突的 electron-updater"
+    )
+
+    desktop_pkg = json.loads((REPO_ROOT / "desktop-electron" / "package.json").read_text(encoding="utf-8"))
+    assert "electron-updater" not in (desktop_pkg.get("dependencies") or {}), (
+        "desktop-electron/package.json 禁止残留未使用的 electron-updater 依赖"
+    )
+    assert not (REPO_ROOT / "desktop-electron" / "src" / "updater.ts").exists(), (
+        "desktop-electron/src/updater.ts 已停用，请保持移除状态"
     )
 
     release_doc = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
@@ -109,7 +152,10 @@ def test_release_and_packaged_runtime_invariants() -> None:
         ".github/workflows/release.yml 必须显式配置 v*.*.* tag 触发发版"
     )
 
-    pyproject_src = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "upload_to_vcs_release = false" in pyproject_src, (
-        "pyproject.toml 必须保持 upload_to_vcs_release = false，禁止 semantic-release 自动建无安装包的空 Release"
+    pyproject_data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    upload_flag = (
+        pyproject_data.get("tool", {}).get("semantic_release", {}).get("publish", {}).get("upload_to_vcs_release")
+    )
+    assert upload_flag is False, (
+        "pyproject.toml [tool.semantic_release.publish].upload_to_vcs_release 必须为 false，禁止自动建空 Release"
     )

@@ -51,7 +51,7 @@ _HUB_SYS_BY_REGION: dict[int, int] = {
     10000043: TRADE_HUB_SYSTEM_IDS["Amarr"],
     10000032: TRADE_HUB_SYSTEM_IDS["Dodixie"],
     10000030: TRADE_HUB_SYSTEM_IDS["Rens"],
-    10000028: TRADE_HUB_SYSTEM_IDS["Hek"],
+    10000042: TRADE_HUB_SYSTEM_IDS["Hek"],
 }
 
 _STRATEGY_SIDES: dict[str, tuple[str, str, bool, bool]] = {

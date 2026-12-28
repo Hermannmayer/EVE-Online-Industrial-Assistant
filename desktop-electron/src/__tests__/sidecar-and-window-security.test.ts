@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockState, openExternal, FakeBrowserWindow } = vi.hoisted(() => {
+const { mockState, openExternal, invokeMock, FakeBrowserWindow } = vi.hoisted(() => {
   const mockState = {
     exposed: {} as Record<string, unknown>,
     createdWindowOpts: [] as Array<Record<string, unknown>>,
@@ -8,6 +8,7 @@ const { mockState, openExternal, FakeBrowserWindow } = vi.hoisted(() => {
     lastWillNavigate: null as ((event: { preventDefault: () => void }, url: string) => void) | null,
   };
   const openExternal = vi.fn().mockResolvedValue(undefined);
+  const invokeMock = vi.fn();
 
   class FakeBrowserWindow {
     webContents = {
@@ -40,7 +41,7 @@ const { mockState, openExternal, FakeBrowserWindow } = vi.hoisted(() => {
     getBounds = vi.fn(() => ({ x: 0, y: 0, width: 1200, height: 800 }));
   }
 
-  return { mockState, openExternal, FakeBrowserWindow };
+  return { mockState, openExternal, invokeMock, FakeBrowserWindow };
 });
 
 vi.mock("electron", () => ({
@@ -57,7 +58,7 @@ vi.mock("electron", () => ({
     }),
   },
   ipcRenderer: {
-    invoke: vi.fn(),
+    invoke: invokeMock,
   },
   app: { isPackaged: false, getPath: vi.fn(() => "/tmp") },
   dialog: { showErrorBox: vi.fn() },
@@ -106,7 +107,7 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(openExternal).toHaveBeenCalledWith("https://github.com/Hermannmayer");
   });
 
-  it("preload exposes apiBaseUrl, apiToken and all 20 IPC methods on window.electronDesktop", async () => {
+  it("preload exposes apiBaseUrl, apiToken and maps all 20 methods 1:1 to ipcRenderer.invoke channels", async () => {
     const origArgv = process.argv;
     process.argv = [
       "electron",
@@ -126,5 +127,12 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(bridge.apiToken).toBe("tok-xyz");
     const fnKeys = Object.keys(bridge).filter((k) => typeof bridge[k] === "function");
     expect(fnKeys.length).toBe(20);
+
+    for (const key of fnKeys) {
+      invokeMock.mockClear();
+      (bridge[key] as (...args: unknown[]) => unknown)("arg1", "arg2");
+      expect(invokeMock).toHaveBeenCalledTimes(1);
+      expect(invokeMock.mock.calls[0][0]).toBe(key);
+    }
   });
 });

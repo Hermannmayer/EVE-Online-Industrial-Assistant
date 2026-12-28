@@ -416,7 +416,7 @@ def check_price_changes(
                 sell_th,
                 vol_th,
                 spread_th,
-                _last_alert_at,
+                last_alert_at,
                 new_buy,
                 new_sell,
                 name,
@@ -433,12 +433,22 @@ def check_price_changes(
             price_changed = bool(
                 (old_buy and new_buy and abs(new_buy - old_buy) > 0.01)
                 or (old_sell and new_sell and abs(new_sell - old_sell) > 0.01)
+                or (old_buy > 0 and new_buy == 0)
+                or (old_sell > 0 and new_sell == 0)
             )
+            persisted_cd = _in_cooldown(last_alert_at, now_dt, eff_cd_min / 60.0)
             triggered_alert = False
 
-            def _try_emit(alert_type: str, payload: dict, *, _tid: int = tid_i, _rid: int = rid_i) -> bool:
+            def _try_emit(
+                alert_type: str,
+                payload: dict,
+                *,
+                _tid: int = tid_i,
+                _rid: int = rid_i,
+                _persisted_cd: bool = persisted_cd,
+            ) -> bool:
                 key = (_tid, _rid, alert_type)
-                if _in_condition_cooldown(key, now_ts, eff_cd_min):
+                if _persisted_cd or _in_condition_cooldown(key, now_ts, eff_cd_min):
                     return False
                 _record_condition_cooldown(key, now_ts)
                 changes.append(payload)

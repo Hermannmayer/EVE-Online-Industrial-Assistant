@@ -107,21 +107,28 @@ def strip_comments_preserve_strings(src: str) -> str:
 
 
 def scan_hardcoded_zh() -> dict[str, int]:
-    """统计 web/src 下非测试/非 i18n 的 .tsx 文件中去掉注释后的含中文行数。"""
+    """统计 web/src 下非测试/非 i18n/非 generated 的 .tsx 与 .ts 文件中去掉注释后的含中文行数。"""
     counts: dict[str, int] = {}
-    for path in sorted(WEB_SRC.rglob("*.tsx")):
-        rel = path.relative_to(ROOT).as_posix()
-        if "/i18n/" in rel or "/__tests__/" in rel or ".test." in rel or ".spec." in rel:
-            continue
-        cleaned = strip_comments_preserve_strings(path.read_text(encoding="utf-8", errors="ignore"))
-        zh_lines = sum(1 for ln in cleaned.splitlines() if ZH_CHAR.search(ln))
-        if zh_lines > 0:
-            counts[rel] = zh_lines
-    return counts
+    for ext in ("*.tsx", "*.ts"):
+        for path in sorted(WEB_SRC.rglob(ext)):
+            rel = path.relative_to(ROOT).as_posix()
+            if (
+                "/i18n/" in rel
+                or "/__tests__/" in rel
+                or ".test." in rel
+                or ".spec." in rel
+                or rel.endswith(".generated.ts")
+            ):
+                continue
+            cleaned = strip_comments_preserve_strings(path.read_text(encoding="utf-8", errors="ignore"))
+            zh_lines = sum(1 for ln in cleaned.splitlines() if ZH_CHAR.search(ln))
+            if zh_lines > 0:
+                counts[rel] = zh_lines
+    return dict(sorted(counts.items()))
 
 
 def check_hardcoded_zh(update_baseline: bool) -> list[str]:
-    """校验前端 TSX 裸中文数量只减不增；update_baseline=True 时写入新基线。"""
+    """校验前端 TS/TSX 裸中文数量只减不增；update_baseline=True 时写入新基线。"""
     current = scan_hardcoded_zh()
     if update_baseline:
         BASELINE_PATH.write_text(json.dumps(current, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -135,9 +142,9 @@ def check_hardcoded_zh(update_baseline: bool) -> list[str]:
         allowed = baseline.get(rel, 0)
         if count > allowed:
             if allowed == 0:
-                errors.append(f"新增 TSX 禁止硬编码中文: {rel} ({count} 行)")
+                errors.append(f"新增 TS/TSX 禁止硬编码中文: {rel} ({count} 行)")
             else:
-                errors.append(f"TSX 硬编码中文行数超出基线: {rel} ({count} > {allowed})")
+                errors.append(f"TS/TSX 硬编码中文行数超出基线: {rel} ({count} > {allowed})")
     return errors
 
 

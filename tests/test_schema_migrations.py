@@ -159,11 +159,12 @@ def test_mkt_v3_to_v4_collects_snapshot_stats_without_an_index(tmp_mkt_db):
     )
 
 
-def test_ensure_schema_missing_db_returns_none(tmp_path):
+def test_ensure_schema_missing_db_returns_none(tmp_path, monkeypatch):
     """库文件不存在 → 返回 None 标记跳过"""
-
-    result = sm.ensure_schema("ref")  # 用默认路径（不存在于 CI 环境）
-    assert result["before"] is None or result["after"] is not None  # 不抛异常
+    monkeypatch.setitem(sm._DB_PATH_MAP, "ref", str(tmp_path / "missing_reference.db"))
+    result = sm.ensure_schema("ref")
+    assert result["before"] is None
+    assert result["after"] is None
     assert result.get("failed") is None  # 库缺失 ≠ 检查失败
 
 

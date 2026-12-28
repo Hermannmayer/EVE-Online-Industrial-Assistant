@@ -21,7 +21,7 @@ from pathlib import Path
 from core.logger import log
 from core.paths import app_root, icon_cache_dir
 from core.version import __version__
-from services.infra import update_service, user_settings
+from services.infra import update_mirror_fallback, update_service, user_settings
 
 ICONS_SEED_FILENAME = "icons-seed.zip"
 BY_ICON_ID_SUBDIR = "_by_icon_id"
@@ -33,6 +33,7 @@ _LATEST_ICONS_URL = (
 _VERSIONED_ICONS_URL_TEMPLATE = (
     "https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/download/v{version}/icons-seed.zip"
 )
+_RESTORE_LOCK = threading.Lock()
 _USER_AGENT = "EVE-Online-Industrial-Assistant-IconsSeed/1.0"
 
 _MAP_LOCK = threading.Lock()
@@ -177,7 +178,7 @@ def _download_icons_seed_zip(dest: Path, progress_cb: Callable[[int, str], None]
             if progress_cb:
                 progress_cb(8, f"正在通过 {label} 下载去重图标包 ({idx}/{len(candidates)})...")
             req = urllib.request.Request(cand_url, headers={"User-Agent": _USER_AGENT})
-            with urllib.request.urlopen(req, timeout=_ICONS_DOWNLOAD_TIMEOUT) as resp:
+            with update_mirror_fallback.safe_urlopen(req, timeout=_ICONS_DOWNLOAD_TIMEOUT) as resp:
                 content_type = str(resp.headers.get("Content-Type") or "").lower()
                 if "text/html" in content_type:
                     raise ValueError("代理返回 HTML 错误页")
@@ -199,6 +200,11 @@ def try_restore_icons_seed(progress_cb: Callable[[int, str], None] | None = None
 
     返回 ``(True, 消息)`` 表示恢复成功；``(False, 原因)`` 时调用方应回退逐个拉取。
     """
+    with _RESTORE_LOCK:
+        return _try_restore_icons_seed_locked(progress_cb=progress_cb)
+
+
+def _try_restore_icons_seed_locked(progress_cb: Callable[[int, str], None] | None = None) -> tuple[bool, str]:
     cache_dir = Path(icon_cache_dir())
     dedup_dir = cache_dir / BY_ICON_ID_SUBDIR
     map_target = cache_dir / TYPE_TO_ICON_FILENAME
@@ -254,9 +260,12 @@ def try_restore_icons_seed(progress_cb: Callable[[int, str], None] | None = None
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             return False, f"图标包映射表解析失败: {exc}"
 
-        staged_map = map_target.with_name(f".{TYPE_TO_ICON_FILENAME}.tmp")
+        with tempfile.NamedTemporaryFile(
+            prefix=f".{TYPE_TO_ICON_FILENAME}.", suffix=".tmp", dir=str(map_target.parent), delete=False
+        ) as tmp_fh:
+            tmp_fh.write(raw_map)
+            staged_map = Path(tmp_fh.name)
         try:
-            staged_map.write_bytes(raw_map)
             os.replace(staged_map, map_target)
         finally:
             staged_map.unlink(missing_ok=True)

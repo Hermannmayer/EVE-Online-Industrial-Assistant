@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 from core.container import get_container
+from core.logger import log
 from domain.formulas import FACILITY_TAX_NPC, calc_eiv, calc_job_cost_fees, calc_material_for_runs
 from services.esi.char_config_resolver import resolve_char_config
 from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
@@ -28,12 +29,12 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
     with db.connect("user") as conn:
         cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(production_plans)").fetchall()}
         has_src = "source_mother_ids" in cols
-        has_end = "end_time" in cols
+        has_started = "started_at" in cols
         has_calc_time = "calculated_time" in cols
         select_cols = (
             "id, product_type_id, group_number, status, runs, parallels, "
             f"{'source_mother_ids' if has_src else 'NULL'}, "
-            f"{'end_time' if has_end else 'NULL'}, "
+            f"{'started_at' if has_started else 'NULL'}, "
             f"{'calculated_time' if has_calc_time else '0'}"
         )
         rows = conn.execute(
@@ -51,7 +52,7 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
                 "LEFT JOIN user_blueprints ub ON ub.id = b.blueprint_id"
             ).fetchall():
                 pi = int(pid_r)
-                bp_counts[pi] = bp_counts.get(pi, 0) + 1
+                bp_counts[pi] = bp_counts.get(pi, 0) + max(1, int(bp_q or 1))
                 if bool(is_bpo_r):
                     bp_has_bpo[pi] = True
                 else:
@@ -59,8 +60,9 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
                     used_i = int(r_used or 0)
                     bp_avail_runs[pi] = bp_avail_runs.get(pi, 0) + (min(avail_i, used_i) if used_i > 0 else avail_i)
         except Exception:
+            log.debug("读取子计划蓝图绑定失败", exc_info=True)
             bp_counts = {}
-    for cid, tid, c_gid, status, c_runs, c_par, src_raw, end_time, calc_sec in rows:
+    for cid, tid, c_gid, status, c_runs, c_par, src_raw, started_at, calc_sec in rows:
         if not tid:
             continue
         c_gid_i = int(c_gid or 0)
@@ -69,7 +71,9 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
         belongs_to_plan = (plan_id > 0 and plan_id in sources) or (not is_shared and gid > 0 and c_gid_i == gid)
         if not belongs_to_plan:
             continue
-        rem = plan_execution.remaining_seconds({"status": status, "end_time": end_time})
+        rem = plan_execution.remaining_seconds(
+            {"status": status, "started_at": started_at, "calculated_time": calc_sec}
+        )
         tid_i = int(tid)
         cid_i = int(cid)
         runs_i = max(1, int(c_runs or 1))
@@ -572,6 +576,7 @@ def build_plan_decision_tree(
         revenue = float(m.get("revenue") or 0.0)
         market_fee = float(bd.get("broker_fee") or 0.0) * mult + float(bd.get("sales_tax") or 0.0) * mult
     except Exception:
+        log.debug("计算根计划估值与税费失败，回退外购总额", exc_info=True)
         revenue = float(tree["outsource_total"])
         market_fee = 0.0
 
@@ -626,6 +631,7 @@ def build_plan_decision_tree(
             root_missing_runs = int(st.get("missing_runs") or 0)
             root_bp_ready = bool(st.get("ready", root_bound_count >= root_need_count and root_missing_runs == 0))
         except Exception:
+            log.debug("读取根计划蓝图绑定状态失败 (plan_id=%s)", root_plan_id, exc_info=True)
             root_bound_count = 0
 
     return {

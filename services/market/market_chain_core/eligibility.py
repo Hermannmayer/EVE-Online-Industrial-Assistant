@@ -35,6 +35,7 @@ def _eligible_cache_key(conn) -> tuple[int, str] | None:
 
             gen = int(get_cache_generation())
         except Exception:
+            log.debug("获取 cache_generation 失败，回退 0", exc_info=True)
             gen = 0
         ref_path = ""
         for _seq, name, path in conn.execute("PRAGMA database_list").fetchall():
@@ -77,6 +78,7 @@ def _classify_chain_eligible(conn) -> dict[str, set[int]] | None:
                 if pid is not None:
                     invention_products.add(int(pid))
         except Exception:
+            log.debug("读取 invention 产物集合失败", exc_info=True)
             invention_products = set()
 
     select_cols = [

@@ -110,6 +110,7 @@ def batch_load_blueprint_products(
         try:
             rows = conn.execute(sql, (activity, *chunk)).fetchall()
         except Exception:
+            log.debug("批量加载 blueprint_products 失败", exc_info=True)
             rows = []
         for pid_raw, bp_raw, qty_raw, is_test_raw in rows:
             if pid_raw is None or bp_raw is None:
@@ -145,6 +146,7 @@ def batch_load_blueprint_materials(
                 (activity, *chunk),
             ).fetchall()
         except Exception:
+            log.debug("批量加载 blueprint_materials 失败", exc_info=True)
             rows = []
         for bp_raw, mat_raw, qty_raw in rows:
             if bp_raw is None or mat_raw is None:
@@ -212,6 +214,7 @@ def _batch_load_prices(
                 (int(region_id), *chunk),
             ).fetchall()
         except Exception:
+            log.debug("批量加载 market_prices 失败", exc_info=True)
             rows = []
         for tid_raw, buy_raw, sell_raw in rows:
             out[int(tid_raw)] = (float(buy_raw or 0.0), float(sell_raw or 0.0))
@@ -268,6 +271,7 @@ def _batch_load_names(
     try:
         cols = {str(r[1]) for r in conn.execute(f"PRAGMA {ref_schema}.table_info(item)").fetchall()}
     except Exception:
+        log.debug("读取 item 表结构失败", exc_info=True)
         cols = set()
     sel_zh = "COALESCE(zh_name, '')" if "zh_name" in cols else "''"
     sel_en = "COALESCE(en_name, '')" if "en_name" in cols else "''"
@@ -280,6 +284,7 @@ def _batch_load_names(
                 chunk,
             ).fetchall()
         except Exception:
+            log.debug("批量加载 item 名称失败", exc_info=True)
             rows = []
         for tid_raw, zh_raw, en_raw in rows:
             tid = int(tid_raw)

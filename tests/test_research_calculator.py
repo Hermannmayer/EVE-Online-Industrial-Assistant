@@ -4,6 +4,8 @@
 SCI 按设施星系查 reference.db（跟随机库所在星系，不再硬编码 Jita）。
 """
 
+import pytest
+
 import services.industry.research_calculator as rc
 
 
@@ -154,10 +156,13 @@ class TestSciiFollowsFacilitySystem:
         assert cost_rens > cost_jita
 
     def test_default_falls_back_to_jita(self, db_manager, monkeypatch):
-        """未传星系 → 回退默认科研机库星系（测试环境无配置 → Jita）"""
+        """未传星系 → 回退默认科研机库星系（测试环境无配置 → Jita，成本应与显式传 30000142 完全一致）"""
         _build_bp(db_manager)
         _build_ref_sci(db_manager)
         _patch_prices(monkeypatch)
         with db_manager.connect("bp") as conn:
-            cost = rc.research_costs_batch(conn, [2001])[2001]
-        assert cost is not None
+            cost_default = rc.research_costs_batch(conn, [2001])[2001]
+            cost_jita = rc.research_costs_batch(conn, [2001], solar_system_id=30000142)[2001]
+        assert cost_default is not None
+        assert cost_jita is not None
+        assert cost_default == pytest.approx(cost_jita)

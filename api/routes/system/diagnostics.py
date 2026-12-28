@@ -14,7 +14,6 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from core.logger import log
-from core.paths import USR_DB_PATH
 from services.infra import db_backup, db_maintenance, user_settings
 
 from .._i18n_text import text as t
@@ -57,18 +56,31 @@ def create_backup() -> dict[str, Any]:
 
 @router.post("/backups/restore")
 def restore_backup(payload: dict[str, Any]) -> dict[str, Any]:
-    """还原指定的备份文件到 user.db。"""
+    """还原指定的备份文件到 user.db（仅限备份目录内文件）。"""
     target = str(payload.get("path") or "").strip()
     if not target:
         raise HTTPException(status_code=400, detail=t("缺少备份文件路径", "Backup file path is required"))
-    db_backup.restore_user_db(target)
-    return {"ok": True, "restored": target}
+    backup_root = Path(db_backup.backup_dir()).resolve()
+    candidate = Path(target)
+    resolved = (backup_root / candidate).resolve() if not candidate.is_absolute() else candidate.resolve()
+    if not resolved.is_relative_to(backup_root):
+        raise HTTPException(
+            status_code=400,
+            detail=t("只允许还原备份目录内的文件", "Only backup files inside the backup directory can be restored"),
+        )
+    ok = db_backup.restore_user_db(str(resolved))
+    if not ok:
+        raise HTTPException(
+            status_code=500,
+            detail=t("还原 user.db 备份失败", "Failed to restore user.db backup"),
+        )
+    return {"ok": True, "restored": str(resolved)}
 
 
 @router.get("/backups/export")
 def export_backup() -> FileResponse:
     """导出剥离 esi_tokens 后的干净 user.db 副本并在下载完成后清理临时文件。"""
-    if not Path(USR_DB_PATH).exists():
+    if not Path(db_backup.user_db_path()).exists():
         raise HTTPException(status_code=404, detail=t("user.db 不存在", "user.db does not exist"))
     fd, temp_path = tempfile.mkstemp(prefix="user-export-", suffix=".db")
     os.close(fd)

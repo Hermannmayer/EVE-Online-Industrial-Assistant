@@ -309,4 +309,5 @@ def save_plex_holdings(payload: dict[str, Any]) -> dict[str, Any]:
             detail=text(f"保存持仓成本失败：{exc}", f"Failed to save holding costs: {exc}"),
         ) from exc
 
+    _PULSE_PLEX_CACHE.invalidate()
     return {"ok": True, "holdings": current}

@@ -11,6 +11,8 @@ from services.market.trade_math import (
     calc_breakeven_relists,
     calc_breakeven_sell_price,
     calc_fill_bias,
+    calc_fill_ease,
+    calc_price_deviation_pct,
     calc_unit_net_profit,
     eve_tick_size,
     next_buy_price,
@@ -113,4 +115,46 @@ def test_satellite_hub_whitelist() -> None:
     jita_hub = satellite_hub_for_region(10000002)
     assert jita_hub is not None and jita_hub["name"] == "Perimeter"
     assert satellite_hub_for_region(10000030) is None
-    assert satellite_hub_for_region(10000028) is None
+    assert satellite_hub_for_region(10000042) is None
+
+
+def test_fill_ease_and_price_deviation() -> None:
+    assert calc_fill_ease(0.5, 25.0, 200_000_000.0) == ("fast", "fast")
+    assert calc_fill_ease(0.88, 25.0, 200_000_000.0) == ("slow", "fast")
+    assert calc_fill_ease(0.12, 25.0, 200_000_000.0) == ("fast", "slow")
+    assert calc_fill_ease(0.5, 2.0, 200_000_000.0) == ("slow", "slow")
+    assert calc_fill_ease(0.5, 25.0, 1_000_000.0) == ("slow", "slow")
+    assert calc_price_deviation_pct(140.0, 100.0) == 40.0
+    assert calc_price_deviation_pct(100.0, 0.0) == 0.0
+
+
+def test_trade_profile_falls_back_to_char_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from services.esi import char_config_resolver, character_trade_profile
+
+    monkeypatch.setattr(
+        char_config_resolver,
+        "load_all_data",
+        lambda: {
+            "current": "Trader",
+            "characters": {
+                "Trader": {
+                    "skills": {"会计学": 5, "经纪人关系学": 5, "高级经纪人关系学": 4},
+                    "market": {"jita": {"faction_standing": 5.0, "corp_standing": 5.0}},
+                    "implants": [None, None, None],
+                }
+            },
+        },
+    )
+    monkeypatch.setattr(character_trade_profile, "list_token_rows", lambda: [])
+    monkeypatch.setattr(character_trade_profile, "_station_corp_and_region", lambda _sid: (1000035, 10000002))
+    monkeypatch.setattr(character_trade_profile, "_load_trade_skills", lambda _cid: (0, 0, 0, ""))
+
+    prof = asyncio.run(character_trade_profile.resolve_character_trade_profile(region_id=10000002, char_name="Trader"))
+    assert prof["accounting_level"] == 5
+    assert prof["broker_relations_level"] == 5
+    assert prof["advanced_broker_relations_level"] == 4
+    assert prof["standings_source"] == "char_config"
+    assert prof["sales_tax_rate"] == pytest.approx(sales_tax_rate(5), rel=1e-5)
+    assert prof["npc_broker_rate"] == pytest.approx(npc_broker_rate(5, 5.0, 5.0), rel=1e-5)

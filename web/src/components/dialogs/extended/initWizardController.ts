@@ -197,6 +197,7 @@ export function useInitWizardController(opts: {
     es.addEventListener("init_progress", onProgress as EventListener);
 
     const fallbackTimer = window.setInterval(() => {
+      if (document.hidden) return;
       void fetchStatus(false);
     }, 5000);
 
@@ -210,7 +211,10 @@ export function useInitWizardController(opts: {
 
   useEffect(() => {
     if (!enabled || !isRunning) return;
-    const tick = window.setInterval(() => setElapsedSec((t) => t + 1), 1000);
+    const tick = window.setInterval(() => {
+      if (document.hidden) return;
+      setElapsedSec((t) => t + 1);
+    }, 1000);
     return () => window.clearInterval(tick);
   }, [enabled, isRunning]);
 

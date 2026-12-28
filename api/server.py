@@ -128,6 +128,10 @@ def _cleanup_runtime() -> None:
 
     get_scheduler().stop()
 
+    try:
+        get_db().checkpoint_all("TRUNCATE")
+    except Exception:
+        log.debug("退出前 WAL checkpoint 失败", exc_info=True)
     get_db().close_all()
     release_idle_duckdb(force=True)
 

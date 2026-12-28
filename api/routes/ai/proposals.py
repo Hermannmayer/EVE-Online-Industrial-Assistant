@@ -188,7 +188,8 @@ def _apply_proposal_core(
                 if wid <= 0:
                     continue
                 prev = conn.execute(
-                    "SELECT note, price_threshold_buy, price_threshold_sell FROM watchlist_items WHERE id = ?",
+                    "SELECT note, price_threshold_buy, price_threshold_sell, volume_ratio_threshold, min_net_spread_pct "
+                    "FROM watchlist_items WHERE id = ?",
                     (wid,),
                 ).fetchone()
                 if prev is None:
@@ -199,6 +200,8 @@ def _apply_proposal_core(
                         "note": prev[0],
                         "buy_threshold": prev[1],
                         "sell_threshold": prev[2],
+                        "volume_ratio_threshold": prev[3],
+                        "min_net_spread_pct": prev[4],
                     }
                 )
                 watchlist_manager.update_watchlist_item(
@@ -539,7 +542,13 @@ def _rollback_undo_record(record: dict[str, Any]) -> int:
             wid = int(snap.get("id") or 0)
             if wid <= 0:
                 continue
-            watchlist_manager.update_thresholds(wid, snap.get("buy_threshold"), snap.get("sell_threshold"))
+            watchlist_manager.update_thresholds(
+                wid,
+                snap.get("buy_threshold"),
+                snap.get("sell_threshold"),
+                volume_ratio_threshold=snap.get("volume_ratio_threshold"),
+                min_net_spread_pct=snap.get("min_net_spread_pct"),
+            )
             if snap.get("note") is not None:
                 watchlist_manager.update_watchlist_item(wid, note=str(snap["note"]))
             restored += 1
@@ -633,38 +642,36 @@ def apply_ai_proposal(payload: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "note": "该提案仅支持复制，不能直接落库", "kind": kind, "error_code": "unsupported_kind"}
 
     pid = str(proposal.get("proposal_id") or "").strip()
-    if pid and ai_chat_store.is_proposal_applied(pid):
-        return {
-            "ok": False,
-            "note": "该提案已应用，勿重复提交",
-            "kind": kind,
-            "pid": pid,
-            "error_code": "already_applied",
-        }
-
     raw_indices = payload.get("indices")
     if isinstance(raw_indices, list):
         int_indices = list(dict.fromkeys(int(i) for i in raw_indices if isinstance(i, (int, str)) and str(i).isdigit()))
     else:
         int_indices = list(range(len(proposal.get("items") or [])))
 
-    try:
-        res = _apply_proposal_core(proposal, int_indices, raw_overrides=payload.get("overrides"))
-    except Exception as exc:
-        log.exception("应用 AI 提案失败 kind=%s", kind)
-        return {
-            "ok": False,
-            "note": f"写入失败（{type(exc).__name__}）",
-            "kind": kind,
-            "pid": pid,
-            "error_code": type(exc).__name__,
-        }
-
-    if not res.get("ok"):
-        return {**res, "pid": pid}
-
-    if pid:
-        ai_chat_store.mark_proposal_applied(pid)
+    with _PROPOSAL_LOCK:
+        if pid and ai_chat_store.is_proposal_applied(pid):
+            return {
+                "ok": False,
+                "note": "该提案已应用，勿重复提交",
+                "kind": kind,
+                "pid": pid,
+                "error_code": "already_applied",
+            }
+        try:
+            res = _apply_proposal_core(proposal, int_indices, raw_overrides=payload.get("overrides"))
+        except Exception as exc:
+            log.exception("应用 AI 提案失败 kind=%s", kind)
+            return {
+                "ok": False,
+                "note": f"写入失败（{type(exc).__name__}）",
+                "kind": kind,
+                "pid": pid,
+                "error_code": type(exc).__name__,
+            }
+        if not res.get("ok"):
+            return {**res, "pid": pid}
+        if pid:
+            ai_chat_store.mark_proposal_applied(pid)
     undo_record = dict(res.pop("undo_record", None) or {"kind": kind, "ids": list(res.get("ids") or [])})
     undo_record["pid"] = pid
     undo_record["note"] = res.get("note") or ""

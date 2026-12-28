@@ -59,11 +59,19 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
     try {
       const target = path.resolve(String(rawPath || ""));
       if (!fs.existsSync(target)) return { ok: false, error: "路径不存在" };
-      if (fs.statSync(target).isDirectory()) {
-        const failure = await shell.openPath(target);
+      const realTarget = fs.realpathSync(target);
+      const allowedRoots = [app.getPath("userData"), app.getAppPath(), process.cwd()]
+        .filter((p): p is string => Boolean(p) && fs.existsSync(p))
+        .map((p) => fs.realpathSync(p));
+      const inAllowedRoot = allowedRoots.some(
+        (root) => realTarget === root || realTarget.startsWith(root + path.sep),
+      );
+      if (!inAllowedRoot) return { ok: false, error: "仅允许打开应用数据目录内路径" };
+      if (fs.statSync(realTarget).isDirectory()) {
+        const failure = await shell.openPath(realTarget);
         return failure ? { ok: false, error: failure } : { ok: true };
       }
-      shell.showItemInFolder(target);
+      shell.showItemInFolder(realTarget);
       return { ok: true };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : "无法打开路径" };

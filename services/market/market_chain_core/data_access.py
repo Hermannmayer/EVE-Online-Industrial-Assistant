@@ -125,6 +125,7 @@ def _batch_blueprint_products(
         try:
             rows = conn.execute(sql, (activity, *chunk)).fetchall()
         except Exception:
+            log.debug("批量预加载 blueprint_products 失败", exc_info=True)
             rows = []
         for pid_raw, bp_raw, qty_raw, is_test_raw in rows:
             if pid_raw is None or bp_raw is None:

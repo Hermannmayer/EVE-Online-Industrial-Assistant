@@ -37,7 +37,7 @@ DEFAULT_HUB_STATIONS: dict[int, int] = {
     10000043: 60008494,  # Amarr VIII (Oris) - Emperor Family Academy
     10000032: 60011866,  # Dodixie IX - Moon 20 - Federation Navy Assembly Plant
     10000030: 60004588,  # Rens VI - Moon 8 - Brutor Tribe Treasury
-    10000028: 60004516,  # Hek IV - Krusual Tribe Bureau
+    10000042: 60004516,  # Hek IV - Krusual Tribe Bureau
 }
 
 #: 常见主交易站 NPC 军团 -> 势力 ID 映射。
@@ -62,7 +62,7 @@ REGION_TO_MARKET_HUB: dict[int, str] = {
     10000043: "amarr",
     10000032: "dodixie",
     10000030: "rens",
-    10000028: "hek",
+    10000042: "hek",
 }
 
 _STANDINGS_TTL_S = 900.0

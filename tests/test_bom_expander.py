@@ -56,37 +56,85 @@ class TestResolveName:
         assert name == "99999"
 
 
+def _make_memory_bp_conn():
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute(
+        """
+        CREATE TABLE blueprint_products (
+            blueprint_type_id INTEGER,
+            activity TEXT,
+            product_type_id INTEGER,
+            quantity INTEGER
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE blueprint_activities (
+            blueprint_type_id INTEGER,
+            activity TEXT,
+            time INTEGER
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE blueprint_materials (
+            blueprint_type_id INTEGER,
+            activity TEXT,
+            material_type_id INTEGER,
+            quantity INTEGER
+        )
+        """
+    )
+    conn.execute("INSERT INTO blueprint_products VALUES (3001, 'manufacturing', 2001, 1)")
+    conn.execute("INSERT INTO blueprint_activities VALUES (3001, 'manufacturing', 3600)")
+    conn.execute("INSERT INTO blueprint_materials VALUES (3001, 'manufacturing', 34, 100)")
+    conn.execute("INSERT INTO blueprint_materials VALUES (3001, 'manufacturing', 35, 50)")
+    conn.commit()
+    return conn
+
+
 class TestFindBlueprintForProduct:
-    """查找产出指定物品的蓝图"""
+    """查找产出指定物品的蓝图（真实内存 SQLite 查询）"""
 
     def test_finds_blueprint(self):
-        conn = MagicMock()
-        conn.execute.return_value.fetchone.return_value = (3001, 1, 3600)
-        result = _find_blueprint_for_product(conn, 2001, "manufacturing")
-        assert result == (3001, 1, 3600)
+        conn = _make_memory_bp_conn()
+        try:
+            result = _find_blueprint_for_product(conn, 2001, "manufacturing")
+            assert result == (3001, 1, 3600)
+        finally:
+            conn.close()
 
     def test_returns_none_when_not_found(self):
-        conn = MagicMock()
-        conn.execute.return_value.fetchone.return_value = None
-        result = _find_blueprint_for_product(conn, 99999, "manufacturing")
-        assert result is None
+        conn = _make_memory_bp_conn()
+        try:
+            result = _find_blueprint_for_product(conn, 99999, "manufacturing")
+            assert result is None
+        finally:
+            conn.close()
 
 
 class TestGetMaterials:
-    """获取蓝图材料列表"""
+    """获取蓝图材料列表（真实内存 SQLite 查询）"""
 
     def test_returns_materials(self):
-        conn = MagicMock()
-        conn.execute.return_value.fetchall.return_value = [(34, 100), (35, 50)]
-        result = _get_materials(conn, 3001, "manufacturing")
-        assert len(result) == 2
-        assert result[0] == (34, 100)
+        conn = _make_memory_bp_conn()
+        try:
+            result = _get_materials(conn, 3001, "manufacturing")
+            assert sorted(result) == [(34, 100), (35, 50)]
+        finally:
+            conn.close()
 
     def test_returns_empty(self):
-        conn = MagicMock()
-        conn.execute.return_value.fetchall.return_value = []
-        result = _get_materials(conn, 99999, "manufacturing")
-        assert result == []
+        conn = _make_memory_bp_conn()
+        try:
+            result = _get_materials(conn, 99999, "manufacturing")
+            assert result == []
+        finally:
+            conn.close()
 
 
 class TestExpand:
