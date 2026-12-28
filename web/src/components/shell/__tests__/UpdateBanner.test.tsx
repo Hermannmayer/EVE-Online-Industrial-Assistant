@@ -99,4 +99,94 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
     expect(screen.queryByRole("button", { name: "打开 Release 页" })).not.toBeInTheDocument();
     expect(openSpy).not.toHaveBeenCalled();
   });
+
+  it("closes Electron gracefully after launching a verified installer", async () => {
+    const closeSpy = vi.fn().mockResolvedValue({ ok: true });
+    window.electronDesktop = { window_close: closeSpy };
+    try {
+      vi.spyOn(api, "apiGet").mockImplementation(async (path: string) => {
+        if (path.startsWith("/api/system/update/check")) {
+          return {
+            has_update: true,
+            current_version: "1.0.2",
+            latest_version: "1.0.3",
+            download_url: "https://github.com/example/setup.exe",
+          };
+        }
+        if (path === "/api/system/update/download/status") {
+          return { status: "completed", progress_pct: 100, sha256_verified: true };
+        }
+        return {};
+      });
+      vi.spyOn(api, "apiSend").mockImplementation(async (_m, path: string) => {
+        if (path === "/api/system/update/download") return { ok: true };
+        if (path === "/api/system/update/open-installer") return { ok: true, mode: "installer" };
+        return { ok: true };
+      });
+
+      render(<UpdateBanner />);
+      vi.advanceTimersByTime(1600);
+      await waitFor(() => {
+        expect(screen.getByText(/1\.0\.3/)).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByRole("button", { name: "一键下载" }));
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "立即安装" })).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByRole("button", { name: "立即安装" }));
+      await waitFor(() => {
+        expect(useShellStore.getState().toasts.length).toBeGreaterThan(0);
+      });
+      vi.advanceTimersByTime(700);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      delete window.electronDesktop;
+    }
+  });
+
+  it("does not close Electron when open-installer falls back to directory or unverified", async () => {
+    const closeSpy = vi.fn().mockResolvedValue({ ok: true });
+    window.electronDesktop = { window_close: closeSpy };
+    try {
+      vi.spyOn(api, "apiGet").mockImplementation(async (path: string) => {
+        if (path.startsWith("/api/system/update/check")) {
+          return {
+            has_update: true,
+            current_version: "1.0.2",
+            latest_version: "1.0.4",
+            download_url: "https://github.com/example/setup.exe",
+          };
+        }
+        if (path === "/api/system/update/download/status") {
+          return { status: "completed", progress_pct: 100, sha256_verified: false };
+        }
+        return {};
+      });
+      vi.spyOn(api, "apiSend").mockImplementation(async (_m, path: string) => {
+        if (path === "/api/system/update/download") return { ok: true };
+        if (path === "/api/system/update/open-installer") {
+          return { ok: true, mode: "directory", unverified: true, message: "未通过 SHA-256 校验" };
+        }
+        return { ok: true };
+      });
+
+      render(<UpdateBanner />);
+      vi.advanceTimersByTime(1600);
+      await waitFor(() => {
+        expect(screen.getByText(/1\.0\.4/)).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByRole("button", { name: "一键下载" }));
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "立即安装" })).toBeInTheDocument();
+      });
+      fireEvent.click(screen.getByRole("button", { name: "立即安装" }));
+      await waitFor(() => {
+        expect(useShellStore.getState().toasts.some((t) => t.title === "安全提示")).toBe(true);
+      });
+      vi.advanceTimersByTime(1000);
+      expect(closeSpy).not.toHaveBeenCalled();
+    } finally {
+      delete window.electronDesktop;
+    }
+  });
 });

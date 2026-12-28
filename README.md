@@ -19,7 +19,7 @@ EVE Online Industrial Assistant is a local-first desktop workbench for industria
 
 ## 下载与安装（普通玩家）
 
-1. 前往 [GitHub Releases 最新版本](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/latest) 下载 `EVE-Industrial-Assistant-*-x64.exe`（Windows 10/11 64 位，免配 Python / Node 环境，开箱即用）。
+1. 前往 [GitHub Releases 最新版本](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/latest) 下载 `EVE-Industrial-Assistant-*-x64.exe`（Inno Setup 安装器，支持自定义安装目录，原位覆盖升级，卸载默认保留用户数据）；也可下载免安装便携版 `EVE-Industrial-Assistant-*-x64-portable.zip`。
 2. 双击安装运行；软件内置官方 SDE 种子库与国内镜像加速，首次启动按引导完成数据同步即可使用，无需登录也能离线计算制造与市场数据。
 3. **关于 Windows SmartScreen 提示**：本项目完全开源且由 GitHub Actions 自动构建（可在 Release 页核对 `SHA256SUMS.txt`），目前未购买商业 EV 代码签名证书，首次运行若弹出“Windows 已保护你的电脑”，点击 **「更多信息」→「仍要运行」** 即可。
 
@@ -148,9 +148,9 @@ cd web && npm ci && npm run build && cd ..
 # 2. 准备嵌入式 Python + 生产依赖 + 后端源码 + web/dist
 uv run python scripts/bundle_python_sidecar.py
 
-# 3. 产出 Windows NSIS 安装包、MSIX/APPX 与 latest.yml
+# 3. 解包 Electron 应用并编译 Inno Setup 安装包与便携免安装版 .zip
 cd desktop-electron
-npx electron-builder --win --config electron-builder.yml --publish never
+npm run dist:win
 ```
 
 真正发布前还需在干净 Windows 环境验证安装、冷启动、父进程强杀无残留、升级与卸载。不要在未获得当次明确授权时推送 tag、触发 Release 或发布商店。

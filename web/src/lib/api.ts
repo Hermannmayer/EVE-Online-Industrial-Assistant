@@ -30,16 +30,41 @@ export function apiEventSourceUrl(path: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
 }
 
+const _inFlightGets = new Map<string, Promise<unknown>>();
+
 export async function apiGet<T>(path: string, init?: { signal?: AbortSignal }): Promise<T> {
-  const resp = await apiFetch(path, {
-    headers: { Accept: "application/json" },
-    signal: init?.signal,
-  });
-  if (!resp.ok) {
-    const text = await resp.text().catch(() => "");
-    throw new Error(text || `GET ${path} failed: ${resp.status}`);
+  if (init?.signal) {
+    const resp = await apiFetch(path, {
+      headers: { Accept: "application/json" },
+      signal: init.signal,
+    });
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => "");
+      throw new Error(text || `GET ${path} failed: ${resp.status}`);
+    }
+    return (await resp.json()) as T;
   }
-  return (await resp.json()) as T;
+
+  const existing = _inFlightGets.get(path);
+  if (existing) {
+    return (await existing) as T;
+  }
+
+  const promise = (async () => {
+    const resp = await apiFetch(path, {
+      headers: { Accept: "application/json" },
+    });
+    if (!resp.ok) {
+      const text = await resp.text().catch(() => "");
+      throw new Error(text || `GET ${path} failed: ${resp.status}`);
+    }
+    return (await resp.json()) as T;
+  })().finally(() => {
+    _inFlightGets.delete(path);
+  });
+
+  _inFlightGets.set(path, promise);
+  return (await promise) as T;
 }
 
 export async function apiSend<T>(

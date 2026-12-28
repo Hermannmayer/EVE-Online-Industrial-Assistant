@@ -2,7 +2,7 @@
 
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { RhineCard } from "../../../components/ui/RhineControls";
+import { RhineCard, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import { fmtExact } from "../format";
 import type { RefineResp } from "../types";
@@ -42,22 +42,18 @@ export const RefinePanel: React.FC<RefinePanelProps> = ({
       <div className="flex flex-col h-full p-2 gap-1.5 text-[11px] min-h-0">
         <div className="grid grid-cols-[auto_1fr_auto_68px] gap-1.5 items-center shrink-0">
           <span className="text-[var(--text-secondary)]">{t("query.refine.character")}</span>
-          <select
+          <RhineSelect
+            size="compact"
             value={refineChar}
-            onChange={(e) => onRefineCharChange(e.target.value)}
+            onChange={onRefineCharChange}
             title={refineChar}
-            className="min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px]"
-          >
-            {(refineData?.char_names ?? []).length === 0 ? (
-              <option value="">{t("query.refine.default")}</option>
-            ) : (
-              (refineData?.char_names ?? []).map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))
-            )}
-          </select>
+            options={
+              (refineData?.char_names ?? []).length === 0
+                ? [{ value: "", label: t("query.refine.default") }]
+                : (refineData?.char_names ?? []).map((n) => ({ value: n, label: n }))
+            }
+            className="min-w-0 w-full"
+          />
           <span className="text-[var(--text-secondary)]">{t("query.refine.qty")}</span>
           <input
             type="number"
@@ -71,15 +67,17 @@ export const RefinePanel: React.FC<RefinePanelProps> = ({
 
         <div className="grid grid-cols-[auto_1fr_auto_54px] gap-1.5 items-center shrink-0">
           <span className="text-[var(--text-secondary)]">{t("query.refine.facility")}</span>
-          <select
+          <RhineSelect
+            size="compact"
             value={refineFacility ? "player" : "npc"}
-            onChange={(e) => onRefineFacilityChange(e.target.value)}
+            onChange={onRefineFacilityChange}
             title={refineFacility ? t("query.refine.playerStructure") : t("query.refine.npcStation")}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[11px]"
-          >
-            <option value="npc">{t("query.refine.npcStation")}</option>
-            <option value="player">{t("query.refine.playerStructure")}</option>
-          </select>
+            options={[
+              { value: "npc", label: t("query.refine.npcStation") },
+              { value: "player", label: t("query.refine.playerStructure") },
+            ]}
+            className="w-full"
+          />
           <span className="text-[var(--text-secondary)]">{t("query.refine.yieldPct")}</span>
           <input
             type="text"

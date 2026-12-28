@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { apiSend, fmtIsk, fmtNum } from "../../../lib/api";
 import { readFromClipboard } from "../../../lib/desktop";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineBadge, RhineButton } from "../../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSelect } from "../../ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
 import { ImportChangeDialog } from "./ImportChangeDialog";
 import { getHangarDisplayLabel, type HangarOption, type ImportChangeItem } from "./types";
@@ -187,19 +187,18 @@ export const WalletPurchaseImportDialog: React.FC<{
       >
         <div className="flex flex-col h-full gap-2.5" style={{ fontSize: "var(--fs-base)" }}>
           <div className="flex items-center gap-2 flex-wrap shrink-0">
-            <select
-              value={hangarId}
-              onChange={(e) => setHangarId(Number(e.target.value))}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-            >
-              {hangars.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {t("dialogs.storage.walletPurchaseImport.hangarOption", {
-                    hangar: getHangarDisplayLabel(h),
-                  })}
-                </option>
-              ))}
-            </select>
+            <RhineSelect
+              size="compact"
+              value={String(hangarId)}
+              onChange={(val) => setHangarId(Number(val))}
+              options={hangars.map((h) => ({
+                value: String(h.id),
+                label: t("dialogs.storage.walletPurchaseImport.hangarOption", {
+                  hangar: getHangarDisplayLabel(h),
+                }),
+              }))}
+              className="min-w-[160px]"
+            />
             <RhineButton
               size="compact"
               onClick={async () => {

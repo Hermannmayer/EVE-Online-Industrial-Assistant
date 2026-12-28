@@ -3,7 +3,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { openToolWindow } from "../../../lib/desktop";
-import { RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSearchField, RhineSelect } from "../../../components/ui/RhineControls";
 import { CATEGORY_OPTIONS, STATUS_OPTIONS, STATUS_OPTION_KEYS } from "../constants";
 import type { SuggestHit, TableMode } from "../types";
 
@@ -201,30 +201,28 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
 
       {/* 组 2：筛选与双栏密度 */}
       <div className="flex items-center gap-1.5 flex-wrap">
-        <select
+        <RhineSelect
+          size="compact"
           value={statusFilter}
-          onChange={(e) => onStatusFilterChange(e.target.value)}
+          onChange={onStatusFilterChange}
           title={statusLabel}
-          className="h-7 w-22 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-        >
-          {STATUS_OPTIONS.map((opt) => (
-            <option key={opt} value={opt}>
-              {t(STATUS_OPTION_KEYS[opt] ?? opt)}
-            </option>
-          ))}
-        </select>
-        <select
+          options={STATUS_OPTIONS.map((opt) => ({
+            value: opt,
+            label: t(STATUS_OPTION_KEYS[opt] ?? opt),
+          }))}
+          className="w-24"
+        />
+        <RhineSelect
+          size="compact"
           value={categoryFilter}
-          onChange={(e) => onCategoryFilterChange(e.target.value)}
+          onChange={onCategoryFilterChange}
           title={categoryLabel}
-          className="h-7 w-22 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-        >
-          {CATEGORY_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {t(opt.label)}
-            </option>
-          ))}
-        </select>
+          options={CATEGORY_OPTIONS.map((opt) => ({
+            value: opt.value,
+            label: t(opt.label),
+          }))}
+          className="w-24"
+        />
         <RhineButton
           size="compact"
           onClick={onToggleTableMode}

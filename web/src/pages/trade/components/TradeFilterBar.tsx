@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineInput, RhineSearchField } from "../../../components/ui/RhineControls";
+import { RhineInput, RhineSearchField, RhineSelect } from "../../../components/ui/RhineControls";
 import { LIQUIDITY_OPTIONS } from "../constants";
 import type { TopCategory } from "../types";
 
@@ -51,20 +51,19 @@ export const TradeFilterBar: React.FC<TradeFilterBarProps> = ({
     <>
       <div className="flex items-center gap-2 px-2 pb-1 shrink-0 flex-wrap text-[12px]">
         <span className="text-[var(--text-primary)]">{t("trade.filter.prefix")}</span>
-        <select
-          aria-label={t("trade.filter.topCategoryAria")}
-          value={selectedTopCatId}
-          onChange={(e) => {
-            onTopCatChange(Number(e.target.value));
+        <RhineSelect
+          size="compact"
+          ariaLabel={t("trade.filter.topCategoryAria")}
+          value={String(selectedTopCatId)}
+          onChange={(val) => {
+            onTopCatChange(Number(val));
           }}
-          className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] w-[150px]"
-        >
-          {topCategories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.id === 0 ? t("trade.categories.all") : c.name}
-            </option>
-          ))}
-        </select>
+          options={topCategories.map((c) => ({
+            value: String(c.id),
+            label: c.id === 0 ? t("trade.categories.all") : c.name,
+          }))}
+          className="w-[150px]"
+        />
 
         <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
           <input
@@ -78,20 +77,19 @@ export const TradeFilterBar: React.FC<TradeFilterBarProps> = ({
           <span>{t("trade.filter.profitableOnly")}</span>
         </label>
 
-        <select
-          aria-label={t("trade.filter.liquidityAria")}
-          value={minLiquidity}
-          onChange={(e) => {
-            onMinLiquidityChange(Number(e.target.value));
+        <RhineSelect
+          size="compact"
+          ariaLabel={t("trade.filter.liquidityAria")}
+          value={String(minLiquidity)}
+          onChange={(val) => {
+            onMinLiquidityChange(Number(val));
           }}
-          className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] w-[124px]"
-        >
-          {LIQUIDITY_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {t(o.labelKey)}
-            </option>
-          ))}
-        </select>
+          options={LIQUIDITY_OPTIONS.map((o) => ({
+            value: String(o.value),
+            label: t(o.labelKey),
+          }))}
+          className="w-[124px]"
+        />
 
         <RhineInput
           label={t("trade.filter.minProfit")}

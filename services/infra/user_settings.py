@@ -66,7 +66,7 @@ def normalize_language_setting(value: object) -> str:
 
 def get_language_setting() -> str:
     """读取 settings.language 原始设置值（`auto` | `zh-CN` | `en-US`）。"""
-    return normalize_language_setting(load_settings().get("language"))
+    return normalize_language_setting(_load_settings_readonly().get("language"))
 
 
 def normalize_language(value: object) -> str:
@@ -127,12 +127,12 @@ def _backup_corrupt() -> None:
 
 
 def _settings_cache_key() -> tuple[str, int, int] | None:
-    """settings.json 的缓存键 `(resolved_path, mtime_ns, size)`；文件不存在或不可 stat 返回 None。"""
+    """settings.json 的缓存键 `(path, mtime_ns, size)`；文件不存在或不可 stat 返回 None。"""
     try:
         st = os.stat(SETTINGS_PATH)
     except OSError:
         return None
-    return (os.path.realpath(SETTINGS_PATH), st.st_mtime_ns, st.st_size)
+    return (str(SETTINGS_PATH), st.st_mtime_ns, st.st_size)
 
 
 def _invalidate_settings_cache() -> None:
@@ -148,12 +148,8 @@ def _refresh_settings_cache(data: dict) -> None:
     _SETTINGS_CACHE = (key, copy.deepcopy(data)) if key is not None else None
 
 
-def load_settings() -> dict:
-    """读取 settings.json，文件不存在或损坏时返回 {}；结构过期时先升级再返回。
-
-    以 `(resolved_path, mtime_ns, size)` 为键做进程内缓存，命中时返回深拷贝，
-    调用方修改返回值不会污染缓存；读失败的结果不缓存。
-    """
+def _load_settings_readonly() -> dict:
+    """内部只读访问缓存的 settings 字典（禁止调用方修改返回值）。"""
     with _SETTINGS_LOCK:
         key = _settings_cache_key()
         if key is None:
@@ -161,14 +157,23 @@ def load_settings() -> dict:
             return {}
         cached = _SETTINGS_CACHE
         if cached is not None and cached[0] == key:
-            return copy.deepcopy(cached[1])
+            return cached[1]
         data = _read_raw()
         if data is None:
             _invalidate_settings_cache()
             return {}
         data = _migrate_settings(data)
         _refresh_settings_cache(data)
-        return copy.deepcopy(data)
+        return _SETTINGS_CACHE[1] if _SETTINGS_CACHE is not None else data
+
+
+def load_settings() -> dict:
+    """读取 settings.json，文件不存在或损坏时返回 {}；结构过期时先升级再返回。
+
+    以 `(path, mtime_ns, size)` 为键做进程内缓存，命中时返回深拷贝，
+    调用方修改返回值不会污染缓存；读失败的结果不缓存。
+    """
+    return copy.deepcopy(_load_settings_readonly())
 
 
 def _write_all(data: dict) -> None:
@@ -212,7 +217,7 @@ def update_settings(mutator: Callable[[dict], dict | None]) -> dict:
 
 def get_default_hangar_id(key: str) -> int | None:
     """读取默认机库设置（default_*_hangar_id 键）。"""
-    value = load_settings().get(key)
+    value = _load_settings_readonly().get(key)
     return int(value) if value is not None else None
 
 
@@ -261,7 +266,7 @@ def get_price_settings() -> dict:
     `ps["mat_hub"]`（旧实现由工具栏控件保证全量键），没存过设置的用户会拿到空
     dict，那些下标访问立刻 KeyError —— 实测会让工业页**整页加载失败**（报 'mat_hub'）。
     """
-    raw_stored = load_settings().get("price_settings")
+    raw_stored = _load_settings_readonly().get("price_settings")
     stored = raw_stored if isinstance(raw_stored, dict) else {}
     merged = _price_setting_defaults()
     merged.update({k: v for k, v in stored.items() if k in merged})
@@ -296,7 +301,7 @@ _MATERIAL_PRICE_OVERRIDES_KEY = "material_price_overrides"
 
 def get_material_price_overrides() -> dict[int, str]:
     """读取单品采购定价方向覆写 `{type_id: 'buy'|'sell'}`。"""
-    raw = load_settings().get(_MATERIAL_PRICE_OVERRIDES_KEY) or {}
+    raw = _load_settings_readonly().get(_MATERIAL_PRICE_OVERRIDES_KEY) or {}
     if not isinstance(raw, dict):
         return {}
     out: dict[int, str] = {}
@@ -330,7 +335,7 @@ _MIN_MAKE_SAVE_PCT_KEY = "min_make_save_pct"
 
 def get_min_make_save_pct() -> float:
     """读取自制推荐的最小省钱率门槛（百分比，默认 5.0，范围 0.0~50.0）。"""
-    raw = load_settings().get(_MIN_MAKE_SAVE_PCT_KEY)
+    raw = _load_settings_readonly().get(_MIN_MAKE_SAVE_PCT_KEY)
     try:
         val = float(raw) if raw is not None else 5.0
     except (TypeError, ValueError):
@@ -354,7 +359,7 @@ _MIN_BUY_NET_SAVE_ISK_KEY = "min_buy_net_save_isk"
 
 def get_min_make_save_isk() -> float:
     """读取自制推荐的最小绝对省钱额门槛（ISK，默认 5,000,000）。"""
-    raw = load_settings().get(_MIN_MAKE_SAVE_ISK_KEY)
+    raw = _load_settings_readonly().get(_MIN_MAKE_SAVE_ISK_KEY)
     try:
         val = float(raw) if raw is not None else 5_000_000.0
     except (TypeError, ValueError):
@@ -392,7 +397,7 @@ def resolve_char_buy_broker_pct(hub: str = "Jita") -> tuple[float, str]:
 
 def get_buy_order_broker_info(hub: str = "Jita") -> tuple[float, str, bool]:
     """返回挂买单中介费率详情：(生效费率%, 来源角色名或'手动设定', 是否手动覆盖)。"""
-    raw = load_settings().get(_BUY_ORDER_BROKER_PCT_KEY)
+    raw = _load_settings_readonly().get(_BUY_ORDER_BROKER_PCT_KEY)
     if raw is not None:
         try:
             return max(0.0, min(10.0, float(raw))), "手动设定", True
@@ -421,7 +426,7 @@ def set_buy_order_broker_pct(value: float | None) -> float | None:
 
 def get_min_buy_net_save_pct() -> float:
     """读取挂买单的最低净省钱率门槛（百分比，默认 2.0，范围 0.0~50.0）。"""
-    raw = load_settings().get(_MIN_BUY_NET_SAVE_PCT_KEY)
+    raw = _load_settings_readonly().get(_MIN_BUY_NET_SAVE_PCT_KEY)
     try:
         val = float(raw) if raw is not None else 2.0
     except (TypeError, ValueError):
@@ -439,7 +444,7 @@ def set_min_buy_net_save_pct(value: float) -> float:
 
 def get_min_buy_net_save_isk() -> float:
     """读取挂买单的单品最低净省钱额门槛（ISK，默认 5,000,000）。"""
-    raw = load_settings().get(_MIN_BUY_NET_SAVE_ISK_KEY)
+    raw = _load_settings_readonly().get(_MIN_BUY_NET_SAVE_ISK_KEY)
     try:
         val = float(raw) if raw is not None else 5_000_000.0
     except (TypeError, ValueError):
@@ -460,7 +465,7 @@ _MANUAL_DECISION_PLAN_IDS_KEY = "manual_decision_plan_ids"
 
 def get_manual_decision_plan_ids() -> set[int]:
     """读取用户已手动配置过拆解方案的母项计划 ID 集合（全表一键最优时跳过）。"""
-    raw = load_settings().get(_MANUAL_DECISION_PLAN_IDS_KEY) or []
+    raw = _load_settings_readonly().get(_MANUAL_DECISION_PLAN_IDS_KEY) or []
     if not isinstance(raw, list):
         return set()
     out: set[int] = set()
@@ -494,7 +499,7 @@ _TARGET_CHILD_HOURS_KEY = "target_child_hours"
 
 def get_target_child_hours() -> float:
     """读取拆解子项自动拆分并行的目标单线工期（小时，默认 24.0，0 表示不自动拆）。"""
-    raw = load_settings().get(_TARGET_CHILD_HOURS_KEY)
+    raw = _load_settings_readonly().get(_TARGET_CHILD_HOURS_KEY)
     try:
         val = float(raw) if raw is not None else 24.0
     except (TypeError, ValueError):
@@ -517,7 +522,7 @@ _IGNORE_TINY_SCRAPS_KEY = "ignore_tiny_scraps"
 
 def get_bp_reuse_strategy() -> str:
     """读取蓝图复用与排线策略（slot_saver / speed / clear_scraps，默认 slot_saver）。"""
-    raw = str(load_settings().get(_BP_REUSE_STRATEGY_KEY) or "slot_saver")
+    raw = str(_load_settings_readonly().get(_BP_REUSE_STRATEGY_KEY) or "slot_saver")
     return raw if raw in _VALID_BP_REUSE_STRATEGIES else "slot_saver"
 
 
@@ -533,7 +538,7 @@ def set_bp_reuse_strategy(value: str) -> str:
 
 def get_ignore_tiny_scraps() -> bool:
     """读取是否默认跳过极小残图避免白占角色槽位（默认 True）。"""
-    raw = load_settings().get(_IGNORE_TINY_SCRAPS_KEY)
+    raw = _load_settings_readonly().get(_IGNORE_TINY_SCRAPS_KEY)
     return True if raw is None else bool(raw)
 
 
@@ -552,7 +557,7 @@ _INCLUDE_CORP_WALLET_KEY = "esi_include_corp_wallet"
 
 def get_include_corp_wallet() -> bool:
     """ESI 同步是否合计军团钱包（默认 False）。settings.json 可手改，只认真值。"""
-    return load_settings().get(_INCLUDE_CORP_WALLET_KEY) is True
+    return _load_settings_readonly().get(_INCLUDE_CORP_WALLET_KEY) is True
 
 
 def set_include_corp_wallet(value: bool) -> None:
@@ -570,7 +575,7 @@ def get_esi_orders_synced_at() -> str:
 
     固定宽度格式 → **字典序即时间序**，调用方直接字符串比较即可。
     """
-    raw = load_settings().get(_ESI_ORDERS_SYNCED_AT_KEY)
+    raw = _load_settings_readonly().get(_ESI_ORDERS_SYNCED_AT_KEY)
     return str(raw) if isinstance(raw, str) else ""
 
 
@@ -594,7 +599,7 @@ BACKUP_KEEP_DEFAULT = 5
 
 def get_backup_enabled() -> bool:
     """是否每天自动备份用户数据。**默认开**：这是保护性功能，默认关掉就没人受益。"""
-    raw = load_settings().get(_BACKUP_ENABLED_KEY)
+    raw = _load_settings_readonly().get(_BACKUP_ENABLED_KEY)
     return True if raw is None else raw is True
 
 
@@ -606,7 +611,7 @@ def set_backup_enabled(value: bool) -> None:
 def get_backup_keep() -> int:
     """最大保留备份份数。非数值 / 不在白名单 → 回落 ``BACKUP_KEEP_DEFAULT``。"""
     try:
-        value = int(load_settings().get(_BACKUP_KEEP_KEY))  # type: ignore[arg-type]
+        value = int(_load_settings_readonly().get(_BACKUP_KEEP_KEY))  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return BACKUP_KEEP_DEFAULT
     return value if value in BACKUP_KEEP_ALLOWED else BACKUP_KEEP_DEFAULT
@@ -623,7 +628,7 @@ def get_last_backup_date() -> str:
 
     固定宽度格式 → **字典序即时间序**，调用方直接字符串相等比较即可。
     """
-    raw = load_settings().get(_LAST_BACKUP_DATE_KEY)
+    raw = _load_settings_readonly().get(_LAST_BACKUP_DATE_KEY)
     return str(raw) if isinstance(raw, str) else ""
 
 

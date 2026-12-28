@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { fmtIsk, fmtNum } from "../../../../lib/api";
 import { RhineDataTable } from "../../../../components/table/RhineDataTable";
-import { RhineBadge, RhineButton, RhineCard, RhineInput } from "../../../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineCard, RhineInput, RhineSelect } from "../../../../components/ui/RhineControls";
 import type { BpcGapsResponse, BpcMaterialRow, HangarOption, LpRow } from "../../types/lpStore";
 
 export interface LpBpcPanelProps {
@@ -50,18 +50,19 @@ export const LpBpcPanel: React.FC<LpBpcPanelProps> = ({
         <div className="flex items-center flex-wrap gap-2" style={{ fontSize: "var(--fs-sm)" }}>
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
             <span>{t("monitor.lp.hangar")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={bpcHangarId}
-              onChange={(e) => onBpcHangarIdChange(e.target.value)}
-              className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none max-w-[140px]"
-            >
-              <option value="">{t("monitor.lp.allHangars")}</option>
-              {hangars.map((h) => (
-                <option key={h.id} value={String(h.id)}>
-                  {h.name || t("monitor.lp.hangarFallback", { id: h.id })}
-                </option>
-              ))}
-            </select>
+              onChange={onBpcHangarIdChange}
+              options={[
+                { value: "", label: t("monitor.lp.allHangars") },
+                ...hangars.map((h) => ({
+                  value: String(h.id),
+                  label: h.name || t("monitor.lp.hangarFallback", { id: h.id }),
+                })),
+              ]}
+              className="min-w-[110px] max-w-[140px]"
+            />
           </label>
 
           <RhineInput

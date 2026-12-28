@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { fmtNum } from "../../../lib/api";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
-import { RhineButton, RhineCard } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineCard, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import type { HangarOption, StartableItem } from "../types";
 
@@ -111,29 +111,27 @@ export const StartableView: React.FC<StartableViewProps> = ({
     <div className="flex flex-col flex-1 min-h-0">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-dark)] shrink-0 flex-wrap text-[12px]">
         <span className="text-[var(--text-secondary)]">{t("industry.startable.materialHangar")}</span>
-        <select
-          value={startableHangarId}
-          onChange={(e) => onHangarChange(Number(e.target.value))}
-          className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 text-[11px]"
-        >
-          {hangars.length === 0 ? (
-            <option value={0}>{t("industry.startable.defaultHangar")}</option>
-          ) : (
-            hangars.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
-              </option>
-            ))
-          )}
-        </select>
-        <select
+        <RhineSelect
+          size="compact"
+          value={String(startableHangarId)}
+          onChange={(val) => onHangarChange(Number(val))}
+          options={
+            hangars.length === 0
+              ? [{ value: "0", label: t("industry.startable.defaultHangar") }]
+              : hangars.map((h) => ({ value: String(h.id), label: h.name }))
+          }
+          className="min-w-[140px]"
+        />
+        <RhineSelect
+          size="compact"
           value={startableActivity}
-          onChange={(e) => onActivityChange(e.target.value as "manufacturing" | "reaction")}
-          className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 text-[11px]"
-        >
-          <option value="manufacturing">{t("industry.category.manufacturing")}</option>
-          <option value="reaction">{t("industry.category.reaction")}</option>
-        </select>
+          onChange={(val) => onActivityChange(val as "manufacturing" | "reaction")}
+          options={[
+            { value: "manufacturing", label: t("industry.category.manufacturing") },
+            { value: "reaction", label: t("industry.category.reaction") },
+          ]}
+          className="w-[100px]"
+        />
         <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
           <input
             type="checkbox"

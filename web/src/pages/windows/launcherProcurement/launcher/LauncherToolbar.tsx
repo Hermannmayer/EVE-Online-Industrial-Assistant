@@ -4,7 +4,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton } from "../../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../../components/ui/RhineControls";
 import { dispatchAskAiFromToolWindow } from "../../../../lib/desktop";
 import type { OccupancyRow } from "../types";
 import { LAUNCHER_CATEGORIES } from "./helpers";
@@ -36,29 +36,23 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
   return (
     <div className="flex items-center gap-2 px-1 h-8 border-b border-[var(--border)] shrink-0">
       <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
-      <select
+      <RhineSelect
+        size="compact"
         value={categoryFilter}
-        onChange={(e) => setCategoryFilter(e.target.value)}
-        className="h-6 w-28 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-      >
-        {LAUNCHER_CATEGORIES.map((c) => (
-          <option key={c.value} value={c.value}>
-            {t(c.labelKey)}
-          </option>
-        ))}
-      </select>
-      <select
+        onChange={setCategoryFilter}
+        options={LAUNCHER_CATEGORIES.map((c) => ({ value: c.value, label: t(c.labelKey) }))}
+        className="w-28"
+      />
+      <RhineSelect
+        size="compact"
         value={charFilter}
-        onChange={(e) => setCharFilter(e.target.value)}
-        className="h-6 w-36 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-      >
-        <option value="">{t("windows.launcher.toolbar.allCharacters")}</option>
-        {occupancyRows.map((r) => (
-          <option key={r.name} value={r.name}>
-            {r.name}
-          </option>
-        ))}
-      </select>
+        onChange={setCharFilter}
+        options={[
+          { value: "", label: t("windows.launcher.toolbar.allCharacters") },
+          ...occupancyRows.map((r) => ({ value: r.name, label: r.name })),
+        ]}
+        className="w-36"
+      />
       <span className="text-[12px] text-[var(--text-secondary)] truncate flex-1">{filterSummary}</span>
       <RhineButton
         size="compact"

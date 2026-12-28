@@ -239,49 +239,55 @@ def _launcher_short_label(code: str | None, status: str) -> str:
 
 @router.get("/gantt")
 def get_gantt() -> dict[str, Any]:
-    """返回甘特图排期数据（复用 `services/plan_gantt.py`）。"""
+    """返回甘特图排期数据（复用 `services/plan_gantt.py` 并接入事件驱动缓存）。"""
+    from services.industry.plan_view_cache import get_or_compute_gantt
+
     c = get_container()
+    expired = 0
     try:
-        plan_execution.expire_overdue_plans(c.db)
+        expired = int(plan_execution.expire_overdue_plans(c.db) or 0)
     except Exception:
         log.debug("甘特图刷新同步到期计划失败", exc_info=True)
 
-    plans = plan_service.load_plans("全部")
-    by_id = {int(p["id"]): p for p in plans if p.get("id") is not None}
-    now = datetime.now(UTC)
-    raw_rows = plan_gantt.build_rows(plans, now=now)
-    rows: list[dict[str, Any]] = []
-    for r in raw_rows:
-        pid = int(r.get("planId") or 0)
-        src = by_id.get(pid, {})
-        act = plan_job_kinds.normalize(src.get("activity"))
-        start_h = float(r.get("start") or 0.0)
-        dur_h = float(r.get("duration") or 0.0)
-        end_text = str(r.get("endText") or "")
-        rows.append(
-            {
-                **r,
-                "plan_id": pid,
-                "product_name": str(r.get("name") or src.get("product_name") or ""),
-                "indent": int(src.get("child_level") or src.get("sub_level") or 0),
-                "group_id": int(src.get("group_id") or src.get("group_number") or 0),
-                "activity": act,
-                "activity_label": _activity_label(act),
-                "category": str(src.get("category") or "manufacturing"),
-                "status": str(src.get("status") or ""),
-                "start_hours": round(start_h, 4),
-                "duration_hours": round(dur_h, 4),
-                "end_hours": round(start_h + dur_h, 4),
-                "end_text": end_text,
-            }
-        )
-    total_h = plan_gantt.max_hours(raw_rows)
-    return {
-        "rows": rows,
-        "axis_start_ms": plan_gantt.axis_start_ms(now),
-        "total_hours": total_h,
-        "max_hours": total_h,
-    }
+    def _compute() -> dict[str, Any]:
+        plans = plan_service.load_plans("全部")
+        by_id = {int(p["id"]): p for p in plans if p.get("id") is not None}
+        now = datetime.now(UTC)
+        raw_rows = plan_gantt.build_rows(plans, now=now)
+        rows: list[dict[str, Any]] = []
+        for r in raw_rows:
+            pid = int(r.get("planId") or 0)
+            src = by_id.get(pid, {})
+            act = plan_job_kinds.normalize(src.get("activity"))
+            start_h = float(r.get("start") or 0.0)
+            dur_h = float(r.get("duration") or 0.0)
+            end_text = str(r.get("endText") or "")
+            rows.append(
+                {
+                    **r,
+                    "plan_id": pid,
+                    "product_name": str(r.get("name") or src.get("product_name") or ""),
+                    "indent": int(src.get("child_level") or src.get("sub_level") or 0),
+                    "group_id": int(src.get("group_id") or src.get("group_number") or 0),
+                    "activity": act,
+                    "activity_label": _activity_label(act),
+                    "category": str(src.get("category") or "manufacturing"),
+                    "status": str(src.get("status") or ""),
+                    "start_hours": round(start_h, 4),
+                    "duration_hours": round(dur_h, 4),
+                    "end_hours": round(start_h + dur_h, 4),
+                    "end_text": end_text,
+                }
+            )
+        total_h = plan_gantt.max_hours(raw_rows)
+        return {
+            "rows": rows,
+            "axis_start_ms": plan_gantt.axis_start_ms(now),
+            "total_hours": total_h,
+            "max_hours": total_h,
+        }
+
+    return get_or_compute_gantt(_compute, expired_count=expired)
 
 
 @router.get("/startable")

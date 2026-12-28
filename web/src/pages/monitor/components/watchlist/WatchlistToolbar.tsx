@@ -3,7 +3,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import type { RefObject } from "react";
-import { RhineBadge, RhineButton, RhineInput, RhineSearchField } from "../../../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../../../components/ui/RhineControls";
 import type { HubOption, PickedItem, SuggestItem } from "../../types/watchlist";
 
 export interface WatchlistToolbarProps {
@@ -84,18 +84,12 @@ export const WatchlistToolbar: React.FC<WatchlistToolbarProps> = ({
 
     <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-base)" }}>
       <span>{t("monitor.watchlist.regionLabel")}</span>
-      <select
+      <RhineSelect
         value={addRegion}
-        onChange={(e) => onAddRegionChange(e.target.value)}
-        className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-        style={{ fontSize: "var(--fs-base)" }}
-      >
-        {hubs.map((h) => (
-          <option key={h.region_id} value={h.name}>
-            {h.name}
-          </option>
-        ))}
-      </select>
+        onChange={onAddRegionChange}
+        options={hubs.map((h) => ({ value: h.name, label: h.name }))}
+        className="min-w-[120px]"
+      />
     </label>
 
     <RhineInput

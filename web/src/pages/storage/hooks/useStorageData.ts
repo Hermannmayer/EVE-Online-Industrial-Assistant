@@ -13,6 +13,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../../lib/api";
+import { useActiveSignal } from "../../../hooks/useActiveSignal";
 import { useShellStore } from "../../../stores/useShellStore";
 import { getHangarDisplayLabel, type HangarOption } from "../../../components/dialogs/StorageDialogs";
 import type { FAiDrawerMetric } from "../../../components/ui/FAiDrawer";
@@ -69,20 +70,23 @@ export interface StorageData {
   drawerSummary: string;
 }
 
-export function useStorageData(): StorageData {
+export function useStorageData(active = true): StorageData {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
-  const inventoryTick = useShellStore(
+  const rawInventoryTick = useShellStore(
     (s) =>
       (s.eventVersion.inventory_changed || 0) +
       (s.eventVersion.inventory || 0) +
       (s.eventVersion.prices_updated || 0)
   );
-  const industryTick = useShellStore(
+  const rawIndustryTick = useShellStore(
     (s) => (s.eventVersion.plans_changed || 0) + (s.eventVersion.industry || 0)
   );
-  const hangarTick = useShellStore((s) => s.eventVersion.hangar_config_changed || 0);
+  const rawHangarTick = useShellStore((s) => s.eventVersion.hangar_config_changed || 0);
+  const inventoryTick = useActiveSignal(rawInventoryTick, active);
+  const industryTick = useActiveSignal(rawIndustryTick, active);
+  const hangarTick = useActiveSignal(rawHangarTick, active);
 
   const prevInvTick = useRef(inventoryTick);
   const prevIndTick = useRef(industryTick);

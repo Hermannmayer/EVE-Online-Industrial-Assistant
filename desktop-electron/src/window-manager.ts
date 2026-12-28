@@ -35,11 +35,20 @@ export interface WindowManagerOptions {
   icon?: string;
 }
 
+const REUSABLE_TOOL_KEYS = new Set([
+  "procurement",
+  "launcher",
+  "trade-cart",
+  "manufacturable",
+  "ai-assistant",
+]);
+
 export class WindowManager {
   private main: BrowserWindow | null = null;
   private readonly tools = new Map<string, ToolEntry>();
   private state: SavedState = { width: 1400, height: 800, maximized: false, onTop: false };
   private saveTimer: NodeJS.Timeout | null = null;
+  private destroying = false;
 
   constructor(private readonly options: WindowManagerOptions) {
     this.state = this.readState();
@@ -116,7 +125,7 @@ export class WindowManager {
     return this.main && !this.main.isDestroyed() ? this.main : null;
   }
 
-  createMain(): BrowserWindow {
+  createMain(onShown?: () => void): BrowserWindow {
     const work = screen.getPrimaryDisplay().workArea;
     const width = Math.min(this.state.width, work.width);
     const height = Math.min(this.state.height, work.height);
@@ -136,7 +145,10 @@ export class WindowManager {
       ...(this.options.icon ? { icon: this.options.icon } : {}),
       webPreferences: this.prefs(),
     });
-    win.once("ready-to-show", () => win.show());
+    win.once("ready-to-show", () => {
+      win.show();
+      onShown?.();
+    });
     win.on("resize", () => this.saveState());
     win.on("move", () => this.saveState());
     win.on("maximize", () => this.saveState());
@@ -206,6 +218,7 @@ export class WindowManager {
         void existing.window.loadURL(url);
         existing.url = url;
       }
+      if (existing.window.isMinimized()) existing.window.restore();
       existing.window.setTitle(title);
       existing.window.setAlwaysOnTop(Boolean(onTop));
       existing.onTop = Boolean(onTop);
@@ -255,10 +268,17 @@ export class WindowManager {
       };
       this.saveState();
     };
+    const isReusable = REUSABLE_TOOL_KEYS.has(key);
     win.once("ready-to-show", () => win.show());
     win.on("resize", saveToolBounds);
     win.on("move", saveToolBounds);
-    win.on("close", saveToolBounds);
+    win.on("close", (event) => {
+      saveToolBounds();
+      if (isReusable && !this.destroying) {
+        event.preventDefault();
+        win.hide();
+      }
+    });
     win.on("closed", () => {
       if (this.tools.get(key)?.window === win) this.tools.delete(key);
     });
@@ -327,7 +347,14 @@ export class WindowManager {
       return { ok: true };
     }
     for (const [k, entry] of this.tools.entries()) {
-      if (entry.window === win) this.tools.delete(k);
+      if (entry.window === win) {
+        if (REUSABLE_TOOL_KEYS.has(k) && !this.destroying) {
+          win.hide();
+          return { ok: true };
+        }
+        this.tools.delete(k);
+        break;
+      }
     }
     win.close();
     return { ok: true };
@@ -354,6 +381,7 @@ export class WindowManager {
   }
 
   destroyAll(): void {
+    this.destroying = true;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     if (this.main && !this.main.isDestroyed()) {
       const bounds = this.main.getBounds();

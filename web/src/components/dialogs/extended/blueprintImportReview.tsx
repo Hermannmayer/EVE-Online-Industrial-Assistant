@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiSend } from "../../../lib/api";
 import { readFromClipboard } from "../../../lib/desktop";
-import { RhineBadge, RhineButton } from "../../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSelect } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
 import {
   BlueprintImportChangeDialog,
@@ -320,40 +320,36 @@ export const BlueprintImportReviewDialog: React.FC<{
               <span className="text-[var(--text-secondary)]">
                 {t("dialogs.extended.blueprintImportReview.targetHangarLabel")}
               </span>
-              <select
-                value={hangarId}
-                onChange={(e) => {
-                  const nextId = Number(e.target.value);
+              <RhineSelect
+                size="compact"
+                value={String(hangarId)}
+                onChange={(val) => {
+                  const nextId = Number(val);
                   setHangarId(nextId);
                   if (text.trim() && rows.length > 0) void handlePreview(text, mode, nextId);
                 }}
-                className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-              >
-                {hangars.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {getHangarDisplayLabel(h)}
-                  </option>
-                ))}
-              </select>
+                options={hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) }))}
+                className="min-w-[140px]"
+              />
             </label>
             <label className="flex items-center gap-1.5">
               <span className="text-[var(--text-secondary)]">
                 {t("dialogs.extended.blueprintImportReview.importModeLabel")}
               </span>
-              <select
+              <RhineSelect
+                size="compact"
                 value={effectiveMode}
-                onChange={(e) => {
-                  const nextMode = e.target.value as "full" | "incremental";
+                onChange={(val) => {
+                  const nextMode = val as "full" | "incremental";
                   setMode(nextMode);
                   if (text.trim() && rows.length > 0) void handlePreview(text, nextMode, hangarId);
                 }}
-                className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-              >
-                <option value="full">{t("dialogs.extended.blueprintImportReview.modeFull")}</option>
-                <option value="incremental">
-                  {t("dialogs.extended.blueprintImportReview.modeIncremental")}
-                </option>
-              </select>
+                options={[
+                  { value: "full", label: t("dialogs.extended.blueprintImportReview.modeFull") },
+                  { value: "incremental", label: t("dialogs.extended.blueprintImportReview.modeIncremental") },
+                ]}
+                className="min-w-[120px]"
+              />
             </label>
             <RhineButton
               size="compact"

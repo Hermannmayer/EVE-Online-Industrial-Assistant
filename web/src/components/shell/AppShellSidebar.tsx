@@ -19,6 +19,7 @@ interface AppShellSidebarProps {
   onLogoHoverChange: (hovered: boolean) => void;
   onLogoClick: () => void;
   onSelectNav: (key: NavKey) => void;
+  onPrefetchNav?: (key: NavKey) => void;
   onToggleNavCollapsed: () => void;
   onOpenHangar: () => void;
   onOpenChar: () => void;
@@ -36,6 +37,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
   onLogoHoverChange,
   onLogoClick,
   onSelectNav,
+  onPrefetchNav,
   onToggleNavCollapsed,
   onOpenHangar,
   onOpenChar,
@@ -148,6 +150,8 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
             type="button"
             data-tour-id={item.key === "industry" ? "tour-primary-entry" : undefined}
             onClick={() => onSelectNav(item.key)}
+            onMouseEnter={() => onPrefetchNav?.(item.key)}
+            onFocus={() => onPrefetchNav?.(item.key)}
             title={navCollapsed ? t(`nav.${item.key}`) : undefined}
             style={{
               height: "max(28px, calc(var(--fs-base) + 16px))",

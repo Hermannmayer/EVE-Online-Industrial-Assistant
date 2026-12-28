@@ -111,8 +111,16 @@ if (!hasLock) {
     manager = buildManager(info);
     registerIpcHandlers(manager, quit);
     createTray();
-    manager.createMain();
-    if (!splash.isDestroyed()) splash.close();
+    let splashClosed = false;
+    const closeSplash = (): void => {
+      if (splashClosed) return;
+      splashClosed = true;
+      clearTimeout(splashFallback);
+      if (!splash.isDestroyed()) splash.close();
+    };
+    const splashFallback = setTimeout(closeSplash, 8000);
+    splashFallback.unref?.();
+    manager.createMain(closeSplash);
   };
 
   app.on("second-instance", () => manager?.showMain());

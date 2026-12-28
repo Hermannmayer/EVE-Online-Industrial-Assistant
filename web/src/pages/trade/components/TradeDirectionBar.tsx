@@ -3,7 +3,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { TRADE_HUBS } from "../../../theme/tokens";
-import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { HUB_LABEL_KEYS, SIDE_OPTIONS } from "../constants";
 import type { TradeSide } from "../types";
 
@@ -46,63 +46,39 @@ export const TradeDirectionBar: React.FC<TradeDirectionBarProps> = ({
     <div className="flex items-center justify-between gap-2 px-2 py-2 shrink-0 flex-wrap">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-[12px] text-[var(--text-primary)]">{t("trade.direction.from")}</span>
-        <select
-          aria-label={t("trade.direction.originHubAria")}
+        <RhineSelect
+          size="compact"
+          ariaLabel={t("trade.direction.originHubAria")}
           value={srcRegion}
-          onChange={(e) => {
-            onSrcRegionChange(e.target.value);
-          }}
-          className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] min-w-[116px]"
-        >
-          {TRADE_HUBS.map((h) => (
-            <option key={h.name} value={h.name}>
-              {hubLabel(h.name, h.label)}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label={t("trade.direction.originSideAria")}
+          onChange={onSrcRegionChange}
+          options={TRADE_HUBS.map((h) => ({ value: h.name, label: hubLabel(h.name, h.label) }))}
+          className="min-w-[116px]"
+        />
+        <RhineSelect
+          size="compact"
+          ariaLabel={t("trade.direction.originSideAria")}
           value={fromSide}
-          onChange={(e) => {
-            onFromSideChange(e.target.value as TradeSide);
-          }}
-          className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] w-[76px]"
-        >
-          {SIDE_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {t(o.labelKey)}
-            </option>
-          ))}
-        </select>
+          onChange={(val) => onFromSideChange(val as TradeSide)}
+          options={SIDE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+          className="w-[82px]"
+        />
         <span className="text-[12px] text-[var(--text-primary)]">{t("trade.direction.to")}</span>
-        <select
-          aria-label={t("trade.direction.destinationHubAria")}
+        <RhineSelect
+          size="compact"
+          ariaLabel={t("trade.direction.destinationHubAria")}
           value={dstRegion}
-          onChange={(e) => {
-            onDstRegionChange(e.target.value);
-          }}
-          className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] min-w-[116px]"
-        >
-          {TRADE_HUBS.map((h) => (
-            <option key={h.name} value={h.name}>
-              {hubLabel(h.name, h.label)}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label={t("trade.direction.destinationSideAria")}
+          onChange={onDstRegionChange}
+          options={TRADE_HUBS.map((h) => ({ value: h.name, label: hubLabel(h.name, h.label) }))}
+          className="min-w-[116px]"
+        />
+        <RhineSelect
+          size="compact"
+          ariaLabel={t("trade.direction.destinationSideAria")}
           value={toSide}
-          onChange={(e) => {
-            onToSideChange(e.target.value as TradeSide);
-          }}
-          className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] w-[76px]"
-        >
-          {SIDE_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {t(o.labelKey)}
-            </option>
-          ))}
-        </select>
+          onChange={(val) => onToSideChange(val as TradeSide)}
+          options={SIDE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+          className="w-[82px]"
+        />
         <RhineButton size="compact" onClick={onSwap} title={t("trade.direction.swapTitle")}>
           {t("trade.direction.swap")}
         </RhineButton>

@@ -3,7 +3,7 @@
  * 双 Tab、全套右键多选菜单、跨页联动出口与剪贴板/钱包/ESI 同步导入弹窗。
  */
 
-import React from "react";
+import React, { useRef } from "react";
 import { BlueprintsTab } from "./components/BlueprintsTab";
 import { ItemsTab } from "./components/ItemsTab";
 import { StorageDialogs } from "./components/StorageDialogs";
@@ -13,11 +13,14 @@ import { useStorageAi } from "./hooks/useStorageAi";
 import { useStorageData } from "./hooks/useStorageData";
 import { useStorageMenus } from "./hooks/useStorageMenus";
 
-export const StoragePage: React.FC = () => {
-  const data = useStorageData();
+export const StoragePage: React.FC<{ active?: boolean }> = ({ active = true }) => {
+  const data = useStorageData(active);
   const actions = useStorageActions(data);
   const menus = useStorageMenus(actions);
   const ai = useStorageAi(data);
+  const mountedTabsRef = useRef<Set<"items" | "blueprints">>(new Set([data.activeTab]));
+  mountedTabsRef.current.add(data.activeTab);
+  const mountedTabs = mountedTabsRef.current;
 
   return (
     <div className="flex flex-col w-full h-full p-2.5 gap-2 min-h-0">
@@ -31,51 +34,55 @@ export const StoragePage: React.FC = () => {
         onTabChange={data.setActiveTab}
       />
 
-      {data.activeTab === "items" && (
-        <ItemsTab
-          items={data.items}
-          itemTotals={data.itemTotals}
-          itemsLoading={data.itemsLoading}
-          hangars={data.hangars}
-          hasOtherHangars={data.otherHangarsForPick.length > 0}
-          onOpenImport={actions.handleOpenImport}
-          onOpenWalletImport={actions.openWalletImport}
-          onOpenEsiImport={() => actions.openEsiImport("items")}
-          onOpenCoverage={actions.openCoverage}
-          menuHandlers={menus.itemMenuHandlers}
-        />
+      {mountedTabs.has("items") && (
+        <div className={data.activeTab === "items" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+          <ItemsTab
+            items={data.items}
+            itemTotals={data.itemTotals}
+            itemsLoading={data.itemsLoading}
+            hangars={data.hangars}
+            hasOtherHangars={data.otherHangarsForPick.length > 0}
+            onOpenImport={actions.handleOpenImport}
+            onOpenWalletImport={actions.openWalletImport}
+            onOpenEsiImport={() => actions.openEsiImport("items")}
+            onOpenCoverage={actions.openCoverage}
+            menuHandlers={menus.itemMenuHandlers}
+          />
+        </div>
       )}
 
-      {data.activeTab === "blueprints" && (
-        <BlueprintsTab
-          filteredBlueprints={data.filteredBlueprints}
-          bpSummary={data.bpSummary}
-          bpsLoading={data.bpsLoading}
-          categories={data.categories}
-          priceSettings={data.priceSettings}
-          hangarId={data.hangarId}
-          bpTypeFilter={data.bpTypeFilter}
-          bpTechFilter={data.bpTechFilter}
-          bpMarketGroupId={data.bpMarketGroupId}
-          bpOnlyUnused={data.bpOnlyUnused}
-          bpOnlyProfitable={data.bpOnlyProfitable}
-          bpOnlyReady={data.bpOnlyReady}
-          bpSearchInput={data.bpSearchInput}
-          onTypeFilterChange={data.setBpTypeFilter}
-          onTechFilterChange={data.setBpTechFilter}
-          onMarketGroupChange={data.setBpMarketGroupId}
-          onOnlyUnusedChange={data.setBpOnlyUnused}
-          onOnlyProfitableChange={data.setBpOnlyProfitable}
-          onOnlyReadyChange={data.setBpOnlyReady}
-          onSearchInputChange={data.setBpSearchInput}
-          onPriceSettingsChange={data.handlePriceSettingsChange}
-          onOpenImport={actions.openBpImport}
-          onOpenEsiImport={() => actions.openEsiImport("blueprints")}
-          onRefresh={actions.refreshBlueprints}
-          onOpenClear={actions.openClearBp}
-          onAutoFill={actions.handleAutoFillFiltered}
-          menuHandlers={menus.blueprintMenuHandlers}
-        />
+      {mountedTabs.has("blueprints") && (
+        <div className={data.activeTab === "blueprints" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+          <BlueprintsTab
+            filteredBlueprints={data.filteredBlueprints}
+            bpSummary={data.bpSummary}
+            bpsLoading={data.bpsLoading}
+            categories={data.categories}
+            priceSettings={data.priceSettings}
+            hangarId={data.hangarId}
+            bpTypeFilter={data.bpTypeFilter}
+            bpTechFilter={data.bpTechFilter}
+            bpMarketGroupId={data.bpMarketGroupId}
+            bpOnlyUnused={data.bpOnlyUnused}
+            bpOnlyProfitable={data.bpOnlyProfitable}
+            bpOnlyReady={data.bpOnlyReady}
+            bpSearchInput={data.bpSearchInput}
+            onTypeFilterChange={data.setBpTypeFilter}
+            onTechFilterChange={data.setBpTechFilter}
+            onMarketGroupChange={data.setBpMarketGroupId}
+            onOnlyUnusedChange={data.setBpOnlyUnused}
+            onOnlyProfitableChange={data.setBpOnlyProfitable}
+            onOnlyReadyChange={data.setBpOnlyReady}
+            onSearchInputChange={data.setBpSearchInput}
+            onPriceSettingsChange={data.handlePriceSettingsChange}
+            onOpenImport={actions.openBpImport}
+            onOpenEsiImport={() => actions.openEsiImport("blueprints")}
+            onRefresh={actions.refreshBlueprints}
+            onOpenClear={actions.openClearBp}
+            onAutoFill={actions.handleAutoFillFiltered}
+            menuHandlers={menus.blueprintMenuHandlers}
+          />
+        </div>
       )}
 
       <StorageDialogs data={data} actions={actions} ai={ai} />

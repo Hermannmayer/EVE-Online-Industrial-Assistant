@@ -53,33 +53,32 @@ router = APIRouter()
 
 
 @router.get("/plans")
-def list_plans(
-    status: str = Query(default="全部"),
-    category: str = Query(default=""),
-) -> dict[str, Any]:
-    """读取生产计划（到期自动转 ready、父子树形排序、补齐 QML 20 列字段与状态栏统计）。"""
+def list_plans(status: str = Query(default="全部"), category: str = Query(default="")) -> dict[str, Any]:
+    """读取生产计划（到期自动转 ready、事件驱动缓存、父子树形排序与状态栏统计）。"""
+    from services.industry.plan_view_cache import get_or_compute_plans
+
     c = get_container()
+    expired = 0
     try:
-        plan_execution.expire_overdue_plans(c.db)
+        expired = int(plan_execution.expire_overdue_plans(c.db) or 0)
     except Exception:
         log.debug("同步到期运行中计划失败", exc_info=True)
 
-    rows = plan_service.load_plans("全部")
-    industry_view_service.annotate_material_status(rows)
-    ordered = plan_service.group_and_sort_plans(rows)
-    enriched = _enrich_plan_list_rows(ordered, c.db)
+    def _compute() -> dict[str, Any]:
+        rows = plan_service.load_plans("全部")
+        industry_view_service.annotate_material_status(rows)
+        enriched = _enrich_plan_list_rows(plan_service.group_and_sort_plans(rows), c.db)
+        if status == "全部" and not category:
+            visible = enriched
+        else:
+            matched = industry_view_service.filter_visible_plans(enriched, status, category, _STATUS_FILTERS)
+            has_shared = any(
+                int(r.get("group_id") or r.get("group_number") or 0) == -1 and not r.get("_synthetic") for r in matched
+            )
+            visible = [r for r in matched if not r.get("_synthetic") or has_shared]
+        return {"items": visible, "total": len(rows), "shown": len(visible), "stats": _compute_plan_stats(rows, c.db)}
 
-    if status == "全部" and not category:
-        visible = enriched
-    else:
-        matched = industry_view_service.filter_visible_plans(enriched, status, category, _STATUS_FILTERS)
-        has_shared_visible = any(
-            int(r.get("group_id") or r.get("group_number") or 0) == -1 and not r.get("_synthetic") for r in matched
-        )
-        visible = [r for r in matched if not r.get("_synthetic") or has_shared_visible]
-
-    stats = _compute_plan_stats(rows, c.db)
-    return {"items": visible, "total": len(rows), "shown": len(visible), "stats": stats}
+    return get_or_compute_plans(status, category, _compute, expired_count=expired)
 
 
 @router.post("/plans")

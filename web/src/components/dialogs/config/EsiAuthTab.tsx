@@ -642,8 +642,8 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                 onChange={(e) => setClientIdInput(e.target.value)}
                 placeholder={
                   status?.default_client_id
-                    ? `留空使用内置默认（${status.default_client_id.slice(0, 8)}…，仅含 5 项核心权限）`
-                    : "留空使用内置默认（仅含 5 项核心权限）"
+                    ? `留空使用内置默认（${status.default_client_id.slice(0, 8)}…）`
+                    : "留空使用内置默认"
                 }
                 className="flex-1 min-w-[220px] h-[24px] px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] outline-none focus:border-[var(--primary)] font-mono"
               />
@@ -677,7 +677,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
           {
             key: "personal_industry" as const,
             title: "个人仓库与工业（可选）",
-            subtitle: "需在 CCP 开发者应用勾选对应 Scope，避免授权时报错 invalid_scope",
+            subtitle: "按需勾选即可授权读取个人资产、蓝图与工业产线",
             items: scopeGroups.personal,
             borderActive: "border-[var(--accent-cyan)]/50 bg-[var(--accent-cyan)]/5",
             cardClass: "border-[var(--accent-cyan)]/35 bg-[var(--accent-cyan)]/5",
@@ -685,7 +685,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
           {
             key: "corp_industry" as const,
             title: "小军团仓库与工业（可选）",
-            subtitle: "需在 CCP 开发者应用勾选对应 Scope（避免 invalid_scope），且角色在游戏内需具备标注的角色权限",
+            subtitle: "按需勾选即可授权；角色在游戏内需具备标注的军团权限",
             items: scopeGroups.corp,
             borderActive: "border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/5",
             cardClass: "border-[var(--accent-yellow)]/35 bg-[var(--accent-yellow)]/5",

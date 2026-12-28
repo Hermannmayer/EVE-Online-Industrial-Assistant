@@ -14,6 +14,10 @@
     "search": {
       "placeholder": "Search..."
     },
+    "select": {
+      "placeholder": "Select",
+      "empty": "No options"
+    },
     "regions": {
       "all": "All",
       "none": "None"
@@ -67,7 +71,9 @@
       "autoUpdateOff": "Auto update: off",
       "priceAge": "{{minutes}} min ago ({{time}})",
       "checking": "Checking...",
-      "jobStatus": "{{title}}: {{status}}"
+      "jobStatus": "{{title}}: {{status}}",
+      "installerLaunchingTitle": "Launching installer",
+      "installerLaunchingMessage": "The app will exit shortly to complete the upgrade"
     },
     "ai": {
       "localReadonlyConfirm": "Local read-only · writes need confirmation",

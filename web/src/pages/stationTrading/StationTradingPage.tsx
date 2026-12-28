@@ -7,7 +7,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { fmtNum } from "../../lib/api";
 import { MarketTreeDrawer } from "../../components/commerce/MarketTreeDrawer";
 import { MetaGroupFilter } from "../../components/commerce/MetaGroupFilter";
-import { RhineBadge, RhineButton, RhineSearchField } from "../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSearchField, RhineSelect } from "../../components/ui/RhineControls";
 import { ItemIcon } from "../../components/ui/RhineIcon";
 import { OrderbookDrawer } from "./components/OrderbookDrawer";
 import { STATION_HUB_OPTIONS, useStationTrading } from "./hooks/useStationTrading";
@@ -76,30 +76,27 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
       {/* 顶栏配置 */}
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-surface)] flex-wrap shrink-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <select
-            value={st.regionId}
-            onChange={(e) => st.setRegionId(Number(e.target.value))}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
-          >
-            {STATION_HUB_OPTIONS.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.label}
-              </option>
-            ))}
-          </select>
+          <RhineSelect
+            size="compact"
+            value={String(st.regionId)}
+            onChange={(val) => st.setRegionId(Number(val))}
+            options={STATION_HUB_OPTIONS.map((h) => ({ value: String(h.id), label: h.label }))}
+            className="min-w-[130px]"
+          />
 
-          <select
+          <RhineSelect
+            size="compact"
             value={st.selectedCharName}
-            onChange={(e) => st.selectCharacter(e.target.value)}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
-          >
-            <option value="">默认税率（未选角色）</option>
-            {st.characters.map((c) => (
-              <option key={c.character_name} value={c.character_name}>
-                {c.character_name}
-              </option>
-            ))}
-          </select>
+            onChange={st.selectCharacter}
+            options={[
+              { value: "", label: "默认税率（未选角色）" },
+              ...st.characters.map((c) => ({
+                value: c.character_name,
+                label: c.character_name,
+              })),
+            ]}
+            className="min-w-[155px]"
+          />
 
           {st.profile && (
             <div
@@ -219,47 +216,53 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
 
           <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
             <span>净利率</span>
-            <select
-              value={st.minNetMarginPct}
-              onChange={(e) => st.setMinNetMarginPct(Number(e.target.value))}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[11px] text-[var(--text-primary)]"
-            >
-              <option value={0}>不限</option>
-              <option value={3}>≥3%</option>
-              <option value={5}>≥5%</option>
-              <option value={10}>≥10%</option>
-              <option value={15}>≥15%</option>
-              <option value={25}>≥25%</option>
-            </select>
+            <RhineSelect
+              size="compact"
+              value={String(st.minNetMarginPct)}
+              onChange={(val) => st.setMinNetMarginPct(Number(val))}
+              options={[
+                { value: "0", label: "不限" },
+                { value: "3", label: "≥3%" },
+                { value: "5", label: "≥5%" },
+                { value: "10", label: "≥10%" },
+                { value: "15", label: "≥15%" },
+                { value: "25", label: "≥25%" },
+              ]}
+              className="w-[74px]"
+            />
           </label>
 
           <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
             <span>日成交额</span>
-            <select
-              value={st.minDailyIsk}
-              onChange={(e) => st.setMinDailyIsk(Number(e.target.value))}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[11px] text-[var(--text-primary)]"
-            >
-              <option value={0}>不限</option>
-              <option value={10_000_000}>≥10M</option>
-              <option value={50_000_000}>≥50M</option>
-              <option value={200_000_000}>≥200M</option>
-              <option value={500_000_000}>≥500M</option>
-            </select>
+            <RhineSelect
+              size="compact"
+              value={String(st.minDailyIsk)}
+              onChange={(val) => st.setMinDailyIsk(Number(val))}
+              options={[
+                { value: "0", label: "不限" },
+                { value: String(10_000_000), label: "≥10M" },
+                { value: String(50_000_000), label: "≥50M" },
+                { value: String(200_000_000), label: "≥200M" },
+                { value: String(500_000_000), label: "≥500M" },
+              ]}
+              className="w-[82px]"
+            />
           </label>
 
           <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
             <span>日单数</span>
-            <select
-              value={st.minDailyOrders}
-              onChange={(e) => st.setMinDailyOrders(Number(e.target.value))}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[11px] text-[var(--text-primary)]"
-            >
-              <option value={0}>不限</option>
-              <option value={5}>≥5</option>
-              <option value={10}>≥10</option>
-              <option value={25}>≥25</option>
-            </select>
+            <RhineSelect
+              size="compact"
+              value={String(st.minDailyOrders)}
+              onChange={(val) => st.setMinDailyOrders(Number(val))}
+              options={[
+                { value: "0", label: "不限" },
+                { value: "5", label: "≥5" },
+                { value: "10", label: "≥10" },
+                { value: "25", label: "≥25" },
+              ]}
+              className="w-[68px]"
+            />
           </label>
 
           <label

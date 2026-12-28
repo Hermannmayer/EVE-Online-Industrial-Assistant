@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineButton, RhineInput } from "../../ui/RhineControls";
+import { RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { useSystemCharacters } from "../../../pages/industry/hooks/useSystemCharacters";
 import { getHangarDisplayLabel, type HangarOption } from "../StorageDialogs";
 import { DECRYPTOR_OPTIONS, RUNNING_STATUSES } from "./constants";
@@ -243,86 +243,74 @@ export const PlanEditDialog: React.FC<PlanEditDialogProps> = ({
           <RhineInput label={isResearchTe ? t("dialogs.industry.planEdit.label.targetTe") : "TE"} type="number" min={0} max={20} disabled={isRunning} value={teLevel} onChange={(e) => setTeLevel(e.target.value)} className="w-full" />
           <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
             <span className="shrink-0">{t("dialogs.industry.planEdit.field.character")}</span>
-            <select
+            <RhineSelect
+              size="default"
               disabled={isRunning}
               value={charName}
-              onChange={(e) => setCharName(e.target.value)}
-              className={`flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] disabled:opacity-45 ${
-                isOrphanChar ? "text-[var(--accent-orange)]" : "text-[var(--text-primary)]"
-              }`}
-            >
-              <option value="">{t("dialogs.industry.planEdit.option.unassignedChar")}</option>
-              {isOrphanChar && (
-                <option value={charName.trim()}>
-                  {t("dialogs.industry.planEdit.option.orphanChar", { name: charName.trim() })}
-                </option>
-              )}
-              {systemCharacters.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              onChange={setCharName}
+              options={[
+                { value: "", label: t("dialogs.industry.planEdit.option.unassignedChar") },
+                ...(isOrphanChar
+                  ? [{ value: charName.trim(), label: t("dialogs.industry.planEdit.option.orphanChar", { name: charName.trim() }) }]
+                  : []),
+                ...systemCharacters.map((name) => ({ value: name, label: name })),
+              ]}
+              className={`flex-1 ${isOrphanChar ? "[&_button]:text-[var(--accent-orange)]" : ""}`}
+            />
           </label>
           <RhineInput label={t("dialogs.industry.planEdit.field.facility")} disabled={isRunning} value={facility} onChange={(e) => setFacility(e.target.value)} className="w-full" />
 
           <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
             <span className="shrink-0">{t("dialogs.industry.planEdit.field.matHangar")}</span>
-            <select
+            <RhineSelect
+              size="default"
               disabled={isRunning}
               value={matHangarId}
-              onChange={(e) => {
-                const next = e.target.value;
+              onChange={(next) => {
                 setMatHangarId(next);
                 if (!depositManuallyEdited && !isBatch) {
                   setDepositHangarId(next);
                 }
               }}
-              className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] disabled:opacity-45"
-            >
-              <option value="">{t("dialogs.industry.planEdit.option.unspecified")}</option>
-              {hangars.map((h) => (
-                <option key={h.id} value={String(h.id)}>
-                  {getHangarDisplayLabel(h)}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: t("dialogs.industry.planEdit.option.unspecified") },
+                ...hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) })),
+              ]}
+              className="flex-1"
+            />
           </label>
           <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
             <span className="shrink-0">{t("dialogs.industry.planEdit.label.depositHangar")}</span>
-            <select
+            <RhineSelect
+              size="default"
               value={depositHangarId}
-              onChange={(e) => {
+              onChange={(val) => {
                 setDepositManuallyEdited(true);
-                setDepositHangarId(e.target.value);
+                setDepositHangarId(val);
               }}
-              className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-            >
-              <option value="">{t("dialogs.industry.planEdit.option.inheritDefault")}</option>
-              {hangars.map((h) => (
-                <option key={h.id} value={String(h.id)}>
-                  {getHangarDisplayLabel(h)}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: t("dialogs.industry.planEdit.option.inheritDefault") },
+                ...hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) })),
+              ]}
+              className="flex-1"
+            />
           </label>
 
           {isInvention && (
             <>
               <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
                 <span className="shrink-0">{t("dialogs.industry.planEdit.label.decryptor")}</span>
-                <select
+                <RhineSelect
+                  size="default"
                   disabled={isRunning}
                   value={decryptorId}
-                  onChange={(e) => setDecryptorId(e.target.value)}
-                  className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] disabled:opacity-45"
-                >
-                  {DECRYPTOR_OPTIONS.map((d) => (
-                    <option key={String(d.type_id ?? "none")} value={String(d.type_id ?? "")}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setDecryptorId}
+                  options={DECRYPTOR_OPTIONS.map((d) => ({
+                    value: String(d.type_id ?? ""),
+                    label: d.name,
+                  }))}
+                  className="flex-1"
+                />
               </label>
               <RhineInput
                 label={t("dialogs.industry.planEdit.label.successRate")}

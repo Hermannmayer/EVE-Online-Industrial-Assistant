@@ -7,7 +7,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   RefObject,
 } from "react";
-import { RhineButton } from "../../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../../components/ui/RhineControls";
 import { fmtIsk } from "../../../../lib/api";
 import type { HubOption, WatchItem } from "../../types/watchlist";
 import { SORT_OPTIONS, fmtDistBadge, fmtPct, pctClass } from "./watchlistFormat";
@@ -57,36 +57,31 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
         <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
           {t("monitor.watchlist.hub")}
         </span>
-        <select
+        <RhineSelect
+          size="compact"
           value={filterRegion}
-          onChange={(e) => onFilterRegionChange(e.target.value)}
-          className="flex-1 min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-          style={{ fontSize: "var(--fs-sm)" }}
-        >
-          <option value="all">{t("monitor.watchlist.allHubs")}</option>
-          {hubs.map((h) => (
-            <option key={h.region_id} value={h.name}>
-              {h.name}
-            </option>
-          ))}
-        </select>
+          onChange={onFilterRegionChange}
+          options={[
+            { value: "all", label: t("monitor.watchlist.allHubs") },
+            ...hubs.map((h) => ({ value: h.name, label: h.name })),
+          ]}
+          className="flex-1 min-w-0"
+        />
       </div>
       <div className="flex items-center gap-1.5">
         <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
           {t("monitor.watchlist.sortLabel")}
         </span>
-        <select
+        <RhineSelect
+          size="compact"
           value={sortKey}
-          onChange={(e) => onSortKeyChange(e.target.value)}
-          className="flex-1 min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-          style={{ fontSize: "var(--fs-sm)" }}
-        >
-          {SORT_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {t(opt.labelKey)}
-            </option>
-          ))}
-        </select>
+          onChange={onSortKeyChange}
+          options={SORT_OPTIONS.map((opt) => ({
+            value: opt.value,
+            label: t(opt.labelKey),
+          }))}
+          className="flex-1 min-w-0"
+        />
       </div>
     </div>
 

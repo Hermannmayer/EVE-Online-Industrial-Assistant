@@ -122,10 +122,10 @@ jobs:
         PYTHONUTF8: "1"
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-    - name: Build NSIS installer, MSIX and update metadata
+    - name: Build unpacked Electron app (dir)
       if: steps.rel.outputs.needed == 'true'
       working-directory: desktop-electron
-      run: npx electron-builder --win --config electron-builder.yml --publish never
+      run: npx electron-builder --win --dir --config electron-builder.yml --publish never
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -173,12 +173,24 @@ jobs:
           Remove-Item $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
         }
 
+    - name: Build Inno Setup installer and portable zip
+      if: steps.rel.outputs.needed == 'true'
+      shell: pwsh
+      run: |
+        $tag = "${{ steps.rel.outputs.tag }}"
+        $ver = $tag.TrimStart("v")
+        $hasIscc = (Get-Command iscc -ErrorAction SilentlyContinue) -or (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") -or (Test-Path "C:\Program Files\Inno Setup 6\ISCC.exe")
+        if (-not $hasIscc) {
+          choco install innosetup -y --no-progress
+        }
+        pwsh -NoProfile -ExecutionPolicy Bypass -File desktop-electron/scripts/build-inno.ps1 -Version $ver
+
     - name: Generate SHA256SUMS.txt
       if: steps.rel.outputs.needed == 'true'
       shell: pwsh
       working-directory: desktop-electron/release
       run: |
-        $files = Get-ChildItem -File | Where-Object { $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" -or $_.Name -like "*.appx" -or $_.Name -eq "latest.yml" -or $_.Name -like "*.blockmap" } | Sort-Object Name
+        $files = Get-ChildItem -File | Where-Object { $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" -or $_.Name -like "EVE-Industrial-Assistant-*-x64-portable.zip" } | Sort-Object Name
         $lines = foreach ($f in $files) {
           $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($f.Name)"
@@ -192,7 +204,7 @@ jobs:
       run: |
         $tag = "${{ steps.rel.outputs.tag }}"
         $ver = $tag.TrimStart("v")
-        $assets = Get-ChildItem -File "desktop-electron/release" | Where-Object { $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" -or $_.Name -like "*.appx" } | Sort-Object Name
+        $assets = Get-ChildItem -File "desktop-electron/release" | Where-Object { $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" } | Sort-Object Name
         if ($assets.Count -eq 0) { throw "未找到可用于生成 update.json 的安装包资产" }
         $argsList = @("scripts/release/update_manifest.py", "--version", $ver, "--channel", "stable", "--notes-file", "release_notes.md", "--output", "desktop-electron/release/update.json")
         foreach ($a in $assets) { $argsList += @("--asset", $a.FullName) }
@@ -207,9 +219,7 @@ jobs:
         retention-days: 7
         path: |
           desktop-electron/release/EVE-Industrial-Assistant-*-x64.exe
-          desktop-electron/release/*.appx
-          desktop-electron/release/latest.yml
-          desktop-electron/release/*.blockmap
+          desktop-electron/release/EVE-Industrial-Assistant-*-x64-portable.zip
           desktop-electron/release/SHA256SUMS.txt
           desktop-electron/release/update.json
 
@@ -222,9 +232,7 @@ jobs:
         fail_on_unmatched_files: false
         files: |
           desktop-electron/release/EVE-Industrial-Assistant-*-x64.exe
-          desktop-electron/release/*.appx
-          desktop-electron/release/latest.yml
-          desktop-electron/release/*.blockmap
+          desktop-electron/release/EVE-Industrial-Assistant-*-x64-portable.zip
           desktop-electron/release/SHA256SUMS.txt
           desktop-electron/release/update.json
           sde-seed.zip

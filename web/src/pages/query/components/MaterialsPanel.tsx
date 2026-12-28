@@ -2,7 +2,7 @@
 
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { RhineCard } from "../../../components/ui/RhineControls";
+import { RhineCard, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import type { MaterialsResp } from "../types";
@@ -58,18 +58,14 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
           </label>
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
             {t("query.materials.priceHub")}
-            <select
+            <RhineSelect
+              size="compact"
               value={matHub}
-              onChange={(e) => onMatHubChange(e.target.value)}
+              onChange={onMatHubChange}
               title={matHub}
-              className="w-[88px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)]"
-            >
-              {TRADE_HUBS.map((h) => (
-                <option key={h.name} value={h.name}>
-                  {h.name}
-                </option>
-              ))}
-            </select>
+              options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
+              className="w-[96px]"
+            />
           </label>
         </div>
 

@@ -1370,9 +1370,9 @@
         "step2": "2. 换取授权令牌",
         "step3": "3. 同步技能与增效体",
         "clientIdToggle": "自定义 CCP Client ID（高级）",
-        "clientIdHint": "内置 Client ID 仅开通 5 项核心权限；扩展权限请在 developers.eveonline.com 创建应用并填写回调地址",
+        "clientIdHint": "默认内置应用已支持全部可选权限；如需独立应用，请在 developers.eveonline.com 创建应用并填写回调地址",
         "otherGroupTitle": "其他扩展（可选）",
-        "otherGroupSubtitle": "声望、合同、游戏内开窗与定位；需使用已开通对应 Scope 的自定义 CCP 应用",
+        "otherGroupSubtitle": "声望、合同、游戏内开窗与定位；可按需勾选授权",
         "authorizingBtn": "授权进行中…"
       }
     },

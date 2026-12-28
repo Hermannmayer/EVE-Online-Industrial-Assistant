@@ -5,8 +5,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { apiGet } from "../../lib/api";
 import { openToolWindow } from "../../lib/desktop";
-import { RhineButton } from "../../components/ui/RhineControls";
-import { RhineIcon } from "../../components/ui/RhineIcon";
+import { RhineButton, RhineTabs } from "../../components/ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
 import { StationTradingPage } from "../stationTrading/StationTradingPage";
 import { TradePage } from "./TradePage";
@@ -62,47 +61,20 @@ export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active =
 
   return (
     <div className="flex flex-col w-full h-full min-h-0 bg-[var(--page-bg)] text-[var(--text-primary)]">
-      {/* 高对比度顶部主分页栏 */}
-      <div className="shrink-0 flex items-center justify-between gap-3 px-3 py-2 border-b-2 border-[var(--border)] bg-[var(--bg-surface)]">
-        <div className="inline-flex items-center gap-1 p-1 rounded-[3px] bg-[var(--bg-dark)]/45 border border-[var(--border)]">
-          {(
-            [
-              ["station", "coins", "蹲站做市", "同站买低卖高 · 收卖诊断"],
-              ["hauling", "chart-line", "跨区跑商", "Hub 套利 · 防操纵 · 拼船"],
-            ] as const
-          ).map(([key, icon, label, desc]) => {
-            const isActive = subTab === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => switchTab(key)}
-                title={desc}
-                className={`px-4 py-1.5 rounded-[2px] transition-all cursor-pointer flex items-center gap-2 ${
-                  isActive
-                    ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-bold shadow-sm"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-surface-light)]"
-                }`}
-              >
-                <RhineIcon name={icon} size={15} />
-                <span className="text-[13px] tracking-wide">{label}</span>
-                <span
-                  className={`hidden lg:inline text-[11px] font-normal ${
-                    isActive ? "opacity-85" : "text-[var(--text-secondary)]"
-                  }`}
-                >
-                  {desc}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="shrink-0 flex items-center gap-2">
-          <RhineButton size="compact" variant="primary" icon="package" onClick={openCartWindow}>
-            交易购物车{cartPendingCount > 0 ? ` (${cartPendingCount})` : ""}
-          </RhineButton>
-        </div>
+      {/* 通栏等宽主分页栏 */}
+      <RhineTabs
+        variant="page"
+        value={subTab}
+        onChange={switchTab}
+        items={[
+          { key: "station", icon: "coins", label: "蹲站做市", subtitle: "同站买低卖高 · 收卖诊断", title: "同站买低卖高 · 收卖诊断" },
+          { key: "hauling", icon: "chart-line", label: "跨区跑商", subtitle: "Hub 套利 · 防操纵 · 拼船", title: "Hub 套利 · 防操纵 · 拼船" },
+        ]}
+      />
+      <div className="shrink-0 flex items-center justify-end gap-2 px-3 py-1.5 border-b border-[var(--border)] bg-[var(--bg-surface)]/70">
+        <RhineButton size="compact" variant="primary" icon="package" onClick={openCartWindow}>
+          交易购物车{cartPendingCount > 0 ? ` (${cartPendingCount})` : ""}
+        </RhineButton>
       </div>
 
       {/* Keep-Alive 子页签内容区 */}

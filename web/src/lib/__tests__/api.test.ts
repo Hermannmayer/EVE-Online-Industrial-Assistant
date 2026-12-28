@@ -53,4 +53,35 @@ describe("api utilities & EVE 4-sig-fig price formatting", () => {
     expect(fmtNum(undefined)).toBe("—");
     expect(fmtNum(Number.NaN)).toBe("—");
   });
+
+  it("deduplicates concurrent apiGet calls without AbortSignal and isolates signaled calls", async () => {
+    let resolveFirst: ((r: Response) => void) | null = null;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        })
+    );
+
+    const p1 = apiGet<{ v: number }>("/api/test/dedup");
+    const p2 = apiGet<{ v: number }>("/api/test/dedup");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    resolveFirst!(new Response(JSON.stringify({ v: 42 }), { status: 200 }));
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toEqual({ v: 42 });
+    expect(r2).toEqual({ v: 42 });
+
+    fetchSpy.mockImplementation(async () => new Response(JSON.stringify({ v: 99 }), { status: 200 }));
+    const r3 = await apiGet<{ v: number }>("/api/test/dedup");
+    expect(r3).toEqual({ v: 99 });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    const ac = new AbortController();
+    await Promise.all([
+      apiGet("/api/test/dedup"),
+      apiGet("/api/test/dedup", { signal: ac.signal }),
+    ]);
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+  });
 });

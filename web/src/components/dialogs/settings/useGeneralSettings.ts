@@ -3,12 +3,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
+import i18n, {
   applyAppLanguage,
   getStoredLanguagePreference,
   type LanguagePreference,
 } from "../../../i18n";
 import { apiGet, apiSend } from "../../../lib/api";
+import { getDesktopApi } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
 
 export interface UpdateCheckResult {
@@ -23,6 +24,8 @@ export interface UpdateCheckResult {
 }
 
 interface UpdateStatusResult {
+  ok?: boolean;
+  mode?: string;
   current_version?: string;
   status?: string;
   progress?: number;
@@ -245,6 +248,20 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
       const res = await apiSend<UpdateStatusResult>("POST", "/api/system/update/open-installer");
       if (res?.unverified && res.message) {
         pushToast("安全提示", res.message, "warning");
+        return;
+      }
+      if (res?.ok && res.mode === "installer") {
+        const bridge = getDesktopApi();
+        if (bridge?.window_close) {
+          pushToast(
+            i18n.t("common.shell.installerLaunchingTitle"),
+            i18n.t("common.shell.installerLaunchingMessage"),
+            "info"
+          );
+          window.setTimeout(() => {
+            void bridge.window_close?.();
+          }, 600);
+        }
       }
     } catch (err) {
       pushToast("打开安装包失败", String(err), "error");

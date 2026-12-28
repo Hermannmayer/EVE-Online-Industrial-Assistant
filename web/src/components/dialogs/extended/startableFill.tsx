@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
-import { RhineButton, RhineInput } from "../../ui/RhineControls";
+import { RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { getHangarDisplayLabel } from "../StorageDialogs";
 import type { HangarRow } from "./types";
@@ -220,35 +220,31 @@ export const StartableFillDialog: React.FC<{
             <span className="text-[var(--text-secondary)] shrink-0">
               {t("dialogs.extended.startableFill.materialHangar")}
             </span>
-            <select
-              value={hangarId}
-              onChange={(e) => void reloadByHangar(e.target.value ? Number(e.target.value) : "")}
-              className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-            >
-              <option value="">{t("dialogs.extended.startableFill.defaultMaterialHangar")}</option>
-              {hangars.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {getHangarDisplayLabel(h)}
-                </option>
-              ))}
-            </select>
+            <RhineSelect
+              size="compact"
+              value={hangarId === "" ? "" : String(hangarId)}
+              onChange={(val) => void reloadByHangar(val ? Number(val) : "")}
+              options={[
+                { value: "", label: t("dialogs.extended.startableFill.defaultMaterialHangar") },
+                ...hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) })),
+              ]}
+              className="flex-1"
+            />
           </label>
           <label className="flex items-center gap-1.5">
             <span className="text-[var(--text-secondary)] shrink-0">
               {t("dialogs.extended.startableFill.depositHangar")}
             </span>
-            <select
-              value={depositHangarId}
-              onChange={(e) => setDepositHangarId(e.target.value ? Number(e.target.value) : "")}
-              className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-            >
-              <option value="">{t("dialogs.extended.startableFill.defaultDepositHangar")}</option>
-              {hangars.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {getHangarDisplayLabel(h)}
-                </option>
-              ))}
-            </select>
+            <RhineSelect
+              size="compact"
+              value={depositHangarId === "" ? "" : String(depositHangarId)}
+              onChange={(val) => setDepositHangarId(val ? Number(val) : "")}
+              options={[
+                { value: "", label: t("dialogs.extended.startableFill.defaultDepositHangar") },
+                ...hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) })),
+              ]}
+              className="flex-1"
+            />
           </label>
           <RhineInput
             label={t("dialogs.extended.startableFill.character")}

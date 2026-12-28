@@ -9,6 +9,7 @@ import { isDesktopEnv, subscribeDesktopReady } from "../../lib/desktop";
 import { RhineIcon } from "./RhineIcon";
 
 export { RhineSelect, type RhineSelectOption, type RhineSelectProps } from "./RhineSelect";
+export { RhineTabs, type RhineTabItem, type RhineTabsProps } from "./RhineTabs";
 
 /** 响应式检测当前是否运行在桌面壳环境中。 */
 export function useIsDesktop(): boolean {

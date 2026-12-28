@@ -14,10 +14,10 @@ import { useQueryPage } from "./hooks/useQueryPage";
 
 export { AllItemsBrowser };
 
-export const QueryPage: React.FC = () => {
+export const QueryPage: React.FC<{ active?: boolean }> = ({ active = true }) => {
   const { t } = useTranslation();
   const setNav = useShellStore((s) => s.setNav);
-  const query = useQueryPage();
+  const query = useQueryPage(active);
   const { showAllItems, selectedId, detail, statusText, busy } = query;
 
   return (

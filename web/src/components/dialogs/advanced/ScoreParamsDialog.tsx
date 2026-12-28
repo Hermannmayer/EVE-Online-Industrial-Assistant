@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
-import { RhineButton, RhineInput, RhineSearchField } from "../../ui/RhineControls";
+import { RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
 export interface MfgScoreParams {
   hub: string;
@@ -148,31 +148,25 @@ export const ScoreParamsDialog: React.FC<{
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
             <span>{t("dialogs.advanced.scoreParams.hubLabel")}</span>
-            <select
+            <RhineSelect
               value={params.hub}
-              onChange={(e) => setParams((p) => ({ ...p, hub: e.target.value }))}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-              style={{ fontSize: "var(--fs-base)" }}
-            >
-              {TRADE_HUBS.map((h) => (
-                <option key={h.name} value={h.name}>{h.label}</option>
-              ))}
-            </select>
+              onChange={(val) => setParams((p) => ({ ...p, hub: val }))}
+              options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.label }))}
+              className="w-full"
+            />
           </label>
 
           <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
             <span>{t("dialogs.advanced.scoreParams.characterLabel")}</span>
-            <select
+            <RhineSelect
               value={params.char_name}
-              onChange={(e) => setParams((p) => ({ ...p, char_name: e.target.value }))}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-              style={{ fontSize: "var(--fs-base)" }}
-            >
-              <option value="">{t("dialogs.advanced.scoreParams.charDefault")}</option>
-              {characters.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
+              onChange={(val) => setParams((p) => ({ ...p, char_name: val }))}
+              options={[
+                { value: "", label: t("dialogs.advanced.scoreParams.charDefault") },
+                ...characters.map((c) => ({ value: c, label: c })),
+              ]}
+              className="w-full"
+            />
           </label>
         </div>
 
@@ -210,27 +204,27 @@ export const ScoreParamsDialog: React.FC<{
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-[var(--border)]/60">
           <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
             <span>{t("dialogs.advanced.scoreParams.materialPriceSource")}</span>
-            <select
+            <RhineSelect
               value={params.price_type_mat}
-              onChange={(e) => setParams((p) => ({ ...p, price_type_mat: e.target.value }))}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-              style={{ fontSize: "var(--fs-base)" }}
-            >
-              <option value="sell">{t("dialogs.advanced.scoreParams.priceSell")}</option>
-              <option value="buy">{t("dialogs.advanced.scoreParams.priceBuy")}</option>
-            </select>
+              onChange={(val) => setParams((p) => ({ ...p, price_type_mat: val }))}
+              options={[
+                { value: "sell", label: t("dialogs.advanced.scoreParams.priceSell") },
+                { value: "buy", label: t("dialogs.advanced.scoreParams.priceBuy") },
+              ]}
+              className="w-full"
+            />
           </label>
           <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
             <span>{t("dialogs.advanced.scoreParams.productPriceSource")}</span>
-            <select
+            <RhineSelect
               value={params.price_type_prod}
-              onChange={(e) => setParams((p) => ({ ...p, price_type_prod: e.target.value }))}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-              style={{ fontSize: "var(--fs-base)" }}
-            >
-              <option value="sell">{t("dialogs.advanced.scoreParams.priceSell")}</option>
-              <option value="buy">{t("dialogs.advanced.scoreParams.priceBuy")}</option>
-            </select>
+              onChange={(val) => setParams((p) => ({ ...p, price_type_prod: val }))}
+              options={[
+                { value: "sell", label: t("dialogs.advanced.scoreParams.priceSell") },
+                { value: "buy", label: t("dialogs.advanced.scoreParams.priceBuy") },
+              ]}
+              className="w-full"
+            />
           </label>
         </div>
 

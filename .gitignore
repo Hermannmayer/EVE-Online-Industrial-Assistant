@@ -29,6 +29,8 @@ inv_test_*
 
 # 构建产物
 build/
+!desktop-electron/build/
+!desktop-electron/build/**
 dist/
 *.spec
 *.egg-info/

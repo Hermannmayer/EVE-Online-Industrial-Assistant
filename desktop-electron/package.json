@@ -1,12 +1,12 @@
 {
   "name": "eve-industrial-assistant-desktop",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "EVE Online 工业助手零业务 Electron 桌面壳",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "dist:win": "npm run build && electron-builder --win --config electron-builder.yml --publish never",
+    "dist:win": "npm run build && electron-builder --win --dir --config electron-builder.yml --publish never && pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build-inno.ps1",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "start": "npm run build && electron .",

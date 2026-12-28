@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render } from "@testing-library/react";
-import * as echarts from "echarts";
+import * as echarts from "echarts/core";
 import { RhineEChart } from "../RhineEChart";
 
 describe("RhineEChart (Batch 2.1 perf regression)", () => {

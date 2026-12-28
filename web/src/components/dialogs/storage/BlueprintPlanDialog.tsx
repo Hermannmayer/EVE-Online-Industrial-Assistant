@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineButton, RhineInput } from "../../ui/RhineControls";
+import { RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
 import {
   getHangarDisplayLabel,
@@ -258,21 +258,18 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
           <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">
             {t("dialogs.storage.blueprintPlan.activityType")}
           </span>
-          <select
+          <RhineSelect
             value={activity}
-            onChange={(e) => setActivity(e.target.value as BlueprintPlanActivity)}
-            className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-          >
-            <option value="copying">{t("dialogs.storage.blueprintPlan.activityCopying")}</option>
-            <option value="invention">{t("dialogs.storage.blueprintPlan.activityInvention")}</option>
-            <option value="research_material">
-              {t("dialogs.storage.blueprintPlan.activityResearchMaterial")}
-            </option>
-            <option value="research_time">{t("dialogs.storage.blueprintPlan.activityResearchTime")}</option>
-            <option value="manufacturing">
-              {t("dialogs.storage.blueprintPlan.activityManufacturing")}
-            </option>
-          </select>
+            onChange={(val) => setActivity(val as BlueprintPlanActivity)}
+            options={[
+              { value: "copying", label: t("dialogs.storage.blueprintPlan.activityCopying") },
+              { value: "invention", label: t("dialogs.storage.blueprintPlan.activityInvention") },
+              { value: "research_material", label: t("dialogs.storage.blueprintPlan.activityResearchMaterial") },
+              { value: "research_time", label: t("dialogs.storage.blueprintPlan.activityResearchTime") },
+              { value: "manufacturing", label: t("dialogs.storage.blueprintPlan.activityManufacturing") },
+            ]}
+            className="flex-1"
+          />
         </div>
 
         {restrictionMessage && (
@@ -313,14 +310,13 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
               <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">
                 {t("dialogs.storage.blueprintPlan.decryptor")}
               </span>
-              <select
-                value={decryptorId ?? ""}
-                onChange={(e) => setDecryptorId(e.target.value ? Number(e.target.value) : null)}
-                className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-              >
-                {DECRYPTOR_OPTIONS.map((d) => (
-                  <option key={d.type_id ?? "none"} value={d.type_id ?? ""}>
-                    {d.type_id === null
+              <RhineSelect
+                value={decryptorId === null ? "" : String(decryptorId)}
+                onChange={(val) => setDecryptorId(val ? Number(val) : null)}
+                options={DECRYPTOR_OPTIONS.map((d) => ({
+                  value: d.type_id === null ? "" : String(d.type_id),
+                  label:
+                    d.type_id === null
                       ? t(d.nameKey)
                       : t("dialogs.storage.blueprintPlan.decryptorOption", {
                           name: t(d.nameKey),
@@ -328,10 +324,10 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
                           runs: `${d.runs_mod >= 0 ? "+" : ""}${d.runs_mod}`,
                           me: `${d.me_mod >= 0 ? "+" : ""}${d.me_mod}`,
                           te: `${d.te_mod >= 0 ? "+" : ""}${d.te_mod}`,
-                        })}
-                  </option>
-                ))}
-              </select>
+                        }),
+                }))}
+                className="flex-1"
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <RhineInput
@@ -426,40 +422,30 @@ export const BlueprintPlanDialog: React.FC<BlueprintPlanDialogProps> = ({
               <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">
                 {t("dialogs.storage.blueprintPlan.materialHangar")}
               </span>
-              <select
-                value={matHangarId}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
+              <RhineSelect
+                value={String(matHangarId)}
+                onChange={(val) => {
+                  const v = Number(val);
                   setMatHangarId(v);
                   if (!outTouched) setOutHangarId(v);
                 }}
-                className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-              >
-                {hangars.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {getHangarDisplayLabel(h)}
-                  </option>
-                ))}
-              </select>
+                options={hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) }))}
+                className="flex-1"
+              />
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[var(--text-secondary)] w-20 shrink-0 text-right">
                 {t("dialogs.storage.blueprintPlan.outputHangar")}
               </span>
-              <select
-                value={outHangarId}
-                onChange={(e) => {
+              <RhineSelect
+                value={String(outHangarId)}
+                onChange={(val) => {
                   setOutTouched(true);
-                  setOutHangarId(Number(e.target.value));
+                  setOutHangarId(Number(val));
                 }}
-                className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-              >
-                {hangars.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {getHangarDisplayLabel(h)}
-                  </option>
-                ))}
-              </select>
+                options={hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) }))}
+                className="flex-1"
+              />
             </div>
           </div>
         )}

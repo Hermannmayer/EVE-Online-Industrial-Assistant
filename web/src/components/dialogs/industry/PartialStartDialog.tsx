@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineButton } from "../../ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../ui/RhineControls";
 import type { IndustryPlanRow } from "./types";
 
 interface PartialStartDialogProps {
@@ -276,21 +276,21 @@ export const PartialStartDialog: React.FC<PartialStartDialogProps> = ({
           <span className="text-[var(--text-secondary)]">
             {t("dialogs.industry.partialStart.label.character")}
           </span>
-          <select
+          <RhineSelect
             value={charName}
-            onChange={(e) => setCharName(e.target.value)}
+            onChange={setCharName}
             disabled={charsLoading && charOptions.length === 0}
-            className="h-8 w-full px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)] transition-colors cursor-pointer"
-          >
-            <option value="">{t("dialogs.industry.partialStart.characterDefault")}</option>
-            {charOptions.map((name) => (
-              <option key={name} value={name}>
-                {charNames.includes(name)
+            options={[
+              { value: "", label: t("dialogs.industry.partialStart.characterDefault") },
+              ...charOptions.map((name) => ({
+                value: name,
+                label: charNames.includes(name)
                   ? name
-                  : t("dialogs.industry.partialStart.characterCurrentUnlisted", { name })}
-              </option>
-            ))}
-          </select>
+                  : t("dialogs.industry.partialStart.characterCurrentUnlisted", { name }),
+              })),
+            ]}
+            className="w-full"
+          />
         </label>
 
         <div className="space-y-1.5 px-2.5 py-2 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)]/70">

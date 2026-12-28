@@ -2,7 +2,7 @@
  * 合同市场页 ContractPage：统一莱茵紧凑套利工作台（物品交换 / 拍卖 / 公开快递）。
  */
 
-import React, { useMemo } from "react";
+import React, { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
 import { ContractFilters } from "./components/ContractFilters";
@@ -17,11 +17,23 @@ import { buildMainColumns } from "./components/mainColumns";
 import { useContractActions } from "./hooks/useContractActions";
 import { useContractData } from "./hooks/useContractData";
 
-export const ContractPage: React.FC = () => {
+type ContractSectionKey = "public_courier" | "my_contracts" | "market";
+
+export const ContractPage: React.FC<{ active?: boolean }> = ({ active = true }) => {
   const { t } = useTranslation();
-  const data = useContractData();
+  const data = useContractData(active);
   const actions = useContractActions(data);
   const pushToast = useShellStore((s) => s.pushToast);
+
+  const section: ContractSectionKey =
+    data.tab === "public_courier"
+      ? "public_courier"
+      : data.tab === "my_contracts"
+      ? "my_contracts"
+      : "market";
+  const mountedSectionsRef = useRef<Set<ContractSectionKey>>(new Set([section]));
+  mountedSectionsRef.current.add(section);
+  const mountedSections = mountedSectionsRef.current;
 
   const mainColumns = useMemo(() => buildMainColumns(t), [t]);
   const detailColumns = useMemo(
@@ -71,16 +83,22 @@ export const ContractPage: React.FC = () => {
         setSearch={data.setSearch}
         loadContracts={data.loadContracts}
       />
-      {data.tab === "public_courier" ? (
-        <CourierTabPane
-          regionId={data.regionId}
-          regionIds={data.selectedRegionIds}
-          charName={data.charName}
-        />
-      ) : data.tab === "my_contracts" ? (
-        <MyContractsTabPane charName={data.charName} characterId={data.selectedCharId} />
-      ) : (
-        <>
+      {mountedSections.has("public_courier") && (
+        <div className={section === "public_courier" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+          <CourierTabPane
+            regionId={data.regionId}
+            regionIds={data.selectedRegionIds}
+            charName={data.charName}
+          />
+        </div>
+      )}
+      {mountedSections.has("my_contracts") && (
+        <div className={section === "my_contracts" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+          <MyContractsTabPane charName={data.charName} characterId={data.selectedCharId} />
+        </div>
+      )}
+      {mountedSections.has("market") && (
+        <div className={section === "market" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
           <ContractFilters
             categories={data.categories}
             techLevelOptions={data.techLevelOptions}
@@ -123,9 +141,9 @@ export const ContractPage: React.FC = () => {
             resetFilters={actions.resetFilters}
           />
           <ContractMainPane
-            tab={data.tab}
+            tab={data.tab === "auction" ? "auction" : "item_exchange"}
             items={data.items}
-            mainColumns={mainColumns[data.tab]}
+            mainColumns={mainColumns[data.tab === "auction" ? "auction" : "item_exchange"]}
             detailColumns={detailColumns}
             selectedIndex={data.selectedIndex}
             selectedContract={data.selectedContract}
@@ -146,7 +164,7 @@ export const ContractPage: React.FC = () => {
             openContractInGame={data.openContractInGame}
             pushToast={pushToast}
           />
-        </>
+        </div>
       )}
     </div>
   );

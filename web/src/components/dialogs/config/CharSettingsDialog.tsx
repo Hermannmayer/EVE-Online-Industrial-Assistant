@@ -6,7 +6,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineButton, RhineInput } from "../../ui/RhineControls";
+import { RhineButton, RhineInput, RhineSelect, RhineTabs } from "../../ui/RhineControls";
 import { RhineIcon } from "../../ui/RhineIcon";
 import { DEFAULT_SLOT_TITLES } from "./charSchema";
 import { EsiAuthTab } from "./EsiAuthTab";
@@ -131,24 +131,18 @@ export const CharSettingsDialog: React.FC = () => {
         <div className="shrink-0 p-2.5 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[var(--text-primary)]">{t("dialogs.config.charSettings.currentCharacter")}</span>
-            <select
+            <RhineSelect
               value={selected}
-              onChange={(e) => {
-                const next = e.target.value;
+              onChange={(next) => {
                 setSelected(next);
                 setRenamingChar(false);
                 setRenameDraft("");
                 setConfirmDelete(false);
                 setCatIndex(0);
               }}
-              className="w-[175px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-            >
-              {names.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+              options={names.map((n) => ({ value: n, label: n }))}
+              className="w-[175px]"
+            />
             {selected && esiMeta[selected]?.esi_name && (
               <span
                 className="px-1.5 py-0.5 rounded-[2px] bg-[var(--accent-cyan)]/10 border border-[var(--accent-cyan)]/40 text-[var(--accent-cyan)]"
@@ -338,32 +332,18 @@ export const CharSettingsDialog: React.FC = () => {
           )}
         </div>
 
-        {/* 4 Tab 标签栏 */}
-        <div className="shrink-0 flex items-center gap-1 border-b border-[var(--border)]">
-          {[
-            { value: 0 as const, key: "skills", label: t("dialogs.config.charSettings.tabs.skills") },
-            { value: 1 as const, key: "implants", label: t("dialogs.config.charSettings.tabs.implants") },
-            { value: 2 as const, key: "market", label: t("dialogs.config.charSettings.tabs.market") },
-            { value: "esi" as const, key: "esi", label: "ESI 授权管理" },
-          ].map(({ value, key, label }) => {
-            const active = tab === value;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTab(value)}
-                className={`px-3.5 py-1.5 border-b-2 transition-colors cursor-pointer ${
-                  active
-                    ? "border-[var(--primary)] text-[var(--text-bright)] font-semibold"
-                    : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-                style={{ fontSize: "var(--fs-base)" }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        {/* 4 Tab 内嵌分段槽 */}
+        <RhineTabs
+          variant="segmented"
+          value={String(tab)}
+          onChange={(v) => setTab(v === "esi" ? "esi" : (Number(v) as 0 | 1 | 2))}
+          items={[
+            { key: "0", label: t("dialogs.config.charSettings.tabs.skills") },
+            { key: "1", label: t("dialogs.config.charSettings.tabs.implants") },
+            { key: "2", label: t("dialogs.config.charSettings.tabs.market") },
+            { key: "esi", label: "ESI 授权管理" },
+          ]}
+        />
 
         {/* Tab 正文 */}
         <div className="flex-1 min-h-0">
@@ -479,18 +459,18 @@ export const CharSettingsDialog: React.FC = () => {
                     <div className="font-semibold text-[var(--text-bright)]">
                       {schema.slot_titles[slotIdx] || DEFAULT_SLOT_TITLES[slotIdx]}
                     </div>
-                    <select
-                      value={selectedTid ?? ""}
-                      onChange={(e) => setImplantSlot(slotIdx, e.target.value ? Number(e.target.value) : null)}
-                      className="w-full bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1.5"
-                    >
-                      <option value="">{t("dialogs.config.charSettings.noImplantOption")}</option>
-                      {schema.implants.map((imp) => (
-                        <option key={imp.type_id} value={imp.type_id}>
-                          {imp.bonus_desc ? `${imp.zh_name} (${imp.bonus_desc})` : imp.zh_name}
-                        </option>
-                      ))}
-                    </select>
+                    <RhineSelect
+                      value={selectedTid == null ? "" : String(selectedTid)}
+                      onChange={(val) => setImplantSlot(slotIdx, val ? Number(val) : null)}
+                      options={[
+                        { value: "", label: t("dialogs.config.charSettings.noImplantOption") },
+                        ...schema.implants.map((imp) => ({
+                          value: String(imp.type_id),
+                          label: imp.bonus_desc ? `${imp.zh_name} (${imp.bonus_desc})` : imp.zh_name,
+                        })),
+                      ]}
+                      className="w-full"
+                    />
                     {hit?.bonus_desc && (
                       <div className="text-[var(--accent-green)]" style={{ fontSize: "var(--fs-sm)" }}>
                         {hit.bonus_desc}

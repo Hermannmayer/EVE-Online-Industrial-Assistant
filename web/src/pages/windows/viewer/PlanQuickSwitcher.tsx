@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
+import { RhineSelect } from "../../../components/ui/RhineControls";
 
 interface QuickPlanOption {
   id: number;
@@ -52,28 +53,26 @@ export const PlanQuickSwitcher: React.FC<{
   if (plans.length <= 1) return null;
 
   return (
-    <select
-      aria-label={t("windows.viewer.quickSwitcher.ariaLabel")}
+    <RhineSelect
+      size="compact"
+      ariaLabel={t("windows.viewer.quickSwitcher.ariaLabel")}
       title={t("windows.viewer.quickSwitcher.title")}
       value={value}
-      onChange={(e) => {
-        const picked = plans.find((p) => String(p.id) === e.target.value);
+      onChange={(val) => {
+        const picked = plans.find((p) => String(p.id) === val);
         if (picked) onSelect(picked);
       }}
-      className="h-6 max-w-[190px] px-1.5 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-    >
-      <option value="">{t("windows.viewer.quickSwitcher.placeholder")}</option>
-      {plans.map((p) => {
-        const label =
-          mode === "blueprint"
-            ? p.bp_name || p.product_name || `#${p.blueprint_type_id}`
-            : p.product_name || p.bp_name || `#${p.id}`;
-        return (
-          <option key={p.id} value={String(p.id)}>
-            #{p.id} {label}
-          </option>
-        );
-      })}
-    </select>
+      options={[
+        { value: "", label: t("windows.viewer.quickSwitcher.placeholder") },
+        ...plans.map((p) => {
+          const label =
+            mode === "blueprint"
+              ? p.bp_name || p.product_name || `#${p.blueprint_type_id}`
+              : p.product_name || p.bp_name || `#${p.id}`;
+          return { value: String(p.id), label: `#${p.id} ${label}` };
+        }),
+      ]}
+      className="max-w-[190px] min-w-[130px]"
+    />
   );
 };

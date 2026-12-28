@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineBadge, RhineButton, RhineInput } from "../../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { getHangarDisplayLabel, type HangarOption } from "../StorageDialogs";
 import { ACTIVITY_LABELS, DECRYPTOR_OPTIONS } from "./constants";
 import { fmtDurationSec, isResearchActivity } from "./helpers";
@@ -297,17 +297,16 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
                   <span className="shrink-0">{t("dialogs.industry.addPlan.label.decryptor")}</span>
-                  <select
+                  <RhineSelect
+                    size="compact"
                     value={decryptorId}
-                    onChange={(e) => setDecryptorId(e.target.value)}
-                    className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-                  >
-                    {DECRYPTOR_OPTIONS.map((d) => (
-                      <option key={String(d.type_id ?? "none")} value={String(d.type_id ?? "")}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setDecryptorId}
+                    options={DECRYPTOR_OPTIONS.map((d) => ({
+                      value: String(d.type_id ?? ""),
+                      label: d.name,
+                    }))}
+                    className="flex-1"
+                  />
                 </label>
                 <RhineInput
                   label={t("dialogs.industry.addPlan.label.baseSuccessRate")}
@@ -337,50 +336,42 @@ export const AddPlanDialog: React.FC<AddPlanDialogProps> = ({ open, onOpenChange
 
           <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
             <span className="shrink-0">{t("dialogs.industry.addPlan.label.materialHangar")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={matHangarId}
-              onChange={(e) => setMatHangarId(e.target.value)}
-              className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-            >
-              <option value="">{t("dialogs.industry.addPlan.option.default")}</option>
-              {hangars.map((h) => (
-                <option key={h.id} value={String(h.id)}>
-                  {getHangarDisplayLabel(h)}
-                </option>
-              ))}
-            </select>
+              onChange={setMatHangarId}
+              options={[
+                { value: "", label: t("dialogs.industry.addPlan.option.default") },
+                ...hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) })),
+              ]}
+              className="flex-1"
+            />
           </label>
           <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
             <span className="shrink-0">{t("dialogs.industry.addPlan.label.depositHangar")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={depositHangarId}
-              onChange={(e) => setDepositHangarId(e.target.value)}
-              className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-            >
-              <option value="">{t("dialogs.industry.addPlan.option.default")}</option>
-              {hangars.map((h) => (
-                <option key={h.id} value={String(h.id)}>
-                  {getHangarDisplayLabel(h)}
-                </option>
-              ))}
-            </select>
+              onChange={setDepositHangarId}
+              options={[
+                { value: "", label: t("dialogs.industry.addPlan.option.default") },
+                ...hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) })),
+              ]}
+              className="flex-1"
+            />
           </label>
           <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
             <span className="shrink-0">{t("dialogs.industry.addPlan.label.tradeHub")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={matHub}
-              onChange={(e) => {
-                setMatHub(e.target.value);
-                setSellHub(e.target.value);
+              onChange={(val) => {
+                setMatHub(val);
+                setSellHub(val);
               }}
-              className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-            >
-              {["Jita", "Amarr", "Dodixie", "Rens", "Hek"].map((h) => (
-                <option key={h} value={h}>
-                  {h}
-                </option>
-              ))}
-            </select>
+              options={["Jita", "Amarr", "Dodixie", "Rens", "Hek"].map((h) => ({ value: h, label: h }))}
+              className="flex-1"
+            />
           </label>
           <RhineInput
             label={t("dialogs.industry.addPlan.label.facility")}

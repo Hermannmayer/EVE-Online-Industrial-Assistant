@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineBadge, RhineButton, RhineInput, RhineSearchField } from "../../../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../../../components/ui/RhineControls";
 import type { LpCorp, LpFaction, LpOfferType, LpPriceBasis } from "../../types/lpStore";
 import { DAILY_ISK_PRESETS, OFFER_TYPE_OPTIONS, SORT_OPTIONS } from "./lpOptions";
 
@@ -80,34 +80,36 @@ export const LpFilterBar: React.FC<LpFilterBarProps> = ({
       >
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
           <span>{t("monitor.lp.faction")}</span>
-          <select
+          <RhineSelect
+            size="compact"
             value={faction}
-            onChange={(e) => onFactionChange(e.target.value)}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none"
-          >
-            <option value="">{t("monitor.lp.allFactions")}</option>
-            {factions.map((f) => (
-              <option key={f.faction} value={f.faction}>
-                {f.faction} ({f.offer_count})
-              </option>
-            ))}
-          </select>
+            onChange={onFactionChange}
+            options={[
+              { value: "", label: t("monitor.lp.allFactions") },
+              ...factions.map((f) => ({
+                value: f.faction,
+                label: `${f.faction} (${f.offer_count})`,
+              })),
+            ]}
+            className="min-w-[140px]"
+          />
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
           <span>{t("monitor.lp.corp")}</span>
-          <select
-            value={corpId}
-            onChange={(e) => onCorpIdChange(Number(e.target.value) || 0)}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none max-w-[200px]"
-          >
-            <option value={0}>{t("monitor.lp.allCorps")}</option>
-            {filteredCorps.map((c) => (
-              <option key={c.corp_id} value={c.corp_id}>
-                {c.corp_name} ({c.offer_count})
-              </option>
-            ))}
-          </select>
+          <RhineSelect
+            size="compact"
+            value={String(corpId)}
+            onChange={(val) => onCorpIdChange(Number(val) || 0)}
+            options={[
+              { value: "0", label: t("monitor.lp.allCorps") },
+              ...filteredCorps.map((c) => ({
+                value: String(c.corp_id),
+                label: `${c.corp_name} (${c.offer_count})`,
+              })),
+            ]}
+            className="min-w-[150px] max-w-[200px]"
+          />
         </label>
 
         <RhineButton
@@ -203,47 +205,38 @@ export const LpFilterBar: React.FC<LpFilterBarProps> = ({
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
           <span>{t("monitor.lp.sort")}</span>
-          <select
+          <RhineSelect
+            size="compact"
             value={sortBy}
-            onChange={(e) => onSortByChange(e.target.value)}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none"
-          >
-            {SORT_OPTIONS.map((opt) => (
-              <option key={opt.key} value={opt.key}>
-                {t(opt.labelKey)}
-              </option>
-            ))}
-          </select>
+            onChange={onSortByChange}
+            options={SORT_OPTIONS.map((opt) => ({
+              value: opt.key,
+              label: t(opt.labelKey),
+            }))}
+            className="min-w-[120px]"
+          />
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
           <span>{t("monitor.lp.accounting")}</span>
-          <select
-            value={accountingLevel}
-            onChange={(e) => onAccountingLevelChange(Number(e.target.value))}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[var(--text-primary)] outline-none"
-          >
-            {[0, 1, 2, 3, 4, 5].map((lv) => (
-              <option key={lv} value={lv}>
-                Lv{lv}
-              </option>
-            ))}
-          </select>
+          <RhineSelect
+            size="compact"
+            value={String(accountingLevel)}
+            onChange={(val) => onAccountingLevelChange(Number(val))}
+            options={[0, 1, 2, 3, 4, 5].map((lv) => ({ value: String(lv), label: `Lv${lv}` }))}
+            className="w-[62px]"
+          />
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
           <span>{t("monitor.lp.broker")}</span>
-          <select
-            value={brokerLevel}
-            onChange={(e) => onBrokerLevelChange(Number(e.target.value))}
-            className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[var(--text-primary)] outline-none"
-          >
-            {[0, 1, 2, 3, 4, 5].map((lv) => (
-              <option key={lv} value={lv}>
-                Lv{lv}
-              </option>
-            ))}
-          </select>
+          <RhineSelect
+            size="compact"
+            value={String(brokerLevel)}
+            onChange={(val) => onBrokerLevelChange(Number(val))}
+            options={[0, 1, 2, 3, 4, 5].map((lv) => ({ value: String(lv), label: `Lv${lv}` }))}
+            className="w-[62px]"
+          />
         </label>
 
         <div className="ml-auto flex items-center gap-1.5">

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
+import { useActiveSignal } from "../../../hooks/useActiveSignal";
 import { useShellStore } from "../../../stores/useShellStore";
 import {
   DEFAULT_TECH_LEVELS,
@@ -79,12 +80,14 @@ function patchVerifiedBidRow(
  * 合同市场页核心数据 Hook，聚合星域切换、筛选条件、任务轮询与单条明细操作。
  * @returns 合同市场页完整状态与操作回调
  */
-export function useContractData(): ContractData {
+export function useContractData(active = true): ContractData {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
-  const isActive = useShellStore((s) => s.activeNav === "contract");
-  const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
-  const contractsUpdatedTick = useShellStore((s) => s.eventVersion.contracts_updated || 0);
+  const isActive = useShellStore((s) => s.activeNav === "contract") && active;
+  const rawPricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const rawContractsUpdatedTick = useShellStore((s) => s.eventVersion.contracts_updated || 0);
+  const pricesTick = useActiveSignal(rawPricesTick, isActive);
+  const contractsUpdatedTick = useActiveSignal(rawContractsUpdatedTick, isActive);
   const taskProgressTick = useShellStore((s) => s.eventVersion.contracts_task_progress || 0);
 
   const regions = useContractRegions(t("contract.region.defaultLabel"));

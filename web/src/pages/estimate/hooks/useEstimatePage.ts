@@ -24,18 +24,21 @@ import type {
   EstimateToPlanResp,
   EstimateTotals,
 } from "../types";
+import { useActiveSignal } from "../../../hooks/useActiveSignal";
 import { useEstimateAi } from "./useEstimateAi";
 import { useEstimateConfig } from "./useEstimateConfig";
 import { useEstimateHangar } from "./useEstimateHangar";
 
-export function useEstimatePage() {
+export function useEstimatePage(active = true) {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const setNav = useShellStore((s) => s.setNav);
-  const cfgEventTick = useShellStore(
+  const rawCfgEventTick = useShellStore(
     (s) => (s.eventVersion.hangar_config_changed || 0) + (s.eventVersion.char_config_changed || 0)
   );
-  const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const rawPricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const cfgEventTick = useActiveSignal(rawCfgEventTick, active);
+  const pricesTick = useActiveSignal(rawPricesTick, active);
   const prevCfgTick = useRef(cfgEventTick);
   const prevPricesTick = useRef(pricesTick);
 

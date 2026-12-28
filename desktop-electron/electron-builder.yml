@@ -15,21 +15,8 @@ extraResources:
 win:
   icon: ../web/public/assets/app.ico
   target:
-    - target: nsis
+    - target: dir
       arch: [x64]
-    - target: appx
-      arch: [x64]
-nsis:
-  oneClick: false
-  perMachine: false
-  allowToChangeInstallationDirectory: true
-  deleteAppDataOnUninstall: false
-  differentialPackage: false
-  include: build/installer.nsh
-appx:
-  applicationId: EveIndustrialAssistant
-  publisherDisplayName: EveIndustrialAssistant
-artifactName: "EVE-Industrial-Assistant-${version}-${arch}.${ext}"
 publish:
   provider: github
   owner: Hermannmayer

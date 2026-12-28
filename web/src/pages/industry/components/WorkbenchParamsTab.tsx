@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton, RhineInput } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineInput, RhineSelect } from "../../../components/ui/RhineControls";
 import { useSystemCharacters } from "../hooks/useSystemCharacters";
 import type { WorkbenchPlanSummary } from "../types";
 
@@ -78,26 +78,19 @@ export const WorkbenchParamsTab: React.FC<WorkbenchParamsTabProps> = ({
       </div>
       <label className="block space-y-1">
         <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.params.character")}</span>
-        <select
+        <RhineSelect
           disabled={isRunningPlan}
           value={charDraft}
-          onChange={(e) => onCharDraftChange(e.target.value)}
-          className={`w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[12px] outline-none disabled:opacity-45 ${
-            isOrphanChar ? "text-[var(--accent-orange)]" : "text-[var(--text-primary)]"
-          }`}
-        >
-          <option value="">{t("industry.cell.unassignedChar")}</option>
-          {isOrphanChar && (
-            <option value={charDraft.trim()}>
-              {t("industry.cell.orphanCharTag", { name: charDraft.trim() })}
-            </option>
-          )}
-          {systemCharacters.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
+          onChange={onCharDraftChange}
+          options={[
+            { value: "", label: t("industry.cell.unassignedChar") },
+            ...(isOrphanChar
+              ? [{ value: charDraft.trim(), label: t("industry.cell.orphanCharTag", { name: charDraft.trim() }) }]
+              : []),
+            ...systemCharacters.map((name) => ({ value: name, label: name })),
+          ]}
+          className={`w-full ${isOrphanChar ? "[&_button]:text-[var(--accent-orange)]" : ""}`}
+        />
       </label>
       <label className="block space-y-1">
         <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.params.facility")}</span>

@@ -5,7 +5,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineButton, RhineSelect } from "../../ui/RhineControls";
+import { RhineButton, RhineSelect, RhineTabs } from "../../ui/RhineControls";
 import {
   CORP_DIVISION_OPTIONS,
   DEFAULT_HANGAR_ROWS,
@@ -85,29 +85,16 @@ export const HangarSettingsDialog: React.FC = () => {
         }
       >
         <div className="flex flex-col h-full gap-3" style={{ fontSize: "var(--fs-base)" }}>
-          {/* 双 Tab 标签栏 */}
-          <div className="shrink-0 flex items-center gap-1 border-b border-[var(--border)]">
-            {[
-              { key: "hangars", label: t("dialogs.config.hangarSettings.tabs.hangars") },
-              { key: "defaults", label: t("dialogs.config.hangarSettings.tabs.defaults") },
-            ].map(({ key, label }, idx) => {
-              const active = tab === idx;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTab(idx as 0 | 1)}
-                  className={`px-3.5 py-1.5 border-b-2 transition-colors cursor-pointer ${
-                    active
-                      ? "border-[var(--primary)] text-[var(--text-bright)] font-semibold"
-                      : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+          {/* 双 Tab 内嵌分段槽 */}
+          <RhineTabs
+            variant="segmented"
+            value={String(tab)}
+            onChange={(v) => setTab(Number(v) as 0 | 1)}
+            items={[
+              { key: "0", label: t("dialogs.config.hangarSettings.tabs.hangars") },
+              { key: "1", label: t("dialogs.config.hangarSettings.tabs.defaults") },
+            ]}
+          />
 
           {/* Tab 正文 */}
           <div className="flex-1 min-h-0">
@@ -547,24 +534,21 @@ export const HangarSettingsDialog: React.FC = () => {
                   {DEFAULT_HANGAR_ROWS.map((row) => (
                     <div key={row.key} className="grid grid-cols-[140px_1fr] gap-3 items-center">
                       <span className="text-right text-[var(--text-primary)]">{row.label}:</span>
-                      <select
-                        value={defaults[row.key]}
-                        onChange={(e) => {
+                      <RhineSelect
+                        value={String(defaults[row.key] ?? "")}
+                        onChange={(val) => {
                           setDefaults((prev) => ({
                             ...prev,
-                            [row.key]: e.target.value ? Number(e.target.value) : "",
+                            [row.key]: val ? Number(val) : "",
                           }));
                           setDefaultsDirty(true);
                         }}
-                        className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-                      >
-                        <option value="">{t("dialogs.config.hangarSettings.notSpecified")}</option>
-                        {hangars.map((h) => (
-                          <option key={h.id} value={h.id}>
-                            {h.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: "", label: t("dialogs.config.hangarSettings.notSpecified") },
+                          ...hangars.map((h) => ({ value: String(h.id), label: h.name })),
+                        ]}
+                        className="w-full"
+                      />
                     </div>
                   ))}
                 </div>
@@ -594,22 +578,19 @@ export const HangarSettingsDialog: React.FC = () => {
                     <span className="shrink-0 text-[var(--text-primary)]">
                       {t("dialogs.config.hangarSettings.repointLabel")}
                     </span>
-                    <select
-                      value={deleteTarget.repointTo}
-                      onChange={(e) =>
+                    <RhineSelect
+                      value={String(deleteTarget.repointTo ?? "")}
+                      onChange={(val) =>
                         setDeleteTarget((prev) =>
-                          prev ? { ...prev, repointTo: e.target.value ? Number(e.target.value) : "" } : null
+                          prev ? { ...prev, repointTo: val ? Number(val) : "" } : null
                         )
                       }
-                      className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-                    >
-                      <option value="">{t("dialogs.config.hangarSettings.repointNone")}</option>
-                      {otherHangars.map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {h.name}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: "", label: t("dialogs.config.hangarSettings.repointNone") },
+                        ...otherHangars.map((h) => ({ value: String(h.id), label: h.name })),
+                      ]}
+                      className="flex-1"
+                    />
                   </div>
                 </>
               )}

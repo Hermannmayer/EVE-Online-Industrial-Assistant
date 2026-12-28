@@ -4,7 +4,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton } from "../../ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../ui/RhineControls";
 import { apiFetch, apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import { formatBackupEntry } from "./helpers";
@@ -190,17 +190,16 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                       <span className="text-[var(--text-secondary)]">
                         {t("dialogs.settings.backupSettings.keepCount")}
                       </span>
-                      <select
-                        value={backupKeep}
-                        onChange={(e) => void saveBackupPolicy(autoBackup, Number(e.target.value))}
-                        className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-0.5"
-                      >
-                        {[3, 5, 10, 20].map((n) => (
-                          <option key={n} value={n}>
-                            {t("dialogs.settings.backupSettings.keepCountValue", { n })}
-                          </option>
-                        ))}
-                      </select>
+                      <RhineSelect
+                        size="compact"
+                        value={String(backupKeep)}
+                        onChange={(val) => void saveBackupPolicy(autoBackup, Number(val))}
+                        options={[3, 5, 10, 20].map((n) => ({
+                          value: String(n),
+                          label: t("dialogs.settings.backupSettings.keepCountValue", { n }),
+                        }))}
+                        className="w-24"
+                      />
                     </label>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pt-1">

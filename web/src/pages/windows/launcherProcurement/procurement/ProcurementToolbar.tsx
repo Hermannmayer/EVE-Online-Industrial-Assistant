@@ -4,7 +4,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton } from "../../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../../components/ui/RhineControls";
 import { dispatchAskAiFromToolWindow } from "../../../../lib/desktop";
 import { fmtNum } from "../../../../lib/api";
 import type { HangarOption } from "../types";
@@ -53,27 +53,25 @@ export const ProcurementToolbar: React.FC<ProcurementToolbarProps> = ({
       <div className="flex items-center gap-2 shrink-0 text-[12px]">
         <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
         <span className="text-[var(--text-secondary)]">{t("windows.procurement.toolbar.priceType")}</span>
-        <select
+        <RhineSelect
+          size="compact"
           value={priceType}
-          onChange={(e) => setPriceType(e.target.value as "tiered" | "sell" | "buy")}
-          className="h-7 w-[92px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-        >
-          <option value="tiered">{t("windows.common.priceModeTiered")}</option>
-          <option value="sell">{t("windows.common.allSell")}</option>
-          <option value="buy">{t("windows.common.allBuy")}</option>
-        </select>
+          onChange={(val) => setPriceType(val as "tiered" | "sell" | "buy")}
+          options={[
+            { value: "tiered", label: t("windows.common.priceModeTiered") },
+            { value: "sell", label: t("windows.common.allSell") },
+            { value: "buy", label: t("windows.common.allBuy") },
+          ]}
+          className="w-[104px]"
+        />
         <span className="text-[var(--text-secondary)]">{t("windows.procurement.toolbar.source")}</span>
-        <select
+        <RhineSelect
+          size="compact"
           value={hub}
-          onChange={(e) => setHub(e.target.value)}
-          className="h-7 w-[92px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px]"
-        >
-          {["Jita", "Amarr", "Dodixie", "Rens", "Hek"].map((h) => (
-            <option key={h} value={h}>
-              {h}
-            </option>
-          ))}
-        </select>
+          onChange={setHub}
+          options={["Jita", "Amarr", "Dodixie", "Rens", "Hek"].map((h) => ({ value: h, label: h }))}
+          className="w-[96px]"
+        />
         <div className="flex-1" />
       </div>
 
@@ -86,17 +84,13 @@ export const ProcurementToolbar: React.FC<ProcurementToolbarProps> = ({
           {t("windows.procurement.toolbar.copyToClipboard")}
         </RhineButton>
         {hangars.length > 0 && (
-          <select
-            value={targetHangarId}
-            onChange={(e) => setTargetHangarId(Number(e.target.value))}
-            className="h-6 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[11px] max-w-[120px]"
-          >
-            {hangars.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
-              </option>
-            ))}
-          </select>
+          <RhineSelect
+            size="compact"
+            value={String(targetHangarId)}
+            onChange={(val) => setTargetHangarId(Number(val))}
+            options={hangars.map((h) => ({ value: String(h.id), label: h.name }))}
+            className="min-w-[100px] max-w-[140px]"
+          />
         )}
         <RhineButton
           size="compact"

@@ -30,7 +30,16 @@
           root.setAttribute("data-accent", accent);
           root.style.backgroundColor = bg;
           var styleEl = document.getElementById("rhine-boot-bg");
-          var cssText = "html,body,#root{background-color:" + bg + ";}";
+          var fg = themeId === "rhine-lab-light" ? "#26282e" : "#e6edf3";
+          var muted = themeId === "rhine-lab-light" ? "#6c7079" : "#8b949e";
+          var primary = accent === "green" ? "#16a34a" : accent === "blue" ? "#2563eb" : accent === "crimson" ? "#dc2626" : "#ff6b2b";
+          var cssText =
+            "html,body,#root{background-color:" + bg + ";margin:0;height:100%;}" +
+            ".rhine-boot-shell{height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:" + bg + ";color:" + fg + ";font:13px/1.5 'Microsoft YaHei UI',system-ui,sans-serif;user-select:none;}" +
+            ".rhine-boot-bar{width:180px;height:2px;background:rgba(128,128,128,.22);overflow:hidden;border-radius:1px;}" +
+            ".rhine-boot-bar>span{display:block;width:40%;height:100%;background:" + primary + ";animation:rhine-boot-slide 1.1s ease-in-out infinite;}" +
+            ".rhine-boot-sub{font-size:11px;color:" + muted + ";letter-spacing:.08em;}" +
+            "@keyframes rhine-boot-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}";
           if (styleEl) {
             styleEl.textContent = cssText;
           } else {
@@ -50,7 +59,13 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="rhine-boot-shell">
+        <div style="font-weight:700;letter-spacing:.06em;">EVE Online 工业助手</div>
+        <div class="rhine-boot-bar"><span></span></div>
+        <div class="rhine-boot-sub">正在加载工作台…</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

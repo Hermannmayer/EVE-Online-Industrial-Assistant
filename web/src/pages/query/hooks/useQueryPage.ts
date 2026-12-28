@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard, isDesktopEnv, openToolWindow } from "../../../lib/desktop";
+import { useActiveSignal } from "../../../hooks/useActiveSignal";
 import { useShellStore } from "../../../stores/useShellStore";
 import { fmtExact, formatWalletDisplay, HISTORY_STORAGE_KEY, PENDING_QUERY_KEY } from "../format";
 import type {
@@ -18,7 +19,7 @@ import type {
 import { useQueryCharts } from "./useQueryCharts";
 import { useQueryOrderActions } from "./useQueryOrderActions";
 
-export function useQueryPage() {
+export function useQueryPage(active = true) {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
@@ -35,7 +36,7 @@ export function useQueryPage() {
   const materialsReqRef = useRef(0);
   const suggestReqRef = useRef(0);
 
-  const queryEventTick = useShellStore(
+  const rawQueryEventTick = useShellStore(
     (s) =>
       (s.eventVersion.prices_updated || 0) +
       (s.eventVersion.plans_changed || 0) +
@@ -44,7 +45,9 @@ export function useQueryPage() {
       (s.eventVersion.char_config_changed || 0) +
       (s.eventVersion.query_orders_updated || 0)
   );
-  const pricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const rawPricesTick = useShellStore((s) => s.eventVersion.prices_updated || 0);
+  const queryEventTick = useActiveSignal(rawQueryEventTick, active);
+  const pricesTick = useActiveSignal(rawPricesTick, active);
   const prevQueryTick = useRef(queryEventTick);
   const prevPricesTick = useRef(pricesTick);
 

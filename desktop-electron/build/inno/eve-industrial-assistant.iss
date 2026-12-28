@@ -1,0 +1,171 @@
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.2"
+#endif
+#ifndef SourceDir
+  #define SourceDir "..\..\release\win-unpacked"
+#endif
+#ifndef OutputDir
+  #define OutputDir "..\..\release"
+#endif
+
+[Setup]
+AppId={{7E8C3A41-9F6B-4D2E-B1F0-8A2C5D9E4F12}}
+AppName=EVE Industrial Assistant
+AppVersion={#MyAppVersion}
+AppVerName=EVE Industrial Assistant {#MyAppVersion}
+AppPublisher=EVE Online Industrial Assistant
+AppPublisherURL=https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant
+AppSupportURL=https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/issues
+AppUpdatesURL=https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases
+VersionInfoVersion={#MyAppVersion}.0
+VersionInfoCompany=EVE Online Industrial Assistant
+VersionInfoDescription=EVE Online Industrial Assistant Installer
+VersionInfoProductName=EVE Industrial Assistant
+VersionInfoCopyright=Copyright (C) EVE Online Industrial Assistant
+DefaultDirName={autopf}\EVE Industrial Assistant
+DefaultGroupName=EVE Industrial Assistant
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=force
+CloseApplicationsFilter=*.exe,*.dll,*.pyd,*.asar
+RestartApplications=no
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+SetupIconFile=..\..\..\web\public\assets\app.ico
+UninstallDisplayIcon={app}\EVE Industrial Assistant.exe
+OutputDir={#OutputDir}
+OutputBaseFilename=EVE-Industrial-Assistant-{#MyAppVersion}-x64
+
+[Languages]
+Name: "chinesesimplified"; MessagesFile: "compiler:Default.isl,ChineseSimplified.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\EVE Industrial Assistant"; Filename: "{app}\EVE Industrial Assistant.exe"
+Name: "{autodesktop}\EVE Industrial Assistant"; Filename: "{app}\EVE Industrial Assistant.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\EVE Industrial Assistant.exe"; Description: "{cm:LaunchProgram,EVE Industrial Assistant}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function EscapePsSingleQuoted(const S: String): String;
+begin
+  Result := S;
+  StringChangeEx(Result, '''', '''''', True);
+end;
+
+function EscapeWmiLikePath(const S: String): String;
+begin
+  Result := S;
+  StringChangeEx(Result, '\', '\\', True);
+  StringChangeEx(Result, '''', '\''', True);
+end;
+
+function IsProcessRunning(const ExeName: String): Boolean;
+var
+  ResultCode: Integer;
+  CmdArgs: String;
+begin
+  CmdArgs := '/C tasklist /FI "IMAGENAME eq ' + ExeName + '" /FO CSV /NH | "' +
+    ExpandConstant('{sys}') + '\findstr.exe" /B /I /C:"\"' + ExeName + '\""';
+  Exec(ExpandConstant('{cmd}'), CmdArgs, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := (ResultCode = 0);
+end;
+
+procedure KillEmbeddedPython(const InstallDir: String);
+var
+  ResultCode: Integer;
+  PsExe: String;
+  PsCmd: String;
+  SafeDir: String;
+  WmiDir: String;
+begin
+  if InstallDir = '' then
+    Exit;
+
+  PsExe := ExpandConstant('{sys}') + '\WindowsPowerShell\v1.0\powershell.exe';
+  SafeDir := EscapePsSingleQuoted(InstallDir);
+  PsCmd := '-NoProfile -NonInteractive -Command "' +
+    'Get-CimInstance Win32_Process -Filter \"Name=''python.exe''\" -ErrorAction SilentlyContinue | ' +
+    'Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' + SafeDir + ''', [System.StringComparison]::OrdinalIgnoreCase) } | ' +
+    'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"';
+  if (not Exec(PsExe, PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
+  begin
+    WmiDir := EscapeWmiLikePath(InstallDir);
+    Exec(
+      ExpandConstant('{cmd}'),
+      '/C wmic process where "name=''python.exe'' and ExecutablePath like ''' + WmiDir + '%''" call terminate',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode
+    );
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+  AppDir: String;
+  Attempt: Integer;
+begin
+  Result := '';
+  AppDir := ExpandConstant('{app}');
+
+  Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM "EVE Industrial Assistant.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  KillEmbeddedPython(AppDir);
+
+  for Attempt := 1 to 10 do
+  begin
+    if not IsProcessRunning('EVE Industrial Assistant.exe') then
+      Break;
+    Sleep(300);
+    Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM "EVE Industrial Assistant.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    KillEmbeddedPython(AppDir);
+  end;
+end;
+
+procedure CleanupLegacyNsisUninstall();
+var
+  OldUninstaller: String;
+  SubKeys: TArrayOfString;
+  I: Integer;
+  KeyPath: String;
+  UninstStr: String;
+begin
+  OldUninstaller := ExpandConstant('{app}\Uninstall EVE Industrial Assistant.exe');
+  if FileExists(OldUninstaller) then
+    DeleteFile(OldUninstaller);
+
+  if RegGetSubkeyNames(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall', SubKeys) then
+  begin
+    for I := 0 to GetArrayLength(SubKeys) - 1 do
+    begin
+      if (Length(SubKeys[I]) < 4) or (CompareText(Copy(SubKeys[I], Length(SubKeys[I]) - 3, 4), '_is1') <> 0) then
+      begin
+        KeyPath := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + SubKeys[I];
+        if RegQueryStringValue(HKCU, KeyPath, 'UninstallString', UninstStr) then
+        begin
+          if Pos('uninstall eve industrial assistant.exe', LowerCase(UninstStr)) > 0 then
+            RegDeleteKeyIncludingSubkeys(HKCU, KeyPath);
+        end;
+      end;
+    end;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    CleanupLegacyNsisUninstall();
+end;

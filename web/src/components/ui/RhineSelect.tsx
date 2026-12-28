@@ -1,61 +1,100 @@
 /**
- * 莱茵主题自定义下拉选择器：替代原生 <select>，统一使用 CSS 变量与键盘/外部点击关闭交互。
+ * Rhine-themed custom select dropdown with lightweight closed trigger and lazily mounted portal menu.
  */
 
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { RhineIcon } from "./RhineIcon";
+import i18n from "../../i18n";
 
 export interface RhineSelectOption {
   value: string;
   label: string;
   disabled?: boolean;
+  group?: string;
 }
 
 export interface RhineSelectProps {
   value: string;
   onChange: (value: string) => void;
   options: RhineSelectOption[];
-  size?: "compact" | "default";
+  size?: "xs" | "compact" | "default";
   className?: string;
   menuClassName?: string;
   placeholder?: string;
   ariaLabel?: string;
+  title?: string;
+  id?: string;
   disabled?: boolean;
+  stopPropagation?: boolean;
+  "data-testid"?: string;
 }
 
-/**
- * 渲染莱茵主题下拉选择框。
- * @param props 选择值、选项列表、尺寸与无障碍标签等配置。
- */
-export const RhineSelect: React.FC<RhineSelectProps> = ({
-  value,
-  onChange,
+function findNextEnabledIndex(options: RhineSelectOption[], start: number, step: 1 | -1): number {
+  const len = options.length;
+  if (len === 0) return -1;
+  let idx = start;
+  for (let i = 0; i < len; i += 1) {
+    idx = (idx + step + len) % len;
+    if (!options[idx]?.disabled) return idx;
+  }
+  return -1;
+}
+
+interface RhineSelectMenuProps {
+  listboxId: string;
+  options: RhineSelectOption[];
+  value: string;
+  size: "xs" | "compact" | "default";
+  activeIndex: number;
+  setActiveIndex: React.Dispatch<React.SetStateAction<number>>;
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  menuClassName: string;
+  stopPropagation: boolean;
+  onSelect: (val: string) => void;
+  onClose: (restoreFocus: boolean) => void;
+}
+
+const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
+  listboxId,
   options,
-  size = "default",
-  className = "",
-  menuClassName = "",
-  placeholder = "请选择",
-  ariaLabel,
-  disabled = false,
+  value,
+  size,
+  activeIndex,
+  setActiveIndex,
+  rootRef,
+  triggerRef,
+  menuClassName,
+  stopPropagation,
+  onSelect,
+  onClose,
 }) => {
-  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({
     position: "fixed",
     visibility: "hidden",
     zIndex: 9999,
     pointerEvents: "auto",
   });
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const listboxId = useId();
 
-  const selectedOption = options.find((opt) => opt.value === value);
+  const groupedRows = useMemo(() => {
+    const rows: Array<{ kind: "group"; label: string } | { kind: "option"; opt: RhineSelectOption; index: number }> = [];
+    let lastGroup: string | undefined;
+    options.forEach((opt, index) => {
+      if (opt.group && opt.group !== lastGroup) {
+        rows.push({ kind: "group", label: opt.group });
+        lastGroup = opt.group;
+      }
+      rows.push({ kind: "option", opt, index });
+    });
+    return rows;
+  }, [options]);
 
-  const portalTarget =
-    (triggerRef.current?.closest('[role="dialog"]') as HTMLElement | null) ??
-    (typeof document !== "undefined" ? document.body : null);
+  const portalTarget = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    return (triggerRef.current?.closest('[role="dialog"]') as HTMLElement | null) ?? document.body;
+  }, [triggerRef]);
 
   const updateMenuPosition = useCallback(() => {
     const trigger = triggerRef.current;
@@ -68,20 +107,26 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
     const viewportH = window.innerHeight;
     const gap = 4;
     const maxPreferred = 260;
-    const estHeight = Math.min(maxPreferred, Math.max(44, options.length * 28 + 10));
+    const estHeight = Math.min(maxPreferred, Math.max(44, groupedRows.length * 28 + 10));
     const spaceBelow = viewportH - rect.bottom - gap - 8;
     const spaceAbove = rect.top - gap - 8;
     const openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
     const maxH = Math.max(88, Math.min(maxPreferred, openUp ? spaceAbove : spaceBelow));
     const minW = Math.max(rect.width, 96);
-    const maxW = Math.min(320, viewportW - 16);
-    const clampedLeft = Math.max(8, Math.min(rect.left, viewportW - Math.min(minW, maxW) - 8));
+    const maxW = Math.min(340, viewportW - 16);
+    const boundLeft = hostRect ? Math.max(8, hostRect.left + 8) : 8;
+    const boundRight = hostRect ? Math.min(viewportW - 8, hostRect.right - 8) : viewportW - 8;
+    const allowedMaxW = Math.min(maxW, Math.max(minW, boundRight - boundLeft));
+    const measuredW = menuRef.current ? Math.ceil(menuRef.current.scrollWidth) + 2 : minW;
+    const targetW = Math.min(allowedMaxW, Math.max(minW, measuredW));
+    const preferredLeft = rect.left + targetW > boundRight ? rect.right - targetW : rect.left;
+    const clampedLeft = Math.max(boundLeft, Math.min(preferredLeft, Math.max(boundLeft, boundRight - targetW)));
 
     setMenuStyle({
       position: "fixed",
       left: hostRect ? clampedLeft - hostRect.left : clampedLeft,
       minWidth: minW,
-      maxWidth: maxW,
+      maxWidth: allowedMaxW,
       maxHeight: maxH,
       zIndex: 9999,
       visibility: "visible",
@@ -90,14 +135,19 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
         ? { bottom: (hostRect ? hostRect.bottom : viewportH) - rect.top + gap }
         : { top: rect.bottom + gap - (hostRect ? hostRect.top : 0) }),
     });
-  }, [options.length]);
+  }, [groupedRows.length, triggerRef]);
 
   useLayoutEffect(() => {
-    if (open) updateMenuPosition();
-  }, [open, updateMenuPosition]);
+    updateMenuPosition();
+  }, [updateMenuPosition]);
 
   useEffect(() => {
-    if (!open) return;
+    if (activeIndex >= 0) {
+      optionRefs.current[activeIndex]?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [activeIndex]);
+
+  useEffect(() => {
     const onDocMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -105,7 +155,7 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
         !rootRef.current.contains(target) &&
         (!menuRef.current || !menuRef.current.contains(target))
       ) {
-        setOpen(false);
+        onClose(false);
       }
     };
     const onDocKeyDown = (e: KeyboardEvent) => {
@@ -113,7 +163,7 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
-        setOpen(false);
+        onClose(true);
       }
     };
     const onScrollOrResize = (e: Event) => {
@@ -132,31 +182,199 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
       window.removeEventListener("resize", onScrollOrResize);
       window.removeEventListener("scroll", onScrollOrResize, true);
     };
-  }, [open, updateMenuPosition]);
+  }, [onClose, rootRef, updateMenuPosition]);
+
+  const optionCls = size === "default" ? "px-2.5 py-1.5 text-[12px]" : "px-2.5 py-1 text-[11px]";
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      id={listboxId}
+      role="listbox"
+      style={menuStyle}
+      onClick={stopPropagation ? (e) => e.stopPropagation() : undefined}
+      onMouseDown={stopPropagation ? (e) => e.stopPropagation() : undefined}
+      className={`w-max overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] shadow-lg py-0.5 ${menuClassName}`}
+    >
+      {options.length === 0 ? (
+        <div className={`${optionCls} text-[var(--text-secondary)]`}>
+          {i18n.t("common.select.empty")}
+        </div>
+      ) : (
+        groupedRows.map((row, rowIdx) => {
+          if (row.kind === "group") {
+            return (
+              <div
+                key={`g-${rowIdx}-${row.label}`}
+                className="px-2.5 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)] select-none"
+              >
+                {row.label}
+              </div>
+            );
+          }
+          const { opt, index } = row;
+          const selected = opt.value === value;
+          const highlighted = index === activeIndex && !opt.disabled;
+          return (
+            <button
+              key={`${opt.group ?? ""}:${opt.value}`}
+              ref={(el) => {
+                optionRefs.current[index] = el;
+              }}
+              type="button"
+              role="option"
+              aria-selected={selected}
+              disabled={opt.disabled}
+              onMouseEnter={() => {
+                if (!opt.disabled) setActiveIndex(index);
+              }}
+              onClick={() => {
+                if (opt.disabled) return;
+                onSelect(opt.value);
+              }}
+              className={`w-full text-left ${optionCls} truncate cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                selected
+                  ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
+                  : highlighted
+                  ? "bg-[var(--bg-hover)] text-[var(--text-bright)]"
+                  : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })
+      )}
+    </div>,
+    portalTarget ?? document.body
+  );
+};
+
+/**
+ * Render a Rhine-themed select combobox; keeps closed state ultra-light for dense virtualized tables.
+ */
+export const RhineSelect: React.FC<RhineSelectProps> = ({
+  value,
+  onChange,
+  options,
+  size = "default",
+  className = "",
+  menuClassName = "",
+  placeholder,
+  ariaLabel,
+  title,
+  id,
+  disabled = false,
+  stopPropagation = false,
+  "data-testid": dataTestId,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const listboxId = useId();
+
+  const selectedIndex = options.findIndex((opt) => opt.value === value);
+  const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
+  const resolvedPlaceholder = placeholder ?? i18n.t("common.select.placeholder");
+
+  const openMenu = useCallback(() => {
+    if (disabled) return;
+    const initial =
+      selectedIndex >= 0 && !options[selectedIndex]?.disabled
+        ? selectedIndex
+        : findNextEnabledIndex(options, -1, 1);
+    setActiveIndex(initial);
+    setOpen(true);
+  }, [disabled, options, selectedIndex]);
+
+  const closeMenu = useCallback((restoreFocus = false) => {
+    setOpen(false);
+    setActiveIndex(-1);
+    if (restoreFocus) {
+      triggerRef.current?.focus();
+    }
+  }, []);
+
+  const handleSelect = useCallback(
+    (val: string) => {
+      onChange(val);
+      closeMenu(true);
+    },
+    [closeMenu, onChange]
+  );
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (stopPropagation) e.stopPropagation();
+    if (disabled) return;
+
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openMenu();
+      }
+      return;
+    }
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((prev) => findNextEnabledIndex(options, prev, 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((prev) => findNextEnabledIndex(options, prev < 0 ? 0 : prev, -1));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setActiveIndex(findNextEnabledIndex(options, -1, 1));
+    } else if (e.key === "End") {
+      e.preventDefault();
+      setActiveIndex(findNextEnabledIndex(options, options.length, -1));
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      const target = activeIndex >= 0 ? options[activeIndex] : undefined;
+      if (target && !target.disabled) {
+        handleSelect(target.value);
+      }
+    } else if (e.key === "Tab") {
+      closeMenu(false);
+    }
+  };
 
   const sizeCls =
-    size === "compact"
+    size === "xs"
+      ? "h-[22px] px-1.5 text-[11px]"
+      : size === "compact"
       ? "h-[24px] px-1.5 text-[11px]"
       : "h-[28px] px-2 text-[12px]";
+  const arrowSize = size === "default" ? 12 : 10;
 
   return (
-    <div ref={rootRef} className={`relative inline-flex ${className}`}>
+    <div
+      ref={rootRef}
+      className={`relative inline-flex min-w-0 ${className}`}
+      onClick={stopPropagation ? (e) => e.stopPropagation() : undefined}
+      onMouseDown={stopPropagation ? (e) => e.stopPropagation() : undefined}
+    >
       <button
         ref={triggerRef}
+        id={id}
+        data-testid={dataTestId}
         type="button"
         role="combobox"
         aria-label={ariaLabel}
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-controls={listboxId}
+        aria-controls={open ? listboxId : undefined}
+        title={title}
         disabled={disabled}
-        onClick={() => {
-          if (!disabled) setOpen((v) => !v);
+        onClick={(e) => {
+          if (stopPropagation) e.stopPropagation();
+          if (disabled) return;
+          if (open) closeMenu(false);
+          else openMenu();
         }}
-        className={`w-full inline-flex items-center justify-between gap-1.5 bg-[var(--bg-surface-light)] border rounded-[2px] text-[var(--text-primary)] outline-none transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeCls} ${
-          open
-            ? "border-[var(--primary)]"
-            : "border-[var(--border)] hover:border-[var(--primary)]/60"
+        onKeyDown={handleKeyDown}
+        className={`w-full min-w-0 inline-flex items-center justify-between gap-1.5 bg-[var(--bg-surface-light)] border rounded-[2px] text-[var(--text-primary)] outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeCls} ${
+          open ? "border-[var(--primary)]" : "border-[var(--border)] hover:border-[var(--primary)]/60"
         }`}
       >
         <span
@@ -164,57 +382,42 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
             selectedOption ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]"
           }`}
         >
-          {selectedOption ? selectedOption.label : placeholder}
+          {selectedOption ? selectedOption.label : resolvedPlaceholder}
         </span>
-        <RhineIcon
-          name={open ? "caret-up" : "caret-down"}
-          size={size === "compact" ? 10 : 12}
-          className="shrink-0 text-[var(--text-secondary)]"
-        />
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 12 12"
+          width={arrowSize}
+          height={arrowSize}
+          fill="none"
+          className={`shrink-0 text-[var(--text-secondary)] ${open ? "rotate-180" : ""}`}
+        >
+          <path
+            d="M2.5 4.5L6 8L9.5 4.5"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </button>
 
-      {open &&
-        createPortal(
-          <div
-            ref={menuRef}
-            id={listboxId}
-            role="listbox"
-            style={menuStyle}
-            className={`w-max overflow-y-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl py-0.5 ${menuClassName}`}
-          >
-            {options.length === 0 ? (
-              <div className="px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
-                无可用选项
-              </div>
-            ) : (
-              options.map((opt) => {
-                const selected = opt.value === value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    disabled={opt.disabled}
-                    onClick={() => {
-                      if (opt.disabled) return;
-                      onChange(opt.value);
-                      setOpen(false);
-                    }}
-                    className={`w-full text-left px-2.5 py-1 text-[11px] truncate transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                      selected
-                        ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
-                        : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })
-            )}
-          </div>,
-          portalTarget ?? document.body
-        )}
+      {open && (
+        <RhineSelectMenu
+          listboxId={listboxId}
+          options={options}
+          value={value}
+          size={size}
+          activeIndex={activeIndex}
+          setActiveIndex={setActiveIndex}
+          rootRef={rootRef}
+          triggerRef={triggerRef}
+          menuClassName={menuClassName}
+          stopPropagation={stopPropagation}
+          onSelect={handleSelect}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 };

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
-import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import { calcRunsForDuration, formatBreakdownText } from "./mfgModel";
 import type {
@@ -115,15 +115,17 @@ function DurationModeControls({
               <span className="text-[11px] text-[var(--text-secondary)]">
                 {t("windows.commerce.mfg.dialogs.roundingLabel")}
               </span>
-              <select
+              <RhineSelect
+                size="compact"
                 disabled={disabled}
                 value={rounding}
-                onChange={(e) => onChangeRounding(e.target.value as MfgDurationRounding)}
-                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-              >
-                <option value="floor">{t("windows.commerce.mfg.dialogs.roundingFloor")}</option>
-                <option value="ceil">{t("windows.commerce.mfg.dialogs.roundingCeil")}</option>
-              </select>
+                onChange={(val) => onChangeRounding(val as MfgDurationRounding)}
+                options={[
+                  { value: "floor", label: t("windows.commerce.mfg.dialogs.roundingFloor") },
+                  { value: "ceil", label: t("windows.commerce.mfg.dialogs.roundingCeil") },
+                ]}
+                className="w-full"
+              />
             </label>
           </div>
         </div>

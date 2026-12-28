@@ -3,7 +3,7 @@
  * 注意：SplashScreen 仅在 MainWorkspace 中渲染，绝不在独立小工具窗（/window/*）内播放！
  */
 
-import React, { Suspense, lazy, useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import i18n from "./i18n";
 import { apiEventSourceUrl, apiGet } from "./lib/api";
@@ -20,6 +20,26 @@ import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 const SplashScreen = lazy(() => import("./components/shell/SplashScreen").then((m) => ({ default: m.SplashScreen })));
 const AiChatOverlay = lazy(() => import("./components/ai/AiChatOverlay").then((m) => ({ default: m.AiChatOverlay })));
 const AiAssistantWindow = lazy(() => import("./pages/windows/AiAssistantWindow").then((m) => ({ default: m.AiAssistantWindow })));
+const NAV_PAGE_LOADERS: Record<NavKey, () => Promise<unknown>> = {
+  query: () => import("./pages/query/QueryPage"),
+  estimate: () => import("./pages/estimate/EstimatePage"),
+  industry: () => import("./pages/industry/IndustryPage"),
+  trade: () => import("./pages/trade/MarketTradeHubPage"),
+  watchlist: () => import("./pages/monitor/MarketMonitorPage"),
+  contract: () => import("./pages/contract/ContractPage"),
+  storage: () => import("./pages/storage/StoragePage"),
+};
+
+const prefetchedNavPages = new Set<NavKey>();
+
+function prefetchNavPage(key: NavKey): void {
+  if (prefetchedNavPages.has(key)) return;
+  prefetchedNavPages.add(key);
+  void NAV_PAGE_LOADERS[key]?.().catch(() => {
+    prefetchedNavPages.delete(key);
+  });
+}
+
 const QueryPage = lazy(() => import("./pages/query/QueryPage").then((m) => ({ default: m.QueryPage })));
 const AllItemsBrowser = lazy(() => import("./pages/query/QueryPage").then((m) => ({ default: m.AllItemsBrowser })));
 const InitWizardWindow = lazy(() => import("./components/dialogs/ExtendedDialogs").then((m) => ({ default: m.InitWizardWindow })));
@@ -55,16 +75,38 @@ const MainWorkspace: React.FC = () => {
   const setAiOpen = useShellStore((s) => s.setAiOpen);
   const setNav = useShellStore((s) => s.setNav);
   const setAiPendingFilter = useShellStore((s) => s.setAiPendingFilter);
-  const [mountedNavs, setMountedNavs] = useState<Set<NavKey>>(() => new Set([activeNav]));
+  const mountedNavsRef = useRef<Set<NavKey>>(new Set([activeNav]));
+  mountedNavsRef.current.add(activeNav);
+  const mountedNavs = mountedNavsRef.current;
 
   useEffect(() => {
-    setMountedNavs((prev) => {
-      if (prev.has(activeNav)) return prev;
-      const next = new Set(prev);
-      next.add(activeNav);
-      return next;
-    });
-  }, [activeNav]);
+    const orderedKeys: NavKey[] = ["industry", "watchlist", "trade", "contract", "storage", "estimate", "query"];
+    let cancelled = false;
+    let idleId: number | null = null;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const runPrefetch = () => {
+        if (cancelled) return;
+        for (const key of orderedKeys) {
+          if (key !== activeNav) prefetchNavPage(key);
+        }
+      };
+      if (typeof window.requestIdleCallback === "function") {
+        idleId = window.requestIdleCallback(runPrefetch, { timeout: 2500 });
+      } else {
+        runPrefetch();
+      }
+    }, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+    };
+    // 仅在主工作区首次挂载后预热其余主页面 chunk
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     return subscribeAiBridge((msg) => {
@@ -104,6 +146,7 @@ const MainWorkspace: React.FC = () => {
         <SplashScreen />
       </Suspense>
       <AppShell
+        onPrefetchNav={prefetchNavPage}
         aiOverlay={
           <Suspense fallback={null}>
             <AiChatOverlay onToggleWidthPreset={handleToggleWidthPreset} onPopout={handlePopoutAi} />
@@ -111,43 +154,55 @@ const MainWorkspace: React.FC = () => {
         }
       >
         <ErrorBoundary>
-          <Suspense fallback={<RouteFallback />}>
-            {mountedNavs.has("query") && (
-              <div className={panelClass("query")}>
-                <QueryPage />
-              </div>
-            )}
-            {mountedNavs.has("estimate") && (
-              <div className={panelClass("estimate")}>
-                <EstimatePage />
-              </div>
-            )}
-            {mountedNavs.has("industry") && (
-              <div className={panelClass("industry")}>
-                <IndustryPage />
-              </div>
-            )}
-            {mountedNavs.has("trade") && (
-              <div className={panelClass("trade")}>
+          {mountedNavs.has("query") && (
+            <div className={panelClass("query")}>
+              <Suspense fallback={<RouteFallback />}>
+                <QueryPage active={activeNav === "query"} />
+              </Suspense>
+            </div>
+          )}
+          {mountedNavs.has("estimate") && (
+            <div className={panelClass("estimate")}>
+              <Suspense fallback={<RouteFallback />}>
+                <EstimatePage active={activeNav === "estimate"} />
+              </Suspense>
+            </div>
+          )}
+          {mountedNavs.has("industry") && (
+            <div className={panelClass("industry")}>
+              <Suspense fallback={<RouteFallback />}>
+                <IndustryPage active={activeNav === "industry"} />
+              </Suspense>
+            </div>
+          )}
+          {mountedNavs.has("trade") && (
+            <div className={panelClass("trade")}>
+              <Suspense fallback={<RouteFallback />}>
                 <MarketTradeHubPage active={activeNav === "trade"} />
-              </div>
-            )}
-            {mountedNavs.has("watchlist") && (
-              <div className={panelClass("watchlist")}>
-                <MarketMonitorPage />
-              </div>
-            )}
-            {mountedNavs.has("contract") && (
-              <div className={panelClass("contract")}>
-                <ContractPage />
-              </div>
-            )}
-            {mountedNavs.has("storage") && (
-              <div className={panelClass("storage")}>
-                <StoragePage />
-              </div>
-            )}
-          </Suspense>
+              </Suspense>
+            </div>
+          )}
+          {mountedNavs.has("watchlist") && (
+            <div className={panelClass("watchlist")}>
+              <Suspense fallback={<RouteFallback />}>
+                <MarketMonitorPage active={activeNav === "watchlist"} />
+              </Suspense>
+            </div>
+          )}
+          {mountedNavs.has("contract") && (
+            <div className={panelClass("contract")}>
+              <Suspense fallback={<RouteFallback />}>
+                <ContractPage active={activeNav === "contract"} />
+              </Suspense>
+            </div>
+          )}
+          {mountedNavs.has("storage") && (
+            <div className={panelClass("storage")}>
+              <Suspense fallback={<RouteFallback />}>
+                <StoragePage active={activeNav === "storage"} />
+              </Suspense>
+            </div>
+          )}
         </ErrorBoundary>
       </AppShell>
     </>

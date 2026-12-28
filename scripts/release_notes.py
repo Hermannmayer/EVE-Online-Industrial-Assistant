@@ -26,9 +26,10 @@ INSTALL_GUIDE = """
 
 ### 下载与开箱安装（Windows 10/11 x64）
 
-- **推荐下载**：`EVE-Industrial-Assistant-{version}-x64.exe`（NSIS 安装器，支持自定义安装目录，卸载默认保留用户数据）。
+- **推荐下载**：`EVE-Industrial-Assistant-{version}-x64.exe`（Inno Setup 安装器，支持自定义安装目录，原位覆盖升级，卸载默认保留用户数据）。
+- **便携免安装版**：`EVE-Industrial-Assistant-{version}-x64-portable.zip`（解压后直接运行 `EVE Industrial Assistant.exe`，适合不想走安装向导的玩家）。
 - **内置运行环境**：已内嵌 Python Sidecar 与前端界面，无需手动安装 Python / Node.js / uv。
-- **未签名提示**：当前构建尚无官方代码签名证书（详见 `CODE_SIGNING_POLICY.md`）。Windows SmartScreen 若弹出提示，确认来源为本仓库 GitHub Releases 后点击「更多信息 → 仍要运行」。`.appx` 包在无签名环境下需要自备信任证书才能安装。
+- **未签名提示**：当前构建尚无官方代码签名证书（详见 `CODE_SIGNING_POLICY.md`）。Windows SmartScreen 若弹出提示，确认来源为本仓库 GitHub Releases 后点击「更多信息 → 仍要运行」。
 - **完整性校验**：下载后可执行 `Get-FileHash .\\EVE-Industrial-Assistant-{version}-x64.exe -Algorithm SHA256` 与附件 `SHA256SUMS.txt` 核对。
 - **首次启动**：按应用内初始化向导拉取 SDE 与市场基础数据后即可使用；所有业务数据仅保存在本机。
 """

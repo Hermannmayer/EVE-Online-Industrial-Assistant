@@ -8,7 +8,7 @@ import { fmtNum } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { readFromClipboard } from "../../../lib/desktop";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineBadge, RhineButton, RhineInput } from "../../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { RhineContextMenu, type RhineMenuItem } from "../../ui/RhineContextMenu";
 import { ImportChangeDialog } from "./ImportChangeDialog";
 import { HangarPickDialog } from "./HangarPickDialog";
@@ -79,20 +79,18 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
         <div className="flex flex-col h-full gap-2.5" style={{ fontSize: "var(--fs-base)" }}>
           {/* 工具栏第 1 行 */}
           <div className="flex items-center gap-2 flex-wrap shrink-0">
-            <select
-              value={hangarId}
-              onChange={(e) => setHangarId(Number(e.target.value))}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-              style={{ fontSize: "var(--fs-base)" }}
-            >
-              {hangars.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {t("dialogs.storage.importReview.hangarOption", {
-                    hangar: getHangarDisplayLabel(h),
-                  })}
-                </option>
-              ))}
-            </select>
+            <RhineSelect
+              size="compact"
+              value={String(hangarId)}
+              onChange={(val) => setHangarId(Number(val))}
+              options={hangars.map((h) => ({
+                value: String(h.id),
+                label: t("dialogs.storage.importReview.hangarOption", {
+                  hangar: getHangarDisplayLabel(h),
+                }),
+              }))}
+              className="min-w-[160px]"
+            />
 
             <div className="inline-flex border border-[var(--border)] rounded-[2px] overflow-hidden">
               <button
@@ -127,23 +125,21 @@ export const ImportReviewDialog: React.FC<ImportReviewDialogProps> = (props) => 
               </button>
             </div>
 
-            <select
+            <RhineSelect
+              size="compact"
               value={hub}
-              onChange={(e) => {
-                setHub(e.target.value);
-                if (rawText.trim()) void runPreview(rawText, mode, e.target.value);
+              onChange={(val) => {
+                setHub(val);
+                if (rawText.trim()) void runPreview(rawText, mode, val);
               }}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-              style={{ fontSize: "var(--fs-base)" }}
-            >
-              {TRADE_HUBS.map((h) => (
-                <option key={h.name} value={h.name}>
-                  {t("dialogs.storage.importReview.hubOption", {
-                    hub: t(HUB_LABEL_KEYS[h.name] ?? "dialogs.storage.importReview.tradeHub"),
-                  })}
-                </option>
-              ))}
-            </select>
+              options={TRADE_HUBS.map((h) => ({
+                value: h.name,
+                label: t("dialogs.storage.importReview.hubOption", {
+                  hub: t(HUB_LABEL_KEYS[h.name] ?? "dialogs.storage.importReview.tradeHub"),
+                }),
+              }))}
+              className="min-w-[140px]"
+            />
 
             <RhineButton
               size="compact"

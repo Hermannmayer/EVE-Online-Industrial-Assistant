@@ -3,7 +3,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
-import { RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSearchField, RhineSelect } from "../../../components/ui/RhineControls";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import type { SuggestItem } from "../types";
 
@@ -148,18 +148,14 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
 
       <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-primary)]">
         <span>{t("query.common.region")}</span>
-        <select
+        <RhineSelect
+          size="compact"
           value={region}
-          onChange={(e) => onRegionChange(e.target.value)}
+          onChange={onRegionChange}
           title={region}
-          className="w-[104px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px] outline-none focus:border-[var(--primary)]"
-        >
-          {TRADE_HUBS.map((h) => (
-            <option key={h.name} value={h.name}>
-              {h.name}
-            </option>
-          ))}
-        </select>
+          options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
+          className="w-[104px]"
+        />
       </label>
     </div>
   );

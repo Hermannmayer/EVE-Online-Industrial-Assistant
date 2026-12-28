@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { apiSend, fmtNum } from "../../../lib/api";
-import { RhineBadge, RhineButton, RhineInput } from "../../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
 interface MassParallelRow {
   plan_id: number;
@@ -249,29 +249,33 @@ export const MassParallelDialog: React.FC<{
         <div className="flex items-center gap-2.5 flex-wrap">
           <label className="flex items-center gap-1.5">
             <span className="text-[var(--text-secondary)]">{t("dialogs.advanced.massParallel.scopeLabel")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={scope}
-              onChange={(e) => {
-                setScope(e.target.value as "all" | "children" | "mothers");
+              onChange={(val) => {
+                setScope(val as "all" | "children" | "mothers");
                 setHasPreview(false);
               }}
-              className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-            >
-              <option value="all">{t("dialogs.advanced.massParallel.scopeAll")}</option>
-              <option value="children">{t("dialogs.advanced.massParallel.scopeChildren")}</option>
-              <option value="mothers">{t("dialogs.advanced.massParallel.scopeMothers")}</option>
-            </select>
+              options={[
+                { value: "all", label: t("dialogs.advanced.massParallel.scopeAll") },
+                { value: "children", label: t("dialogs.advanced.massParallel.scopeChildren") },
+                { value: "mothers", label: t("dialogs.advanced.massParallel.scopeMothers") },
+              ]}
+              className="min-w-[116px]"
+            />
           </label>
           <label className="flex items-center gap-1.5">
             <span className="text-[var(--text-secondary)]">{t("dialogs.advanced.massParallel.modeLabel")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={mode}
-              onChange={(e) => handleModeChange(e.target.value as "lines" | "days")}
-              className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-            >
-              <option value="lines">{t("dialogs.advanced.massParallel.modeLines")}</option>
-              <option value="days">{t("dialogs.advanced.massParallel.modeDays")}</option>
-            </select>
+              onChange={(val) => handleModeChange(val as "lines" | "days")}
+              options={[
+                { value: "lines", label: t("dialogs.advanced.massParallel.modeLines") },
+                { value: "days", label: t("dialogs.advanced.massParallel.modeDays") },
+              ]}
+              className="min-w-[116px]"
+            />
           </label>
           <RhineInput
             label={t("dialogs.advanced.massParallel.paramLabel")}

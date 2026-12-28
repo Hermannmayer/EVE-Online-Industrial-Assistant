@@ -19,6 +19,7 @@ describe("i18n normalization, language switching and onboarding locale merge", (
     expect(window.localStorage.getItem(mod.LANGUAGE_STORAGE_KEY)).toBe("en-US");
     expect(document.documentElement.lang).toBe("en-US");
 
+    await mod.ensureLanguageLoaded("en-US");
     const i18n = mod.default;
     expect(i18n.t("onboarding.checklist.title")).toBe("3-Minute Quick Start");
     expect(i18n.t("onboarding.tour.stepCounter", { current: 1, total: 5 })).toBe("Step 1 / 5");

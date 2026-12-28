@@ -6,7 +6,7 @@ import React from "react";
 import i18n from "../../i18n";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { MetaGroupFilter } from "../../components/commerce/MetaGroupFilter";
-import { RhineBadge, RhineButton, RhineSearchField } from "../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSearchField, RhineSelect } from "../../components/ui/RhineControls";
 
 export type StrategyId = "instant_flip" | "hub_seeding" | "slow_buy";
 export type TransportMode = "self" | "courier";
@@ -206,34 +206,26 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
           </div>
 
           {filters.transportMode === "self" && (
-            <select
+            <RhineSelect
+              size="compact"
               value={filters.shipPreset}
-              onChange={(e) => {
-                const p = SHIP_PRESETS.find((x) => x.id === e.target.value);
+              onChange={(val) => {
+                const p = SHIP_PRESETS.find((x) => x.id === val);
                 if (p) onPatch({ shipPreset: p.id, shipCap: p.cap, maxCol: p.col });
               }}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
-            >
-              {SHIP_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+              options={SHIP_PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+              className="min-w-[180px]"
+            />
           )}
 
           <div className="inline-flex items-center gap-1">
-            <select
+            <RhineSelect
+              size="compact"
               value={filters.srcRegion}
-              onChange={(e) => onPatch({ srcRegion: e.target.value })}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
-            >
-              {TRADE_HUBS.map((h) => (
-                <option key={h.name} value={h.name}>
-                  {h.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => onPatch({ srcRegion: val })}
+              options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.label }))}
+              className="min-w-[104px]"
+            />
             <button
               type="button"
               onClick={() => onPatch({ srcRegion: filters.dstRegion, dstRegion: filters.srcRegion })}
@@ -242,17 +234,13 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
             >
               ⇄
             </button>
-            <select
+            <RhineSelect
+              size="compact"
               value={filters.dstRegion}
-              onChange={(e) => onPatch({ dstRegion: e.target.value })}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
-            >
-              {TRADE_HUBS.map((h) => (
-                <option key={h.name} value={h.name}>
-                  {h.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => onPatch({ dstRegion: val })}
+              options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.label }))}
+              className="min-w-[104px]"
+            />
           </div>
 
           <RhineBadge tone="cyan">{jumps} 跳</RhineBadge>
@@ -291,16 +279,18 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
         <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-[var(--primary)]/40 bg-[var(--primary)]/8 flex-wrap shrink-0 text-[11px]">
           <div className="flex items-center gap-3 flex-wrap">
             <span className="font-semibold text-[var(--primary)]">外包快递费用设置</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={filters.courierPreset}
-              onChange={(e) => handleCourierPresetChange(e.target.value as CourierPreset)}
-              className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] px-2 py-0.5 text-[11px] text-[var(--text-primary)]"
-            >
-              <option value="public">公开快递 (1,000 ISK/m³ · 1%抵押)</option>
-              <option value="per_jump">高安按跳 (1M/跳 · 1%抵押)</option>
-              <option value="freighter">大宗货舰 (500 ISK/m³ · 0.5%抵押)</option>
-              <option value="custom">自定义</option>
-            </select>
+              onChange={(val) => handleCourierPresetChange(val as CourierPreset)}
+              options={[
+                { value: "public", label: "公开快递 (1,000 ISK/m³ · 1%抵押)" },
+                { value: "per_jump", label: "高安按跳 (1M/跳 · 1%抵押)" },
+                { value: "freighter", label: "大宗货舰 (500 ISK/m³ · 0.5%抵押)" },
+                { value: "custom", label: "自定义" },
+              ]}
+              className="min-w-[220px]"
+            />
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
               <span>每 m³ 运费</span>
               <input
@@ -404,61 +394,69 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
 
           <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
             <span>净利率</span>
-            <select
-              value={filters.minNetMarginPct}
-              onChange={(e) => onPatch({ minNetMarginPct: Number(e.target.value) })}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[11px] text-[var(--text-primary)]"
-            >
-              <option value={0}>不限</option>
-              <option value={5}>≥5%</option>
-              <option value={10}>≥10%</option>
-              <option value={15}>≥15%</option>
-              <option value={25}>≥25%</option>
-            </select>
+            <RhineSelect
+              size="compact"
+              value={String(filters.minNetMarginPct)}
+              onChange={(val) => onPatch({ minNetMarginPct: Number(val) })}
+              options={[
+                { value: "0", label: "不限" },
+                { value: "5", label: "≥5%" },
+                { value: "10", label: "≥10%" },
+                { value: "15", label: "≥15%" },
+                { value: "25", label: "≥25%" },
+              ]}
+              className="w-[74px]"
+            />
           </label>
 
           {filters.strategy !== "instant_flip" && (
             <>
               <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
                 <span>清仓</span>
-                <select
-                  value={filters.maxSellDays}
-                  onChange={(e) => onPatch({ maxSellDays: Number(e.target.value) })}
-                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[11px] text-[var(--text-primary)]"
-                >
-                  <option value={3}>≤3天</option>
-                  <option value={7}>≤7天</option>
-                  <option value={14}>≤14天</option>
-                  <option value={0}>不限</option>
-                </select>
+                <RhineSelect
+                  size="compact"
+                  value={String(filters.maxSellDays)}
+                  onChange={(val) => onPatch({ maxSellDays: Number(val) })}
+                  options={[
+                    { value: "3", label: "≤3天" },
+                    { value: "7", label: "≤7天" },
+                    { value: "14", label: "≤14天" },
+                    { value: "0", label: "不限" },
+                  ]}
+                  className="w-[74px]"
+                />
               </label>
 
               <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
                 <span>日成交额</span>
-                <select
-                  value={filters.minDailyIsk}
-                  onChange={(e) => onPatch({ minDailyIsk: Number(e.target.value) })}
-                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[11px] text-[var(--text-primary)]"
-                >
-                  <option value={0}>不限</option>
-                  <option value={10_000_000}>≥10M</option>
-                  <option value={50_000_000}>≥50M</option>
-                  <option value={200_000_000}>≥200M</option>
-                </select>
+                <RhineSelect
+                  size="compact"
+                  value={String(filters.minDailyIsk)}
+                  onChange={(val) => onPatch({ minDailyIsk: Number(val) })}
+                  options={[
+                    { value: "0", label: "不限" },
+                    { value: String(10_000_000), label: "≥10M" },
+                    { value: String(50_000_000), label: "≥50M" },
+                    { value: String(200_000_000), label: "≥200M" },
+                  ]}
+                  className="w-[82px]"
+                />
               </label>
 
               <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
                 <span>日单数</span>
-                <select
-                  value={filters.minDailyOrders}
-                  onChange={(e) => onPatch({ minDailyOrders: Number(e.target.value) })}
-                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[11px] text-[var(--text-primary)]"
-                >
-                  <option value={0}>不限</option>
-                  <option value={3}>≥3</option>
-                  <option value={10}>≥10</option>
-                  <option value={25}>≥25</option>
-                </select>
+                <RhineSelect
+                  size="compact"
+                  value={String(filters.minDailyOrders)}
+                  onChange={(val) => onPatch({ minDailyOrders: Number(val) })}
+                  options={[
+                    { value: "0", label: "不限" },
+                    { value: "3", label: "≥3" },
+                    { value: "10", label: "≥10" },
+                    { value: "25", label: "≥25" },
+                  ]}
+                  className="w-[68px]"
+                />
               </label>
             </>
           )}
@@ -518,16 +516,18 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
           </label>
           <label className="inline-flex items-center gap-1">
             <span>最大积压</span>
-            <select
-              value={filters.maxBacklogDays}
-              onChange={(e) => onPatch({ maxBacklogDays: Number(e.target.value) })}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 text-[11px] text-[var(--text-primary)]"
-            >
-              <option value={0}>不限</option>
-              <option value={7}>≤7天</option>
-              <option value={15}>≤15天</option>
-              <option value={30}>≤30天</option>
-            </select>
+            <RhineSelect
+              size="compact"
+              value={String(filters.maxBacklogDays)}
+              onChange={(val) => onPatch({ maxBacklogDays: Number(val) })}
+              options={[
+                { value: "0", label: "不限" },
+                { value: "7", label: "≤7天" },
+                { value: "15", label: "≤15天" },
+                { value: "30", label: "≤30天" },
+              ]}
+              className="w-[74px]"
+            />
           </label>
           <label className="inline-flex items-center gap-1">
             <span>最低单趟净利(M)</span>

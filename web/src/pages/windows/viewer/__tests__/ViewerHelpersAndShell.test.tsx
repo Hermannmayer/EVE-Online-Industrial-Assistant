@@ -68,9 +68,11 @@ describe("PlanQuickSwitcher viewer shell", () => {
 
     render(<PlanQuickSwitcher value="10" mode="product" onSelect={onSelect} />);
     const select = await screen.findByRole("combobox");
-    expect(select).toHaveValue("10");
+    expect(select).toHaveTextContent("#10 Merlin");
 
-    fireEvent.change(select, { target: { value: "20" } });
+    fireEvent.click(select);
+    expect(screen.queryByRole("option", { name: /Synthetic/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "#20 Kestrel" }));
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 20, product_name: "Kestrel" }));
   });
 

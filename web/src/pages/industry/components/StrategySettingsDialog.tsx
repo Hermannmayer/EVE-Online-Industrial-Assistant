@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import type { StrategyDraft } from "../types";
 
@@ -71,25 +71,21 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
           <div className="text-[11px] font-semibold text-[var(--text-secondary)]">{t("industry.strategy.pricingBasis")}</div>
           <div className="flex items-center gap-2">
             <span className="w-10 text-[var(--text-secondary)]">{t("industry.strategy.materials")}</span>
-            <select
+            <RhineSelect
               value={strategyDraft.mat_hub}
-              onChange={(e) => setStrategyDraft((d) => ({ ...d, mat_hub: e.target.value }))}
-              className="h-7 flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
-            >
-              {hubs.map((h) => (
-                <option key={h} value={h}>{h}</option>
-              ))}
-            </select>
-            <select
+              onChange={(val) => setStrategyDraft((d) => ({ ...d, mat_hub: val }))}
+              options={hubs.map((h) => ({ value: h, label: h }))}
+              className="flex-1"
+            />
+            <RhineSelect
               value={strategyDraft.mat_price_type}
-              onChange={(e) => setStrategyDraft((d) => ({ ...d, mat_price_type: e.target.value as "sell" | "buy" | "tiered" }))}
-              className="h-7 w-28 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
-            >
-              <option value="tiered">{t("industry.price.modeTiered")}</option>
-              {priceTypes.map((pt) => (
-                <option key={pt.value} value={pt.value}>{priceTypeLabel(pt)}</option>
-              ))}
-            </select>
+              onChange={(val) => setStrategyDraft((d) => ({ ...d, mat_price_type: val as "sell" | "buy" | "tiered" }))}
+              options={[
+                { value: "tiered", label: t("industry.price.modeTiered") },
+                ...priceTypes.map((pt) => ({ value: pt.value, label: priceTypeLabel(pt) })),
+              ]}
+              className="w-28"
+            />
             <input
               type="number"
               step="0.01"
@@ -103,24 +99,18 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <span className="w-10 text-[var(--text-secondary)]">{t("industry.strategy.product")}</span>
-            <select
+            <RhineSelect
               value={strategyDraft.prod_hub}
-              onChange={(e) => setStrategyDraft((d) => ({ ...d, prod_hub: e.target.value }))}
-              className="h-7 flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
-            >
-              {hubs.map((h) => (
-                <option key={h} value={h}>{h}</option>
-              ))}
-            </select>
-            <select
+              onChange={(val) => setStrategyDraft((d) => ({ ...d, prod_hub: val }))}
+              options={hubs.map((h) => ({ value: h, label: h }))}
+              className="flex-1"
+            />
+            <RhineSelect
               value={strategyDraft.prod_price_type}
-              onChange={(e) => setStrategyDraft((d) => ({ ...d, prod_price_type: e.target.value as "sell" | "buy" }))}
-              className="h-7 w-28 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2"
-            >
-              {priceTypes.map((pt) => (
-                <option key={pt.value} value={pt.value}>{priceTypeLabel(pt)}</option>
-              ))}
-            </select>
+              onChange={(val) => setStrategyDraft((d) => ({ ...d, prod_price_type: val as "sell" | "buy" }))}
+              options={priceTypes.map((pt) => ({ value: pt.value, label: priceTypeLabel(pt) }))}
+              className="w-28"
+            />
             <input
               type="number"
               step="0.01"
@@ -224,37 +214,39 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
             </label>
             <label className="space-y-1">
               <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.strategy.targetChildDuration")}</span>
-              <select
+              <RhineSelect
                 value={strategyDraft.target_child_hours}
-                onChange={(e) => setStrategyDraft((d) => ({ ...d, target_child_hours: e.target.value }))}
-                className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
-              >
-                <option value="0">{t("industry.strategy.noAutoParallel")}</option>
-                <option value="12">{t("industry.strategy.leHours", { hours: 12 })}</option>
-                <option value="24">{t("industry.strategy.leDays", { days: 1 })}</option>
-                <option value="48">{t("industry.strategy.leDays", { days: 2 })}</option>
-                <option value="72">{t("industry.strategy.leDays", { days: 3 })}</option>
-                <option value="168">{t("industry.strategy.leDays", { days: 7 })}</option>
-                <option value="336">{t("industry.strategy.leDays", { days: 14 })}</option>
-                <option value="720">{t("industry.strategy.leDays", { days: 30 })}</option>
-              </select>
+                onChange={(val) => setStrategyDraft((d) => ({ ...d, target_child_hours: val }))}
+                options={[
+                  { value: "0", label: t("industry.strategy.noAutoParallel") },
+                  { value: "12", label: t("industry.strategy.leHours", { hours: 12 }) },
+                  { value: "24", label: t("industry.strategy.leDays", { days: 1 }) },
+                  { value: "48", label: t("industry.strategy.leDays", { days: 2 }) },
+                  { value: "72", label: t("industry.strategy.leDays", { days: 3 }) },
+                  { value: "168", label: t("industry.strategy.leDays", { days: 7 }) },
+                  { value: "336", label: t("industry.strategy.leDays", { days: 14 }) },
+                  { value: "720", label: t("industry.strategy.leDays", { days: 30 }) },
+                ]}
+                className="w-full"
+              />
             </label>
             <label className="space-y-1">
               <span className="text-[11px] text-[var(--text-secondary)]">{t("industry.strategy.bpReuse")}</span>
-              <select
+              <RhineSelect
                 value={strategyDraft.bp_reuse_strategy}
-                onChange={(e) =>
+                onChange={(val) =>
                   setStrategyDraft((d) => ({
                     ...d,
-                    bp_reuse_strategy: e.target.value as "slot_saver" | "speed" | "clear_scraps",
+                    bp_reuse_strategy: val as "slot_saver" | "speed" | "clear_scraps",
                   }))
                 }
-                className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
-              >
-                <option value="slot_saver">{t("industry.strategy.bpReuseOption.slotSaver")}</option>
-                <option value="speed">{t("industry.strategy.bpReuseOption.speed")}</option>
-                <option value="clear_scraps">{t("industry.strategy.bpReuseOption.clearScraps")}</option>
-              </select>
+                options={[
+                  { value: "slot_saver", label: t("industry.strategy.bpReuseOption.slotSaver") },
+                  { value: "speed", label: t("industry.strategy.bpReuseOption.speed") },
+                  { value: "clear_scraps", label: t("industry.strategy.bpReuseOption.clearScraps") },
+                ]}
+                className="w-full"
+              />
             </label>
           </div>
         </div>

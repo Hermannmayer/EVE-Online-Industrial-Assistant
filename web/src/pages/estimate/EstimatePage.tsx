@@ -12,8 +12,8 @@ import { EstimateToolbar } from "./components/EstimateToolbar";
 import { EstimateTotalsBar } from "./components/EstimateTotalsBar";
 import { useEstimatePage } from "./hooks/useEstimatePage";
 
-export const EstimatePage: React.FC = () => {
-  const page = useEstimatePage();
+export const EstimatePage: React.FC<{ active?: boolean }> = ({ active = true }) => {
+  const page = useEstimatePage(active);
 
   return (
     <div className="flex flex-col w-full h-full p-2.5 gap-2 min-h-0">

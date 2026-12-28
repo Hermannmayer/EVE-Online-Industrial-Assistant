@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineSelect, RhineTabs } from "../../../components/ui/RhineControls";
 
 export interface WorkbenchTabsBarProps {
   tab: "decision" | "procurement" | "params";
@@ -26,55 +26,43 @@ export const WorkbenchTabsBar: React.FC<WorkbenchTabsBarProps> = ({
   const tabProcurementLabel = t("industry.workbench.tabProcurement");
   const tabParamsLabel = t("industry.workbench.tabParams");
   return (
-    <div className="px-2 py-1.5 border-b border-[var(--border)] flex items-center justify-between gap-2 bg-[var(--bg-surface)]">
-      <div className="flex items-center gap-1">
-        <RhineButton
+    <div className="px-2 py-1.5 border-b border-[var(--border)] flex flex-col gap-1.5 bg-[var(--bg-surface)]">
+      <RhineTabs
+        variant="segmented"
+        value={tab}
+        onChange={onTabChange}
+        items={[
+          { key: "decision", label: tabDecisionLabel, title: tabDecisionLabel },
+          { key: "procurement", label: tabProcurementLabel, title: tabProcurementLabel },
+          { key: "params", label: tabParamsLabel, title: tabParamsLabel },
+        ]}
+      />
+      <div className="flex items-center justify-end gap-1.5">
+        <RhineSelect
           size="compact"
-          variant={tab === "decision" ? "primary" : "default"}
-          onClick={() => onTabChange("decision")}
-          title={tabDecisionLabel}
-        >
-          {tabDecisionLabel}
-        </RhineButton>
-        <RhineButton
-          size="compact"
-          variant={tab === "procurement" ? "primary" : "default"}
-          onClick={() => onTabChange("procurement")}
-          title={tabProcurementLabel}
-        >
-          {tabProcurementLabel}
-        </RhineButton>
-        <RhineButton
-          size="compact"
-          variant={tab === "params" ? "primary" : "default"}
-          onClick={() => onTabChange("params")}
-          title={tabParamsLabel}
-        >
-          {tabParamsLabel}
-        </RhineButton>
-      </div>
-      <div className="flex items-center gap-1">
-        <select
           value={String(minSavePct)}
-          onChange={(e) => onMinSavePctChange(Number(e.target.value))}
-          className="h-6 px-1 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
+          onChange={(val) => onMinSavePctChange(Number(val))}
           title={t("industry.workbench.minSaveTip")}
-        >
-          <option value="0">{t("industry.workbench.minSave0")}</option>
-          <option value="5">{t("industry.workbench.minSave5")}</option>
-          <option value="10">{t("industry.workbench.minSave10")}</option>
-          <option value="15">{t("industry.workbench.minSave15")}</option>
-        </select>
-        <select
+          options={[
+            { value: "0", label: t("industry.workbench.minSave0") },
+            { value: "5", label: t("industry.workbench.minSave5") },
+            { value: "10", label: t("industry.workbench.minSave10") },
+            { value: "15", label: t("industry.workbench.minSave15") },
+          ]}
+          className="w-[100px]"
+        />
+        <RhineSelect
+          size="compact"
           value={priceMode}
-          onChange={(e) => onPriceModeChange(e.target.value as "tiered" | "sell" | "buy")}
-          className="h-6 px-1.5 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
+          onChange={(val) => onPriceModeChange(val as "tiered" | "sell" | "buy")}
           title={t("industry.workbench.priceModeTip")}
-        >
-          <option value="tiered">{t("industry.price.modeTiered")}</option>
-          <option value="sell">{t("industry.price.modeSellAll")}</option>
-          <option value="buy">{t("industry.price.modeBuyAll")}</option>
-        </select>
+          options={[
+            { value: "tiered", label: t("industry.price.modeTiered") },
+            { value: "sell", label: t("industry.price.modeSellAll") },
+            { value: "buy", label: t("industry.price.modeBuyAll") },
+          ]}
+          className="w-[112px]"
+        />
       </div>
     </div>
   );

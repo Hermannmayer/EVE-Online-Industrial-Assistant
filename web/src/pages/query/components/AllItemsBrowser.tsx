@@ -2,7 +2,7 @@
 
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton, RhineCard, RhineSearchField, WindowPinButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineCard, RhineSearchField, RhineSelect, WindowPinButton } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import type { AllItemsBrowserProps } from "../types";
@@ -49,17 +49,13 @@ export const AllItemsBrowser: React.FC<AllItemsBrowserProps> = (props) => {
           <div className="flex items-center gap-2">
             <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
               <span>{t("query.common.region")}</span>
-              <select
+              <RhineSelect
+                size="compact"
                 value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                className="w-[100px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[12px]"
-              >
-                {TRADE_HUBS.map((h) => (
-                  <option key={h.name} value={h.name}>
-                    {h.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setRegion}
+                options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
+                className="w-[104px]"
+              />
             </label>
             <WindowPinButton pinned={onTop} onToggle={() => void toggleTop()} />
           </div>
@@ -75,21 +71,17 @@ export const AllItemsBrowser: React.FC<AllItemsBrowserProps> = (props) => {
           className="w-64"
         />
         <span className="text-[11px] text-[var(--text-secondary)] ml-1">{t("query.allItems.category")}</span>
-        <select
+        <RhineSelect
+          size="compact"
           value={selectedCategory}
-          onChange={(e) => setSelectedCategory(e.target.value)}
-          className="w-[190px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[12px]"
-        >
-          {prodCategories.length === 0 ? (
-            <option value="all">{t("query.allItems.all")}</option>
-          ) : (
-            prodCategories.map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.label}
-              </option>
-            ))
-          )}
-        </select>
+          onChange={setSelectedCategory}
+          options={
+            prodCategories.length === 0
+              ? [{ value: "all", label: t("query.allItems.all") }]
+              : prodCategories.map((c) => ({ value: c.key, label: c.label }))
+          }
+          className="w-[190px]"
+        />
         {selectedGroupId !== null && (
           <RhineButton size="compact" onClick={() => setSelectedGroupId(null)}>
             {t("query.allItems.clearGroup")}

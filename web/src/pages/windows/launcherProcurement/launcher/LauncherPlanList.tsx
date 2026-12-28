@@ -4,7 +4,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RhineBadge, RhineButton } from "../../../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSelect } from "../../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../../components/ui/RhineIcon";
 import { copyToClipboard, formatBlueprintGameName } from "../../../../lib/desktop";
 import type { LauncherContextMenu, LauncherPlanRow } from "../types";
@@ -199,18 +199,15 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                   {actionKind === "start" && (
                     <>
                       {execOptions.length > 1 && (
-                        <select
+                        <RhineSelect
+                          size="compact"
+                          stopPropagation
                           value={chosenChar}
-                          onChange={(e) => onExecutorChange(p.id, e.target.value)}
+                          onChange={(val) => onExecutorChange(p.id, val)}
                           title={t("windows.launcher.planList.executorTitle")}
-                          className="h-[26px] w-[104px] min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 text-[11px]"
-                        >
-                          {execOptions.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
+                          options={execOptions.map((opt) => ({ value: opt.value, label: opt.label }))}
+                          className="w-[104px] min-w-0"
+                        />
                       )}
                       <RhineButton
                         size="compact"

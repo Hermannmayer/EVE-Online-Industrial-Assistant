@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiSend } from "../../../lib/api";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineBadge, RhineButton } from "../../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSelect } from "../../ui/RhineControls";
 import {
   InventionOutcomeDialog,
   InventionOutcomeListDialog,
@@ -339,23 +339,21 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
                             </div>
                           </td>
                           <td className="px-2 py-1.5">
-                            <select
-                              value={rowHangars[it.plan_id] ?? ""}
-                              onChange={(e) =>
+                            <RhineSelect
+                              size="compact"
+                              value={String(rowHangars[it.plan_id] ?? "")}
+                              onChange={(val) =>
                                 setRowHangars((prev) => ({
                                   ...prev,
-                                  [it.plan_id]: e.target.value ? Number(e.target.value) : "",
+                                  [it.plan_id]: val ? Number(val) : "",
                                 }))
                               }
-                              className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-                            >
-                              <option value="">{t("dialogs.industry.completePlans.defaultDepositHangar")}</option>
-                              {hangars.map((h) => (
-                                <option key={h.id} value={h.id}>
-                                  {getHangarDisplayLabel(h)}
-                                </option>
-                              ))}
-                            </select>
+                              options={[
+                                { value: "", label: t("dialogs.industry.completePlans.defaultDepositHangar") },
+                                ...hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) })),
+                              ]}
+                              className="w-full"
+                            />
                           </td>
                         </tr>
                       );
@@ -367,21 +365,19 @@ export const CompletePlansDialog: React.FC<CompletePlansDialogProps> = ({
               {hangars.length > 0 && (
                 <div className="flex items-center gap-2 text-[var(--text-secondary)]">
                   <span className="shrink-0">{t("dialogs.industry.completePlans.setAll")}</span>
-                  <select
-                    defaultValue=""
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      setAllHangars(Number(e.target.value));
+                  <RhineSelect
+                    size="compact"
+                    value=""
+                    onChange={(val) => {
+                      if (!val) return;
+                      setAllHangars(Number(val));
                     }}
-                    className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-                  >
-                    <option value="">{t("dialogs.industry.completePlans.chooseHangar")}</option>
-                    {hangars.map((h) => (
-                      <option key={h.id} value={h.id}>
-                        {getHangarDisplayLabel(h)}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: "", label: t("dialogs.industry.completePlans.chooseHangar") },
+                      ...hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) })),
+                    ]}
+                    className="min-w-[160px]"
+                  />
                 </div>
               )}
 

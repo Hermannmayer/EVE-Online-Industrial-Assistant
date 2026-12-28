@@ -4,7 +4,7 @@
 
 import { useTranslation } from "react-i18next";
 import { TRADE_HUBS } from "../../../theme/tokens";
-import { RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSearchField, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineIcon } from "../../../components/ui/RhineIcon";
 import { DEFAULT_LIMIT_OPTIONS } from "./mfgModel";
 import type { MfgCategoryOption, MfgFilterOption } from "./types";
@@ -111,32 +111,24 @@ export function MfgToolbar({
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
           <span>{t("windows.commerce.mfg.toolbar.hub")}</span>
-          <select
+          <RhineSelect
+            size="compact"
             value={hub}
-            onChange={(e) => onHubChange(e.target.value)}
-            className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[var(--text-primary)]"
-          >
-            {TRADE_HUBS.map((h) => (
-              <option key={h.name} value={h.name}>
-                {h.name}
-              </option>
-            ))}
-          </select>
+            onChange={onHubChange}
+            options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
+            className="min-w-[96px]"
+          />
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
           <span>{t("windows.commerce.mfg.toolbar.character")}</span>
-          <select
+          <RhineSelect
+            size="compact"
             value={charName}
-            onChange={(e) => onCharNameChange(e.target.value)}
-            className="h-7 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[var(--text-primary)]"
-          >
-            {charNames.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+            onChange={onCharNameChange}
+            options={charNames.map((n) => ({ value: n, label: n }))}
+            className="min-w-[110px]"
+          />
         </label>
 
         <RhineButton variant="primary" size="compact" disabled={loading} onClick={onRefresh}>
@@ -200,17 +192,19 @@ export function MfgToolbar({
       <div className="flex items-center gap-2 px-2 py-1 flex-wrap text-[11px] bg-[var(--bg-subtle)]/60 border-t border-[var(--border)]/50">
         {/* 分组：定价口径 */}
         <div className="flex items-center gap-1.5">
-          <select
-            aria-label={t("windows.commerce.mfg.toolbar.priceModeAria")}
+          <RhineSelect
+            size="compact"
+            ariaLabel={t("windows.commerce.mfg.toolbar.priceModeAria")}
             title={t("windows.commerce.mfg.toolbar.priceModeTitle")}
             value={priceTypeMat}
-            onChange={(e) => onPriceTypeMatChange(e.target.value as "tiered" | "sell" | "buy")}
-            className="h-6 px-1.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-          >
-            <option value="tiered">{t("windows.common.priceModeTiered")}</option>
-            <option value="sell">{t("windows.commerce.mfg.toolbar.sellBuyout")}</option>
-            <option value="buy">{t("windows.common.allBuy")}</option>
-          </select>
+            onChange={(val) => onPriceTypeMatChange(val as "tiered" | "sell" | "buy")}
+            options={[
+              { value: "tiered", label: t("windows.common.priceModeTiered") },
+              { value: "sell", label: t("windows.commerce.mfg.toolbar.sellBuyout") },
+              { value: "buy", label: t("windows.common.allBuy") },
+            ]}
+            className="min-w-[104px]"
+          />
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
             <span>{t("windows.commerce.mfg.toolbar.facilityTax")}</span>
             <input
@@ -231,47 +225,44 @@ export function MfgToolbar({
         <div className="flex items-center gap-1.5 flex-wrap">
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
             <span>{t("windows.commerce.mfg.toolbar.category")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={category}
-              onChange={(e) => onCategoryChange(e.target.value)}
-              className="h-6 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[var(--text-primary)]"
-            >
-              {categories.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.labelKey ? t(c.labelKey) : c.label}
-                </option>
-              ))}
-            </select>
+              onChange={onCategoryChange}
+              options={categories.map((c) => ({
+                value: c.key,
+                label: c.labelKey ? t(c.labelKey) : (c.label ?? c.key),
+              }))}
+              className="min-w-[96px]"
+            />
           </label>
 
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
             <span>{t("windows.commerce.mfg.toolbar.stockStatus")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={stockFilter}
-              onChange={(e) => onStockFilterChange(e.target.value)}
-              className="h-6 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[var(--text-primary)]"
-            >
-              {stockFilters.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.labelKey ? t(c.labelKey) : c.label}
-                </option>
-              ))}
-            </select>
+              onChange={onStockFilterChange}
+              options={stockFilters.map((c) => ({
+                value: c.key,
+                label: c.labelKey ? t(c.labelKey) : (c.label ?? c.key),
+              }))}
+              className="min-w-[96px]"
+            />
           </label>
 
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
             <span>{t("windows.commerce.mfg.toolbar.dailyVolume")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={salesFilter}
-              onChange={(e) => onSalesFilterChange(e.target.value)}
-              className="h-6 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[var(--text-primary)]"
-            >
-              {salesFilters.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.labelKey ? t(c.labelKey) : c.label}
-                </option>
-              ))}
-            </select>
+              onChange={onSalesFilterChange}
+              options={salesFilters.map((c) => ({
+                value: c.key,
+                label: c.labelKey ? t(c.labelKey) : (c.label ?? c.key),
+              }))}
+              className="min-w-[96px]"
+            />
           </label>
 
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
@@ -288,17 +279,16 @@ export function MfgToolbar({
 
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
             <span>{t("windows.commerce.mfg.toolbar.limitLabel")}</span>
-            <select
-              value={limit}
-              onChange={(e) => onLimitChange(Number(e.target.value))}
-              className="h-6 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 text-[var(--text-primary)]"
-            >
-              {DEFAULT_LIMIT_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt === 0 ? t("windows.commerce.mfg.toolbar.limitAll") : String(opt)}
-                </option>
-              ))}
-            </select>
+            <RhineSelect
+              size="compact"
+              value={String(limit)}
+              onChange={(val) => onLimitChange(Number(val))}
+              options={DEFAULT_LIMIT_OPTIONS.map((opt) => ({
+                value: String(opt),
+                label: opt === 0 ? t("windows.commerce.mfg.toolbar.limitAll") : String(opt),
+              }))}
+              className="w-[74px]"
+            />
           </label>
         </div>
 

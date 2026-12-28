@@ -8,8 +8,8 @@ This policy describes how release artifacts for **EVE Online Industrial Assistan
 
 Signing may cover only build outputs derived from a tagged commit of `Hermannmayer/EVE-Online-Industrial-Assistant`:
 
-- Windows NSIS installer (`EVE-Industrial-Assistant-*-x64.exe`)
-- MSIX/APPX package and associated update metadata (`latest.yml`, blockmaps)
+- Windows Inno Setup installer (`EVE-Industrial-Assistant-*-x64.exe`)
+- Portable archive (`EVE-Industrial-Assistant-*-x64-portable.zip`) and update metadata (`SHA256SUMS.txt`, `update.json`)
 - Optional future binaries for this project only
 
 Scripts, test fixtures, documentation, third-party Electron/Node/Python binaries and developer machines are outside the project's signing scope. Third-party components remain subject to their own licenses and signatures.
@@ -37,7 +37,7 @@ Users may verify a downloaded file's Authenticode signature with PowerShell:
 Get-AuthenticodeSignature .\EVE-Industrial-Assistant-*-x64.exe | Format-List Status,SignerCertificate,TimeStamperCertificate
 ```
 
-Expected status for an officially signed release is `Valid`; unsigned or invalid releases must not be advertised as signed. Verify the download comes from this repository's GitHub Releases and compare publish metadata (`latest.yml`) with the release tag. Code signing reduces tampering risk but does not replace malware scanning or checksum review.
+Expected status for an officially signed release is `Valid`; unsigned or invalid releases must not be advertised as signed. Verify the download comes from this repository's GitHub Releases and compare checksums (`SHA256SUMS.txt` / `update.json`) with the release tag. Code signing reduces tampering risk but does not replace malware scanning or checksum review.
 
 ## Revocation and incident response
 

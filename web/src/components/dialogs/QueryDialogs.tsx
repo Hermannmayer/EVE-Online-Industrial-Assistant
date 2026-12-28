@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
 import { readFromClipboard } from "../../lib/desktop";
-import { RhineBadge, RhineButton } from "../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSelect } from "../ui/RhineControls";
 import { RhineDialog } from "../ui/RhineDialog";
 
 export interface QuerySuggestItem {
@@ -616,20 +616,21 @@ export const OrderChangeDialog: React.FC<{
                             : t("dialogs.query.orderChange.partialDesc"))}
                       </td>
                       <td className="px-2.5 py-1.5">
-                        <select
+                        <RhineSelect
+                          size="compact"
                           value={chosen}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setOutcomes((prev) => ({
                               ...prev,
-                              [ch.order_id]: e.target.value === "cancelled" ? "cancelled" : "filled",
+                              [ch.order_id]: val === "cancelled" ? "cancelled" : "filled",
                             }))
                           }
-                          className="w-full bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-                          style={{ fontSize: "var(--fs-sm)" }}
-                        >
-                          <option value="filled">{fillLabel}</option>
-                          <option value="cancelled">{t("dialogs.query.orderChange.cancelled")}</option>
-                        </select>
+                          options={[
+                            { value: "filled", label: fillLabel },
+                            { value: "cancelled", label: t("dialogs.query.orderChange.cancelled") },
+                          ]}
+                          className="w-full"
+                        />
                       </td>
                     </tr>
                   );

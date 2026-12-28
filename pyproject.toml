@@ -1,6 +1,6 @@
 [project]
 name = "eve-industrial-assistant"
-version = "1.0.2"
+version = "1.0.3"
 description = "EVE Online 工业制造与市场决策桌面工作台"
 requires-python = ">=3.12"
 dependencies = [
@@ -68,7 +68,7 @@ platform = "win32"
 strict = false
 # 排除 pytest 的临时目录（test_mtime_changed 等在项目根生成 pytest-of-* 产物，
 # 全量测试后会被 mypy 扫描成重复模块）
-exclude = ["pytest-of-.*", "research/.*", "desktop-electron/resources/.*"]
+exclude = ["pytest-of-.*", "research/.*", "desktop-electron/resources/.*", "desktop-electron/release/.*"]
 warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = false

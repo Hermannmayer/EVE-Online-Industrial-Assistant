@@ -72,6 +72,9 @@ class EventBroadcaster:
 
             bus.subscribe(evt, _make_handler(evt))
         get_job_manager().subscribe(self.publish)
+        from services.industry.plan_view_cache import ensure_plan_view_cache_wired
+
+        ensure_plan_view_cache_wired()
 
     def subscribe(self) -> tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]:
         """为当前事件循环注册一个 SSE 消费队列。"""

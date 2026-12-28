@@ -1,21 +1,12 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import commonEn from "./locales/common-en-US.json";
 import commonZh from "./locales/common-zh-CN.json";
-import contractEn from "./locales/contract-en-US.json";
 import contractZh from "./locales/contract-zh-CN.json";
-import dialogsEn from "./locales/dialogs-en-US.json";
 import dialogsZh from "./locales/dialogs-zh-CN.json";
-import enUS from "./locales/en-US.json";
-import estimateEn from "./locales/estimate-en-US.json";
 import estimateZh from "./locales/estimate-zh-CN.json";
-import monitorEn from "./locales/monitor-en-US.json";
 import monitorZh from "./locales/monitor-zh-CN.json";
-import onboardingEn from "./locales/onboarding-en-US.json";
 import onboardingZh from "./locales/onboarding-zh-CN.json";
-import tradeEn from "./locales/trade-en-US.json";
 import tradeZh from "./locales/trade-zh-CN.json";
-import windowsEn from "./locales/windows-en-US.json";
 import windowsZh from "./locales/windows-zh-CN.json";
 import zhCN from "./locales/zh-CN.json";
 
@@ -23,6 +14,9 @@ export type AppLanguage = "zh-CN" | "en-US";
 export type LanguagePreference = "auto" | AppLanguage;
 
 export const LANGUAGE_STORAGE_KEY = "eve_ui_language";
+
+let englishLoaded = false;
+let englishLoadPromise: Promise<void> | null = null;
 
 /** 检测浏览器/操作系统首选语言，以 zh 开头返回 zh-CN，否则返回 en-US。 */
 export function detectSystemLanguage(): AppLanguage {
@@ -60,19 +54,90 @@ function cachedLanguage(): AppLanguage {
   return normalizeLanguage(getStoredLanguagePreference());
 }
 
+/** 按需异步加载英文资源包并注册到 i18next，减小默认中文首包体积。 */
+export async function ensureLanguageLoaded(language: AppLanguage): Promise<void> {
+  if (language !== "en-US" || englishLoaded) return;
+  if (!englishLoadPromise) {
+    englishLoadPromise = Promise.all([
+      import("./locales/en-US.json"),
+      import("./locales/monitor-en-US.json"),
+      import("./locales/contract-en-US.json"),
+      import("./locales/trade-en-US.json"),
+      import("./locales/estimate-en-US.json"),
+      import("./locales/dialogs-en-US.json"),
+      import("./locales/windows-en-US.json"),
+      import("./locales/common-en-US.json"),
+      import("./locales/onboarding-en-US.json"),
+    ])
+      .then(
+        ([
+          enUS,
+          monitorEn,
+          contractEn,
+          tradeEn,
+          estimateEn,
+          dialogsEn,
+          windowsEn,
+          commonEn,
+          onboardingEn,
+        ]) => {
+          const merged = {
+            ...enUS.default,
+            ...monitorEn.default,
+            ...contractEn.default,
+            ...tradeEn.default,
+            ...estimateEn.default,
+            ...dialogsEn.default,
+            ...windowsEn.default,
+            ...commonEn.default,
+            ...onboardingEn.default,
+          };
+          i18n.addResourceBundle("en-US", "translation", merged, true, true);
+          englishLoaded = true;
+        }
+      )
+      .catch((err) => {
+        englishLoadPromise = null;
+        throw err;
+      });
+  }
+  await englishLoadPromise;
+}
+
 export const initialLanguage = typeof window === "undefined" ? "zh-CN" : cachedLanguage();
 
 void i18n.use(initReactI18next).init({
   resources: {
-    "zh-CN": { translation: { ...zhCN, ...monitorZh, ...contractZh, ...tradeZh, ...estimateZh, ...dialogsZh, ...windowsZh, ...commonZh, ...onboardingZh } },
-    "en-US": { translation: { ...enUS, ...monitorEn, ...contractEn, ...tradeEn, ...estimateEn, ...dialogsEn, ...windowsEn, ...commonEn, ...onboardingEn } },
+    "zh-CN": {
+      translation: {
+        ...zhCN,
+        ...monitorZh,
+        ...contractZh,
+        ...tradeZh,
+        ...estimateZh,
+        ...dialogsZh,
+        ...windowsZh,
+        ...commonZh,
+        ...onboardingZh,
+      },
+    },
   },
-  lng: initialLanguage,
+  lng: "zh-CN",
   fallbackLng: "zh-CN",
   supportedLngs: ["zh-CN", "en-US"],
   interpolation: { escapeValue: false },
   initAsync: false,
 });
+
+if (initialLanguage === "en-US") {
+  void ensureLanguageLoaded("en-US")
+    .then(() => {
+      if (i18n.resolvedLanguage !== "en-US") void i18n.changeLanguage("en-US");
+    })
+    .catch(() => {
+      // 加载失败时保持回退中文资源，不阻塞应用启动。
+    });
+}
 
 /** 保存原始语言偏好（auto | zh-CN | en-US）并切换当前实际界面语言。 */
 export function applyAppLanguage(value: unknown): AppLanguage {
@@ -83,7 +148,17 @@ export function applyAppLanguage(value: unknown): AppLanguage {
     // 存储禁用时仍保持本次会话语言。
   }
   const language = normalizeLanguage(pref);
-  if (i18n.resolvedLanguage !== language) void i18n.changeLanguage(language);
+  if (language === "en-US" && !englishLoaded) {
+    void ensureLanguageLoaded("en-US")
+      .then(() => {
+        if (i18n.resolvedLanguage !== "en-US") void i18n.changeLanguage("en-US");
+      })
+      .catch(() => {
+        // 加载失败时保持当前语言。
+      });
+  } else if (i18n.resolvedLanguage !== language) {
+    void i18n.changeLanguage(language);
+  }
   if (typeof document !== "undefined") document.documentElement.lang = language;
   return language;
 }

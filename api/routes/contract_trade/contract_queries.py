@@ -415,6 +415,7 @@ def _items_by_contract(contract_ids: Sequence[int]) -> dict[int, list[dict[str, 
     ids = list(dict.fromkeys(int(cid) for cid in contract_ids if cid))
     if not ids or not _table_exists("mkt", "contract_items"):
         return {}
+    lang = name_resolver.current_item_language()
     out: dict[int, list[dict[str, Any]]] = {}
     with get_db().connect("mkt", "ref") as conn:
         for chunk in chunked(ids):
@@ -426,7 +427,9 @@ def _items_by_contract(contract_ids: Sequence[int]) -> dict[int, list[dict[str, 
                 tuple(chunk),
             ).fetchall()
             for r in rows:
-                out.setdefault(int(r["contract_id"]), []).append(name_resolver.localize_item_row(dict(r)))
+                out.setdefault(int(r["contract_id"]), []).append(
+                    name_resolver.localize_item_row(dict(r), language=lang)
+                )
     return out
 
 

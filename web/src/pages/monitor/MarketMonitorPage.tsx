@@ -4,8 +4,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../lib/api";
+import { useActiveSignal } from "../../hooks/useActiveSignal";
 import { useShellStore } from "../../stores/useShellStore";
-import { RhineButton } from "../../components/ui/RhineControls";
+import { RhineButton, RhineSelect, RhineTabs } from "../../components/ui/RhineControls";
 import { WatchlistPane } from "./WatchlistPane";
 import {
   PulseChartPanel,
@@ -36,14 +37,23 @@ const MONITOR_TABS: Array<{ key: MonitorTab; labelKey: string }> = [
   { key: "macro", labelKey: "monitor.page.tabMacro" },
 ];
 
-export const MarketMonitorPage: React.FC = () => {
+export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = true }) => {
   const { t } = useTranslation();
   const askAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
-  const eventVersion = useShellStore((s) => s.eventVersion);
+  const rawSseVersion = useShellStore(
+    (s) =>
+      (s.eventVersion.watchlist_changed ?? 0) +
+      (s.eventVersion.prices_updated ?? 0) +
+      (s.eventVersion.plans_changed ?? 0)
+  );
+  const sseVersion = useActiveSignal(rawSseVersion, active);
   const setAiAlertBadge = useShellStore((s) => s.setAiAlertBadge);
 
   const [activeTab, setActiveTab] = useState<MonitorTab>("chains");
+  const mountedTabsRef = useRef<Set<MonitorTab>>(new Set([activeTab]));
+  mountedTabsRef.current.add(activeTab);
+  const mountedTabs = mountedTabsRef.current;
   const [guideVisible, setGuideVisible] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("eve_pulse_guide_dismissed") !== "1";
@@ -87,11 +97,6 @@ export const MarketMonitorPage: React.FC = () => {
   useEffect(() => {
     chainKeyRef.current = chainKey;
   }, [chainKey]);
-
-  const sseVersion =
-    (eventVersion.watchlist_changed ?? 0) +
-    (eventVersion.prices_updated ?? 0) +
-    (eventVersion.plans_changed ?? 0);
 
   useEffect(() => {
     chainCacheRef.current.clear();
@@ -263,98 +268,79 @@ export const MarketMonitorPage: React.FC = () => {
         color: "var(--text-primary)",
       }}
     >
-      {/* 顶栏主切换（对齐 QML 扁平 6 一级 Tab） */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "8px 14px",
-          borderBottom: "1px solid var(--border)",
-          background: "var(--bg-surface)",
-          gap: 12,
-          flexShrink: 0,
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-          {MONITOR_TABS.map((tab) => (
-            <RhineButton
-              key={tab.key}
-              size="compact"
-              variant={activeTab === tab.key ? "primary" : "ghost"}
-              onClick={() => setActiveTab(tab.key)}
-            >
-              <span>{t(tab.labelKey)}</span>
-            </RhineButton>
-          ))}
-        </div>
+      {/* 通栏等宽主切换 */}
+      <RhineTabs
+        variant="page"
+        value={activeTab}
+        onChange={setActiveTab}
+        items={MONITOR_TABS.map((tab) => ({
+          key: tab.key,
+          label: t(tab.labelKey),
+        }))}
+      />
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {activeTab !== "watchlist" && (
-            <>
-              <select
-                value={regionId}
-                onChange={(e) => setRegionId(Number(e.target.value) || 10000002)}
-                style={{
-                  height: 28,
-                  minWidth: 185,
-                  padding: "0 8px",
-                  borderRadius: 2,
-                  border: "1px solid var(--border)",
-                  background: "var(--bg-surface-light)",
-                  color: "var(--text-primary)",
-                  fontSize: "var(--fs-sm)",
-                }}
-              >
-                {HUB_OPTIONS.map((h) => (
-                  <option key={h.value} value={h.value}>
-                    {t(h.labelKey)}
-                  </option>
-                ))}
-              </select>
-              {activeTab === "chains" && (
-                <select
-                  value={days}
-                  onChange={(e) => setDays(Number(e.target.value) || 90)}
-                  style={{
-                    height: 28,
-                    padding: "0 8px",
-                    borderRadius: 2,
-                    border: "1px solid var(--border)",
-                    background: "var(--bg-surface-light)",
-                    color: "var(--text-primary)",
-                    fontSize: "var(--fs-sm)",
-                  }}
-                >
-                  <option value={30}>{t("monitor.common.last30Days")}</option>
-                  <option value={90}>{t("monitor.common.last90Days")}</option>
-                  <option value={180}>{t("monitor.common.last180Days")}</option>
-                  <option value={365}>{t("monitor.common.last365Days")}</option>
-                </select>
-              )}
-              <RhineButton
-                size="compact"
-                onClick={() => setRefreshTick((n) => n + 1)}
-                disabled={overviewLoading}
-              >
-                {t("monitor.common.refresh")}
-              </RhineButton>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* 主体内容 */}
-      <div style={{ flex: 1, minHeight: 0, overflow: activeTab === "watchlist" ? "hidden" : "auto" }}>
-        {activeTab === "watchlist" ? (
-          <WatchlistPane
-            onOpenItemDetail={handleOpenDetail}
-            onAskAi={handleAskAi}
-            sseVersion={sseVersion}
+      {activeTab !== "watchlist" && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            padding: "6px 14px",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--bg-surface)",
+            gap: 8,
+            flexShrink: 0,
+            flexWrap: "wrap",
+          }}
+        >
+          <RhineSelect
+            value={String(regionId)}
+            onChange={(val) => setRegionId(Number(val) || 10000002)}
+            options={HUB_OPTIONS.map((h) => ({
+              value: String(h.value),
+              label: t(h.labelKey),
+            }))}
+            className="min-w-[185px]"
           />
-        ) : activeTab === "chains" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 12, minHeight: "100%" }}>
+          {activeTab === "chains" && (
+            <RhineSelect
+              value={String(days)}
+              onChange={(val) => setDays(Number(val) || 90)}
+              options={[
+                { value: "30", label: t("monitor.common.last30Days") },
+                { value: "90", label: t("monitor.common.last90Days") },
+                { value: "180", label: t("monitor.common.last180Days") },
+                { value: "365", label: t("monitor.common.last365Days") },
+              ]}
+              className="w-[120px]"
+            />
+          )}
+          <RhineButton
+            size="compact"
+            onClick={() => setRefreshTick((n) => n + 1)}
+            disabled={overviewLoading}
+          >
+            {t("monitor.common.refresh")}
+          </RhineButton>
+        </div>
+      )}
+
+      {/* 主体内容（Keep-Alive：切回已访问子页签瞬切无重挂载） */}
+      <div style={{ flex: 1, minHeight: 0, overflow: activeTab === "watchlist" ? "hidden" : "auto" }}>
+        {mountedTabs.has("watchlist") && (
+          <div className={activeTab === "watchlist" ? "w-full h-full min-h-0" : "hidden"}>
+            <WatchlistPane
+              onOpenItemDetail={handleOpenDetail}
+              onAskAi={handleAskAi}
+              sseVersion={sseVersion}
+            />
+          </div>
+        )}
+        {mountedTabs.has("chains") && (
+          <div
+            className={activeTab === "chains" ? "" : "hidden"}
+            style={{ display: activeTab === "chains" ? "flex" : "none", flexDirection: "column", gap: 12, padding: 12, minHeight: "100%" }}
+          >
             {guideVisible ? (
               <div
                 style={{
@@ -451,16 +437,18 @@ export const MarketMonitorPage: React.FC = () => {
               onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
             />
           </div>
-        ) : activeTab === "plex" ? (
-          <div style={{ padding: 12 }}>
+        )}
+        {mountedTabs.has("plex") && (
+          <div className={activeTab === "plex" ? "" : "hidden"} style={{ padding: 12 }}>
             <PlexSpPane
               regionId={regionId}
               refreshToken={refreshTick + sseVersion}
               onAskAi={handleAskAi}
             />
           </div>
-        ) : activeTab === "lp" ? (
-          <div style={{ padding: 12 }}>
+        )}
+        {mountedTabs.has("lp") && (
+          <div className={activeTab === "lp" ? "" : "hidden"} style={{ padding: 12 }}>
             <LpStorePane
               regionId={regionId}
               refreshToken={refreshTick + sseVersion}
@@ -468,8 +456,12 @@ export const MarketMonitorPage: React.FC = () => {
               onAskAi={handleAskAi}
             />
           </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12 }}>
+        )}
+        {mountedTabs.has("macro") && (
+          <div
+            className={activeTab === "macro" ? "" : "hidden"}
+            style={{ display: activeTab === "macro" ? "flex" : "none", flexDirection: "column", gap: 10, padding: 12 }}
+          >
             <MacroMatrixPane
               regionId={regionId}
               refreshToken={refreshTick + sseVersion}

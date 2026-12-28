@@ -3,8 +3,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { openToolWindow } from "../../../lib/desktop";
-import { RhineButton } from "../../../components/ui/RhineControls";
-import { RhineIcon } from "../../../components/ui/RhineIcon";
+import { RhineButton, RhineTabs } from "../../../components/ui/RhineControls";
 import type { BpAuditSummary, BpReuseStrategy, IndustryView, SlotSummary } from "../types";
 
 export interface IndustryPageHeaderProps {
@@ -73,8 +72,8 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
   ];
   return (
     <>
-      {/* L1 标题与分段导航轨道 */}
-      <div className="flex items-center justify-between px-3 h-12 shrink-0 gap-3 border-b border-[var(--border)]/60">
+      {/* L1 标题与核心动作栏 */}
+      <div className="flex items-center justify-between px-3 h-11 shrink-0 gap-3 border-b border-[var(--border)]/60">
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-[16px] font-bold text-[var(--text-bright)] shrink-0">{t("industry.header.title")}</h1>
           <span className="text-[11px] text-[var(--text-secondary)] shrink-0 tabular-nums">
@@ -82,33 +81,6 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
               ? t("industry.header.planCount", { count: totalPlans })
               : `${plansLength}/${totalPlans}`}
           </span>
-          <div
-            role="tablist"
-            aria-label={t("industry.header.title")}
-            className="flex items-center gap-0.5 ml-1 bg-[var(--bg-subtle)] p-1 rounded-md border border-[var(--border-subtle)]"
-          >
-            {navTabs.map((tab) => {
-              const active = view === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onViewChange(tab.key)}
-                  title={tab.label}
-                  className={`inline-flex items-center gap-1.5 h-8 px-3.5 text-[13px] rounded-[4px] transition-colors cursor-pointer whitespace-nowrap ${
-                    active
-                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] font-semibold shadow-sm border-b-2 border-[var(--accent)]"
-                      : "text-[var(--text-secondary)] font-medium hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)]/60"
-                  }`}
-                >
-                  <RhineIcon name={tab.icon} size={14} />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
         <div className="flex items-center gap-2 shrink-0 pl-3 border-l border-[var(--border)]/60">
           <RhineButton size="compact" variant="ghost" onClick={openStrategyDialog} title={t("industry.header.strategyTip")}>
@@ -136,6 +108,20 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
           </RhineButton>
         </div>
       </div>
+
+      {/* 通栏等宽主视图页签 */}
+      <RhineTabs
+        variant="page"
+        ariaLabel={t("industry.header.title")}
+        value={view}
+        onChange={onViewChange}
+        items={navTabs.map((tab) => ({
+          key: tab.key,
+          label: tab.label,
+          icon: tab.icon,
+          title: tab.label,
+        }))}
+      />
 
       {/* L2 盘点核对 & 一键排程带（在全物品制造视图下折叠） */}
       {view !== "manufacturable" && (

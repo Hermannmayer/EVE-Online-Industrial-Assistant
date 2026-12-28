@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
 import { TRADE_HUBS } from "../../../theme/tokens";
-import { RhineButton, RhineInput, RhineSearchField } from "../../ui/RhineControls";
+import { RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../ui/RhineControls";
 import { RhineContextMenu, type RhineMenuItem } from "../../ui/RhineContextMenu";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { COMPARE_MODE_LABELS, formatCompareCell } from "./compareModel";
@@ -309,72 +309,70 @@ export const CompareItemsDialog: React.FC<{
             <>
               <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
                 <span>{t("dialogs.advanced.compareItems.buyHubLabel")}</span>
-                <select
+                <RhineSelect
+                  size="compact"
                   value={buyHub}
-                  onChange={(e) => setBuyHub(e.target.value)}
-                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
-                >
-                  {TRADE_HUBS.map((h) => (
-                    <option key={h.name} value={h.name}>{h.name}</option>
-                  ))}
-                </select>
-                <select
+                  onChange={setBuyHub}
+                  options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
+                  className="min-w-[92px]"
+                />
+                <RhineSelect
+                  size="compact"
                   value={buySide}
-                  onChange={(e) => setBuySide(e.target.value === "buy" ? "buy" : "sell")}
-                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
-                >
-                  <option value="sell">{t("dialogs.advanced.compareItems.priceSideSell")}</option>
-                  <option value="buy">{t("dialogs.advanced.compareItems.priceSideBuy")}</option>
-                </select>
+                  onChange={(val) => setBuySide(val === "buy" ? "buy" : "sell")}
+                  options={[
+                    { value: "sell", label: t("dialogs.advanced.compareItems.priceSideSell") },
+                    { value: "buy", label: t("dialogs.advanced.compareItems.priceSideBuy") },
+                  ]}
+                  className="w-[78px]"
+                />
               </label>
               <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
                 <span>{t("dialogs.advanced.compareItems.sellHubLabel")}</span>
-                <select
+                <RhineSelect
+                  size="compact"
                   value={sellHub}
-                  onChange={(e) => setSellHub(e.target.value)}
-                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
-                >
-                  {TRADE_HUBS.map((h) => (
-                    <option key={h.name} value={h.name}>{h.name}</option>
-                  ))}
-                </select>
-                <select
+                  onChange={setSellHub}
+                  options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
+                  className="min-w-[92px]"
+                />
+                <RhineSelect
+                  size="compact"
                   value={sellSide}
-                  onChange={(e) => setSellSide(e.target.value === "buy" ? "buy" : "sell")}
-                  className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
-                >
-                  <option value="sell">{t("dialogs.advanced.compareItems.priceSideSell")}</option>
-                  <option value="buy">{t("dialogs.advanced.compareItems.priceSideBuy")}</option>
-                </select>
+                  onChange={(val) => setSellSide(val === "buy" ? "buy" : "sell")}
+                  options={[
+                    { value: "sell", label: t("dialogs.advanced.compareItems.priceSideSell") },
+                    { value: "buy", label: t("dialogs.advanced.compareItems.priceSideBuy") },
+                  ]}
+                  className="w-[78px]"
+                />
               </label>
             </>
           ) : (
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
               <span>{t("dialogs.advanced.compareItems.region")}</span>
-              <select
+              <RhineSelect
+                size="compact"
                 value={hub}
-                onChange={(e) => setHub(e.target.value)}
-                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)]"
-              >
-                {TRADE_HUBS.map((h) => (
-                  <option key={h.name} value={h.name}>{h.label}</option>
-                ))}
-              </select>
+                onChange={setHub}
+                options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.label }))}
+                className="min-w-[116px]"
+              />
             </label>
           )}
 
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
             <span>{t("dialogs.advanced.compareItems.character")}</span>
-            <select
+            <RhineSelect
+              size="compact"
               value={charName}
-              onChange={(e) => setCharName(e.target.value)}
-              className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-1 text-[var(--text-primary)] max-w-[140px]"
-            >
-              <option value="">{t("dialogs.advanced.compareItems.charDefault")}</option>
-              {characters.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
+              onChange={setCharName}
+              options={[
+                { value: "", label: t("dialogs.advanced.compareItems.charDefault") },
+                ...characters.map((c) => ({ value: c, label: c })),
+              ]}
+              className="min-w-[110px] max-w-[140px]"
+            />
           </label>
 
           {mode === "manufacturing" && (

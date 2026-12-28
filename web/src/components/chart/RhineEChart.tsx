@@ -4,9 +4,44 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import * as echarts from "echarts";
+import * as echarts from "echarts/core";
+import type { EChartsOption } from "echarts";
+import { BarChart, CandlestickChart, LineChart, ScatterChart } from "echarts/charts";
+import {
+  AxisPointerComponent,
+  BrushComponent,
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  MarkAreaComponent,
+  MarkLineComponent,
+  MarkPointComponent,
+  TitleComponent,
+  ToolboxComponent,
+  TooltipComponent,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
 import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
+
+echarts.use([
+  BarChart,
+  CandlestickChart,
+  LineChart,
+  ScatterChart,
+  AxisPointerComponent,
+  BrushComponent,
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  MarkAreaComponent,
+  MarkLineComponent,
+  MarkPointComponent,
+  TitleComponent,
+  ToolboxComponent,
+  TooltipComponent,
+  CanvasRenderer,
+]);
 
 export interface ChartRangeSelection {
   fromIdx: number;
@@ -16,7 +51,7 @@ export interface ChartRangeSelection {
 }
 
 interface RhineEChartProps {
-  option: echarts.EChartsOption;
+  option: EChartsOption;
   height?: number | string;
   className?: string;
   onPointClick?: (params: unknown) => void;
@@ -29,7 +64,7 @@ function readCssVar(name: string, fallback: string): string {
   return val || fallback;
 }
 
-function extractXLabels(option: echarts.EChartsOption): string[] {
+function extractXLabels(option: EChartsOption): string[] {
   const xAxis = Array.isArray(option.xAxis) ? option.xAxis[0] : option.xAxis;
   if (!xAxis || typeof xAxis !== "object") return [];
   const data = (xAxis as { data?: unknown[] }).data;
@@ -38,7 +73,7 @@ function extractXLabels(option: echarts.EChartsOption): string[] {
 }
 
 function mergeAxis(
-  axis: echarts.EChartsOption["xAxis"] | echarts.EChartsOption["yAxis"],
+  axis: EChartsOption["xAxis"] | EChartsOption["yAxis"],
   defaults: Record<string, unknown>
 ) {
   if (!axis) return undefined;
@@ -181,7 +216,7 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
         ? { ...defaultTooltip, ...option.tooltip }
         : option.tooltip ?? defaultTooltip;
 
-    const baseOpt: echarts.EChartsOption = {
+    const baseOpt: EChartsOption = {
       backgroundColor: "transparent",
       color: [primary, accentCyan, accentGreen, accentYellow, accentPurple, accentRed],
       textStyle: {
@@ -190,15 +225,15 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
         fontSize: Math.round(11 * scale),
       },
       ...option,
-      tooltip: mergedTooltip as echarts.EChartsOption["tooltip"],
+      tooltip: mergedTooltip as EChartsOption["tooltip"],
       xAxis: mergeAxis(option.xAxis, {
         axisLine: { lineStyle: { color: border } },
         axisLabel: { color: textSecondary, fontSize: Math.round(10 * scale) },
-      }) as echarts.EChartsOption["xAxis"],
+      }) as EChartsOption["xAxis"],
       yAxis: mergeAxis(option.yAxis, {
         splitLine: { lineStyle: { color: splitLineColor, type: "dashed" } },
         axisLabel: { color: textSecondary, fontSize: Math.round(10 * scale) },
-      }) as echarts.EChartsOption["yAxis"],
+      }) as EChartsOption["yAxis"],
     };
     const rawSeries = Array.isArray(option.series)
       ? option.series

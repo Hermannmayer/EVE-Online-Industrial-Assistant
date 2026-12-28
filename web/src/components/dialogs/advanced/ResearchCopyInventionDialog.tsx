@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
-import { RhineButton, RhineInput, RhineSearchField } from "../../ui/RhineControls";
+import { RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
 import type { SuggestItem } from "./shared";
 import type { HangarSelectItem, ResearchPreviewResp } from "./researchTypes";
@@ -354,37 +354,35 @@ export const ResearchCopyInventionDialog: React.FC<{
             <span className="text-[11px] text-[var(--text-secondary)]">
               {t("dialogs.advanced.researchCopyInvention.executorLabel")}
             </span>
-            <select
+            <RhineSelect
               value={executor}
-              onChange={(e) => setExecutor(e.target.value)}
-              className="h-8 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-primary)]"
-            >
-              <option value="">{t("dialogs.advanced.researchCopyInvention.executorDefault")}</option>
-              {charNames.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+              onChange={setExecutor}
+              options={[
+                { value: "", label: t("dialogs.advanced.researchCopyInvention.executorDefault") },
+                ...charNames.map((n) => ({ value: n, label: n })),
+              ]}
+              className="w-full"
+            />
           </label>
 
           <label className="md:col-span-3 flex flex-col gap-1">
             <span className="text-[11px] text-[var(--text-secondary)]">
               {t("dialogs.advanced.researchCopyInvention.hangarLabel")}
             </span>
-            <select
-              value={hangarId}
-              onChange={(e) => setHangarId(e.target.value ? Number(e.target.value) : "")}
-              className="h-8 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-primary)]"
-            >
-              <option value="">{t("dialogs.advanced.researchCopyInvention.hangarDefault")}</option>
-              {hangars.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name || t("dialogs.advanced.researchCopyInvention.hangarFallback", { id: h.id })}{" "}
-                  {h.solar_system_name ? `(${h.solar_system_name})` : ""}
-                </option>
-              ))}
-            </select>
+            <RhineSelect
+              value={hangarId === "" ? "" : String(hangarId)}
+              onChange={(val) => setHangarId(val ? Number(val) : "")}
+              options={[
+                { value: "", label: t("dialogs.advanced.researchCopyInvention.hangarDefault") },
+                ...hangars.map((h) => ({
+                  value: String(h.id),
+                  label: `${h.name || t("dialogs.advanced.researchCopyInvention.hangarFallback", { id: h.id })}${
+                    h.solar_system_name ? ` (${h.solar_system_name})` : ""
+                  }`,
+                })),
+              ]}
+              className="w-full"
+            />
           </label>
         </div>
 
@@ -396,23 +394,22 @@ export const ResearchCopyInventionDialog: React.FC<{
                 name: preview.t1_blueprint_name,
               })}
             </span>
-            <select
-              value={preview.selected_blueprint_type_id ?? ""}
-              onChange={(e) => {
-                setTargetBpId(Number(e.target.value));
+            <RhineSelect
+              size="compact"
+              value={String(preview.selected_blueprint_type_id ?? "")}
+              onChange={(val) => {
+                setTargetBpId(Number(val));
                 setAutoPickedRec(false);
               }}
-              className="h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[12px] text-[var(--text-primary)]"
-            >
-              {(preview.outcomes ?? []).map((o) => (
-                <option key={o.blueprint_type_id} value={o.blueprint_type_id}>
-                  {t("dialogs.advanced.researchCopyInvention.outcomeOption", {
-                    name: o.name,
-                    probability: (o.base_probability * 100).toFixed(1),
-                  })}
-                </option>
-              ))}
-            </select>
+              options={(preview.outcomes ?? []).map((o) => ({
+                value: String(o.blueprint_type_id),
+                label: t("dialogs.advanced.researchCopyInvention.outcomeOption", {
+                  name: o.name,
+                  probability: (o.base_probability * 100).toFixed(1),
+                }),
+              }))}
+              className="min-w-[200px]"
+            />
           </div>
         )}
 

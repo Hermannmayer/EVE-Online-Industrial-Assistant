@@ -1370,9 +1370,9 @@
         "step2": "2. Exchanging token",
         "step3": "3. Syncing skills & implants",
         "clientIdToggle": "Custom CCP Client ID (Advanced)",
-        "clientIdHint": "The built-in Client ID only enables the 5 core scopes; for extra scopes, create an app at developers.eveonline.com with callback URL",
+        "clientIdHint": "The built-in app supports all optional scopes; to use your own app, create one at developers.eveonline.com with callback URL",
         "otherGroupTitle": "Other extensions (optional)",
-        "otherGroupSubtitle": "Standings, contracts, in-game UI actions, and location; requires a custom CCP app with matching scopes",
+        "otherGroupSubtitle": "Standings, contracts, in-game UI actions, and location; select scopes as needed",
         "authorizingBtn": "Authorizing…"
       }
     },

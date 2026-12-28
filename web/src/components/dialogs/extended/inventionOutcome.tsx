@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
-import { RhineBadge, RhineButton, RhineInput } from "../../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
 import type { SimplePlanRow } from "../AdvancedDialogs";
 import { getHangarDisplayLabel } from "../StorageDialogs";
@@ -270,17 +270,13 @@ export const InventionOutcomeDialog: React.FC<{
                 <span className="text-[var(--text-secondary)] shrink-0">
                   {t("dialogs.extended.inventionOutcome.hangarLabel")}
                 </span>
-                <select
-                  value={hangarId}
-                  onChange={(e) => setHangarId(Number(e.target.value))}
-                  className="flex-1 h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
-                >
-                  {hangars.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {getHangarDisplayLabel(h)}
-                    </option>
-                  ))}
-                </select>
+                <RhineSelect
+                  size="compact"
+                  value={String(hangarId)}
+                  onChange={(val) => setHangarId(Number(val))}
+                  options={hangars.map((h) => ({ value: String(h.id), label: getHangarDisplayLabel(h) }))}
+                  className="flex-1"
+                />
               </label>
             </>
           )}

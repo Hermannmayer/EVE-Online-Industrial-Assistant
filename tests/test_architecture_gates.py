@@ -16,7 +16,6 @@ _LINE_BUDGET_ALLOWLIST: dict[str, int] = {
     "services/esi/data_sync_service.py": 904,
     "services/infra/update_service.py": 887,
     "services/industry/plan_service.py": 856,
-    "services/market/market_barometer_service.py": 854,
     "api/routes/industry/plans.py": 849,
     "web/src/pages/windows/commerce/ManufacturableWindow.tsx": 843,
     "domain/contract_analysis.py": 824,
@@ -159,3 +158,37 @@ def test_release_and_packaged_runtime_invariants() -> None:
     assert upload_flag is False, (
         "pyproject.toml [tool.semantic_release.publish].upload_to_vcs_release 必须为 false，禁止自动建空 Release"
     )
+
+    inno_iss = REPO_ROOT / "desktop-electron" / "build" / "inno" / "eve-industrial-assistant.iss"
+    inno_isl = REPO_ROOT / "desktop-electron" / "build" / "inno" / "ChineseSimplified.isl"
+    assert inno_iss.is_file(), "缺少 Inno Setup 安装脚本 desktop-electron/build/inno/eve-industrial-assistant.iss"
+    assert inno_isl.is_file(), "缺少 Inno Setup 简体中文覆写包 desktop-electron/build/inno/ChineseSimplified.isl"
+    iss_text = inno_iss.read_text(encoding="utf-8")
+    assert "CloseApplications=force" in iss_text, "Inno Setup 脚本必须启用 CloseApplications=force"
+    assert "PrivilegesRequired=lowest" in iss_text, (
+        "Inno Setup 脚本必须默认每用户免 UAC 安装 (PrivilegesRequired=lowest)"
+    )
+    assert "python.exe" in iss_text and "KillEmbeddedPython" in iss_text, (
+        "Inno Setup 脚本必须在安装前无条件清理嵌入式 python.exe"
+    )
+    assert "CleanupLegacyNsisUninstall" in iss_text, "Inno Setup 脚本必须清理旧 NSIS 卸载注册表项与卸载程序"
+    assert not (REPO_ROOT / "desktop-electron" / "build" / "installer.nsh").exists(), (
+        "旧 NSIS 脚本 desktop-electron/build/installer.nsh 已停用，请保持移除"
+    )
+    builder_yml = (REPO_ROOT / "desktop-electron" / "electron-builder.yml").read_text(encoding="utf-8")
+    assert "nsis:" not in builder_yml, "desktop-electron/electron-builder.yml 禁止残留 nsis: 配置块"
+
+
+def test_no_native_select_in_web_src() -> None:
+    """web/src/**/*.tsx 禁止直接使用原生 <select>，统一收口到 RhineSelect。"""
+    import re
+
+    offenders: list[str] = []
+    web_src = REPO_ROOT / "web" / "src"
+    for p in sorted(web_src.rglob("*.tsx")):
+        if "__tests__" in p.parts or p.name.endswith((".test.tsx", ".spec.tsx")):
+            continue
+        cleaned = _strip_ts_comments(p.read_text(encoding="utf-8", errors="ignore"))
+        if re.search(r"<select\b", cleaned):
+            offenders.append(str(p.relative_to(REPO_ROOT)))
+    assert not offenders, f"禁止在 web/src/**/*.tsx 中使用原生 <select>（请改用 RhineSelect）：{offenders}"

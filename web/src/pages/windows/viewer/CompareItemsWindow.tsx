@@ -9,7 +9,7 @@ import { useSearchParams } from "react-router-dom";
 import { apiGet, apiSend, fmtIsk } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
-import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineContextMenu, type RhineMenuItem } from "../../../components/ui/RhineContextMenu";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
 import { INPUT_CLS } from "./helpers";
@@ -359,53 +359,70 @@ export const CompareItemsWindow: React.FC = () => {
 
           {mode === "trade" ? (
             <>
-              <select value={buyHub} onChange={(e) => setBuyHub(e.target.value)} className={INPUT_CLS}>
-                {TRADE_HUBS.map((h) => (
-                  <option key={h.name} value={h.name}>{t("windows.viewer.compare.buyHub", { hub: h.name })}</option>
-                ))}
-              </select>
-              <select
+              <RhineSelect
+                size="compact"
+                value={buyHub}
+                onChange={setBuyHub}
+                options={TRADE_HUBS.map((h) => ({
+                  value: h.name,
+                  label: t("windows.viewer.compare.buyHub", { hub: h.name }),
+                }))}
+                className="min-w-[116px]"
+              />
+              <RhineSelect
+                size="compact"
                 value={buySide}
-                onChange={(e) => setBuySide(e.target.value === "buy" ? "buy" : "sell")}
-                className={INPUT_CLS}
-              >
-                <option value="sell">{t("windows.viewer.compare.sellPrice")}</option>
-                <option value="buy">{t("windows.viewer.compare.buyPrice")}</option>
-              </select>
-              <select value={sellHub} onChange={(e) => setSellHub(e.target.value)} className={INPUT_CLS}>
-                {TRADE_HUBS.map((h) => (
-                  <option key={h.name} value={h.name}>{t("windows.viewer.compare.sellHub", { hub: h.name })}</option>
-                ))}
-              </select>
-              <select
+                onChange={(val) => setBuySide(val === "buy" ? "buy" : "sell")}
+                options={[
+                  { value: "sell", label: t("windows.viewer.compare.sellPrice") },
+                  { value: "buy", label: t("windows.viewer.compare.buyPrice") },
+                ]}
+                className="w-[82px]"
+              />
+              <RhineSelect
+                size="compact"
+                value={sellHub}
+                onChange={setSellHub}
+                options={TRADE_HUBS.map((h) => ({
+                  value: h.name,
+                  label: t("windows.viewer.compare.sellHub", { hub: h.name }),
+                }))}
+                className="min-w-[116px]"
+              />
+              <RhineSelect
+                size="compact"
                 value={sellSide}
-                onChange={(e) => setSellSide(e.target.value === "buy" ? "buy" : "sell")}
-                className={INPUT_CLS}
-              >
-                <option value="sell">{t("windows.viewer.compare.sellPrice")}</option>
-                <option value="buy">{t("windows.viewer.compare.buyPrice")}</option>
-              </select>
+                onChange={(val) => setSellSide(val === "buy" ? "buy" : "sell")}
+                options={[
+                  { value: "sell", label: t("windows.viewer.compare.sellPrice") },
+                  { value: "buy", label: t("windows.viewer.compare.buyPrice") },
+                ]}
+                className="w-[82px]"
+              />
             </>
           ) : (
-            <select value={hub} onChange={(e) => setHub(e.target.value)} className={INPUT_CLS}>
-              {TRADE_HUBS.map((h) => (
-                <option key={h.name} value={h.name}>
-                  {t(`windows.common.hubs.${h.name}`, { defaultValue: h.label })}
-                </option>
-              ))}
-            </select>
+            <RhineSelect
+              size="compact"
+              value={hub}
+              onChange={setHub}
+              options={TRADE_HUBS.map((h) => ({
+                value: h.name,
+                label: t(`windows.common.hubs.${h.name}`, { defaultValue: h.label }),
+              }))}
+              className="min-w-[116px]"
+            />
           )}
 
-          <select
+          <RhineSelect
+            size="compact"
             value={charName}
-            onChange={(e) => setCharName(e.target.value)}
-            className={`${INPUT_CLS} max-w-[140px]`}
-          >
-            <option value="">{t("windows.viewer.compare.defaultCharacter")}</option>
-            {characters.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
+            onChange={setCharName}
+            options={[
+              { value: "", label: t("windows.viewer.compare.defaultCharacter") },
+              ...characters.map((c) => ({ value: c, label: c })),
+            ]}
+            className="min-w-[110px] max-w-[140px]"
+          />
 
           {mode === "manufacturing" && (
             <>

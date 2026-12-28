@@ -31,6 +31,10 @@ const { mockState, openExternal, invokeMock, FakeBrowserWindow } = vi.hoisted(()
     hide = vi.fn();
     close = vi.fn();
     destroy = vi.fn();
+    setTitle = vi.fn();
+    setMenuBarVisibility = vi.fn();
+    isMinimized = vi.fn(() => false);
+    restore = vi.fn();
     isDestroyed = vi.fn(() => false);
     isMaximized = vi.fn(() => false);
     isAlwaysOnTop = vi.fn(() => false);
@@ -125,5 +129,38 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
       expect(invokeMock).toHaveBeenCalledTimes(1);
       expect(invokeMock.mock.calls[0][0]).toBe(key);
     }
+  });
+
+  it("hides reusable tool windows on close, reuses them on reopen, and destroys all on exit", () => {
+    const wm = new WindowManager({
+      pageUrl: "http://127.0.0.1:18888/",
+      apiBaseUrl: "http://127.0.0.1:18888",
+      token: "secret-tok",
+      preload: "/tmp/preload.js",
+      stateFile: "/tmp/nonexistent-window-state.json",
+    });
+
+    const first = wm.openToolWindow("procurement", "/window/procurement", "Procurement") as {
+      ok: boolean;
+      reused: boolean;
+    };
+    expect(first.ok).toBe(true);
+    expect(first.reused).toBe(false);
+
+    const toolWin = (wm as unknown as { tools: Map<string, { window: FakeBrowserWindow }> }).tools.get("procurement")!.window;
+    expect(wm.closeWindow(toolWin as unknown as Electron.BrowserWindow, vi.fn())).toEqual({ ok: true });
+    expect(toolWin.hide).toHaveBeenCalledTimes(1);
+    expect(toolWin.close).not.toHaveBeenCalled();
+
+    const reopened = wm.openToolWindow("procurement", "/window/procurement", "Procurement") as {
+      ok: boolean;
+      reused: boolean;
+    };
+    expect(reopened.ok).toBe(true);
+    expect(reopened.reused).toBe(true);
+    expect(toolWin.show).toHaveBeenCalledTimes(1);
+
+    wm.destroyAll();
+    expect(toolWin.destroy).toHaveBeenCalledTimes(1);
   });
 });

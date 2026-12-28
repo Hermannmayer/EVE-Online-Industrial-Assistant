@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineButton, RhineInput } from "../../ui/RhineControls";
+import { RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
 
 const HUB_LABEL_KEYS: Record<string, string> = {
@@ -212,31 +212,30 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
               <span className="text-[var(--text-secondary)] w-20 shrink-0">
                 {t("dialogs.storage.batchCostPrice.tradeHub")}
               </span>
-              <select
+              <RhineSelect
                 value={hub}
-                onChange={(e) => setHub(e.target.value)}
-                className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-              >
-                {TRADE_HUBS.map((h) => (
-                  <option key={h.name} value={h.name}>
-                    {t(HUB_LABEL_KEYS[h.name] ?? "dialogs.storage.batchCostPrice.tradeHub")}
-                  </option>
-                ))}
-              </select>
+                onChange={setHub}
+                options={TRADE_HUBS.map((h) => ({
+                  value: h.name,
+                  label: t(HUB_LABEL_KEYS[h.name] ?? "dialogs.storage.batchCostPrice.tradeHub"),
+                }))}
+                className="flex-1"
+              />
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[var(--text-secondary)] w-20 shrink-0">
                 {t("dialogs.storage.batchCostPrice.priceSource")}
               </span>
-              <select
+              <RhineSelect
                 value={priceType}
-                onChange={(e) => setPriceType(e.target.value as "sell" | "buy" | "avg")}
-                className="flex-1 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
-              >
-                <option value="sell">{t("dialogs.storage.batchCostPrice.priceSell")}</option>
-                <option value="buy">{t("dialogs.storage.batchCostPrice.priceBuy")}</option>
-                <option value="avg">{t("dialogs.storage.batchCostPrice.priceAvg")}</option>
-              </select>
+                onChange={(val) => setPriceType(val as "sell" | "buy" | "avg")}
+                options={[
+                  { value: "sell", label: t("dialogs.storage.batchCostPrice.priceSell") },
+                  { value: "buy", label: t("dialogs.storage.batchCostPrice.priceBuy") },
+                  { value: "avg", label: t("dialogs.storage.batchCostPrice.priceAvg") },
+                ]}
+                className="flex-1"
+              />
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[var(--text-secondary)] w-20 shrink-0">

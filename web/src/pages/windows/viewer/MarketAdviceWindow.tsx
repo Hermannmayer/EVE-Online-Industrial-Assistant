@@ -9,7 +9,7 @@ import { apiGet, fmtNum } from "../../../lib/api";
 import { dispatchAskAiFromToolWindow } from "../../../lib/desktop";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
-import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
 import { fmtPct, fmtPrice, INPUT_CLS, parseIntParam } from "./helpers";
 import type { SuggestItem } from "./types";
@@ -225,13 +225,16 @@ export const MarketAdviceWindow: React.FC = () => {
             </div>
             <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
               <span>{t("windows.viewer.marketAdvice.hub")}</span>
-              <select value={hub} onChange={(e) => setHub(e.target.value)} className={INPUT_CLS}>
-                {TRADE_HUBS.map((h) => (
-                  <option key={h.name} value={h.name}>
-                    {t(`windows.common.hubs.${h.name}`, { defaultValue: h.label })}
-                  </option>
-                ))}
-              </select>
+              <RhineSelect
+                size="compact"
+                value={hub}
+                onChange={setHub}
+                options={TRADE_HUBS.map((h) => ({
+                  value: h.name,
+                  label: t(`windows.common.hubs.${h.name}`, { defaultValue: h.label }),
+                }))}
+                className="min-w-[110px]"
+              />
             </label>
           </div>
           <div className="flex items-center gap-2 flex-wrap">

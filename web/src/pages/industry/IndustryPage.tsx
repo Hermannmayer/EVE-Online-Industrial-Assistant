@@ -3,7 +3,7 @@
  * 对接 api/routes/industry.py 全部核心接口，逐项对齐 ui_qml/qml/pages/IndustryPage.qml。
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../lib/api";
 import { isDesktopEnv, openToolWindow } from "../../lib/desktop";
@@ -35,11 +35,14 @@ import { useIndustryViewSync } from "./hooks/useIndustryViewSync";
 import { useIndustryWorkbench } from "./hooks/useIndustryWorkbench";
 import type { IndustryView } from "./types";
 
-export const IndustryPage: React.FC = () => {
+export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) => {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const askAi = useShellStore((s) => s.askAi);
   const [view, setView] = useState<IndustryView>("data");
+  const mountedViewsRef = useRef<Set<IndustryView>>(new Set([view]));
+  mountedViewsRef.current.add(view);
+  const mountedViews = mountedViewsRef.current;
   const [moreAddOpen, setMoreAddOpen] = useState(false);
   const [batchMenuOpen, setBatchMenuOpen] = useState(false);
   const [esiReconcileOpen, setEsiReconcileOpen] = useState(false);
@@ -99,6 +102,7 @@ export const IndustryPage: React.FC = () => {
     dialogs,
   });
   useIndustryViewSync({
+    active,
     view,
     loadPlans: plansState.loadPlans,
     loadGantt: gantt.loadGantt,
@@ -234,167 +238,178 @@ export const IndustryPage: React.FC = () => {
         onClose={() => setEsiReconcileOpen(false)}
       />
 
-      {/* 3. 主工作区（原生可拖拽双栏：左侧精简/20列计划表 + 右侧 5 合 1 单计划工作台） */}
+      {/* 3. 主工作区（Keep-Alive：切回已访问视图瞬切无重挂载） */}
       <div className="flex-1 min-h-0 mx-2 mb-1.5 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] flex flex-col overflow-hidden">
-        {view === "data" ? (
-          (() => {
-            const tablePane = (
-              <PlanTable
-                visibleRows={table.visibleRows}
-                visibleColumns={table.visibleColumns}
-                tableMode={table.tableMode}
-                colWidths={table.colWidths}
-                sortCol={table.sortCol}
-                sortAsc={table.sortAsc}
-                selectedIds={table.selectedIds}
-                expandedGroups={table.expandedGroups}
-                childCounts={table.childCounts}
-                editingCell={table.editingCell}
-                effectiveTableMinWidth={table.effectiveTableMinWidth}
-                onHeaderMenu={table.openHeaderMenu}
-                onToggleSort={table.toggleSort}
-                onStartResize={table.startResize}
-                onRowSelect={table.handleRowSelect}
-                onRowContextMenu={table.openContextMenu}
-                onToggleGroup={table.toggleGroupCollapse}
-                onToggleMaterialsReady={actions.handleToggleMaterialsReady}
-                onStartEdit={table.startCellEdit}
-                onEditChange={table.changeCellEdit}
-                onEditCommit={actions.commitInlineEdit}
-                onEditCancel={table.cancelCellEdit}
-                onComplete={(p) => dialogs.setCompleteTargets([p])}
-                onOpenBlueprintInline={workbench.openPlanBlueprintInline}
-                onOpenBpAudit={(p) => {
-                  dialogs.setBpAuditMother({ id: p.id, name: String(p.product_name ?? `#${p.id}`) });
-                  dialogs.setBpAuditOpen(true);
-                }}
-                onOpenWorkbench={workbench.openWorkbench}
-                onContainerWidthChange={table.setContainerWidth}
-                systemCharacters={systemChars.names}
-                onPatchPlan={actions.handlePatchPlan}
-              />
-            );
-            if (!workbench.workbenchOpen) return tablePane;
-            return (
-              <RhineSplitView
-                direction="horizontal"
-                initialRatio={0.60}
-                minRatio={0.38}
-                maxRatio={0.78}
-                persistKey="industry_workbench_split_v1"
-                className="flex-1 min-h-0"
-                first={tablePane}
-                second={
-                  <PlanWorkbenchDrawer
-                    plan={plansState.plans.find((x) => !x._synthetic && x.id === workbench.workbenchPlanId) ?? null}
-                    matPriceType={price.priceSettings.mat_price_type}
-                    onChangeMatPriceType={(mode) => void price.updatePriceSetting({ mat_price_type: mode })}
-                    onClose={() => workbench.setWorkbenchOpen(false)}
-                    onRefreshPlans={() => plansState.loadPlans(true)}
-                    onPatchPlan={actions.handlePatchPlan}
-                    onStartPlan={async (pid) => {
-                      const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
-                      if (target) {
-                        await actions.handleStatusAction([target], "start");
-                      } else {
-                        await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "start" });
-                        plansState.loadPlans(true);
-                      }
-                    }}
-                    onRevertPlan={async (pid) => {
-                      const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
-                      if (target) {
-                        await actions.handleStatusAction([target], "revert");
-                      } else {
-                        await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "revert" });
-                        plansState.loadPlans(true);
-                      }
-                    }}
-                    onCompletePlan={(pid) => {
-                      const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
-                      if (target) dialogs.setCompleteTargets([target]);
-                    }}
-                    autoExpandBpSeq={workbench.autoExpandBpSeq}
-                    onCreatePrereq={(req) => {
-                      dialogs.setResearchPrefill(req);
-                      dialogs.setResearchOpen(true);
-                    }}
-                    onOpenCostWindow={(pid, name) => {
-                      if (isDesktopEnv()) {
-                        void openToolWindow(
-                          `cost-breakdown:${pid}`,
-                          `/window/cost-breakdown?planId=${pid}&name=${encodeURIComponent(name)}`,
-                          t("industry.page.costWindowTitle", { name }),
-                          1120,
-                          720,
-                          false
-                        );
-                      } else {
-                        dialogs.setCostPlanId(pid);
-                      }
-                    }}
-                    onOpenResearchWindow={(bpId, bpName) => {
-                      if (isDesktopEnv()) {
-                        void openToolWindow(
-                          `research-cost:${bpId}`,
-                          `/window/research-cost?blueprintTypeId=${bpId}&blueprintName=${encodeURIComponent(bpName)}`,
-                          t("industry.page.researchWindowTitle", { name: bpName }),
-                          680,
-                          560,
-                          false
-                        );
-                      } else {
-                        const target = plansState.plans.find((x) => !x._synthetic && x.id === workbench.workbenchPlanId);
-                        if (target) dialogs.setResearchCostTarget(target);
-                      }
-                    }}
-                  />
-                }
-              />
-            );
-          })()
-        ) : view === "gantt" ? (
-          <GanttView
-            ganttData={gantt.ganttData}
-            ganttPxPerHour={gantt.ganttPxPerHour}
-            onPxPerHourChange={gantt.setGanttPxPerHour}
-            onReload={gantt.loadGantt}
-          />
-        ) : view === "manufacturable" ? (
-          <ManufacturableWindow
-            embedded
-            onPlansAdded={() => plansState.loadPlans(true)}
-            onAskAi={(prompt) => askAi(prompt)}
-            onPopOut={() =>
-              void openToolWindow(
-                "manufacturable",
-                "/window/manufacturable",
-                t("industry.toolbar.manufacturableWindowTitle"),
-                1120,
-                720,
-                true
-              )
-            }
-          />
-        ) : (
-          <StartableView
-            startableItems={startable.startableItems}
-            startableHangarId={startable.startableHangarId}
-            hangars={startable.hangars}
-            startableActivity={startable.startableActivity}
-            onlyStartable={startable.onlyStartable}
-            startableLoading={startable.startableLoading}
-            onHangarChange={(id) => {
-              startable.setStartableHangarId(id);
-              startable.loadStartable(id);
-            }}
-            onActivityChange={startable.setStartableActivity}
-            onOnlyStartableChange={startable.setOnlyStartable}
-            onReload={() => startable.loadStartable()}
-            onOpenFill={() => dialogs.setStartableFillOpen(true)}
-            onAskAi={() => askAi(t("industry.page.askAiStartable"))}
-            onFillItem={(it) => void actions.handleFillStartable(it)}
-          />
+        {mountedViews.has("data") && (
+          <div className={view === "data" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+            {(() => {
+              const tablePane = (
+                <PlanTable
+                  visibleRows={table.visibleRows}
+                  visibleColumns={table.visibleColumns}
+                  tableMode={table.tableMode}
+                  colWidths={table.colWidths}
+                  sortCol={table.sortCol}
+                  sortAsc={table.sortAsc}
+                  selectedIds={table.selectedIds}
+                  expandedGroups={table.expandedGroups}
+                  childCounts={table.childCounts}
+                  editingCell={table.editingCell}
+                  effectiveTableMinWidth={table.effectiveTableMinWidth}
+                  onHeaderMenu={table.openHeaderMenu}
+                  onToggleSort={table.toggleSort}
+                  onStartResize={table.startResize}
+                  onRowSelect={table.handleRowSelect}
+                  onRowContextMenu={table.openContextMenu}
+                  onToggleGroup={table.toggleGroupCollapse}
+                  onToggleMaterialsReady={actions.handleToggleMaterialsReady}
+                  onStartEdit={table.startCellEdit}
+                  onEditChange={table.changeCellEdit}
+                  onEditCommit={actions.commitInlineEdit}
+                  onEditCancel={table.cancelCellEdit}
+                  onComplete={(p) => dialogs.setCompleteTargets([p])}
+                  onOpenBlueprintInline={workbench.openPlanBlueprintInline}
+                  onOpenBpAudit={(p) => {
+                    dialogs.setBpAuditMother({ id: p.id, name: String(p.product_name ?? `#${p.id}`) });
+                    dialogs.setBpAuditOpen(true);
+                  }}
+                  onOpenWorkbench={workbench.openWorkbench}
+                  onContainerWidthChange={table.setContainerWidth}
+                  systemCharacters={systemChars.names}
+                  onPatchPlan={actions.handlePatchPlan}
+                />
+              );
+              if (!workbench.workbenchOpen) return tablePane;
+              return (
+                <RhineSplitView
+                  direction="horizontal"
+                  initialRatio={0.60}
+                  minRatio={0.38}
+                  maxRatio={0.78}
+                  persistKey="industry_workbench_split_v1"
+                  className="flex-1 min-h-0"
+                  first={tablePane}
+                  second={
+                    <PlanWorkbenchDrawer
+                      plan={plansState.plans.find((x) => !x._synthetic && x.id === workbench.workbenchPlanId) ?? null}
+                      matPriceType={price.priceSettings.mat_price_type}
+                      onChangeMatPriceType={(mode) => void price.updatePriceSetting({ mat_price_type: mode })}
+                      onClose={() => workbench.setWorkbenchOpen(false)}
+                      onRefreshPlans={() => plansState.loadPlans(true)}
+                      onPatchPlan={actions.handlePatchPlan}
+                      onStartPlan={async (pid) => {
+                        const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
+                        if (target) {
+                          await actions.handleStatusAction([target], "start");
+                        } else {
+                          await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "start" });
+                          plansState.loadPlans(true);
+                        }
+                      }}
+                      onRevertPlan={async (pid) => {
+                        const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
+                        if (target) {
+                          await actions.handleStatusAction([target], "revert");
+                        } else {
+                          await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "revert" });
+                          plansState.loadPlans(true);
+                        }
+                      }}
+                      onCompletePlan={(pid) => {
+                        const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
+                        if (target) dialogs.setCompleteTargets([target]);
+                      }}
+                      autoExpandBpSeq={workbench.autoExpandBpSeq}
+                      onCreatePrereq={(req) => {
+                        dialogs.setResearchPrefill(req);
+                        dialogs.setResearchOpen(true);
+                      }}
+                      onOpenCostWindow={(pid, name) => {
+                        if (isDesktopEnv()) {
+                          void openToolWindow(
+                            `cost-breakdown:${pid}`,
+                            `/window/cost-breakdown?planId=${pid}&name=${encodeURIComponent(name)}`,
+                            t("industry.page.costWindowTitle", { name }),
+                            1120,
+                            720,
+                            false
+                          );
+                        } else {
+                          dialogs.setCostPlanId(pid);
+                        }
+                      }}
+                      onOpenResearchWindow={(bpId, bpName) => {
+                        if (isDesktopEnv()) {
+                          void openToolWindow(
+                            `research-cost:${bpId}`,
+                            `/window/research-cost?blueprintTypeId=${bpId}&blueprintName=${encodeURIComponent(bpName)}`,
+                            t("industry.page.researchWindowTitle", { name: bpName }),
+                            680,
+                            560,
+                            false
+                          );
+                        } else {
+                          const target = plansState.plans.find((x) => !x._synthetic && x.id === workbench.workbenchPlanId);
+                          if (target) dialogs.setResearchCostTarget(target);
+                        }
+                      }}
+                    />
+                  }
+                />
+              );
+            })()}
+          </div>
+        )}
+        {mountedViews.has("gantt") && (
+          <div className={view === "gantt" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+            <GanttView
+              ganttData={gantt.ganttData}
+              ganttPxPerHour={gantt.ganttPxPerHour}
+              onPxPerHourChange={gantt.setGanttPxPerHour}
+              onReload={gantt.loadGantt}
+            />
+          </div>
+        )}
+        {mountedViews.has("manufacturable") && (
+          <div className={view === "manufacturable" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+            <ManufacturableWindow
+              embedded
+              onPlansAdded={() => plansState.loadPlans(true)}
+              onAskAi={(prompt) => askAi(prompt)}
+              onPopOut={() =>
+                void openToolWindow(
+                  "manufacturable",
+                  "/window/manufacturable",
+                  t("industry.toolbar.manufacturableWindowTitle"),
+                  1120,
+                  720,
+                  true
+                )
+              }
+            />
+          </div>
+        )}
+        {mountedViews.has("startable") && (
+          <div className={view === "startable" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+            <StartableView
+              startableItems={startable.startableItems}
+              startableHangarId={startable.startableHangarId}
+              hangars={startable.hangars}
+              startableActivity={startable.startableActivity}
+              onlyStartable={startable.onlyStartable}
+              startableLoading={startable.startableLoading}
+              onHangarChange={(id) => {
+                startable.setStartableHangarId(id);
+                startable.loadStartable(id);
+              }}
+              onActivityChange={startable.setStartableActivity}
+              onOnlyStartableChange={startable.setOnlyStartable}
+              onReload={() => startable.loadStartable()}
+              onOpenFill={() => dialogs.setStartableFillOpen(true)}
+              onAskAi={() => askAi(t("industry.page.askAiStartable"))}
+              onFillItem={(it) => void actions.handleFillStartable(it)}
+            />
+          </div>
         )}
       </div>
 

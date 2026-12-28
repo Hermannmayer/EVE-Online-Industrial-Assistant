@@ -104,21 +104,51 @@ if (typeof globalThis.EventSource === "undefined") {
   } as unknown as typeof EventSource;
 }
 
-vi.mock("echarts", () => {
-  const instance = {
-    setOption: vi.fn(),
-    resize: vi.fn(),
-    dispose: vi.fn(),
-    on: vi.fn(),
-    off: vi.fn(),
-    convertFromPixel: vi.fn().mockReturnValue([0, 0]),
-    convertToPixel: vi.fn().mockReturnValue([10, 10]),
-  };
-  return {
-    init: vi.fn(() => instance),
-    __mockInstance: instance,
-  };
-});
+const mockEchartsInstance = {
+  setOption: vi.fn(),
+  resize: vi.fn(),
+  dispose: vi.fn(),
+  on: vi.fn(),
+  off: vi.fn(),
+  convertFromPixel: vi.fn().mockReturnValue([0, 0]),
+  convertToPixel: vi.fn().mockReturnValue([10, 10]),
+};
+
+vi.mock("echarts", () => ({
+  init: vi.fn(() => mockEchartsInstance),
+  __mockInstance: mockEchartsInstance,
+}));
+
+vi.mock("echarts/core", () => ({
+  init: vi.fn(() => mockEchartsInstance),
+  use: vi.fn(),
+  __mockInstance: mockEchartsInstance,
+}));
+
+vi.mock("echarts/charts", () => ({
+  BarChart: {},
+  CandlestickChart: {},
+  LineChart: {},
+  ScatterChart: {},
+}));
+
+vi.mock("echarts/components", () => ({
+  AxisPointerComponent: {},
+  BrushComponent: {},
+  DataZoomComponent: {},
+  GridComponent: {},
+  LegendComponent: {},
+  MarkAreaComponent: {},
+  MarkLineComponent: {},
+  MarkPointComponent: {},
+  TitleComponent: {},
+  ToolboxComponent: {},
+  TooltipComponent: {},
+}));
+
+vi.mock("echarts/renderers", () => ({
+  CanvasRenderer: {},
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({

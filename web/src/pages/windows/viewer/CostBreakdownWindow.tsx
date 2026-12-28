@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
-import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
 import { compareSortValues, parseIntParam, toCsvText } from "./helpers";
 import { PlanQuickSwitcher } from "./PlanQuickSwitcher";
@@ -168,20 +168,23 @@ export const CostBreakdownWindow: React.FC = () => {
       })}
       headerActions={
         <div className="flex items-center gap-1.5">
-          <select
-            aria-label={t("windows.viewer.costBreakdown.ariaLabel")}
+          <RhineSelect
+            size="compact"
+            ariaLabel={t("windows.viewer.costBreakdown.ariaLabel")}
             title={t("windows.viewer.costBreakdown.selectTitle")}
             value={matPriceOverride}
-            onChange={(e) => setMatPriceOverride(e.target.value as "" | "tiered" | "buy" | "sell")}
-            className="h-6 px-1.5 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
-          >
-            <option value="">
-              {t("windows.viewer.costBreakdown.followHeader", { mode: priceModeShort(activePriceType) })}
-            </option>
-            <option value="tiered">{t("windows.common.priceModeTiered")}</option>
-            <option value="buy">{t("windows.viewer.costBreakdown.materialBuy")}</option>
-            <option value="sell">{t("windows.viewer.costBreakdown.materialSell")}</option>
-          </select>
+            onChange={(val) => setMatPriceOverride(val as "" | "tiered" | "buy" | "sell")}
+            options={[
+              {
+                value: "",
+                label: t("windows.viewer.costBreakdown.followHeader", { mode: priceModeShort(activePriceType) }),
+              },
+              { value: "tiered", label: t("windows.common.priceModeTiered") },
+              { value: "buy", label: t("windows.viewer.costBreakdown.materialBuy") },
+              { value: "sell", label: t("windows.viewer.costBreakdown.materialSell") },
+            ]}
+            className="min-w-[130px]"
+          />
           <PlanQuickSwitcher
             value={planId ? String(planId) : ""}
             mode="plan"

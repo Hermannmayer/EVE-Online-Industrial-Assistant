@@ -2,7 +2,7 @@
  * 主壳层 AppShell：像素级对齐 ui_qml/qml/shell/Main.qml（标题栏 / 工具行 / 折叠侧栏 / 内容区 / AI 停靠栏 / 状态栏）。
  */
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../stores/useShellStore";
 import { getDesktopApi } from "../../lib/desktop";
@@ -11,24 +11,28 @@ import { useIsDesktop } from "../ui/RhineControls";
 import { RhineBackground } from "./RhineBackground";
 import { RhineToastOverlay, RhineTransitionOverlay } from "./RhineOverlays";
 import { RhineConfirmHost } from "../ui/RhineConfirmHost";
-import { SettingsDialog } from "../dialogs/SettingsDialog";
-import { SyncConfigDialog } from "../dialogs/settings/SyncConfigDialog";
-import { CharSettingsDialog, HangarSettingsDialog } from "../dialogs/ConfigDialogs";
-import { InitWizardDialog } from "../dialogs/ExtendedDialogs";
+import { type NavKey } from "../../theme/tokens";
 import { AppShellTitleBar } from "./AppShellTitleBar";
 import { AppShellToolbar } from "./AppShellToolbar";
 import { AppShellSidebar } from "./AppShellSidebar";
 import { AppShellStatusBar } from "./AppShellStatusBar";
 import { UpdateBanner } from "./UpdateBanner";
-import { OnboardingTourOverlay } from "../onboarding/OnboardingTourOverlay";
-import { ShortcutHelpDialog } from "../onboarding/ShortcutHelpDialog";
+
+const SettingsDialog = lazy(() => import("../dialogs/SettingsDialog").then((m) => ({ default: m.SettingsDialog })));
+const SyncConfigDialog = lazy(() => import("../dialogs/settings/SyncConfigDialog").then((m) => ({ default: m.SyncConfigDialog })));
+const CharSettingsDialog = lazy(() => import("../dialogs/ConfigDialogs").then((m) => ({ default: m.CharSettingsDialog })));
+const HangarSettingsDialog = lazy(() => import("../dialogs/ConfigDialogs").then((m) => ({ default: m.HangarSettingsDialog })));
+const InitWizardDialog = lazy(() => import("../dialogs/ExtendedDialogs").then((m) => ({ default: m.InitWizardDialog })));
+const OnboardingTourOverlay = lazy(() => import("../onboarding/OnboardingTourOverlay").then((m) => ({ default: m.OnboardingTourOverlay })));
+const ShortcutHelpDialog = lazy(() => import("../onboarding/ShortcutHelpDialog").then((m) => ({ default: m.ShortcutHelpDialog })));
 
 interface AppShellProps {
   children: React.ReactNode;
   aiOverlay?: React.ReactNode;
+  onPrefetchNav?: (key: NavKey) => void;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
+export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefetchNav }) => {
   const { t } = useTranslation();
   const initialized = useShellStore((s) => s.initialized);
   const themeId = useShellStore((s) => s.themeId);
@@ -392,6 +396,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
           onLogoHoverChange={setLogoHovered}
           onLogoClick={handleLogoClick}
           onSelectNav={setNav}
+          onPrefetchNav={onPrefetchNav}
           onToggleNavCollapsed={toggleNavCollapsed}
           onOpenHangar={() => openDialog("hangar-settings")}
           onOpenChar={() => openDialog("char-settings")}
@@ -433,29 +438,35 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay }) => {
       {/* 4. 状态栏（对齐 ShellStatusBar.qml） */}
       <AppShellStatusBar activeJob={activeJob} statusText={statusText} />
 
-      <OnboardingTourOverlay />
-      <ShortcutHelpDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-
-      {/* 全局弹窗 */}
-      <SettingsDialog />
-      <SyncConfigDialog
-        onSaved={() => {
-          refreshSyncStatus();
-          void hydrate();
-        }}
-      />
-      <CharSettingsDialog />
-      <HangarSettingsDialog />
+      <Suspense fallback={null}>
+        <OnboardingTourOverlay />
+        {shortcutsOpen && (
+          <ShortcutHelpDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        )}
+        {activeDialog === "settings" && <SettingsDialog />}
+        {activeDialog === "sync-config" && (
+          <SyncConfigDialog
+            onSaved={() => {
+              refreshSyncStatus();
+              void hydrate();
+            }}
+          />
+        )}
+        {activeDialog === "char-settings" && <CharSettingsDialog />}
+        {activeDialog === "hangar-settings" && <HangarSettingsDialog />}
+        {activeDialog === "init-wizard" && (
+          <InitWizardDialog
+            open={activeDialog === "init-wizard"}
+            onOpenChange={(o) => {
+              if (!o) useShellStore.getState().closeDialog();
+            }}
+            onOpenChar={() => openDialog("char-settings")}
+            onOpenHangar={() => openDialog("hangar-settings")}
+            onTriggerSync={(domain) => void runSync(domain, false)}
+          />
+        )}
+      </Suspense>
       <RhineConfirmHost />
-      <InitWizardDialog
-        open={activeDialog === "init-wizard"}
-        onOpenChange={(o) => {
-          if (!o) useShellStore.getState().closeDialog();
-        }}
-        onOpenChar={() => openDialog("char-settings")}
-        onOpenHangar={() => openDialog("hangar-settings")}
-        onTriggerSync={(domain) => void runSync(domain, false)}
-      />
     </div>
   );
 };

@@ -4,6 +4,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
 import { ItemIcon, RhineIcon } from "../../../components/ui/RhineIcon";
+import { RhineSelect } from "../../../components/ui/RhineControls";
 import type { CategoryIconMeta } from "../constants";
 import { fmtDhms, isDoneStatus, isReadyStatus, isRunningStatus } from "../helpers";
 import type {
@@ -354,33 +355,23 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
         break;
       }
       content = (
-        <select
+        <RhineSelect
+          size="xs"
+          stopPropagation
           value={curChar}
           title={cellTitle}
-          onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onChange={(e) => {
-            e.stopPropagation();
-            void onPatchPlan(p.id, { char_name: e.target.value });
+          onChange={(val) => {
+            void onPatchPlan(p.id, { char_name: val });
           }}
-          className={`w-full h-6 px-1 bg-transparent hover:bg-[var(--bg-surface-light)] border border-transparent hover:border-[var(--border)] focus:border-[var(--primary)] rounded-[2px] text-[12px] outline-none cursor-pointer truncate ${
-            isOrphan ? "text-[var(--accent-orange)]" : "text-[var(--text-primary)]"
-          }`}
-        >
-          <option value="" className="bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
-            {t("industry.cell.unassignedChar")}
-          </option>
-          {isOrphan && (
-            <option value={curChar} className="bg-[var(--bg-elevated)] text-[var(--accent-orange)]">
-              {t("industry.cell.orphanCharTag", { name: curChar })}
-            </option>
-          )}
-          {systemCharacters.map((name) => (
-            <option key={name} value={name} className="bg-[var(--bg-elevated)] text-[var(--text-primary)]">
-              {name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: t("industry.cell.unassignedChar") },
+            ...(isOrphan
+              ? [{ value: curChar, label: t("industry.cell.orphanCharTag", { name: curChar }) }]
+              : []),
+            ...systemCharacters.map((name) => ({ value: name, label: name })),
+          ]}
+          className={`w-full ${isOrphan ? "[&_button]:text-[var(--accent-orange)]" : ""}`}
+        />
       );
       break;
     }

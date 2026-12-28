@@ -6,7 +6,7 @@ import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getHangarDisplayLabel, type HangarOption } from "../../../components/dialogs/StorageDialogs";
 import { parseEsiBinding, type HangarEsiBinding } from "../../../components/dialogs/config/hangarSchema";
-import { RhineBadge, RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSelect, RhineTabs } from "../../../components/ui/RhineControls";
 import { apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { StorageTab } from "../types";
@@ -146,33 +146,16 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
         </div>
       </div>
 
-      {/* 靠左紧凑双 Tab */}
-      <div className="shrink-0 flex items-center border-b border-[var(--border)]">
-        <button
-          type="button"
-          onClick={() => onTabChange("items")}
-          style={{ fontSize: "var(--fs-base)" }}
-          className={`px-3.5 py-1.5 border-b-2 transition-colors ${
-            activeTab === "items"
-              ? "border-[var(--primary)] text-[var(--text-bright)] font-semibold bg-[var(--bg-surface)]"
-              : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          {t("storage.header.tabItems")}
-        </button>
-        <button
-          type="button"
-          onClick={() => onTabChange("blueprints")}
-          style={{ fontSize: "var(--fs-base)" }}
-          className={`px-3.5 py-1.5 border-b-2 transition-colors ${
-            activeTab === "blueprints"
-              ? "border-[var(--primary)] text-[var(--text-bright)] font-semibold bg-[var(--bg-surface)]"
-              : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          {t("storage.header.tabBlueprints")}
-        </button>
-      </div>
+      {/* 通栏等宽双 Tab */}
+      <RhineTabs
+        variant="page"
+        value={activeTab}
+        onChange={onTabChange}
+        items={[
+          { key: "items", label: t("storage.header.tabItems") },
+          { key: "blueprints", label: t("storage.header.tabBlueprints") },
+        ]}
+      />
     </>
   );
 };

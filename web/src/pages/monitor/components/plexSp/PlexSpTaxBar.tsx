@@ -4,7 +4,7 @@ import React from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { fmtIsk } from "../../../../lib/api";
-import { RhineBadge, RhineButton } from "../../../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSelect } from "../../../../components/ui/RhineControls";
 import type { PlexResponse } from "../../types/plexSp";
 
 interface PlexSpTaxBarProps {
@@ -55,35 +55,25 @@ export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
             Lv{lv}
           </RhineButton>
         ))}
-        <select
-          value={accountingLevel}
+        <RhineSelect
+          size="compact"
+          value={String(accountingLevel)}
           disabled={!useAccountingTax}
-          onChange={(e) => setAccountingLevel(Number(e.target.value))}
-          className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none disabled:opacity-45"
-          style={{ fontSize: "var(--fs-sm)" }}
-        >
-          {[0, 1, 2, 3, 4, 5].map((lv) => (
-            <option key={lv} value={lv}>
-              Lv{lv}
-            </option>
-          ))}
-        </select>
+          onChange={(val) => setAccountingLevel(Number(val))}
+          options={[0, 1, 2, 3, 4, 5].map((lv) => ({ value: String(lv), label: `Lv${lv}` }))}
+          className="w-[62px]"
+        />
       </div>
 
       <div className="flex items-center gap-1">
         <span className="text-[var(--text-secondary)]">{t("monitor.plex.brokerFeeLabel")}</span>
-        <select
-          value={brokerLevel}
-          onChange={(e) => setBrokerLevel(Number(e.target.value))}
-          className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 text-[var(--text-primary)] outline-none"
-          style={{ fontSize: "var(--fs-sm)" }}
-        >
-          {[0, 1, 2, 3, 4, 5].map((lv) => (
-            <option key={lv} value={lv}>
-              Lv{lv}
-            </option>
-          ))}
-        </select>
+        <RhineSelect
+          size="compact"
+          value={String(brokerLevel)}
+          onChange={(val) => setBrokerLevel(Number(val))}
+          options={[0, 1, 2, 3, 4, 5].map((lv) => ({ value: String(lv), label: `Lv${lv}` }))}
+          className="w-[62px]"
+        />
       </div>
 
       <RhineBadge tone={useAccountingTax ? "green" : "yellow"}>
