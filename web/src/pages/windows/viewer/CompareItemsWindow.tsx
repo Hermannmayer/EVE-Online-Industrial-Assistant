@@ -2,7 +2,7 @@
  * 批量对比查看窗口（/window/compare）。
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useSearchParams } from "react-router-dom";
@@ -146,18 +146,28 @@ export const CompareItemsWindow: React.FC = () => {
       .catch(() => setCharacters([]));
   }, []);
 
+  const compareReqRef = useRef(0);
+
   useEffect(() => {
     const kw = query.trim();
     if (!kw) {
       setHits([]);
       return;
     }
+    let cancelled = false;
     const timer = window.setTimeout(() => {
       void apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(kw)}&limit=12`)
-        .then((res) => setHits(Array.isArray(res) ? res : []))
-        .catch(() => setHits([]));
+        .then((res) => {
+          if (!cancelled) setHits(Array.isArray(res) ? res : []);
+        })
+        .catch(() => {
+          if (!cancelled) setHits([]);
+        });
     }, 220);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [query]);
 
   const addItem = (hit: SuggestItem) => {
@@ -174,6 +184,7 @@ export const CompareItemsWindow: React.FC = () => {
 
   const runCompare = useCallback(async () => {
     if (items.length === 0) return;
+    const reqId = ++compareReqRef.current;
     setComparing(true);
     setError("");
     setStatusText(t("windows.viewer.compare.calculating"));
@@ -191,17 +202,19 @@ export const CompareItemsWindow: React.FC = () => {
         te,
         tax,
       });
+      if (reqId !== compareReqRef.current) return;
       setResult(res);
       const bestText = res.best ? t("windows.viewer.compare.bestSuffix", { name: res.best.name }) : "";
       setStatusText(
         t("windows.viewer.compare.complete", { rows: res.rows.length, valid: res.valid_count }) + bestText
       );
     } catch (err) {
+      if (reqId !== compareReqRef.current) return;
       setResult(null);
       setError(t("windows.viewer.compare.failed", { error: String(err) }));
       setStatusText("");
     } finally {
-      setComparing(false);
+      if (reqId === compareReqRef.current) setComparing(false);
     }
   }, [items, mode, hub, buyHub, sellHub, buySide, sellSide, charName, me, te, tax, t]);
 
@@ -587,9 +600,32 @@ export const CompareItemsWindow: React.FC = () => {
                   onClick: () => {
                     const tid = rowMenu.row.type_id;
                     setItems((prev) => prev.filter((x) => x.type_id !== tid));
-                    setResult((prev) =>
-                      prev ? { ...prev, rows: prev.rows.filter((r) => r.type_id !== tid) } : null
-                    );
+                    setResult((prev) => {
+                      if (!prev) return null;
+                      const nextRows = prev.rows.filter((r) => r.type_id !== tid);
+                      const validRows = nextRows.filter((r) => !r.status);
+                      const metricKey = prev.mode === "trade" ? "gross_profit" : "profit";
+                      const nextBest =
+                        validRows.length > 0
+                          ? validRows.reduce((a, b) => (Number(b[metricKey] ?? 0) > Number(a[metricKey] ?? 0) ? b : a))
+                          : null;
+                      const csvEscape = (v: unknown) => {
+                        const s = v === null || v === undefined ? "" : typeof v === "number" ? v.toFixed(2) : String(v);
+                        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+                      };
+                      const nextCsvRows = nextRows.map((r) => prev.columns.map((c) => csvEscape(r[c.key])));
+                      const nextCsvText = [
+                        prev.columns.map((c) => csvEscape(c.title)).join(","),
+                        ...nextCsvRows.map((line) => line.join(",")),
+                      ].join("\r\n");
+                      return {
+                        ...prev,
+                        rows: nextRows,
+                        valid_count: validRows.length,
+                        best: nextBest,
+                        csv_text: nextCsvText,
+                      };
+                    });
                   },
                 },
               ] satisfies RhineMenuItem[])

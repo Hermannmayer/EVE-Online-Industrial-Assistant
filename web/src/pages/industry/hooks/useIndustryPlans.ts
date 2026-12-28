@@ -1,6 +1,6 @@
 /** 工业制造页计划列表、状态统计与蓝图/槽位汇总的加载与筛选状态。 */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -41,21 +41,26 @@ export function useIndustryPlans(pushToast: ToastFn) {
     overloaded: 0,
   });
 
+  const plansReqRef = useRef(0);
   const loadPlans = useCallback(
     (silent = false) => {
+      const reqId = ++plansReqRef.current;
       const qs = new URLSearchParams();
       if (statusFilter !== "全部") qs.set("status", statusFilter);
       if (categoryFilter) qs.set("category", categoryFilter);
       const suffix = qs.toString() ? `?${qs.toString()}` : "";
       void apiGet<PlansResponse>(`/api/industry/plans${suffix}`)
         .then((res) => {
+          if (reqId !== plansReqRef.current) return;
           const items = Array.isArray(res.items) ? res.items : Array.isArray(res) ? (res as unknown as ExtendedPlanRow[]) : [];
           setPlans(items);
           setTotalPlans(Number(res.total ?? items.length));
           if (res.stats) setStats(res.stats);
         })
         .catch((err) => {
-          if (!silent) pushToast(t("industry.actions.loadPlansFailed"), String(err), "error");
+          if (reqId === plansReqRef.current && !silent) {
+            pushToast(t("industry.actions.loadPlansFailed"), String(err), "error");
+          }
         });
     },
     [statusFilter, categoryFilter, pushToast, t]

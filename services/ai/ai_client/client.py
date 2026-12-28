@@ -47,16 +47,24 @@ class AiClient(_PayloadMixin, _TransportMixin, _OpenAIStreamMixin, _NativeStream
                 raise AiClientError("还没配置 API Key，先在设置里填一个")
             raise AiClientError("还没配置本地模型地址或模型名，先在设置里检查一下")
 
-    def _validate_urls(self, url: str) -> None:
+    def _validate_urls(self, url: str) -> dict[tuple[str, int], list[str]]:
         allow_lan = bool(self._config.allow_lan)
         try:
             validate_base_url(self._config.base_url, allow_lan=allow_lan)
             validate_base_url(url, allow_lan=allow_lan)
-            verify_resolved_host(url, allow_lan=allow_lan)
+            ips = verify_resolved_host(url, allow_lan=allow_lan)
         except ValueError as exc:
             error = AiClientError(str(exc))
             error.retryable = False  # type: ignore[attr-defined]
             raise error from exc
+        if not ips:
+            return {}
+        from .transport import _origin
+
+        _, host, port = _origin(url)
+        if host and port is not None:
+            return {(host, port): ips}
+        return {}
 
     def _auth_headers(self) -> dict[str, str]:
         headers = {

@@ -8,7 +8,13 @@
 from __future__ import annotations
 
 import json
+import os
+import queue
+import signal
 import subprocess
+import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -16,13 +22,14 @@ from pathlib import Path
 from typing import Any
 
 from core.logger import log
-from services.ai.ai_client import _NoCrossOriginRedirectHandler
+from services.ai.ai_client.transport import _build_opener, _origin
 from services.ai.ai_settings import validate_base_url, verify_resolved_host
 
 __all__ = ["McpServerConfig", "McpToolDef", "call_mcp_tool", "list_mcp_tools", "load_mcp_servers"]
 
 _DEFAULT_TIMEOUT = 10.0
 _MAX_RESULT_CHARS = 8000
+_MAX_STDIO_BYTES = 2 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,9 +109,14 @@ def load_mcp_servers(path: Path | None = None) -> list[McpServerConfig]:
 
 
 def _rpc_http(server: McpServerConfig, method: str, params: dict[str, Any]) -> dict[str, Any]:
-    """发送 Streamable HTTP JSON-RPC 请求：校验 URL 与解析后的 IP，并拒绝跨域重定向。"""
+    """发送 Streamable HTTP JSON-RPC 请求：校验 URL、固定已校验 IP，并拒绝跨域重定向。"""
     validate_base_url(server.url, allow_lan=server.allow_lan)
-    verify_resolved_host(server.url, allow_lan=server.allow_lan)
+    ips = verify_resolved_host(server.url, allow_lan=server.allow_lan)
+    pinned: dict[tuple[str, int], list[str]] = {}
+    if ips:
+        _, host, port = _origin(server.url)
+        if host and port is not None:
+            pinned[(host, port)] = ips
     payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, ensure_ascii=False).encode(
         "utf-8"
     )
@@ -118,7 +130,7 @@ def _rpc_http(server: McpServerConfig, method: str, params: dict[str, Any]) -> d
         },
         method="POST",
     )
-    opener = urllib.request.build_opener(_NoCrossOriginRedirectHandler(allow_lan=server.allow_lan))
+    opener = _build_opener(allow_lan=server.allow_lan, pinned_ips=pinned)
     with opener.open(req, timeout=server.timeout) as resp:
         raw = resp.read(2 * 1024 * 1024)
     data = json.loads(raw.decode("utf-8"))
@@ -127,6 +139,36 @@ def _rpc_http(server: McpServerConfig, method: str, params: dict[str, Any]) -> d
     if data.get("error"):
         raise RuntimeError(str(data["error"]))
     return dict(data.get("result") or {})
+
+
+def _terminate_process_tree(proc: subprocess.Popen[bytes]) -> None:
+    """跨平台终止 MCP 子进程及其子孙进程，避免孙进程持有管道导致挂起。"""
+    if proc.poll() is not None:
+        return
+    if sys.platform == "win32":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            log.debug("taskkill 终止 MCP 进程树失败", exc_info=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=1.0)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def _rpc_stdio(server: McpServerConfig, method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -143,35 +185,95 @@ def _rpc_stdio(server: McpServerConfig, method: str, params: dict[str, Any]) -> 
         },
         ensure_ascii=False,
     )
-    call_req = json.dumps({"jsonrpc": "2.0", "id": 2, "method": method, "params": params}, ensure_ascii=False)
-    proc = subprocess.Popen(
-        list(server.command),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
+    initialized_notif = json.dumps(
+        {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}},
+        ensure_ascii=False,
     )
-    try:
-        stdout, _ = proc.communicate(f"{init_req}\n{call_req}\n", timeout=server.timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.communicate()
-        raise TimeoutError(f"MCP 服务 {server.name} 响应超时") from None
+    call_req = json.dumps({"jsonrpc": "2.0", "id": 2, "method": method, "params": params}, ensure_ascii=False)
 
-    for line in reversed(stdout.splitlines()):
-        line = line.strip()
-        if not line:
-            continue
+    popen_kwargs: dict[str, Any] = {
+        "stdin": subprocess.PIPE,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.DEVNULL,
+    }
+    if sys.platform == "win32":
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        popen_kwargs["start_new_session"] = True
+
+    proc: subprocess.Popen[bytes] = subprocess.Popen(list(server.command), **popen_kwargs)
+    line_q: queue.Queue[bytes | None | RuntimeError] = queue.Queue()
+
+    def _reader() -> None:
+        total = 0
+        assert proc.stdout is not None
         try:
-            msg = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(msg, dict) and msg.get("id") == 2:
-            if msg.get("error"):
-                raise RuntimeError(str(msg["error"]))
-            return dict(msg.get("result") or {})
-    raise RuntimeError(f"MCP 服务 {server.name} 未返回有效结果")
+            while True:
+                raw_line = proc.stdout.readline(_MAX_STDIO_BYTES + 1)
+                if not raw_line:
+                    break
+                total += len(raw_line)
+                if total > _MAX_STDIO_BYTES:
+                    line_q.put(RuntimeError(f"MCP 服务 {server.name} 输出超过上限"))
+                    return
+                line_q.put(raw_line)
+        except OSError:
+            pass
+        finally:
+            line_q.put(None)
+
+    reader = threading.Thread(target=_reader, daemon=True)
+    reader.start()
+
+    deadline = time.monotonic() + server.timeout
+
+    def _read_until_id(target_id: int) -> dict[str, Any]:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"MCP 服务 {server.name} 响应超时")
+            try:
+                item = line_q.get(timeout=remaining)
+            except queue.Empty:
+                raise TimeoutError(f"MCP 服务 {server.name} 响应超时") from None
+            if isinstance(item, RuntimeError):
+                raise item
+            if item is None:
+                raise RuntimeError(f"MCP 服务 {server.name} 未返回有效结果")
+            text = item.decode("utf-8", "replace").strip()
+            if not text:
+                continue
+            try:
+                msg = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(msg, dict) and msg.get("id") == target_id:
+                if msg.get("error"):
+                    raise RuntimeError(str(msg["error"]))
+                return dict(msg.get("result") or {})
+
+    try:
+        assert proc.stdin is not None
+        proc.stdin.write((init_req + "\n").encode("utf-8"))
+        proc.stdin.flush()
+        _read_until_id(1)
+        proc.stdin.write((initialized_notif + "\n" + call_req + "\n").encode("utf-8"))
+        proc.stdin.flush()
+        return _read_until_id(2)
+    except BrokenPipeError:
+        raise RuntimeError(f"MCP 服务 {server.name} 管道提前关闭") from None
+    finally:
+        if proc.stdin is not None:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+        _terminate_process_tree(proc)
+        if proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
 
 
 def _rpc(server: McpServerConfig, method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -204,19 +306,35 @@ def list_mcp_tools(path: Path | None = None) -> list[McpToolDef]:
     return tools
 
 
+def _resolve_mcp_server_and_tool(
+    qualified_name: str, servers: list[McpServerConfig]
+) -> tuple[McpServerConfig | None, str, str]:
+    """解析 `mcp.<server>.<tool>`，支持 server.name 本身包含 `.` 的情况（最长前缀优先）。"""
+    if not qualified_name.startswith("mcp."):
+        return None, "", ""
+    rest = qualified_name[4:]
+    if not rest or "." not in rest:
+        return None, "", ""
+    # 按 server.name 长度降序匹配，兼容带点号的 server 名称
+    for srv in sorted(servers, key=lambda s: len(s.name), reverse=True):
+        prefix = f"{srv.name}."
+        if rest.startswith(prefix) and len(rest) > len(prefix):
+            return srv, srv.name, rest[len(prefix) :]
+    server_name, tool_name = rest.split(".", 1)
+    return None, server_name, tool_name
+
+
 def call_mcp_tool(qualified_name: str, args: dict[str, Any], *, path: Path | None = None) -> dict[str, Any]:
     """调用 `mcp.<server>.<tool>`，返回与 `ai_tools.call` 一致的信封结构。"""
-    parts = qualified_name.split(".", 2)
-    if len(parts) != 3 or parts[0] != "mcp":
+    loaded = load_mcp_servers(path)
+    server, server_name, tool_name = _resolve_mcp_server_and_tool(qualified_name, loaded)
+    if not server_name or not tool_name:
         return {
             "ok": False,
             "data": None,
             "error": f"非法 MCP 工具名：{qualified_name}",
             "meta": {"tool": qualified_name},
         }
-    _, server_name, tool_name = parts
-    servers = {s.name: s for s in load_mcp_servers(path)}
-    server = servers.get(server_name)
     if server is None:
         return {"ok": False, "data": None, "error": f"未找到 MCP 服务：{server_name}", "meta": {"tool": qualified_name}}
     try:

@@ -1,7 +1,9 @@
-"""AI 客户端 HTTP 传输、重定向防护与响应体读取。"""
+"""AI 客户端 HTTP 传输、重定向防护、IP 固定防重绑定与响应体读取。"""
 
 from __future__ import annotations
 
+import http.client
+import socket
 import ssl
 import urllib.error
 import urllib.parse
@@ -28,12 +30,100 @@ def _origin(url: str) -> tuple[str, str, int | None]:
     return scheme, host, port
 
 
+def _connect_pinned_socket(
+    ips: list[str], port: int, timeout: Any, source_address: tuple[str, int] | None
+) -> socket.socket:
+    last_err: OSError | None = None
+    for ip in ips:
+        try:
+            return socket.create_connection((ip, port), timeout, source_address)
+        except OSError as exc:
+            last_err = exc
+    raise last_err or OSError("无法连接到已校验 IP")
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """连接已通过 SSRF 校验的固定 IP，同时保留原始 Host 头。"""
+
+    def __init__(
+        self, host: str, *args: Any, pinned_ips: dict[tuple[str, int], list[str]] | None = None, **kwargs: Any
+    ) -> None:
+        super().__init__(host, *args, **kwargs)
+        self._pinned_ips = pinned_ips or {}
+
+    def connect(self) -> None:
+        if getattr(self, "_tunnel_host", None):
+            super().connect()
+            return
+        ips = self._pinned_ips.get((self.host.lower(), self.port))
+        if not ips:
+            super().connect()
+            return
+        self.sock = _connect_pinned_socket(ips, self.port, self.timeout, getattr(self, "source_address", None))
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """连接已通过 SSRF 校验的固定 IP，并保持原始主机名用于 TLS SNI 与证书校验。"""
+
+    def __init__(
+        self, host: str, *args: Any, pinned_ips: dict[tuple[str, int], list[str]] | None = None, **kwargs: Any
+    ) -> None:
+        super().__init__(host, *args, **kwargs)
+        self._pinned_ips = pinned_ips or {}
+
+    def connect(self) -> None:
+        if getattr(self, "_tunnel_host", None):
+            super().connect()
+            return
+        ips = self._pinned_ips.get((self.host.lower(), self.port))
+        if not ips:
+            super().connect()
+            return
+        raw_sock = _connect_pinned_socket(ips, self.port, self.timeout, getattr(self, "source_address", None))
+        try:
+            ssl_ctx: ssl.SSLContext = self._context  # type: ignore[attr-defined]
+            self.sock = ssl_ctx.wrap_socket(raw_sock, server_hostname=self.host)
+        except Exception:
+            raw_sock.close()
+            raise
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, *, pinned_ips: dict[tuple[str, int], list[str]]) -> None:
+        super().__init__()
+        self._pinned_ips = pinned_ips
+
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        pinned = self._pinned_ips
+
+        def _factory(host: str, **kwargs: Any) -> _PinnedHTTPConnection:
+            return _PinnedHTTPConnection(host, pinned_ips=pinned, **kwargs)
+
+        return self.do_open(_factory, req)  # type: ignore[arg-type]
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, *, context: ssl.SSLContext | None = None, pinned_ips: dict[tuple[str, int], list[str]]) -> None:
+        super().__init__(context=context)
+        self._pinned_ips = pinned_ips
+        self._ssl_ctx = context
+
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        pinned = self._pinned_ips
+
+        def _factory(host: str, **kwargs: Any) -> _PinnedHTTPSConnection:
+            return _PinnedHTTPSConnection(host, pinned_ips=pinned, **kwargs)
+
+        return self.do_open(_factory, req, context=self._ssl_ctx)  # type: ignore[arg-type]
+
+
 class _NoCrossOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
     """禁止自动跟随跨域 HTTP 重定向，且重定向目标仍须通过 Base URL 与 DNS 解析安全校验。"""
 
-    def __init__(self, *, allow_lan: bool = False) -> None:
+    def __init__(self, *, allow_lan: bool = False, pinned_ips: dict[tuple[str, int], list[str]] | None = None) -> None:
         super().__init__()
         self._allow_lan = allow_lan
+        self._pinned_ips = pinned_ips if pinned_ips is not None else {}
 
     def redirect_request(
         self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
@@ -45,9 +135,13 @@ class _NoCrossOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
         if _origin(req.full_url) != _origin(newurl):
             raise urllib.error.HTTPError(req.full_url, code, f"禁止跨域重定向：{newurl}", headers, fp)
         try:
-            verify_resolved_host(newurl, allow_lan=self._allow_lan)
+            ips = verify_resolved_host(newurl, allow_lan=self._allow_lan)
         except ValueError as exc:
             raise urllib.error.HTTPError(req.full_url, code, str(exc), headers, fp) from exc
+        if ips:
+            _, host, port = _origin(newurl)
+            if host and port is not None:
+                self._pinned_ips[(host, port)] = ips
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -63,11 +157,16 @@ def _build_ssl_context() -> ssl.SSLContext | None:
         return None
 
 
-def _build_opener(*, allow_lan: bool = False) -> urllib.request.OpenerDirector:
-    handlers: list[Any] = [_NoCrossOriginRedirectHandler(allow_lan=allow_lan)]
+def _build_opener(
+    *, allow_lan: bool = False, pinned_ips: dict[tuple[str, int], list[str]] | None = None
+) -> urllib.request.OpenerDirector:
+    shared_pinned: dict[tuple[str, int], list[str]] = dict(pinned_ips or {})
     ctx = _build_ssl_context()
-    if ctx is not None:
-        handlers.append(urllib.request.HTTPSHandler(context=ctx))
+    handlers: list[Any] = [
+        _NoCrossOriginRedirectHandler(allow_lan=allow_lan, pinned_ips=shared_pinned),
+        _PinnedHTTPHandler(pinned_ips=shared_pinned),
+        _PinnedHTTPSHandler(context=ctx, pinned_ips=shared_pinned),
+    ]
     return urllib.request.build_opener(*handlers)
 
 
@@ -112,9 +211,9 @@ class _TransportMixin(_AiClientBase):
         return error
 
     def _request(self, method: str, url: str, body: bytes | None, headers: dict[str, str], timeout: float) -> bytes:
-        self._validate_urls(url)
+        pinned_ips = self._validate_urls(url)
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
-        opener = _build_opener(allow_lan=bool(self._config.allow_lan))
+        opener = _build_opener(allow_lan=bool(self._config.allow_lan), pinned_ips=pinned_ips)
         try:
             with opener.open(request, timeout=timeout) as response:
                 data: bytes = response.read(MAX_RESPONSE_BYTES + 1)

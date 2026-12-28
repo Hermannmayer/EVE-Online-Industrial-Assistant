@@ -460,11 +460,25 @@ def import_procurement_wallet(body: ProcurementWalletImportRequest) -> dict[str,
         if not tid_raw:
             unmatched_count += 1
             continue
-        qty = int(entry.get("qty", entry.get("quantity", 0)) or 0)
-        up = max(0.0, float(entry.get("unit_price", entry.get("cost_price", 0.0)) or 0.0))
+        try:
+            if isinstance(tid_raw, bool):
+                raise ValueError("type_id cannot be bool")
+            tid = int(tid_raw)
+            raw_qty = entry.get("qty", entry.get("quantity", 0))
+            if isinstance(raw_qty, bool):
+                raise ValueError("qty cannot be bool")
+            qty = int(raw_qty or 0)
+            raw_up = entry.get("unit_price", entry.get("cost_price", 0.0))
+            if isinstance(raw_up, bool):
+                raise ValueError("unit_price cannot be bool")
+            up = float(raw_up or 0.0)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=f"导入条目数值格式无效: {exc}") from exc
+        if up < 0 or up != up or up == float("inf"):
+            raise HTTPException(status_code=400, detail="导入条目单价必须为非负有限数值")
         if qty <= 0:
             continue
-        data.append((int(tid_raw), qty, up, None))
+        data.append((tid, qty, up, None))
 
     added, _moved = inventory_manager.apply_inventory_import(hangar_id, data, "incremental") if data else (0, 0)
     after, names_after = _snapshot_hangar_items(hangar_id)

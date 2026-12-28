@@ -1,6 +1,6 @@
 /** 工业制造页的数据变更动作：新增/更新/删除计划、状态流转、批量工具与可开工填充。 */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -83,7 +83,9 @@ export function useIndustryActions({
     }
   };
 
+  const suggestReqRef = useRef(0);
   const handleSuggestBlueprints = async (q: string) => {
+    const reqId = ++suggestReqRef.current;
     if (!q.trim()) {
       setQuickHits((prev) => (prev.length === 0 ? prev : []));
       return;
@@ -91,6 +93,7 @@ export function useIndustryActions({
     const list = await apiGet<SuggestHit[]>(
       `/api/industry/blueprints/suggest?q=${encodeURIComponent(q)}&limit=10`
     ).catch(() => []);
+    if (reqId !== suggestReqRef.current) return;
     setQuickHits(list || []);
   };
 
@@ -237,7 +240,9 @@ export function useIndustryActions({
       }
     }
     clearSelection();
-    pushToast(t("industry.actions.deleted"), t("industry.actions.deletedMsg", { count: removed }), "success");
+    if (removed > 0) {
+      pushToast(t("industry.actions.deleted"), t("industry.actions.deletedMsg", { count: removed }), "success");
+    }
     loadPlans();
   };
 

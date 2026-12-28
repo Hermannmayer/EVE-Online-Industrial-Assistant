@@ -37,9 +37,9 @@ class _OpenAIStreamMixin(_AiClientBase):
         on_delta: Callable[[str, str], Any] | None,
         cancel_event: threading.Event | None,
     ) -> AiResponse:
-        self._validate_urls(url)
+        pinned_ips = self._validate_urls(url)
         request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-        opener = _build_opener(allow_lan=bool(self._config.allow_lan))
+        opener = _build_opener(allow_lan=bool(self._config.allow_lan), pinned_ips=pinned_ips)
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
         tool_calls_by_idx: dict[int, dict[str, Any]] = {}
@@ -199,9 +199,9 @@ class _OpenAIStreamMixin(_AiClientBase):
         on_delta: Callable[[str, str], Any] | None,
         cancel_event: threading.Event | None,
     ) -> AiResponse:
-        self._validate_urls(url)
+        pinned_ips = self._validate_urls(url)
         request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-        opener = _build_opener(allow_lan=bool(self._config.allow_lan))
+        opener = _build_opener(allow_lan=bool(self._config.allow_lan), pinned_ips=pinned_ips)
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
         tool_calls_by_item: dict[str, dict[str, Any]] = {}
@@ -305,6 +305,17 @@ class _OpenAIStreamMixin(_AiClientBase):
                     err.retryable = False  # type: ignore[attr-defined]
                     raise err
         except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                err = _cancelled_error()
+                err.partial_response = AiResponse(  # type: ignore[attr-defined]
+                    content="".join(content_parts),
+                    reasoning="".join(reasoning_parts),
+                    tool_calls=[tool_calls_by_item[k] for k in tool_order],
+                    usage=usage,
+                    model=model,
+                    finish_reason=finish_reason,
+                )
+                raise err from exc
             err = _stream_error("流式传输中断", exc)
             err.retryable = not emitted_any  # type: ignore[attr-defined]
             raise err from exc

@@ -55,12 +55,19 @@ export function useAllItemsBrowser({
   const visibleTree = useMemo(() => filterVisibleTreeNodes(treeNodes, treeExpanded), [treeNodes, treeExpanded]);
 
   useEffect(() => {
+    let cancelled = false;
     void apiGet<{ nodes: MarketTreeNode[]; categories: CategoryOption[] }>("/api/query/market-tree?manufacturable_only=false")
       .then((res) => {
+        if (cancelled) return;
         setTreeNodes(res.nodes || []);
         setProdCategories(res.categories || []);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) console.warn("Failed to load market tree:", err);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -69,6 +76,7 @@ export function useAllItemsBrowser({
   }, [allSearch]);
 
   useEffect(() => {
+    let cancelled = false;
     const qs = new URLSearchParams({
       q: allSearchDebounced,
       category: selectedCategory,
@@ -79,6 +87,7 @@ export function useAllItemsBrowser({
     setBusy(true);
     void apiGet<{ items: AllItemRow[]; production_categories?: CategoryOption[] }>(`/api/query/all-items?${qs.toString()}`)
       .then((res) => {
+        if (cancelled) return;
         const list = res.items || [];
         setAllItems(list);
         if (Array.isArray(res.production_categories) && res.production_categories.length > 0) {
@@ -86,8 +95,15 @@ export function useAllItemsBrowser({
         }
         onStatusChange?.(t("query.allItems.status", { count: list.length, region }));
       })
-      .catch(() => {})
-      .finally(() => setBusy(false));
+      .catch((err) => {
+        if (!cancelled) console.warn("Failed to load all-items:", err);
+      })
+      .finally(() => {
+        if (!cancelled) setBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [allSearchDebounced, selectedCategory, selectedGroupId, region, onStatusChange, t]);
 
   const toggleTop = async () => {

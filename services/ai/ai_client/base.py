@@ -21,7 +21,7 @@ class _AiClientBase:
     def _require_configured(self) -> None:
         raise NotImplementedError
 
-    def _validate_urls(self, url: str) -> None:
+    def _validate_urls(self, url: str) -> dict[tuple[str, int], list[str]]:
         raise NotImplementedError
 
     def _http_error(self, exc: Any) -> AiClientError:

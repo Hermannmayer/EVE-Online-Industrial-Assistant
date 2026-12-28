@@ -76,7 +76,7 @@ _COMPARE_COLUMN_EN: dict[str, str] = {
 
 
 @router.get("/suggest")
-def suggest_items(q: str = "", limit: int = Query(default=50, ge=1, le=2000)) -> list[dict[str, Any]]:
+def suggest_items(q: str = "", limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, Any]]:
     """前缀匹配物品候选（非数字无前缀结果时回退包含匹配）、排除无用类别并同名去重。"""
     kw = q.strip()
     if not kw:

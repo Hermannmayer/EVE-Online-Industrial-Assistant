@@ -1,6 +1,6 @@
 /** 单计划决策工作台的状态与动作：决策树加载、买/卖单切换、方案应用、缺料复制与参数保存。 */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
@@ -76,23 +76,33 @@ export function usePlanWorkbench({
     setNotesDraft(String(plan.notes ?? ""));
   }, [plan]);
 
+  const treeReqRef = useRef(0);
   const loadTree = useCallback(
     async (silent = false) => {
-      if (!plan) return;
+      const reqId = ++treeReqRef.current;
+      if (!plan) {
+        setData(null);
+        setDraftMakeIds(new Set());
+        if (!silent) setLoading(false);
+        return;
+      }
       if (!silent) setLoading(true);
       try {
         const res = await apiGet<DecisionTreeResponse>(
           `/api/industry/plans/${plan.id}/decision-tree?price_mode=${priceMode}`
         );
+        if (reqId !== treeReqRef.current) return;
         setData(res);
         if (typeof res.min_save_pct === "number") {
           setMinSavePct(res.min_save_pct);
         }
         setDraftMakeIds(new Set(res.existing_make_ids || []));
       } catch (err) {
-        if (!silent) pushToast(t("industry.workbench.loadFailed"), String(err), "error");
+        if (reqId === treeReqRef.current && !silent) {
+          pushToast(t("industry.workbench.loadFailed"), String(err), "error");
+        }
       } finally {
-        if (!silent) setLoading(false);
+        if (reqId === treeReqRef.current && !silent) setLoading(false);
       }
     },
     [plan, priceMode, pushToast, t]
@@ -254,10 +264,14 @@ export function usePlanWorkbench({
   };
 
   const handleChangeMinSavePct = (v: number) => {
+    const prev = minSavePct;
     setMinSavePct(v);
-    void apiSend("PATCH", "/api/industry/pricing/min-save-pct", { min_save_pct: v }).then(() =>
-      loadTree(true)
-    );
+    void apiSend("PATCH", "/api/industry/pricing/min-save-pct", { min_save_pct: v })
+      .then(() => loadTree(true))
+      .catch((err) => {
+        setMinSavePct(prev);
+        pushToast(t("industry.workbench.loadFailed"), String(err), "error");
+      });
   };
 
   const scOut = data?.scenarios.all_outsource;

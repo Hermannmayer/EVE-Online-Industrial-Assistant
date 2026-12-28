@@ -281,7 +281,7 @@ def research_costs_batch(
         else:
             # T1 → 拷贝成本 = 拷贝材料 + 安装费（单份拷贝）
             # 安装费 job value = 2%×EIV(该蓝图制造投入)（官方拷贝费公式 ×0.02）
-            mat = _material_cost(bp_conn, prices, bp_id, "copying")
+            mat = _material_cost(bp_conn, mat_prices, bp_id, "copying")
             job_value = 0.02 * _manufacturing_eiv(bp_conn, prices, bp_id)
             fee = _installation_fee("copying", job_value, solar_system_id, sci.get("copying"))
             result[tid] = round(mat + fee, 2)

@@ -492,12 +492,12 @@ def calc_reaction_score(
     mat_detail = []
     for mat_id, mat_name, mat_qty in materials:
         eff_qty = max(1, math.ceil(mat_qty * structure_mat_saving - 1e-10)) if mat_qty > 0 else 0
-        raw_mkt_price = prices.get_price(mat_id, price_type_mat, mat_source_hub) or 0.0
+        raw_mkt_price = _finite(prices.get_price(mat_id, price_type_mat, mat_source_hub) or 0.0)
         mat_price = raw_mkt_price * mat_price_mult
         if mat_price:
             total_mat_cost += eff_qty * mat_price
-        adj_price = prices.get_adjusted_price(mat_id)
-        eiv_unit = adj_price if (adj_price and adj_price > 0) else raw_mkt_price
+        adj_price = _finite(prices.get_adjusted_price(mat_id) or 0.0)
+        eiv_unit = adj_price if adj_price > 0 else raw_mkt_price
         eiv_items.append((mat_qty, eiv_unit))
         mat_detail.append(
             {
@@ -521,7 +521,7 @@ def calc_reaction_score(
 
     revenue = prod_price * prod_qty
     total_cost = total_mat_cost
-    sci = prices.get_system_cost_index(system_id, "reaction", hub=mat_source_hub)
+    sci = _finite(prices.get_system_cost_index(system_id, "reaction", hub=mat_source_hub))
     # F2: 反应安装费基数 = 投入品基础 EIV（Σ base_qty × adjusted_price），非产出 5%
     install_base = calc_eiv(eiv_items)
     structure_mult = max(0.0, float(structure_cost_mult))
@@ -606,7 +606,7 @@ def calc_reaction_score(
                 "make_cost_per_unit": make_cost_per_unit,
                 "revenue_per_unit": round(prod_price, 2),
                 "hours_per_run": round(_finite(hours_per_run), 2),
-                "status": "",
+                "status": result["status"],
                 "breakdown": breakdown,
             }
         )
@@ -636,7 +636,7 @@ def calc_reaction_score(
             "make_cost_per_unit": make_cost_per_unit,
             "revenue_per_unit": round(prod_price, 2),
             "hours_per_run": round(_finite(hours_per_run), 2),
-            "status": "",
+            "status": result["status"],
             "breakdown": breakdown,
         }
     )

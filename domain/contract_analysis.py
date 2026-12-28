@@ -590,6 +590,17 @@ def evaluate_contract_arbitrage(
             if recipe is None:
                 missing += 1
                 continue
+            bd = blueprint_item_mfg_breakdown(
+                it,
+                recipe,
+                buy_price_map,
+                sell_price_map,
+                sales_tax_rate=sales_tax_rate,
+                broker_fee_rate=broker_fee_rate,
+            )
+            if not bd["has_complete_price"]:
+                missing += 1
+                continue
             priced += 1
             bpc_mfg_value += (
                 _mfg_profit_dual(
@@ -614,17 +625,8 @@ def evaluate_contract_arbitrage(
                 )
                 * qty
             )
-            bd = blueprint_item_mfg_breakdown(
-                it,
-                recipe,
-                buy_price_map,
-                sell_price_map,
-                sales_tax_rate=sales_tax_rate,
-                broker_fee_rate=broker_fee_rate,
-            )
-            if bd["has_complete_price"]:
-                bpc_mfg_material_cost += float(bd["material_cost"]) * qty
-                bpc_mfg_product_sell += float(bd["product_sell_total"]) * qty
+            bpc_mfg_material_cost += float(bd["material_cost"]) * qty
+            bpc_mfg_product_sell += float(bd["product_sell_total"]) * qty
             continue
 
         if is_bp:
@@ -707,6 +709,8 @@ def evaluate_contract_arbitrage(
                 inflated_type_ids.append(tid)
 
     status = _value_status(items, priced, missing)
+    if status == STATUS_OK and ask_missing > 0:
+        status = STATUS_PARTIAL_PRICE
     tax_sale = max(0.0, min(0.5, float(sales_tax_rate)))
     tax_broker = max(0.0, min(0.5, float(broker_fee_rate)))
 
@@ -764,15 +768,10 @@ def evaluate_contract_arbitrage(
     bp_value_retail = bpo_sell_value * (1.0 - tax_sale - tax_broker) + bpc_mfg_value
     bp_verdict_profit_retail: float | None = (bp_value_retail - implied_bp_cost_retail) if has_bp else None
     bp_verdict_profit_instant: float | None = (bp_value_instant - implied_bp_cost_instant) if has_bp else None
-    total_mfg_material_cost = bpc_mfg_material_cost if has_bpc else bpo_mfg_material_cost
-    total_mfg_product_sell = bpc_mfg_product_sell if has_bpc else bpo_mfg_product_sell
+    total_mfg_material_cost = bpc_mfg_material_cost + bpo_mfg_material_cost
+    total_mfg_product_sell = bpc_mfg_product_sell + bpo_mfg_product_sell
     bp_plus_mfg_cost = effective_cost + total_mfg_material_cost
-    if has_bpc:
-        mfg_profit: float | None = bpc_mfg_value - (implied_bp_cost_retail if has_non_bp_items else effective_cost)
-    elif has_bpo:
-        mfg_profit = bpo_mfg_ref_sum
-    else:
-        mfg_profit = None
+    mfg_profit: float | None = bp_verdict_profit_retail if has_bpc else (bpo_mfg_ref_sum if has_bpo else None)
 
     return {
         "raw_cost": raw_cost,

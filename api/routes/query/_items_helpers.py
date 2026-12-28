@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
@@ -117,12 +118,14 @@ _mfg_tree_cache = TtlLRUCache(max_size=8, ttl_seconds=1800)
 _mfg_cat_cache = TtlLRUCache(max_size=8, ttl_seconds=1800)
 _mfg_response_cache = TtlLRUCache(max_size=64, ttl_seconds=600)
 _mfg_cache_version = 0
+_mfg_cache_version_lock = threading.Lock()
 
 
 def invalidate_manufacturable_caches() -> None:
     """统一清理可制造清单、评分、分类集合与市场树进程内缓存。"""
     global _mfg_cache_version
-    _mfg_cache_version += 1
+    with _mfg_cache_version_lock:
+        _mfg_cache_version += 1
     _score_cache.invalidate()
     _mfg_response_cache.invalidate()
     _mfg_tree_cache.invalidate()
@@ -531,14 +534,15 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
             eff_mat_cost = 0.0
             for m in raw_mats:
                 mid = int(m.get("type_id") or 0)
-                q = float(m.get("qty_per_run") or m.get("base_qty") or m.get("quantity") or 0.0)
+                q = float(m.get("qty") or m.get("qty_per_run") or m.get("base_qty") or m.get("quantity") or 0.0)
                 u = float(tmap[mid]["unit_price"]) if mid in tmap else float(m.get("unit_price") or 0.0)
                 eff_mat_cost += q * u
             bd = dict(score_res.get("breakdown") or {})
             fees = float(score_res.get("fees_per_run") or bd.get("job_cost") or 0.0)
+            research_cost = float(bd.get("research_cost") or 0.0)
             rev = float(score_res.get("revenue_per_run") or 0.0)
             out_qty = max(float(score_res.get("output_qty") or 1.0), 1.0)
-            total_cost = eff_mat_cost + fees
+            total_cost = eff_mat_cost + fees + research_cost
             profit_r = rev - total_cost
             score_res = dict(score_res)
             score_res["material_cost_per_run"] = eff_mat_cost

@@ -139,8 +139,19 @@ export function useStorageData(): StorageData {
     }
   }, [pushToast, t]);
 
+  const itemsReqRef = useRef(0);
+  const bpsReqRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const loadItems = useCallback(
     async (activeHangar: number | null = hangarId) => {
+      const reqId = ++itemsReqRef.current;
       if (activeHangar === null) {
         setItems([]);
         setItemTotals({
@@ -150,6 +161,7 @@ export function useStorageData(): StorageData {
           unreliable_value: 0,
           book_total_cost: 0,
         });
+        setItemsLoading(false);
         return;
       }
       setItemsLoading(true);
@@ -162,6 +174,7 @@ export function useStorageData(): StorageData {
           unreliable_value?: number;
           book_total_cost?: number;
         }>(`/api/inventory/items?hangar_id=${activeHangar}`);
+        if (!mountedRef.current || reqId !== itemsReqRef.current) return;
         const rows = Array.isArray(res.items) ? res.items : [];
         setItems(rows);
         setItemTotals({
@@ -172,9 +185,11 @@ export function useStorageData(): StorageData {
           book_total_cost: Number(res.book_total_cost ?? 0),
         });
       } catch (err) {
-        pushToast(t("storage.toasts.loadItemsFailed"), String(err), "error");
+        if (mountedRef.current && reqId === itemsReqRef.current) {
+          pushToast(t("storage.toasts.loadItemsFailed"), String(err), "error");
+        }
       } finally {
-        setItemsLoading(false);
+        if (mountedRef.current && reqId === itemsReqRef.current) setItemsLoading(false);
       }
     },
     [hangarId, pushToast, t]
@@ -182,9 +197,11 @@ export function useStorageData(): StorageData {
 
   const loadBlueprints = useCallback(
     async (activeHangar: number | null = hangarId) => {
+      const reqId = ++bpsReqRef.current;
       if (activeHangar === null) {
         setBlueprints([]);
         setBpSummary({ total: 0, bpo: 0, bpc: 0, unused: 0 });
+        setBpsLoading(false);
         return;
       }
       setBpsLoading(true);
@@ -204,14 +221,17 @@ export function useStorageData(): StorageData {
           categories?: MarketCategory[];
           price_settings?: Partial<PriceSettings>;
         }>(`/api/inventory/blueprints${qs ? `?${qs}` : ""}`);
+        if (!mountedRef.current || reqId !== bpsReqRef.current) return;
         setBlueprints(Array.isArray(res.items) ? res.items : []);
         if (res.summary) setBpSummary(res.summary);
         if (Array.isArray(res.categories)) setCategories(res.categories);
         if (res.price_settings) setPriceSettings(normalizePriceSettings(res.price_settings));
       } catch (err) {
-        pushToast(t("storage.toasts.loadBlueprintsFailed"), String(err), "error");
+        if (mountedRef.current && reqId === bpsReqRef.current) {
+          pushToast(t("storage.toasts.loadBlueprintsFailed"), String(err), "error");
+        }
       } finally {
-        setBpsLoading(false);
+        if (mountedRef.current && reqId === bpsReqRef.current) setBpsLoading(false);
       }
     },
     [hangarId, bpTypeFilter, bpTechFilter, bpMarketGroupId, bpSearchQuery, pushToast, t]

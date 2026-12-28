@@ -56,7 +56,9 @@ def get_item_detail(type_id: int = Path(..., ge=1), region: str = "Jita") -> dic
         )
 
     hub_prices, hub_summary = _build_hub_prices(type_id)
-    target_rid = int(item_valuation_service.TRADE_HUB_IDS.get(region, _JITA_RID))
+    if region not in item_valuation_service.TRADE_HUB_IDS:
+        region = "Jita"
+    target_rid = int(item_valuation_service.TRADE_HUB_IDS[region])
     if history_parquet_store.has_parquet_history():
         history = history_parquet_store.query_item_history(type_id, region_id=target_rid, days=90)
     else:
@@ -270,7 +272,7 @@ def get_item_refine(
     char_name: str = "",
     qty: int = Query(default=1, ge=1),
     facility: bool = False,
-    station_eff: float | None = None,
+    station_eff: float | None = Query(default=None, gt=0.0, le=100.0),
 ) -> dict[str, Any]:
     """复用 ``RefiningService`` 计算精炼产出、产率、矿石技能说明与利润。"""
     svc = get_container().refining_service
@@ -464,9 +466,9 @@ def get_item_materials(
 def get_item_market_advice(
     type_id: int = Path(..., ge=1),
     region: str = "Jita",
-    trend_30d: float | None = None,
-    broker_pct: float | None = None,
-    sales_tax_pct: float | None = None,
+    trend_30d: float | None = Query(default=None, ge=-100.0, le=10000.0),
+    broker_pct: float | None = Query(default=None, ge=0.0, le=50.0),
+    sales_tax_pct: float | None = Query(default=None, ge=0.0, le=50.0),
     min_daily_volume: float = Query(default=10.0, ge=0.0),
 ) -> dict[str, Any]:
     """复用 ``market_advice_service.get_trade_advice`` 返回单品 1-tick 市场建议与 UI 指标卡。"""
@@ -525,8 +527,11 @@ def open_market_in_game_route(payload: dict[str, Any]) -> dict[str, Any]:
     """通过 ESI `POST /ui/openwindow/marketdetails/` 在游戏客户端打开指定物品市场详情。"""
     from services.esi import esi_oauth_service
 
+    raw_tid = payload.get("type_id")
+    if isinstance(raw_tid, bool):
+        raise HTTPException(status_code=400, detail=text("type_id 必须为正整数", "type_id must be a positive integer"))
     try:
-        type_id = int(payload.get("type_id") or 0)
+        type_id = int(raw_tid or 0)
     except (TypeError, ValueError) as exc:
         raise HTTPException(
             status_code=400, detail=text("type_id 必须为正整数", "type_id must be a positive integer")
@@ -536,6 +541,8 @@ def open_market_in_game_route(payload: dict[str, Any]) -> dict[str, Any]:
 
     raw_cid = payload.get("character_id")
     char_id: int | None = None
+    if isinstance(raw_cid, bool):
+        raise HTTPException(status_code=400, detail=text("character_id 必须为整数", "character_id must be an integer"))
     if raw_cid not in (None, "", 0):
         try:
             char_id = int(raw_cid)

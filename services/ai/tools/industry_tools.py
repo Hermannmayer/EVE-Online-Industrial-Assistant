@@ -394,17 +394,28 @@ def _h_trade_batch_plan(args: dict[str, Any]) -> dict[str, Any]:
     raw_ids = [int(tid) for tid in (args.get("type_ids") or []) if int(tid) > 0][:30]
     if not raw_ids:
         raise ToolArgumentError("type_ids 不能为空")
-    from_hub = str(args.get("from_hub") or "Jita")
-    to_hub = str(args.get("to_hub") or "Amarr")
+    from_hub = str(args.get("from_hub") or "Jita").strip()
+    to_hub = str(args.get("to_hub") or "Amarr").strip()
     budget_isk = float(args.get("budget_isk") or 0.0)
-    hub_id_by_name = {v.lower(): k for k, v in TRADE_HUBS.items()}
+    hub_id_by_name: dict[str, int] = {}
+    for rid, label in TRADE_HUBS.items():
+        low = label.lower()
+        hub_id_by_name[low] = rid
+        short = low.split("(", 1)[0].strip()
+        if short:
+            hub_id_by_name[short] = rid
+        if "(" in low and ")" in low:
+            region_part = low.split("(", 1)[1].rsplit(")", 1)[0].strip()
+            if region_part:
+                hub_id_by_name[region_part] = rid
     from_rid = hub_id_by_name.get(from_hub.lower(), JITA_RID)
     to_rid = hub_id_by_name.get(to_hub.lower(), 10000043)
 
     rows = get_db().query_by_ids(
         "mkt",
         "SELECT type_id, region_id, buy_price, sell_price, buy_volume, sell_volume"
-        " FROM market_prices WHERE region_id IN (?, ?) AND type_id IN ({placeholders})",
+        " FROM market_prices WHERE region_id IN (?, ?) AND type_id IN ({placeholders})"
+        " ORDER BY fetch_time ASC",
         tuple(raw_ids),
         prefix_params=(from_rid, to_rid),
     )

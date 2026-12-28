@@ -391,6 +391,7 @@ def save_plan_blueprint_bindings(plan_id: int, body: BlueprintBindingRequest) ->
         cur_calc_sec = int(plan.get("calculated_time") or 0)
         total_runs = max(1, cur_runs * cur_par)
         unit_sec = (float(cur_calc_sec) / cur_runs) if cur_calc_sec > 0 else 0.0
+        pending_plan_update: tuple[int, int, int] | None = None
         if (
             body.sync_parallels
             and str(plan.get("status") or "").lower() not in PLAN_RUNNING_STATUSES
@@ -401,11 +402,7 @@ def save_plan_blueprint_bindings(plan_id: int, body: BlueprintBindingRequest) ->
             )
             bottleneck_runs = max(auto_runs_map.values()) if auto_runs_map else new_runs
             new_calc_sec = max(1, int(round(unit_sec * bottleneck_runs))) if unit_sec > 0 else cur_calc_sec
-            with c.db.connect("user") as conn:
-                conn.execute(
-                    "UPDATE production_plans SET parallels = ?, runs = ?, calculated_time = ? WHERE id = ?",
-                    (new_p, new_runs, new_calc_sec, plan_id),
-                )
+            pending_plan_update = (new_p, new_runs, new_calc_sec)
             if not runs_by_bp_int:
                 runs_by_bp_int = auto_runs_map
         elif not runs_by_bp_int:
@@ -413,12 +410,14 @@ def save_plan_blueprint_bindings(plan_id: int, body: BlueprintBindingRequest) ->
                 c.db, plan, cleaned_ids, total_runs
             )
             runs_by_bp_int = auto_runs_map
+    else:
+        pending_plan_update = None
 
     reclaimed_from: list[int] = []
-    if body.force_reclaim and cleaned_ids:
-        ph_bp = ",".join("?" for _ in cleaned_ids)
-        ph_term = ",".join("?" for _ in PLAN_TERMINAL_STATUSES)
-        with c.db.connect("user") as conn:
+    with c.db.write_transaction("user") as conn:
+        if body.force_reclaim and cleaned_ids:
+            ph_bp = ",".join("?" for _ in cleaned_ids)
+            ph_term = ",".join("?" for _ in PLAN_TERMINAL_STATUSES)
             conflicts = conn.execute(
                 "SELECT b.plan_id, b.blueprint_id, COALESCE(pp.status, 'pending'), COALESCE(ub.is_bpo, 0) "
                 "FROM plan_blueprint_bindings b "
@@ -458,16 +457,20 @@ def save_plan_blueprint_bindings(plan_id: int, body: BlueprintBindingRequest) ->
                     (int(rem[0]) if rem else None, vpid),
                 )
             reclaimed_from = sorted(victim_pids)
-
-    ok = plan_execution.bind_blueprints(plan_id, cleaned_ids, runs_by_bp=runs_by_bp_int)
-    if not ok:
-        raise HTTPException(
-            status_code=409,
-            detail=t(
-                "所选蓝图刚被其他活跃计划占用，请刷新后重新选择",
-                "The selected blueprint was just taken by another active plan; refresh and select again",
-            ),
-        )
+        if pending_plan_update is not None:
+            conn.execute(
+                "UPDATE production_plans SET parallels = ?, runs = ?, calculated_time = ? WHERE id = ?",
+                (*pending_plan_update, plan_id),
+            )
+        ok = plan_execution.bind_blueprints(plan_id, cleaned_ids, runs_by_bp=runs_by_bp_int, conn=conn)
+        if not ok:
+            raise HTTPException(
+                status_code=409,
+                detail=t(
+                    "所选蓝图刚被其他活跃计划占用，请刷新后重新选择",
+                    "The selected blueprint was just taken by another active plan; refresh and select again",
+                ),
+            )
     try:
         _recalculate_active_plans(c.db)
     except Exception:

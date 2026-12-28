@@ -81,7 +81,7 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
   const prevMfgTick = useRef(mfgEventTick);
   const prevPriceFreshness = useRef(priceFreshness);
   const prevSettingsTick = useRef(settingsTick);
-  const reqGenRef = useRef(0);
+  const reqGenRef = useRef(0), matsReqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const initUi = useMemo(() => getMfgUiState(), []);
   const cachedTree = useMemo(() => getCachedMfgTree(), []);
@@ -277,9 +277,8 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
       if (!forceRefresh) {
         const hit = getCachedMfgResults(cacheKey);
         if (hit) {
-          applyManufacturableResponse(hit, "cache");
-          setLoading(false);
-          return;
+          abortRef.current?.abort(); reqGenRef.current += 1;
+          applyManufacturableResponse(hit, "cache"); setLoading(false); return;
         }
       }
 
@@ -427,14 +426,14 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
   };
 
   const openMaterials = async (row: MfgRow) => {
-    setMaterialsTarget({ row, loading: true, mats: [] });
+    const reqId = ++matsReqRef.current; setMaterialsTarget({ row, loading: true, mats: [] });
     try {
-      const res = await apiGet<{ materials?: MaterialRow[]; sell_materials?: MaterialRow[]; items?: MaterialRow[] }>(
-        `/api/query/item/${row.type_id}/materials?region=${encodeURIComponent(hub)}&bp_me=${bpMe}`
-      );
+      const res = await apiGet<{ materials?: MaterialRow[]; sell_materials?: MaterialRow[]; items?: MaterialRow[] }>(`/api/query/item/${row.type_id}/materials?region=${encodeURIComponent(hub)}&bp_me=${bpMe}`);
+      if (reqId !== matsReqRef.current) return;
       const list = res.materials ?? res.sell_materials ?? res.items ?? [];
       setMaterialsTarget({ row, loading: false, mats: Array.isArray(list) ? list : [] });
     } catch (err) {
+      if (reqId !== matsReqRef.current) return;
       setMaterialsTarget({ row, loading: false, mats: [] });
       pushToast(t("windows.commerce.mfg.toast.readMaterialsFailed"), String(err), "error");
     }

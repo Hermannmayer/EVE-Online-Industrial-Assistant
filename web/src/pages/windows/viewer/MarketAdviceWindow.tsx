@@ -2,7 +2,7 @@
  * 市场挂单建议查看窗口（/window/market-advice）。
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, fmtNum } from "../../../lib/api";
@@ -82,6 +82,7 @@ export const MarketAdviceWindow: React.FC = () => {
   const [advice, setAdvice] = useState<ItemAdviceResp | null>(null);
   const { copyNotice, copyText } = useCopyFeedback();
 
+  const adviceReqRef = useRef(0);
   const fetchAdvice = useCallback(
     async (
       targetTid: number,
@@ -90,6 +91,7 @@ export const MarketAdviceWindow: React.FC = () => {
       taxRaw: string,
       minVolRaw: string
     ) => {
+      const reqId = ++adviceReqRef.current;
       setLoading(true);
       setError("");
       try {
@@ -101,13 +103,15 @@ export const MarketAdviceWindow: React.FC = () => {
         if (Number.isFinite(tNum) && tNum >= 0) params.set("sales_tax_pct", String(tNum));
         if (Number.isFinite(vNum) && vNum >= 0) params.set("min_daily_volume", String(vNum));
         const res = await apiGet<ItemAdviceResp>(`/api/query/item/${targetTid}/advice?${params.toString()}`);
+        if (reqId !== adviceReqRef.current) return;
         setAdvice(res);
         if (res.name) setActiveName(res.name);
       } catch (err) {
+        if (reqId !== adviceReqRef.current) return;
         setAdvice(null);
         setError(t("windows.viewer.marketAdvice.loadFailed", { error: String(err) }));
       } finally {
-        setLoading(false);
+        if (reqId === adviceReqRef.current) setLoading(false);
       }
     },
     [t]
@@ -125,12 +129,20 @@ export const MarketAdviceWindow: React.FC = () => {
       setSearchHits([]);
       return;
     }
+    let cancelled = false;
     const timer = window.setTimeout(() => {
       void apiGet<SuggestItem[]>(`/api/query/suggest?q=${encodeURIComponent(kw)}&limit=12`)
-        .then((res) => setSearchHits(Array.isArray(res) ? res : []))
-        .catch(() => setSearchHits([]));
+        .then((res) => {
+          if (!cancelled) setSearchHits(Array.isArray(res) ? res : []);
+        })
+        .catch(() => {
+          if (!cancelled) setSearchHits([]);
+        });
     }, 220);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [searchQuery]);
 
   const hasAdvice = Boolean(advice && advice.verdict);

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from core.constants import PLAN_LOCKED_STATUSES, PLAN_TERMINAL_STATUSES
 from core.logger import log
 
@@ -57,6 +59,7 @@ def bind_blueprints(
     blueprint_ids: list[int],
     *,
     runs_by_bp: dict[int, int] | None = None,
+    conn: Any = None,
 ) -> bool:
     """全量替换绑定：一条产线一张蓝图。
 
@@ -68,8 +71,10 @@ def bind_blueprints(
     if not plan_id:
         return False
     import sqlite3
+    from contextlib import nullcontext
 
-    with _container().db.write_transaction("user") as conn:
+    tx_ctx = nullcontext(conn) if conn is not None else _container().db.write_transaction("user")
+    with tx_ctx as conn:
         prow = conn.execute(
             "SELECT COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'manufacturing') "
             "FROM production_plans WHERE id=?",

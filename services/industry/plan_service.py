@@ -745,7 +745,7 @@ def collect_refresh_type_ids() -> tuple[set[int], int]:
                     "FROM blueprint_products bp "
                     "JOIN blueprint_materials bm ON bm.blueprint_type_id=bp.blueprint_type_id "
                     "AND bm.activity=bp.activity "
-                    f"WHERE bp.product_type_id IN ({placeholders}) AND bp.activity='manufacturing'",
+                    f"WHERE bp.product_type_id IN ({placeholders}) AND bp.activity IN ('manufacturing','reaction')",
                     batch,
                 ).fetchall()
                 material_ids.update(r[0] for r in material_rows)
@@ -787,7 +787,7 @@ def save_price_snapshots() -> int:
                 "ON bm.blueprint_type_id=bp.blueprint_type_id "
                 "AND bm.activity=bp.activity "
                 f"WHERE bp.product_type_id IN ({placeholders}) "
-                "AND bp.activity='manufacturing'",
+                "AND bp.activity IN ('manufacturing','reaction')",
                 batch,
             )
             type_ids.update(r[0] for r in c.fetchall())

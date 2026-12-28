@@ -199,12 +199,15 @@ def calculate_personal_margin(
             unit_price = mat.get("unit_price", 0) or 0
             stock_qty, stock_cost = inv_map.get(mid, (0, 0))
             if cost_overrides and mid in cost_overrides:
-                # 子项自制件：覆盖到的那部分按子项单件制造价，**缺口仍按库存/市价**
+                # 子项自制件：covered_qty=None 时 unit_cost 为整行总成本，直接累加一次；否则按覆盖量折算，缺口按库存/市价
                 sub = cost_overrides[mid]
-                covered = need if sub.covered_qty is None else min(float(need), sub.covered_qty)
-                mat_cost = covered * sub.unit_cost + _cost_for_need(
-                    max(0.0, float(need) - covered), unit_price, stock_qty, stock_cost
-                )
+                if sub.covered_qty is None:
+                    mat_cost = sub.unit_cost
+                else:
+                    covered = min(float(need), sub.covered_qty)
+                    mat_cost = covered * sub.unit_cost + _cost_for_need(
+                        max(0.0, float(need) - covered), unit_price, stock_qty, stock_cost
+                    )
             else:
                 mat_cost = _cost_for_need(need, unit_price, stock_qty, stock_cost)
             total_personal_cost += mat_cost

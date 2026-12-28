@@ -33,12 +33,12 @@ class MarketRepository:
                     return float(r[0])
                 # 降级：该区域无数据，尝试其他区域
                 r = conn.execute(
-                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND {col} IS NOT NULL AND {col} > 0 LIMIT 1",
+                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND {col} IS NOT NULL AND {col} > 0 ORDER BY CASE WHEN region_id = 10000002 THEN 0 ELSE 1 END, region_id ASC LIMIT 1",
                     (type_id,),
                 ).fetchone()
             else:
                 r = conn.execute(
-                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND {col} IS NOT NULL AND {col} > 0 LIMIT 1",
+                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND {col} IS NOT NULL AND {col} > 0 ORDER BY CASE WHEN region_id = 10000002 THEN 0 ELSE 1 END, region_id ASC LIMIT 1",
                     (type_id,),
                 ).fetchone()
             return float(r[0]) if r and r[0] is not None and float(r[0]) > 0 else None
@@ -57,12 +57,12 @@ class MarketRepository:
                         return int(r[0] + r[1])
                     return int(r[0] if vol_type == "buy" else r[1])
                 r = conn.execute(
-                    "SELECT buy_volume, sell_volume FROM market_prices WHERE type_id = ? LIMIT 1",
+                    "SELECT buy_volume, sell_volume FROM market_prices WHERE type_id = ? ORDER BY CASE WHEN region_id = 10000002 THEN 0 ELSE 1 END, region_id ASC LIMIT 1",
                     (type_id,),
                 ).fetchone()
             else:
                 r = conn.execute(
-                    "SELECT buy_volume, sell_volume FROM market_prices WHERE type_id = ? LIMIT 1",
+                    "SELECT buy_volume, sell_volume FROM market_prices WHERE type_id = ? ORDER BY CASE WHEN region_id = 10000002 THEN 0 ELSE 1 END, region_id ASC LIMIT 1",
                     (type_id,),
                 ).fetchone()
             if not r:
@@ -224,14 +224,14 @@ class MarketRepository:
         with self._db.connect("mkt") as conn:
             try:
                 r = conn.execute(
-                    "SELECT adjusted_price FROM market_prices WHERE type_id = ? AND adjusted_price > 0 LIMIT 1",
+                    "SELECT adjusted_price FROM market_prices WHERE type_id = ? AND adjusted_price > 0 ORDER BY CASE WHEN region_id = 10000002 THEN 0 ELSE 1 END, region_id ASC LIMIT 1",
                     (type_id,),
                 ).fetchone()
                 return float(r[0]) if r else None
             except Exception:
                 # 列不存在（旧数据库）→ 回退 sell_price
                 r = conn.execute(
-                    "SELECT sell_price FROM market_prices WHERE type_id = ? AND sell_price > 0 LIMIT 1",
+                    "SELECT sell_price FROM market_prices WHERE type_id = ? AND sell_price > 0 ORDER BY CASE WHEN region_id = 10000002 THEN 0 ELSE 1 END, region_id ASC LIMIT 1",
                     (type_id,),
                 ).fetchone()
                 return float(r[0]) if r else None
@@ -253,7 +253,7 @@ class MarketRepository:
                 ph = in_placeholders(len(chunk))
                 try:
                     rows = conn.execute(
-                        f"SELECT type_id, adjusted_price FROM market_prices WHERE type_id IN ({ph}) AND adjusted_price > 0",
+                        f"SELECT type_id, adjusted_price FROM market_prices WHERE type_id IN ({ph}) AND adjusted_price > 0 ORDER BY CASE WHEN region_id = 10000002 THEN 1 ELSE 0 END, region_id DESC",
                         tuple(chunk),
                     ).fetchall()
                 except sqlite3.OperationalError:

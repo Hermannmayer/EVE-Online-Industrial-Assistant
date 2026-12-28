@@ -361,41 +361,70 @@ def validate_base_url(url: str, *, allow_lan: bool = False) -> str:
         _check_ip_allowed(ip, allow_lan=allow_lan)
     if scheme == "http":
         is_local = host in _LOOPBACK_HOSTS or (ip is not None and (getattr(ip, "ipv4_mapped", None) or ip).is_loopback)
-        is_allowed_lan = allow_lan and ip is not None and (getattr(ip, "ipv4_mapped", None) or ip).is_private
+        is_allowed_lan = allow_lan and (ip is None or (getattr(ip, "ipv4_mapped", None) or ip).is_private)
         if not (is_local or is_allowed_lan):
             raise ValueError("非回环地址仅允许使用 https://")
     return text.rstrip("/")
 
 
-def verify_resolved_host(url: str, *, allow_lan: bool = False) -> None:
-    """请求发出前做 DNS 解析核验，防止域名指向 169.254.169.254 / 非授权私网（DNS 重绑定防护）。
+def _redact_url_for_log(raw: str) -> str:
+    """脱敏日志中的 URL：剥离 userinfo、query 与 fragment，避免凭据泄露。"""
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+        if not parsed.scheme and not parsed.netloc:
+            return "<invalid-url>"
+        host = parsed.hostname or ""
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        try:
+            port = parsed.port
+        except ValueError:
+            port = None
+        netloc = f"{host}:{port}" if port is not None else host
+        return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
+    except (ValueError, TypeError):
+        return "<invalid-url>"
 
-    域名无法解析或解析结果为空时抛 `ValueError`（fail-closed），不跳过核验。
+
+def verify_resolved_host(url: str, *, allow_lan: bool = False) -> list[str]:
+    """请求发出前做 DNS 解析核验并返回已校验 IP 列表，供传输层固定连接防 DNS 重绑定。
+
+    域名无法解析、解析结果为空或包含非法 IP 时抛 `ValueError`（fail-closed）。
     """
     parsed = urllib.parse.urlsplit(url)
+    scheme = parsed.scheme.lower()
     host = (parsed.hostname or "").strip().lower()
     if not host or host in _LOOPBACK_HOSTS:
-        return
+        return []
     try:
-        ipaddress.ip_address(host)
-        return
+        literal_ip = ipaddress.ip_address(host)
     except ValueError:
-        pass
+        literal_ip = None
+    if literal_ip is not None:
+        _check_ip_allowed(literal_ip, allow_lan=allow_lan, allow_fake_ip=(scheme == "https"))
+        return [str(literal_ip)]
     try:
-        infos = socket.getaddrinfo(
-            host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM
-        )
+        infos = socket.getaddrinfo(host, parsed.port or (443 if scheme == "https" else 80), type=socket.SOCK_STREAM)
     except OSError as exc:
         raise ValueError(f"Base URL 域名无法解析：{host}") from exc
     if not infos:
         raise ValueError(f"Base URL 域名无法解析：{host}")
+    verified_ips: list[str] = []
     for info in infos:
-        addr = info[4][0]
+        addr = str(info[4][0])
         try:
             ip = ipaddress.ip_address(addr)
-        except ValueError:
-            continue
-        _check_ip_allowed(ip, allow_lan=allow_lan, allow_fake_ip=(parsed.scheme.lower() == "https"))
+        except ValueError as exc:
+            raise ValueError(f"Base URL 解析到非法 IP 地址：{addr}") from exc
+        _check_ip_allowed(ip, allow_lan=allow_lan, allow_fake_ip=(scheme == "https"))
+        if scheme == "http":
+            mapped = getattr(ip, "ipv4_mapped", None) or ip
+            if not (mapped.is_loopback or (allow_lan and mapped.is_private)):
+                raise ValueError("非回环/局域网地址仅允许使用 https://")
+        ip_str = str(ip)
+        if ip_str not in verified_ips:
+            verified_ips.append(ip_str)
+    return verified_ips
 
 
 # ── 本地模型探测（Ollama / LM Studio）──
@@ -460,7 +489,7 @@ def load_ai_config() -> AiConfig:
     try:
         base_url = validate_base_url(raw_base_url, allow_lan=allow_lan)
     except ValueError:
-        log.warning("AI Base URL 不合法，已回落默认值：%s", raw_base_url)
+        log.warning("AI Base URL 不合法，已回落默认值：%s", _redact_url_for_log(raw_base_url))
         base_url = DEFAULT_BASE_URL
 
     raw_exec_mode = str(section.get("execution_mode") or "confirm").strip().lower()

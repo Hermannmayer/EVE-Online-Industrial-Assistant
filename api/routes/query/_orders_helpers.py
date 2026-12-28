@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from core.logger import log
@@ -60,9 +60,18 @@ def _is_fresh_market_time(raw: str, *, now: datetime | None = None) -> bool:
         moment = datetime.fromisoformat(str(raw or "").replace("Z", "+00:00"))
     except ValueError:
         return False
-    if moment.tzinfo is not None:
-        moment = moment.replace(tzinfo=None)
-    return (now or datetime.now()) - moment <= timedelta(days=_MARKET_PRICE_MAX_AGE_DAYS)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    else:
+        moment = moment.astimezone(UTC)
+    ref = now
+    if ref is None:
+        ref = datetime.now(UTC)
+    elif ref.tzinfo is None:
+        ref = ref.replace(tzinfo=UTC)
+    else:
+        ref = ref.astimezone(UTC)
+    return ref - moment <= timedelta(days=_MARKET_PRICE_MAX_AGE_DAYS)
 
 
 def _evaluate_order_position(price: float, is_buy: bool, raw_quote: Mapping[str, Any] | None) -> dict[str, Any]:
