@@ -11,8 +11,9 @@
 ### Performance
 
 - **冷启动与运行态提速**: 修复 Windows Vite 拆包路径归一化（主入口 `index-*.js` 保持精简、`vendor-echarts` 独立拆包）；`app://` 协议改为 `fs.promises` 全异步文件 I/O 并缓存主题样式读取；Windows Sidecar 支持环回 + Token 保护的 `/api/system/shutdown` 优雅退出（超时 `taskkill` 兜底）；后台预热改为默认延迟 5s、间隔 2.5s、前台活跃让出 GIL
-- **切页缓存与全量表格虚拟化**: 渐进接入 `@tanstack/react-query` 分层缓存与写操作精确失效（覆盖工业计划、市场监控、合同扫描及独立窗）；累计 16 处高频大表（首批 6 张 + 第二批 10 处共 11 张 `<tbody>`）统一接入 `@tanstack/react-virtual` 与共享 `useTableVirtualizer` Hook（含 jsdom/首帧 50 行安全回退）
+- **切页缓存与全量表格虚拟化**: 渐进接入 `@tanstack/react-query` 分层缓存与写操作精确失效（覆盖工业计划、市场监控、合同扫描及独立窗，含机库/备份还原/数据同步等跨领域联动失效）；累计 16 处高频大表（首批 6 张 + 第二批 10 处共 11 张 `<tbody>`）统一接入 `@tanstack/react-virtual` 与共享 `useTableVirtualizer` Hook（含 jsdom/首帧 50 行安全回退）
 - **后端重算力批处理与 SQL 下推**: 快递合同安全路由新增 `compute_safe_routes_batch` 按起点分组批量 Dijkstra（实测 `551.3ms → 152.9ms`）；宏观板块矩阵改为无窗口函数纯 `GROUP BY` 单趟聚合 + 精确主键点查并拆分 `market_macro_sql.py`（实测 `211.7ms → 158.1ms`），附黄金向量数值等价回归测试
+- **发版与打包加速**: Release 工作流新增 SDE 与图标种子包缓存（支持 `refresh_seeds` 强制重建），Inno Setup 切换为 `lzma2/fast`，便携版优先使用 7-Zip 多线程压缩
 
 ### Bug Fixes
 
