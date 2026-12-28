@@ -36,13 +36,28 @@ def cancel_plan(plan: dict) -> dict:
     cost_map: dict[int, float] = {}
     with _container().db.connect("user") as conn:
         row = conn.execute(
-            "SELECT status, mat_hangar_id, material_short, deducted_materials, material_cost_snapshot "
+            "SELECT status, mat_hangar_id, material_short, deducted_materials, material_cost_snapshot, "
+            "product_type_id, runs, parallels, me_level, te_level, activity, solar_system_id, facility "
             "FROM production_plans WHERE id=?",
             (plan_id,),
         ).fetchone()
         if row is None:
             return {"ok": False, "message": t("计划不存在", "Plan not found"), "returned": 0, "returned_list": []}
-        db_status, mat_hangar_id, material_short, deducted_materials, cost_snap = row
+        (
+            db_status,
+            mat_hangar_id,
+            material_short,
+            deducted_materials,
+            cost_snap,
+            db_prod_tid,
+            db_runs,
+            db_parallels,
+            db_me,
+            db_te,
+            db_activity,
+            db_solar,
+            db_facility,
+        ) = row
         if db_status not in PLAN_LOCKED_STATUSES:
             return {
                 "ok": False,
@@ -79,7 +94,22 @@ def cancel_plan(plan: dict) -> dict:
                     if deducted > 0:
                         returned_list.append({"type_id": tid, "name": names.get(tid, ""), "qty": deducted})
             else:
-                reqs = plan_execution.material_requirements(plan)
+                auth_plan = dict(plan)
+                auth_plan.update(
+                    {
+                        "id": plan_id,
+                        "product_type_id": db_prod_tid,
+                        "runs": db_runs,
+                        "parallels": db_parallels,
+                        "me_level": db_me,
+                        "te_level": db_te,
+                        "activity": db_activity,
+                        "solar_system_id": db_solar,
+                        "facility": db_facility,
+                        "mat_hangar_id": mat_hangar_id,
+                    }
+                )
+                reqs = plan_execution.material_requirements(auth_plan)
                 short: dict[int, int] = {}
                 raw = material_short or ""
                 if raw:

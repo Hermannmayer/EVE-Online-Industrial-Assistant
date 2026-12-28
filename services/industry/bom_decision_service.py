@@ -26,95 +26,81 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
     if gid <= 0 and plan_id <= 0:
         return {}
     out: dict[int, dict[str, Any]] = {}
+    from services.industry.plan_bp_binding_analysis import evaluate_binding_coverage
+
     with db.connect("user") as conn:
         cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(production_plans)").fetchall()}
         has_src = "source_mother_ids" in cols
         has_started = "started_at" in cols
         has_calc_time = "calculated_time" in cols
+        has_activity = "activity" in cols
         select_cols = (
             "id, product_type_id, group_number, status, runs, parallels, "
             f"{'source_mother_ids' if has_src else 'NULL'}, "
             f"{'started_at' if has_started else 'NULL'}, "
-            f"{'calculated_time' if has_calc_time else '0'}"
+            f"{'calculated_time' if has_calc_time else '0'}, "
+            f"{'COALESCE(activity, "")' if has_activity else '""'}"
         )
         rows = conn.execute(
             f"SELECT {select_cols} FROM production_plans "
             "WHERE sub_level > 0 AND status NOT IN ('completed', 'done', 'cancelled')",
         ).fetchall()
-        bp_rows_by_plan: dict[int, list[tuple[bool, int, int, int]]] = {}
+        bound_by_plan: dict[int, list[int]] = {}
+        runs_by_plan: dict[int, dict[int, int]] = {}
         try:
-            for pid_r, is_bpo_r, r_used, bp_r, bp_q in conn.execute(
-                "SELECT b.plan_id, COALESCE(ub.is_bpo, 0), COALESCE(b.runs_used, 0), "
-                "COALESCE(ub.runs, 0), COALESCE(ub.quantity, 1) "
+            for pid_r, bid_r, r_used in conn.execute(
+                "SELECT b.plan_id, b.blueprint_id, COALESCE(b.runs_used, 0) "
                 "FROM plan_blueprint_bindings b "
-                "LEFT JOIN user_blueprints ub ON ub.id = b.blueprint_id "
                 "ORDER BY b.blueprint_id"
             ).fetchall():
-                bp_rows_by_plan.setdefault(int(pid_r), []).append(
-                    (bool(is_bpo_r), int(r_used or 0), max(0, int(bp_r or 0)), max(1, int(bp_q or 1)))
-                )
+                pi, bi = int(pid_r), int(bid_r)
+                bound_by_plan.setdefault(pi, []).append(bi)
+                if r_used and int(r_used) > 0:
+                    runs_by_plan.setdefault(pi, {})[bi] = int(r_used)
         except Exception:
             log.debug("读取子计划蓝图绑定失败", exc_info=True)
-            bp_rows_by_plan = {}
-    for cid, tid, c_gid, status, c_runs, c_par, src_raw, started_at, calc_sec in rows:
-        if not tid:
-            continue
-        c_gid_i = int(c_gid or 0)
-        sources = {int(x) for x in str(src_raw or "").split(",") if x.strip().isdigit()}
-        is_shared = c_gid_i == -1 or len(sources) >= 2
-        belongs_to_plan = (plan_id > 0 and plan_id in sources) or (not is_shared and gid > 0 and c_gid_i == gid)
-        if not belongs_to_plan:
-            continue
-        rem = plan_execution.remaining_seconds(
-            {"status": status, "started_at": started_at, "calculated_time": calc_sec}
-        )
-        tid_i = int(tid)
-        cid_i = int(cid)
-        runs_i = max(1, int(c_runs or 1))
-        par_i = max(1, int(c_par or 1))
-        total_need_r = runs_i * par_i
-        bound_cnt = 0
-        lines_left = par_i
-        bound_r = 0
-        bpc_per_copy_ok = True
-        for is_bpo_r, r_used, bp_r, bp_q in bp_rows_by_plan.get(cid_i, []):
-            bound_cnt += min(bp_q, par_i)
-            covered = min(lines_left, bp_q) if lines_left > 0 else 0
-            lines_left -= covered
-            raw_used = max(1, r_used) if r_used > 0 else runs_i
-            if covered > 1 and raw_used > runs_i:
-                per_line_need = (raw_used + covered - 1) // covered
-                stack_need = raw_used
-            else:
-                per_line_need = raw_used
-                stack_need = per_line_need * covered
-            if is_bpo_r:
-                bound_r += stack_need
-            else:
-                if bp_r < per_line_need:
-                    bpc_per_copy_ok = False
-                if covered > 0:
-                    bound_r += min(bp_r * bp_q, stack_need)
-        bound_r = min(bound_r, total_need_r)
-        miss_r = max(0, total_need_r - bound_r)
-        entry = {
-            "plan_id": cid_i,
-            "status": str(status or "pending"),
-            "runs": runs_i,
-            "parallels": par_i,
-            "calculated_time": int(calc_sec or 0),
-            "bound_count": bound_cnt,
-            "need_count": par_i,
-            "bound_runs": bound_r,
-            "total_runs_needed": total_need_r,
-            "missing_runs": miss_r,
-            "bp_ready": bound_cnt >= par_i and miss_r == 0 and bpc_per_copy_ok,
-            "is_shared": is_shared,
-            "shared_mother_count": len(sources) if is_shared else 1,
-            "remaining_sec": int(rem) if rem is not None else None,
-        }
-        if tid_i not in out or not is_shared:
-            out[tid_i] = entry
+        for cid, tid, c_gid, status, c_runs, c_par, src_raw, started_at, calc_sec, c_activity in rows:
+            if not tid:
+                continue
+            c_gid_i = int(c_gid or 0)
+            sources = {int(x) for x in str(src_raw or "").split(",") if x.strip().isdigit()}
+            is_shared = c_gid_i == -1 or len(sources) >= 2
+            belongs_to_plan = (plan_id > 0 and plan_id in sources) or (not is_shared and gid > 0 and c_gid_i == gid)
+            if not belongs_to_plan:
+                continue
+            rem = plan_execution.remaining_seconds(
+                {"status": status, "started_at": started_at, "calculated_time": calc_sec}
+            )
+            tid_i = int(tid)
+            cid_i = int(cid)
+            runs_i = max(1, int(c_runs or 1))
+            par_i = max(1, int(c_par or 1))
+            cov = evaluate_binding_coverage(
+                conn,
+                bound_by_plan.get(cid_i, []),
+                par_i,
+                runs_i,
+                activity=str(c_activity or ""),
+                runs_map=runs_by_plan.get(cid_i),
+            )
+            entry = {
+                "plan_id": cid_i,
+                "status": str(status or "pending"),
+                "runs": runs_i,
+                "parallels": par_i,
+                "calculated_time": int(calc_sec or 0),
+                "bound_count": cov["capacity"],
+                "need_count": cov["need"],
+                "bound_runs": cov["total_bound_runs"],
+                "total_runs_needed": cov["total_runs_needed"],
+                "missing_runs": cov["missing_runs"],
+                "bp_ready": cov["ready"],
+                "is_shared": is_shared,
+                "shared_mother_count": len(sources) if is_shared else 1,
+                "remaining_sec": int(rem) if rem is not None else None,
+            }
+            if tid_i not in out or not is_shared:
+                out[tid_i] = entry
     return out
 
 

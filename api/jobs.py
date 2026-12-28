@@ -206,13 +206,37 @@ class JobManager:
         self._emit("job_progress", snap)
         return True
 
-    def shutdown(self, *, wait: bool = True, cancel_futures: bool = True) -> None:
-        """取消全部运行中任务并关闭后台线程池，避免退出阶段与关库竞态。"""
+    def shutdown(self, *, wait: bool = True, cancel_futures: bool = True, timeout: float | None = 5.0) -> None:
+        """取消全部运行中任务并有界超时关闭后台线程池，避免退出阶段永久阻塞关库。"""
+        cancelled_snaps: list[dict[str, Any]] = []
+        now = time.time()
         with self._lock:
             for rec in self._jobs.values():
                 if rec.status == "running":
                     rec.token.cancel()
-        self._executor.shutdown(wait=wait, cancel_futures=cancel_futures)
+                    rec.status = "cancelled"
+                    rec.updated_at = now
+                    if rec.dedup_key and self._dedup.get(rec.dedup_key) == rec.id:
+                        self._dedup.pop(rec.dedup_key, None)
+                    cancelled_snaps.append(rec.to_dict())
+        for snap in cancelled_snaps:
+            self._emit("job_done", snap)
+        if not wait or timeout is None:
+            self._executor.shutdown(wait=wait, cancel_futures=cancel_futures)
+            return
+        done = threading.Event()
+
+        def _do_shutdown() -> None:
+            try:
+                self._executor.shutdown(wait=True, cancel_futures=cancel_futures)
+            finally:
+                done.set()
+
+        t = threading.Thread(target=_do_shutdown, daemon=True, name="eve-job-shutdown")
+        t.start()
+        if not done.wait(timeout=max(0.1, float(timeout))):
+            log.warning("JobManager shutdown 等待 %.1fs 超时，继续推进关库流程", timeout)
+            self._executor.shutdown(wait=False, cancel_futures=cancel_futures)
 
 
 _job_manager = JobManager()

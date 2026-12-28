@@ -5,7 +5,16 @@ import type { WindowManager } from "./window-manager";
 
 export function registerIpcHandlers(manager: WindowManager, quit: () => void): void {
   ipcMain.on("get_api_auth", (event) => {
-    event.returnValue = manager.getApiAuth();
+    const auth = manager.getApiAuth();
+    const senderUrl = event.senderFrame?.url || "";
+    const isMainFrame = event.senderFrame === event.sender.mainFrame;
+    let sameOrigin = false;
+    try {
+      sameOrigin = Boolean(auth.apiBaseUrl && senderUrl && new URL(senderUrl).origin === new URL(auth.apiBaseUrl).origin);
+    } catch {
+      sameOrigin = false;
+    }
+    event.returnValue = isMainFrame && sameOrigin ? auth : { apiBaseUrl: "", apiToken: "" };
   });
   ipcMain.handle("is_desktop", () => true);
   ipcMain.handle("window_minimize", () => {

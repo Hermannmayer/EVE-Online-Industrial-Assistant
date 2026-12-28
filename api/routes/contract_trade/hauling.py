@@ -536,7 +536,8 @@ async def verify_hauling_depth(payload: dict[str, Any]) -> dict[str, Any]:
         gank_kill_threshold=5 if avoid_gank_systems else 0,
         kill_map=kill_map,
     )
-    jumps = int(route["jumps"]) if route.get("jumps") is not None else 0
+    jumps: int | None = int(route["jumps"]) if route.get("jumps") is not None else None
+    route_unreachable = jumps is None
     profile = await resolve_character_trade_profile(
         character_id=int(character_id) if character_id else None,
         char_name=char_name,
@@ -632,9 +633,9 @@ async def verify_hauling_depth(payload: dict[str, Any]) -> dict[str, Any]:
             "weighted_sell_price": round(w_sell, 2),
             "verified_unit_profit": round(unit_profit, 2),
             "verified_net_profit": round(net_profit, 0),
-            "verified_isk_per_jump": round(net_profit / max(1, jumps), 0),
+            "verified_isk_per_jump": (round(net_profit / max(1, jumps), 0) if jumps is not None else None),
             "warnings": warnings,
         }
 
     results = await asyncio.gather(*(_verify_one(t) for t in type_ids))
-    return {"jumps": jumps, "items": list(results)}
+    return {"jumps": jumps, "route_unreachable": route_unreachable, "items": list(results)}

@@ -3,8 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { handlers, openExternal, showItemInFolder, openPath, writeText, readText, mockState } = vi.hoisted(() => ({
+const { handlers, syncHandlers, openExternal, showItemInFolder, openPath, writeText, readText, mockState } = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  syncHandlers: new Map<string, (...args: unknown[]) => unknown>(),
   openExternal: vi.fn().mockResolvedValue(undefined),
   showItemInFolder: vi.fn(),
   openPath: vi.fn().mockResolvedValue(""),
@@ -24,8 +25,13 @@ vi.mock("electron", () => ({
   clipboard: { writeText, readText },
   shell: { openExternal, showItemInFolder, openPath },
   ipcMain: {
-    on: vi.fn(),
-    removeAllListeners: vi.fn(),
+    on: vi.fn((ch: string, fn: (...args: unknown[]) => unknown) => {
+      syncHandlers.set(ch, fn);
+    }),
+    removeAllListeners: vi.fn((ch?: string) => {
+      if (ch) syncHandlers.delete(ch);
+      else syncHandlers.clear();
+    }),
     handle: vi.fn((ch: string, fn: (...args: unknown[]) => unknown) => {
       handlers.set(ch, fn);
     }),
@@ -62,6 +68,7 @@ describe("ipc-handlers runtime security & channel contract", () => {
 
   beforeEach(() => {
     handlers.clear();
+    syncHandlers.clear();
     vi.clearAllMocks();
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "eve-ipc-test-"));
     mockState.allowedRoot = tmpDir;
@@ -141,5 +148,29 @@ describe("ipc-handlers runtime security & channel contract", () => {
     expect(readCb({})).toEqual({ ok: true, text: "clip-text" });
     expect(writeCb({}, "hello")).toEqual({ ok: true });
     expect(writeText).toHaveBeenCalledWith("hello");
+  });
+
+  it("get_api_auth returns credentials only for same-origin main frame", () => {
+    registerIpcHandlers(makeFakeManager(), vi.fn());
+    const getApiAuth = syncHandlers.get("get_api_auth")!;
+
+    const mainFrame = { url: "http://127.0.0.1:19999/dashboard" };
+    const sameOriginEvent = { senderFrame: mainFrame, sender: { mainFrame }, returnValue: null as unknown };
+    getApiAuth(sameOriginEvent);
+    expect(sameOriginEvent.returnValue).toEqual({ apiBaseUrl: "http://127.0.0.1:19999", apiToken: "tok-xyz" });
+
+    const crossOriginFrame = { url: "https://evil.example/" };
+    const crossOriginEvent = {
+      senderFrame: crossOriginFrame,
+      sender: { mainFrame: crossOriginFrame },
+      returnValue: null as unknown,
+    };
+    getApiAuth(crossOriginEvent);
+    expect(crossOriginEvent.returnValue).toEqual({ apiBaseUrl: "", apiToken: "" });
+
+    const subFrame = { url: "http://127.0.0.1:19999/iframe" };
+    const subFrameEvent = { senderFrame: subFrame, sender: { mainFrame }, returnValue: null as unknown };
+    getApiAuth(subFrameEvent);
+    expect(subFrameEvent.returnValue).toEqual({ apiBaseUrl: "", apiToken: "" });
   });
 });

@@ -67,7 +67,11 @@ def bind_blueprints(
     """
     if not plan_id:
         return False
+    import sqlite3
+
     with _container().db.connect("user") as conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         prow = conn.execute(
             "SELECT COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'manufacturing') "
             "FROM production_plans WHERE id=?",
@@ -79,9 +83,17 @@ def bind_blueprints(
         parallels = max(int(prow[1]), 1)
         activity = str(prow[2] or "manufacturing")
         max_lines = binding_line_need(activity, parallels)
-        if len(blueprint_ids) > max_lines:
-            log.warning("绑定蓝图 %d 张超过需求产线 %d 条（截断为前 %d 张）", len(blueprint_ids), max_lines, max_lines)
-            blueprint_ids = blueprint_ids[:max_lines]
+        kept_ids: list[int] = []
+        used_cap = 0
+        for bp_id in blueprint_ids:
+            if used_cap >= max_lines:
+                log.warning("绑定蓝图总产能超过需求产线 %d 条，截断多余蓝图", max_lines)
+                break
+            qrow = conn.execute("SELECT COALESCE(quantity, 1) FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
+            bp_cap = blueprint_line_capacity(int(qrow[0] or 1)) if qrow else 1
+            kept_ids.append(bp_id)
+            used_cap += bp_cap
+        blueprint_ids = kept_ids
         for bp_id in blueprint_ids:
             row = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
             if row is None or row[0]:
@@ -97,17 +109,17 @@ def bind_blueprints(
                 return False
         try:
             conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,))
-        except Exception:
-            log.debug("旧库无 plan_blueprint_bindings 表，跳过清空", exc_info=True)
-        for bp_id in blueprint_ids:
-            try:
+            for bp_id in blueprint_ids:
                 per_bp_runs = max(1, int(runs_by_bp.get(int(bp_id), runs))) if runs_by_bp else runs
                 conn.execute(
                     "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
                     (plan_id, bp_id, per_bp_runs),
                 )
-            except Exception:
-                log.debug("写入关联表失败，跳过该张", exc_info=True)
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc).lower():
+                conn.rollback()
+                raise
+            log.debug("旧库无 plan_blueprint_bindings 表，仅写单列", exc_info=True)
         first = blueprint_ids[0] if blueprint_ids else None
         conn.execute("UPDATE production_plans SET assigned_blueprint_id=? WHERE id=?", (first, plan_id))
     return True
@@ -121,7 +133,11 @@ def bind_blueprints_many(bindings: list[tuple[int, list[int]]]) -> bool:
     if not bindings:
         return False
     ok = True
+    import sqlite3
+
     with _container().db.connect("user") as conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
         for plan_id, bp_ids in bindings:
             if not plan_id or not bp_ids:
                 ok = False
@@ -138,7 +154,16 @@ def bind_blueprints_many(bindings: list[tuple[int, list[int]]]) -> bool:
             parallels = max(int(prow[1]), 1)
             activity = str(prow[2] or "manufacturing")
             max_lines = binding_line_need(activity, parallels)
-            bp_ids = bp_ids[:max_lines]
+            kept_ids: list[int] = []
+            used_cap = 0
+            for bp_id in bp_ids:
+                if used_cap >= max_lines:
+                    break
+                qrow = conn.execute("SELECT COALESCE(quantity, 1) FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
+                bp_cap = blueprint_line_capacity(int(qrow[0] or 1)) if qrow else 1
+                kept_ids.append(bp_id)
+                used_cap += bp_cap
+            bp_ids = kept_ids
             bad = False
             for bp_id in bp_ids:
                 brow = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bp_id,)).fetchone()
@@ -159,16 +184,16 @@ def bind_blueprints_many(bindings: list[tuple[int, list[int]]]) -> bool:
                 continue
             try:
                 conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,))
-            except Exception:
-                log.debug("旧库无关联表，跳过清空", exc_info=True)
-            for bp_id in bp_ids:
-                try:
+                for bp_id in bp_ids:
                     conn.execute(
                         "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
                         (plan_id, bp_id, runs),
                     )
-                except Exception:
-                    log.debug("写入关联表失败，跳过该张", exc_info=True)
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc).lower():
+                    conn.rollback()
+                    raise
+                log.debug("旧库无关联表，仅写单列", exc_info=True)
             conn.execute("UPDATE production_plans SET assigned_blueprint_id=? WHERE id=?", (bp_ids[0], plan_id))
     return ok
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import APIRouter
 
@@ -12,7 +13,7 @@ from api.scheduler import get_price_freshness
 from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
 from services.esi import char_config_resolver, data_sync_service
 from services.infra import user_settings
-from services.storage import history_parquet_store
+from services.storage import hangar_service, history_parquet_store
 
 from .common import _RHINE_DEFAULTS, _format_sync_domain, _localized_trade_hubs, _size_mb
 
@@ -36,9 +37,7 @@ _PATCHABLE_SETTINGS_KEYS: frozenset[str] = frozenset(
         "price_settings",
         "mfg_score_params",
         "decompose_outsource_blacklist",
-        "default_material_hangar_id",
-        "default_output_hangar_id",
-        "default_blueprint_hangar_id",
+        *hangar_service._DEFAULT_HANGAR_SETTING_KEYS.keys(),
         "courier_avoid_systems",
         "courier_favorite_systems",
         "active_character_id",
@@ -110,14 +109,23 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
 
     def _mutate(current: dict[str, Any]) -> dict[str, Any]:
         patch = dict(filtered)
-        if "rhine" in patch and isinstance(patch["rhine"], dict):
-            merged_rhine = dict(current.get("rhine") or _RHINE_DEFAULTS)
-            merged_rhine.update(patch["rhine"])
-            patch["rhine"] = merged_rhine
-        if "ui_layout" in patch and isinstance(patch["ui_layout"], dict):
-            merged_layout = dict(current.get("ui_layout") or {})
-            merged_layout.update(patch["ui_layout"])
-            patch["ui_layout"] = merged_layout
+        if "rhine" in patch:
+            if isinstance(patch["rhine"], dict):
+                merged_rhine = dict(current.get("rhine") or _RHINE_DEFAULTS)
+                merged_rhine.update(patch["rhine"])
+                patch["rhine"] = merged_rhine
+            else:
+                patch.pop("rhine", None)
+        if "ui_layout" in patch:
+            if isinstance(patch["ui_layout"], dict):
+                merged_layout = dict(current.get("ui_layout") or {})
+                merged_layout.update(patch["ui_layout"])
+                patch["ui_layout"] = merged_layout
+            else:
+                patch.pop("ui_layout", None)
+        for _dict_key in ("price_settings", "mfg_score_params"):
+            if _dict_key in patch and not isinstance(patch[_dict_key], dict):
+                patch.pop(_dict_key, None)
         if "backup_keep" in patch:
             try:
                 keep_val = int(patch["backup_keep"])
@@ -134,10 +142,13 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
                 patch.pop("language", None)
         if "update_check_enabled" in patch:
             patch["update_check_enabled"] = bool(patch["update_check_enabled"])
-        if "update_manifest_url" in patch:
-            patch["update_manifest_url"] = str(patch.get("update_manifest_url") or "").strip()
-        if "update_mirror_prefix" in patch:
-            patch["update_mirror_prefix"] = str(patch.get("update_mirror_prefix") or "").strip()
+        for _url_key in ("update_manifest_url", "update_mirror_prefix"):
+            if _url_key in patch:
+                _raw_url = str(patch.get(_url_key) or "").strip()
+                if not _raw_url or urlparse(_raw_url).scheme in ("http", "https"):
+                    patch[_url_key] = _raw_url
+                else:
+                    patch.pop(_url_key, None)
         applied_keys[:] = list(patch.keys())
         current.update(patch)
         return current

@@ -9,8 +9,10 @@ from typing import Any
 
 from api.events import publish_event
 from api.jobs import get_job_manager
+from api.routes.system.common import _format_sync_domain, _invalidate_scoring_caches
 from core.logger import log
 from services.infra.database_manager import get_db
+from services.infra.event_bus import EVENT_PRICES_UPDATED, get_event_bus
 from services.infra.user_settings import load_settings
 
 _BJ_TZ = timezone(timedelta(hours=8))
@@ -144,14 +146,18 @@ class BackgroundScheduler:
             if isinstance(outcomes, dict):
                 prices_out = outcomes.get("prices")
                 if isinstance(prices_out, dict) and prices_out.get("status") in ("ok", "partial"):
-                    publish_event("prices_updated", {"auto": True, "domains": due_domains})
+                    _invalidate_scoring_caches()
+                    get_event_bus().publish(EVENT_PRICES_UPDATED, {"auto": True, "domains": due_domains})
                     publish_event("price_freshness", get_price_freshness())
                 contracts_out = outcomes.get("contracts")
                 if isinstance(contracts_out, dict) and contracts_out.get("status") in ("ok", "partial"):
                     publish_event("contracts_updated", {"auto": True, "domains": due_domains})
                     publish_event("courier_contracts_updated", {"auto": True, "domains": due_domains})
 
-            publish_event("data_sync_status", {"domains": data_sync_service.get_sync_status()})
+            publish_event(
+                "data_sync_status",
+                {"domains": [_format_sync_domain(r) for r in data_sync_service.get_sync_status()]},
+            )
             report(1, 1, f"自动同步完成（{', '.join(due_domains)}）")
             return {"ok": True, "domains": due_domains, "result": res}
 

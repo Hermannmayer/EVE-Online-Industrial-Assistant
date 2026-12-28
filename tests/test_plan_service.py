@@ -755,7 +755,8 @@ def test_cancel_ready_plan_returns_materials(db_manager):
                 id INTEGER PRIMARY KEY AUTOINCREMENT, product_type_id INTEGER, runs INTEGER,
                 parallels INTEGER, status TEXT, mat_hangar_id INTEGER, started_at TEXT,
                 material_short TEXT, deducted_materials TEXT, material_cost_snapshot TEXT,
-                assigned_blueprint_id INTEGER
+                assigned_blueprint_id INTEGER, me_level INTEGER DEFAULT 0, te_level INTEGER DEFAULT 0,
+                activity TEXT DEFAULT 'manufacturing', solar_system_id INTEGER, facility TEXT DEFAULT ''
             );
             CREATE TABLE plan_blueprint_bindings (plan_id INTEGER, blueprint_id INTEGER, runs_used INTEGER);
             INSERT INTO hangars (id, name) VALUES (1, '主库');

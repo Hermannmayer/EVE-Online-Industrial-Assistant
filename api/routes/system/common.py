@@ -67,6 +67,7 @@ _SYNC_STATUS_LABELS_EN: dict[str, str] = {
     "stale": "Stale",
     "never": "Never synced",
     "ok": "OK",
+    "partial": "Partial",
     "error": "Failed",
     "skipped": "Skipped",
     "triggered": "Triggered",

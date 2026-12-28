@@ -266,6 +266,8 @@ export const TradeCartWindow: React.FC = () => {
         strategy,
         target_qty: targetQty,
         type_ids: activeRows.map((r) => r.type_id),
+        avoid_lowsec: true,
+        avoid_gank_systems: true,
       });
       const byId = new Map((res.items || []).map((x) => [x.type_id, x]));
       for (const r of activeRows) {

@@ -228,6 +228,8 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
         strategy,
         target_qty: Math.max(1, row.suggested_qty),
         type_ids: [row.type_id],
+        avoid_lowsec: filters.avoidLowsec,
+        avoid_gank_systems: filters.avoidGank,
       });
       if (reqId !== verifyReqIdRef.current) return;
       setVerifyData(res.items?.[0] || null);

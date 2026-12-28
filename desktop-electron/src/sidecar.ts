@@ -138,6 +138,7 @@ export class Sidecar {
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
+        this.stopping = true;
         terminateTree(child);
         reject(new Error(`Sidecar 启动超时（30s）${stderrTail ? `: ${stderrTail}` : ""}`));
       }, 30_000);

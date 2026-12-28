@@ -47,6 +47,7 @@ _WATCHLIST_ALLOWED_COLUMNS = frozenset(
         "volume_ratio_threshold",
         "min_net_spread_pct",
         "last_alert_at",
+        "last_alerts_json",
         "last_buy_price",
         "last_sell_price",
         "added_price",
@@ -395,10 +396,8 @@ def _apply_proposal_core(
             }
             ok_add, _msg = cart.add(row)
             if ok_add:
-                if qty > 1 and cart._items:
-                    cart._items[-1]["qty"] = qty
-                    cart.rebuild()
-                    cart.save()
+                if qty > 1:
+                    cart.set_qty_for_row(row, qty)
                 added_ids.append(tid)
         if not added_ids:
             return {"ok": False, "note": "没有可加入购物车的搬砖条目", "kind": kind, "error_code": "no_selection"}
@@ -551,6 +550,7 @@ def _rollback_undo_record(record: dict[str, Any]) -> int:
                     snap.get("sell_threshold"),
                     volume_ratio_threshold=snap.get("volume_ratio_threshold"),
                     min_net_spread_pct=snap.get("min_net_spread_pct"),
+                    conn=conn,
                 )
                 if "note" in snap:
                     watchlist_manager.update_watchlist_item(wid, note=snap.get("note"), conn=conn)

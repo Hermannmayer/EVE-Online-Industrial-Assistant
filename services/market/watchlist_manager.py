@@ -280,7 +280,16 @@ def update_watchlist_item(
     if sell_threshold is not None:
         updates["price_threshold_sell"] = sell_threshold
     if min_net_spread_pct is not _UNSET:
-        _spread_val = float(min_net_spread_pct) if isinstance(min_net_spread_pct, (int, float, str)) else 0.0
+        import math
+
+        _spread_val = 0.0
+        if not isinstance(min_net_spread_pct, bool) and isinstance(min_net_spread_pct, (int, float, str)):
+            try:
+                _parsed = float(min_net_spread_pct)
+                if math.isfinite(_parsed) and _parsed > 0:
+                    _spread_val = _parsed
+            except (TypeError, ValueError):
+                _spread_val = 0.0
         updates["min_net_spread_pct"] = _spread_val if _spread_val > 0 else None
     if not updates:
         return False
@@ -305,26 +314,29 @@ def update_thresholds(
     sell_threshold: float | None,
     volume_ratio_threshold: float | None = None,
     min_net_spread_pct: float | None = None,
+    conn=None,
 ) -> bool:
-    """更新关注物品的买价/卖价/放量比/净价差阈值（允许传 None 清空阈值）。"""
+    """更新关注物品的买价/卖价/放量比/净价差阈值（允许传 None 清空阈值，支持外部事务 conn）。"""
     from datetime import UTC, datetime
 
     now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-    with _db().connect("user") as conn:
-        _ensure_extra_columns(conn)
-        c = conn.cursor()
-        c.execute(
-            """UPDATE watchlist_items
+    sql = """UPDATE watchlist_items
                SET price_threshold_buy = ?,
                    price_threshold_sell = ?,
                    volume_ratio_threshold = ?,
                    min_net_spread_pct = ?,
                    updated_at = ?
-               WHERE id = ?""",
-            (buy_threshold, sell_threshold, volume_ratio_threshold, min_net_spread_pct, now_str, item_id),
-        )
-        conn.commit()
-        return bool(c.rowcount > 0)
+               WHERE id = ?"""
+    params = (buy_threshold, sell_threshold, volume_ratio_threshold, min_net_spread_pct, now_str, item_id)
+    if conn is not None:
+        _ensure_extra_columns(conn)
+        cur = conn.execute(sql, params)
+        return bool(cur.rowcount > 0)
+    with _db().connect("user") as owned_conn:
+        _ensure_extra_columns(owned_conn)
+        cur = owned_conn.execute(sql, params)
+        owned_conn.commit()
+        return bool(cur.rowcount > 0)
 
 
 def _in_cooldown(last_alert_at: str | None, now_dt, cooldown_hours: float) -> bool:
@@ -562,8 +574,7 @@ def check_price_changes(
                     buy_broker_rate=broker_r,
                     sell_broker_rate=sell_broker_r,
                 )
-                buy_cost = new_buy * (1.0 + broker_r)
-                net_spread_pct = (unit_profit / buy_cost) * 100.0 if buy_cost > 0 else 0.0
+                net_spread_pct = (unit_profit / new_buy) * 100.0 if new_buy > 0 else 0.0
                 if net_spread_pct >= float(spread_th):
                     if _try_emit(
                         "net_spread",

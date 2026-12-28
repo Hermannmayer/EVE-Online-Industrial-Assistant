@@ -255,6 +255,7 @@ class _CallbackServer(HTTPServer):
 
 class _CallbackHandler(BaseHTTPRequestHandler):
     server: _CallbackServer
+    timeout = 5.0
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -366,10 +367,20 @@ async def _authorize_via_browser(
         extra = _extra_scopes() if requested_scopes is None else ()
         webbrowser.open(_authorize_url(challenge, state, extra, requested_scopes=requested_scopes))
         deadline = time.monotonic() + _AUTH_TIMEOUT_S
-        while server.pending is None:
-            if time.monotonic() > deadline:
-                raise RuntimeError(f"授权超时（{_AUTH_TIMEOUT_S} 秒内没收到回调），请重试")
-            await asyncio.to_thread(server.handle_request)
+        pending_task: asyncio.Task[None] | None = None
+        try:
+            while server.pending is None:
+                if time.monotonic() > deadline:
+                    raise RuntimeError(f"授权超时（{_AUTH_TIMEOUT_S} 秒内没收到回调），请重试")
+                pending_task = asyncio.create_task(asyncio.to_thread(server.handle_request))
+                await asyncio.shield(pending_task)
+                pending_task = None
+        finally:
+            if pending_task is not None and not pending_task.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(pending_task), timeout=1.0)
+                except Exception:
+                    log.debug("等待回调线程收尾超时或异常", exc_info=True)
         got = server.pending
         if got.get("error"):
             raise RuntimeError(f"授权被拒绝：{got.get('error_description') or got['error']}")

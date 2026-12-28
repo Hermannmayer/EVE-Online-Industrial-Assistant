@@ -379,94 +379,94 @@ def append_history_rows(
     for ym, batch in by_ym.items():
         part_dir = root / f"year_month={ym}"
         part_dir.mkdir(parents=True, exist_ok=True)
-        existing_files = sorted(part_dir.glob("*.parquet"))
         tmp_file = part_dir / f".merge-{uuid.uuid4().hex[:8]}.parquet"
         out_file = part_dir / "data_0.parquet"
-        con = _new_limited_duckdb()
-        try:
+        with _DUCKDB_LOCK:
+            existing_files = sorted(part_dir.glob("*.parquet"))
+            con = _new_limited_duckdb()
             try:
-                con.execute(
-                    """
-                    CREATE TABLE incoming (
-                        type_id BIGINT,
-                        region_id BIGINT,
-                        date VARCHAR,
-                        average DOUBLE,
-                        highest DOUBLE,
-                        lowest DOUBLE,
-                        volume BIGINT,
-                        order_count BIGINT,
-                        fetched_at VARCHAR,
-                        etag VARCHAR
-                    )
-                    """
-                )
-                con.executemany(
-                    "INSERT INTO incoming VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    batch,
-                )
-                if existing_files:
-                    src_glob = _sql_quote_path(part_dir / "*.parquet")
+                try:
                     con.execute(
-                        f"""
-                        COPY (
-                            SELECT type_id, region_id, date, average, highest, lowest,
-                                   volume, order_count, fetched_at, etag
-                            FROM (
-                                SELECT *,
-                                       ROW_NUMBER() OVER (
-                                           PARTITION BY type_id, region_id, date
-                                           ORDER BY fetched_at DESC, _src_prio DESC
-                                       ) AS _rn
+                        """
+                        CREATE TABLE incoming (
+                            type_id BIGINT,
+                            region_id BIGINT,
+                            date VARCHAR,
+                            average DOUBLE,
+                            highest DOUBLE,
+                            lowest DOUBLE,
+                            volume BIGINT,
+                            order_count BIGINT,
+                            fetched_at VARCHAR,
+                            etag VARCHAR
+                        )
+                        """
+                    )
+                    con.executemany(
+                        "INSERT INTO incoming VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        batch,
+                    )
+                    if existing_files:
+                        src_glob = _sql_quote_path(part_dir / "*.parquet")
+                        con.execute(
+                            f"""
+                            COPY (
+                                SELECT type_id, region_id, date, average, highest, lowest,
+                                       volume, order_count, fetched_at, etag
                                 FROM (
-                                    SELECT type_id, region_id, date, average, highest, lowest,
-                                           volume, order_count, fetched_at, etag, 0 AS _src_prio
-                                    FROM read_parquet('{src_glob}')
-                                    UNION ALL
-                                    SELECT type_id, region_id, date, average, highest, lowest,
-                                           volume, order_count, fetched_at, etag, 1 AS _src_prio
+                                    SELECT *,
+                                           ROW_NUMBER() OVER (
+                                               PARTITION BY type_id, region_id, date
+                                               ORDER BY fetched_at DESC, _src_prio DESC
+                                           ) AS _rn
+                                    FROM (
+                                        SELECT type_id, region_id, date, average, highest, lowest,
+                                               volume, order_count, fetched_at, etag, 0 AS _src_prio
+                                        FROM read_parquet('{src_glob}')
+                                        UNION ALL
+                                        SELECT type_id, region_id, date, average, highest, lowest,
+                                               volume, order_count, fetched_at, etag, 1 AS _src_prio
+                                        FROM incoming
+                                    )
+                                )
+                                WHERE _rn = 1
+                                ORDER BY type_id, region_id, date
+                            ) TO '{_sql_quote_path(tmp_file)}' (FORMAT PARQUET, COMPRESSION ZSTD)
+                            """
+                        )
+                    else:
+                        con.execute(
+                            f"""
+                            COPY (
+                                SELECT type_id, region_id, date, average, highest, lowest,
+                                       volume, order_count, fetched_at, etag
+                                FROM (
+                                    SELECT *,
+                                           ROW_NUMBER() OVER (
+                                               PARTITION BY type_id, region_id, date
+                                               ORDER BY fetched_at DESC
+                                           ) AS _rn
                                     FROM incoming
                                 )
-                            )
-                            WHERE _rn = 1
-                            ORDER BY type_id, region_id, date
-                        ) TO '{_sql_quote_path(tmp_file)}' (FORMAT PARQUET, COMPRESSION ZSTD)
-                        """
-                    )
-                else:
-                    con.execute(
-                        f"""
-                        COPY (
-                            SELECT type_id, region_id, date, average, highest, lowest,
-                                   volume, order_count, fetched_at, etag
-                            FROM (
-                                SELECT *,
-                                       ROW_NUMBER() OVER (
-                                           PARTITION BY type_id, region_id, date
-                                           ORDER BY fetched_at DESC
-                                       ) AS _rn
-                                FROM incoming
-                            )
-                            WHERE _rn = 1
-                            ORDER BY type_id, region_id, date
-                        ) TO '{_sql_quote_path(tmp_file)}' (FORMAT PARQUET, COMPRESSION ZSTD)
-                        """
-                    )
-            finally:
-                con.close()
-            with _DUCKDB_LOCK:
+                                WHERE _rn = 1
+                                ORDER BY type_id, region_id, date
+                            ) TO '{_sql_quote_path(tmp_file)}' (FORMAT PARQUET, COMPRESSION ZSTD)
+                            """
+                        )
+                finally:
+                    con.close()
                 release_idle_duckdb(force=True)
                 os.replace(tmp_file, out_file)
                 for old_fp in existing_files:
-                    if old_fp != out_file and old_fp.exists():
-                        old_fp.unlink()
-            written += len(batch)
-        finally:
-            if tmp_file.exists():
-                try:
-                    tmp_file.unlink()
-                except OSError:
-                    pass
+                    if old_fp != out_file:
+                        old_fp.unlink(missing_ok=True)
+                written += len(batch)
+            finally:
+                if tmp_file.exists():
+                    try:
+                        tmp_file.unlink()
+                    except OSError:
+                        pass
     return written
 
 

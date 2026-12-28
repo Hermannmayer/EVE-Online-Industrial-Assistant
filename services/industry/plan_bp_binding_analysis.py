@@ -290,7 +290,7 @@ def evaluate_binding_coverage(
             else:
                 total_bound_runs += stack_need
         else:
-            if bp_runs < per_line_need and per_copy_short is None:
+            if covered > 0 and bp_runs < per_line_need and per_copy_short is None:
                 per_copy_short = (idx, per_line_need)
             avail_i = bp_runs * qty_i
             if covered > 0:

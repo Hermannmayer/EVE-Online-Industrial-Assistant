@@ -243,6 +243,33 @@ class TradeCartService:
             item = rows[row_index].get("item")
             return item if isinstance(item, dict) else None
 
+    def set_qty_for_row(self, row: dict, qty: int) -> bool:
+        """按 6 元组定位条目并设置数量（避免原地累加时误改末尾无关商品）。"""
+        key = (
+            int(row.get("t") or row.get("type_id") or 0),
+            _read_text(row.get("from_hub")),
+            _read_text(row.get("to_hub")),
+            _read_text(row.get("from_mode")),
+            _read_text(row.get("to_mode")),
+            _read_list_type(row.get("list_type")),
+        )
+        with self._lock:
+            for it in reversed(self._items):
+                it_key = (
+                    int(it.get("type_id") or 0),
+                    str(it.get("from_hub") or ""),
+                    str(it.get("to_hub") or ""),
+                    str(it.get("from_mode") or ""),
+                    str(it.get("to_mode") or ""),
+                    _read_list_type(it.get("list_type")),
+                )
+                if it_key == key:
+                    it["qty"] = max(1, int(qty))
+                    self.rebuild()
+                    self.save()
+                    return True
+        return False
+
     def add(self, row: dict) -> tuple[bool, str]:
         """从贸易排行行加入条目；同方向同物品累加数量。返回 `(是否变更, 提示文案)`。"""
         from_hub = _read_text(row.get("from_hub"))

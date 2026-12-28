@@ -270,15 +270,64 @@ def start_plan(
             return {"ok": False, "code": code, "message": message, "shortfalls": [], "plan_id": plan_id}
 
         if auto_bound and bound_ids:
+            import sqlite3
+
             try:
+                for bid in bound_ids:
+                    b_row = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (int(bid),)).fetchone()
+                    if b_row is None or b_row[0]:
+                        continue
+                    conflict = conn.execute(
+                        "SELECT COUNT(*) FROM plan_blueprint_bindings b "
+                        "JOIN production_plans pp ON pp.id=b.plan_id "
+                        "WHERE b.blueprint_id=? AND b.plan_id<>? "
+                        "AND pp.status NOT IN ('completed', 'done', 'cancelled')",
+                        (int(bid), plan_id),
+                    ).fetchone()
+                    if conflict and int(conflict[0] or 0) > 0:
+                        conn.rollback()
+                        return {
+                            "ok": False,
+                            "code": "blueprint_conflict",
+                            "message": t(
+                                "自动绑定的蓝图已被其他活跃计划占用，请重试",
+                                "Auto-bound blueprint is occupied by another active plan",
+                            ),
+                            "shortfalls": [],
+                            "plan_id": plan_id,
+                        }
                 conn.execute("DELETE FROM plan_blueprint_bindings WHERE plan_id=?", (plan_id,))
                 for bid in bound_ids:
                     conn.execute(
                         "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
                         (plan_id, int(bid), plan_runs),
                     )
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc).lower():
+                    conn.rollback()
+                    log.exception("自动绑定写入关联表失败 plan_id=%s", plan_id)
+                    return {
+                        "ok": False,
+                        "code": "start_failed",
+                        "message": t(
+                            "自动绑定蓝图失败，已回滚启动", "Failed to save auto-bound blueprints; start rolled back"
+                        ),
+                        "shortfalls": [],
+                        "plan_id": plan_id,
+                    }
+                log.debug("旧库无 plan_blueprint_bindings 表，跳过自动绑定写入 plan_id=%s", plan_id)
             except Exception:
-                log.debug("自动绑定写入关联表失败 plan_id=%s", plan_id, exc_info=True)
+                conn.rollback()
+                log.exception("自动绑定写入关联表失败 plan_id=%s", plan_id)
+                return {
+                    "ok": False,
+                    "code": "start_failed",
+                    "message": t(
+                        "自动绑定蓝图失败，已回滚启动", "Failed to save auto-bound blueprints; start rolled back"
+                    ),
+                    "shortfalls": [],
+                    "plan_id": plan_id,
+                }
 
         if mat_hangar_id:
             deducted_snapshot: dict[str, int] = {}
@@ -486,14 +535,24 @@ def start_plan_partial(
                         (brow[0], brow[1], brow[2], brow[3], brow[4], brow[5], rem_qty, brow[6], brow[7]),
                     )
                     clone_bid = int(cur_clone.lastrowid)
+                    base_runs = max(1, int(src.get("runs") or 1))
                     ru_row = conn.execute(
                         "SELECT runs_used FROM plan_blueprint_bindings WHERE plan_id=? AND blueprint_id=?",
                         (plan_id, orig_bid),
                     ).fetchone()
-                    ru_val = int(ru_row[0]) if ru_row and ru_row[0] is not None else max(1, int(src.get("runs") or 1))
+                    ru_val = int(ru_row[0]) if ru_row and ru_row[0] is not None else base_runs
+                    if orig_qty > 1 and ru_val > base_runs:
+                        keep_ru = max(1, round(ru_val * keep_qty / orig_qty))
+                        rem_ru = max(1, ru_val - keep_ru)
+                        conn.execute(
+                            "UPDATE plan_blueprint_bindings SET runs_used=? WHERE plan_id=? AND blueprint_id=?",
+                            (keep_ru, plan_id, orig_bid),
+                        )
+                    else:
+                        rem_ru = ru_val
                     conn.execute(
                         "INSERT OR REPLACE INTO plan_blueprint_bindings (plan_id, blueprint_id, runs_used) VALUES (?,?,?)",
-                        (rem_id, clone_bid, ru_val),
+                        (rem_id, clone_bid, rem_ru),
                     )
                     moved = [clone_bid, *moved]
                     split_clone = (orig_bid, clone_bid, orig_qty)

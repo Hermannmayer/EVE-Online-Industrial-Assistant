@@ -66,12 +66,22 @@ def _load_sp_holdings_disk() -> dict[str, Any]:
 
 
 def _save_sp_holdings_disk(holdings: dict[str, Any]) -> None:
+    import tempfile
+
     path = _sp_holdings_path()
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp_path = f"{path}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as fh:
-        json.dump(holdings, fh, ensure_ascii=False, indent=2)
-    os.replace(tmp_path, path)
+    parent_dir = os.path.dirname(path) or "."
+    os.makedirs(parent_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=parent_dir, prefix=".sp_holdings_", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(holdings, fh, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def _build_sp_holdings_view(

@@ -653,45 +653,45 @@ def _attach_children_sub_savings(rows: list[dict[str, Any]], db: Any) -> None:
 
 
 def _attach_children_bp_short_summary(rows: list[dict[str, Any]], db: Any) -> None:
-    """将每行实际蓝图流程缺口与子项（含共享子项）蓝图缺口聚合透出到首页母项行。"""
+    """将每行实际蓝图流程缺口与子项（含共享子项）蓝图缺口聚合透出到首页母项行（统一复用 evaluate_binding_coverage）。"""
+    from services.industry.plan_bp_binding_analysis import evaluate_binding_coverage
+
     bp_bound_cnt: dict[int, int] = {}
-    bp_bound_runs: dict[int, int] = {}
-    bp_has_bpo: dict[int, bool] = {}
+    bound_by_plan: dict[int, list[int]] = {}
+    runs_by_plan: dict[int, dict[int, int]] = {}
     with db.connect("user") as conn:
         try:
-            for pid_r, is_bpo_r, runs_used_r, bp_runs_r, bp_qty_r in conn.execute(
-                "SELECT b.plan_id, COALESCE(ub.is_bpo, 0), COALESCE(b.runs_used, 0), "
-                "COALESCE(ub.runs, 0), COALESCE(ub.quantity, 1) "
+            for pid_r, bid_r, runs_used_r in conn.execute(
+                "SELECT b.plan_id, b.blueprint_id, COALESCE(b.runs_used, 0) "
                 "FROM plan_blueprint_bindings b "
-                "LEFT JOIN user_blueprints ub ON ub.id = b.blueprint_id"
+                "ORDER BY b.blueprint_id"
             ).fetchall():
-                pi = int(pid_r)
-                bp_bound_cnt[pi] = bp_bound_cnt.get(pi, 0) + 1
-                if bool(is_bpo_r):
-                    bp_has_bpo[pi] = True
-                else:
-                    avail_i = max(0, int(bp_runs_r or 0) * max(1, int(bp_qty_r or 1)))
-                    used_i = int(runs_used_r or 0)
-                    bp_bound_runs[pi] = bp_bound_runs.get(pi, 0) + (min(avail_i, used_i) if used_i > 0 else avail_i)
+                pi, bi = int(pid_r), int(bid_r)
+                bound_by_plan.setdefault(pi, []).append(bi)
+                if runs_used_r and int(runs_used_r) > 0:
+                    runs_by_plan.setdefault(pi, {})[bi] = int(runs_used_r)
         except Exception:
             log.debug("读取计划蓝图绑定汇总失败", exc_info=True)
 
-    for r in rows:
-        if r.get("_synthetic"):
-            continue
-        rid = int(r.get("id") or 0)
-        par = max(1, int(r.get("parallels") or 1))
-        runs = max(1, int(r.get("runs") or 1))
-        total_need = par * runs
-        if bp_has_bpo.get(rid):
-            bound_r = total_need
-            miss_r = 0
-        else:
-            bound_r = bp_bound_runs.get(rid, 0)
-            miss_r = max(0, total_need - bound_r)
-        r["bp_total_runs_needed"] = total_need
-        r["bp_bound_runs"] = bound_r
-        r["bp_missing_runs"] = miss_r
+        for r in rows:
+            if r.get("_synthetic"):
+                continue
+            rid = int(r.get("id") or 0)
+            par = max(1, int(r.get("parallels") or 1))
+            runs = max(1, int(r.get("runs") or 1))
+            activity = str(r.get("activity") or "")
+            cov = evaluate_binding_coverage(
+                conn,
+                bound_by_plan.get(rid, []),
+                par,
+                runs,
+                activity=activity,
+                runs_map=runs_by_plan.get(rid),
+            )
+            bp_bound_cnt[rid] = cov["capacity"]
+            r["bp_total_runs_needed"] = cov["total_runs_needed"]
+            r["bp_bound_runs"] = cov["total_bound_runs"]
+            r["bp_missing_runs"] = cov["missing_runs"]
 
     children_rows = [
         r
