@@ -1,0 +1,389 @@
+"""星门图缓存、基础跳数计算与带权避险 Dijkstra 路由。"""
+
+from __future__ import annotations
+
+import heapq
+from collections import deque
+from typing import Any
+
+from core.constants import TRADE_HUB_SYSTEM_IDS
+from core.logger import log
+
+
+def clear_gate_cache() -> None:
+    """清空进程内星门邻接表、安等表、星系名表与跳数缓存。"""
+    from . import logistics as _mod
+
+    with _mod._CACHE_LOCK:
+        _mod._GATE_GRAPH = None
+        _mod._GATE_SECURITY = {}
+        _mod._GATE_NAMES = {}
+        _mod._JUMP_CACHE.clear()
+
+
+def _load_gate_graph() -> tuple[dict[int, set[int]], dict[int, float]]:
+    """从 reference.db 建星系邻接表 + 安全等级表。
+
+    ⚠️ `stargate.destination_system_id` 这个列名是**骗人的**：实测 13,776 行里它存的
+    全是**星门 id**（5xxxxxxx），没有一个落在星系 id 区间（3xxxxxxx）。必须先把它当
+    星门 id 再 join 一次 `stargate` 才拿到目标星系：
+
+        sg1.solar_system_id → sg2.solar_system_id WHERE sg2.stargate_id = sg1.destination_system_id
+
+    实测该图正确：Jita→Amarr 最短 11 跳（走 Ahbazon 低安捷径）、限高安 45 跳，与游戏一致。
+
+    并发：建图（DB I/O）**不在锁内**；发布时先换 `_GATE_SECURITY` 再换 `_GATE_GRAPH`，
+    且两者都是整体替换引用 —— 读侧只要看到 graph 非 None，security 必已完整。
+    首建并发时可能重复建图（结果同源），不做去重，避免把 DB I/O 塞进锁里。
+    """
+    from . import logistics as _mod
+
+    graph, security = _mod._GATE_GRAPH, _mod._GATE_SECURITY
+    if graph is not None:  # 快路径：发布顺序保证「graph 可见 ⇒ security/names 已完整」
+        return graph, security
+
+    graph = {}
+    security = {}
+    names: dict[int, str] = {}
+    with _mod._default_db().connect("ref") as conn:
+        for sys_id, sec in conn.execute("SELECT solar_system_id, security FROM solar_system"):
+            sid = int(sys_id)
+            security[sid] = float(sec or 0.0)
+        for a, b in conn.execute(
+            """
+            SELECT sg1.solar_system_id, sg2.solar_system_id
+            FROM stargate sg1
+            JOIN stargate sg2 ON sg2.stargate_id = sg1.destination_system_id
+            """
+        ):
+            a, b = int(a), int(b)
+            graph.setdefault(a, set()).add(b)
+            graph.setdefault(b, set()).add(a)
+        try:
+            for sys_id, sys_name in conn.execute("SELECT solar_system_id, solar_system_name FROM solar_system"):
+                names[int(sys_id)] = str(sys_name or sys_id)
+        except Exception as exc:
+            log.debug("读取星系名称跳过（可能为精简测试桩）: %s", exc)
+
+    if not graph:
+        log.warning("星门表为空 —— 跳跃数将回退到内置距离表（重新导入 SDE 可修复）")
+    # 发布顺序：**先 security/names、后 graph**（graph 是「已就绪」标志）。两件事都写成
+    # 「整体替换引用」而不是原地 clear/update —— 旧写法先发布 graph 再清空 security，
+    # 窗口期的并发读会拿到空安全表（highsec 跳数变 None）且被 _JUMP_CACHE 固化。
+    with _mod._CACHE_LOCK:
+        _mod._GATE_SECURITY = security
+        _mod._GATE_NAMES = names
+        _mod._GATE_GRAPH = graph
+    return graph, security
+
+
+def compute_jumps(
+    origin_system_id: int,
+    destination_system_id: int,
+    mode: str = "shortest",
+    min_security: float | None = None,
+) -> int | None:
+    """两个星系之间的跳跃数；不可达返回 None。
+
+    口径：
+      - `"shortest"` —— 纯最短路（可能穿低安，例如 Jita→Amarr 只要 11 跳）
+      - `"highsec"`  —— 只走安全等级 ≥ `HIGHSEC_MIN_SECURITY` 的中间星系与终点（45 跳）
+      - `"custom"`   —— 只走安全等级 ≥ `min_security` 的星系
+
+    起点星系不参与安全过滤（合同从哪儿发是既成事实）。
+    """
+    from . import logistics as _mod
+
+    if not origin_system_id or not destination_system_id:
+        return None
+    if origin_system_id == destination_system_id:
+        return 0
+
+    key = (origin_system_id, destination_system_id, mode, min_security)
+    with _mod._CACHE_LOCK:
+        if key in _mod._JUMP_CACHE:
+            return _mod._JUMP_CACHE[key]
+
+    graph, security = _mod._load_gate_graph()
+    if not graph:
+        with _mod._CACHE_LOCK:
+            _mod._JUMP_CACHE[key] = None
+        return None
+
+    floor = _mod.HIGHSEC_MIN_SECURITY if mode == "highsec" else (min_security if mode == "custom" else None)
+
+    def passable(sys_id: int) -> bool:
+        return floor is None or security.get(sys_id, 0.0) >= floor
+
+    jumps: int | None = None
+    if passable(destination_system_id):
+        seen = {origin_system_id}
+        queue = deque([(origin_system_id, 0)])
+        while queue:
+            node, dist = queue.popleft()
+            for nxt in graph.get(node, ()):
+                if nxt in seen or not passable(nxt):
+                    continue
+                if nxt == destination_system_id:
+                    jumps = dist + 1
+                    queue.clear()
+                    break
+                seen.add(nxt)
+                queue.append((nxt, dist + 1))
+
+    with _mod._CACHE_LOCK:
+        _mod._JUMP_CACHE[key] = jumps
+    return jumps
+
+
+def get_distance_jumps(source: str, destination: str) -> int | None:
+    """两个**贸易中心**之间的跳跃数（按高安路线 —— 跑货实际会飞的那条）。
+
+    星门图不可用时回退到内置距离表。未知贸易中心返回 None。
+    """
+    from . import logistics as _mod
+
+    src_sys = TRADE_HUB_SYSTEM_IDS.get(source)
+    dst_sys = TRADE_HUB_SYSTEM_IDS.get(destination)
+    if src_sys and dst_sys:
+        jumps = _mod.compute_jumps(src_sys, dst_sys, mode="highsec")
+        if jumps is not None:
+            return jumps
+    return _mod.TRADE_HUB_DISTANCES.get((source, destination))
+
+
+def list_trade_hub_distances() -> list[dict]:
+    """返回所有贸易中心对的跳跃距离（走高安路线），供 UI 使用。"""
+    from . import logistics as _mod
+
+    seen = set()
+    result = []
+    for a, b in _mod.TRADE_HUB_DISTANCES:
+        key = tuple(sorted([a, b]))
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append({"from": a, "to": b, "jumps": _mod.get_distance_jumps(a, b)})
+    return result
+
+
+def get_system_name(system_id: int) -> str:
+    """从常驻内存的星门图缓存返回星系英文名。"""
+    from . import logistics as _mod
+
+    _mod._load_gate_graph()
+    return _mod._GATE_NAMES.get(int(system_id), str(system_id))
+
+
+def _resolve_route_mode(route_mode: str | None, highsec_only: bool = True) -> str:
+    """将可选 `route_mode` 与旧版 `highsec_only` 统一归一化为三档之一。"""
+    from . import logistics as _mod
+
+    if route_mode:
+        mode = str(route_mode).strip().lower()
+        if mode in _mod._VALID_ROUTE_MODES:
+            return mode
+    return "highsec" if highsec_only else "shortest"
+
+
+def _dijkstra_targets(
+    src: int,
+    targets: set[int],
+    graph: dict[int, set[int]],
+    security: dict[int, float],
+    *,
+    effective_mode: str,
+    blocked: set[int],
+    whitelist: set[int],
+    shortcut_max_kills: int,
+    gank_kill_threshold: int,
+    kills: dict[int, tuple[int, int]],
+    gank_penalty: float,
+) -> dict[int, dict[str, Any]]:
+    """从 `src` 执行单次带权 Dijkstra，求解到所有 `targets` 的避险路线与低安/高危星系元数据。"""
+    from . import logistics as _mod
+
+    highsec_min_sec = _mod.HIGHSEC_MIN_SECURITY
+    shortcut_lowsec_penalty = _mod._SAFE_SHORTCUT_LOWSEC_PENALTY
+    gate_names = _mod._GATE_NAMES
+
+    results: dict[int, dict[str, Any]] = {}
+    empty_base: dict[str, Any] = {
+        "jumps": None,
+        "path": [],
+        "high_risk_systems": [],
+        "lowsec_systems": [],
+        "route_mode": effective_mode,
+    }
+    if not targets or not graph:
+        for dst in targets:
+            results[dst] = dict(empty_base)
+        return results
+
+    def passable(sys_id: int) -> bool:
+        if sys_id in blocked and sys_id not in targets:
+            return False
+        if sys_id == src:
+            return True
+        if effective_mode == "highsec":
+            return security.get(sys_id, 0.0) >= highsec_min_sec
+        if effective_mode == "safe_shortcut":
+            if sys_id in targets:
+                return True
+            sec_val = security.get(sys_id, 0.0)
+            if sec_val >= highsec_min_sec or sys_id in whitelist:
+                return True
+            if sec_val <= 0.0:
+                return False
+            ship_k, _pod_k = kills.get(sys_id, (0, 0))
+            return ship_k <= shortcut_max_kills
+        return True
+
+    valid_targets = set()
+    for dst in targets:
+        if dst == src:
+            results[dst] = {
+                "jumps": 0,
+                "path": [src],
+                "high_risk_systems": [],
+                "lowsec_systems": [],
+                "route_mode": effective_mode,
+            }
+        elif effective_mode == "highsec" and security.get(dst, 0.0) < highsec_min_sec:
+            results[dst] = dict(empty_base)
+        else:
+            valid_targets.add(dst)
+
+    if not valid_targets:
+        return results
+
+    remaining = set(valid_targets)
+    dist: dict[int, float] = {src: 0.0}
+    prev: dict[int, int] = {}
+    heap: list[tuple[float, int]] = [(0.0, src)]
+
+    while heap and remaining:
+        cost, node = heapq.heappop(heap)
+        if cost > dist.get(node, float("inf")):
+            continue
+        if node in remaining:
+            remaining.discard(node)
+            if not remaining:
+                break
+        for nxt in graph.get(node, ()):
+            if not passable(nxt):
+                continue
+            step_cost = 1.0
+            sec_nxt = security.get(nxt, 0.0)
+            if effective_mode == "safe_shortcut" and sec_nxt < highsec_min_sec and nxt != src:
+                step_cost += shortcut_lowsec_penalty
+            if nxt not in valid_targets and gank_kill_threshold > 0:
+                ship_k, _pod_k = kills.get(nxt, (0, 0))
+                if ship_k >= gank_kill_threshold:
+                    step_cost += gank_penalty
+            ncost = cost + step_cost
+            if ncost < dist.get(nxt, float("inf")):
+                dist[nxt] = ncost
+                prev[nxt] = node
+                heapq.heappush(heap, (ncost, nxt))
+
+    for dst in valid_targets:
+        if dst not in prev:
+            results[dst] = dict(empty_base)
+            continue
+        path = [dst]
+        cur = dst
+        while cur != src:
+            cur = prev[cur]
+            path.append(cur)
+        path.reverse()
+
+        high_risk: list[dict[str, Any]] = []
+        lowsec: list[dict[str, Any]] = []
+        for sid in path:
+            ship_k, pod_k = kills.get(sid, (0, 0))
+            sec = security.get(sid, 0.0)
+            if sec < highsec_min_sec:
+                lowsec.append(
+                    {
+                        "system_id": sid,
+                        "name": gate_names.get(sid, str(sid)),
+                        "security": round(sec, 2),
+                        "ship_kills": ship_k,
+                        "pod_kills": pod_k,
+                        "whitelisted": sid in whitelist,
+                    }
+                )
+            if (gank_kill_threshold > 0 and ship_k >= gank_kill_threshold) or (
+                effective_mode != "highsec" and sec < highsec_min_sec
+            ):
+                high_risk.append(
+                    {
+                        "system_id": sid,
+                        "name": gate_names.get(sid, str(sid)),
+                        "security": round(sec, 2),
+                        "ship_kills": ship_k,
+                        "pod_kills": pod_k,
+                    }
+                )
+
+        results[dst] = {
+            "jumps": len(path) - 1,
+            "path": path,
+            "high_risk_systems": high_risk,
+            "lowsec_systems": lowsec,
+            "route_mode": effective_mode,
+        }
+    return results
+
+
+def compute_safe_route(
+    src_sys: int,
+    dst_sys: int,
+    *,
+    highsec_only: bool = True,
+    avoid_systems: set[int] | None = None,
+    gank_kill_threshold: int = 5,
+    kill_map: dict[int, tuple[int, int]] | None = None,
+    gank_penalty: float = 50.0,
+    route_mode: str | None = None,
+    safe_whitelist: set[int] | None = None,
+    shortcut_max_kills: int = 1,
+) -> dict[str, Any]:
+    """带权避险 Dijkstra 路由：支持三档路由模式、白名单、手动黑名单与近 1h 高损星系惩罚绕行。
+
+    返回 `{"jumps": int | None, "path": list[int], "high_risk_systems": list[dict],
+    "lowsec_systems": list[dict], "route_mode": str}`。
+    """
+    from . import logistics as _mod
+
+    effective_mode = _mod._resolve_route_mode(route_mode, highsec_only)
+    src = int(src_sys or 0)
+    dst = int(dst_sys or 0)
+    if not src or not dst:
+        return {"jumps": None, "path": [], "high_risk_systems": [], "lowsec_systems": [], "route_mode": effective_mode}
+    if src == dst:
+        return {"jumps": 0, "path": [src], "high_risk_systems": [], "lowsec_systems": [], "route_mode": effective_mode}
+
+    graph, security = _mod._load_gate_graph()
+    if not graph:
+        return {"jumps": None, "path": [], "high_risk_systems": [], "lowsec_systems": [], "route_mode": effective_mode}
+
+    blocked = {int(x) for x in (avoid_systems or set())} - {src, dst}
+    whitelist = {int(x) for x in (safe_whitelist or set())}
+    kills = kill_map or {}
+
+    res_map = _mod._dijkstra_targets(
+        src,
+        {dst},
+        graph,
+        security,
+        effective_mode=effective_mode,
+        blocked=blocked,
+        whitelist=whitelist,
+        shortcut_max_kills=max(0, int(shortcut_max_kills)),
+        gank_kill_threshold=int(gank_kill_threshold),
+        kills=kills,
+        gank_penalty=float(gank_penalty),
+    )
+    return res_map[dst]

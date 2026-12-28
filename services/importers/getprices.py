@@ -5,32 +5,28 @@
   1. 先拉 /markets/prices/（1次请求，极快）做兜底
   2. 并发拉取 4 区域订单，用真实买卖价覆盖
 """
+# ruff: noqa: E402
 
 import asyncio
-import bz2
-import csv
-import io
 import json
 import os
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-import aiohttp
 import aiosqlite
 
 from core.constants import TRADE_HUB_IDS
-from core.container import get_container
+from core.container import get_container as get_container
 from core.logger import log
 from core.paths import market_db_path, progress_file
-from domain.market_depth import BUY, SELL, depth_price
-from services.esi.client import APIClient
+from services.esi.client import APIClient as APIClient
 from services.market.price_history import (
     HISTORY_TTL_SECONDS,
     NOT_MODIFIED,
     PRICE_HISTORY_DDL,
-    PRICE_HISTORY_INDEX_DDL,
-    fetch_history,
+)
+from services.market.price_history import (
+    fetch_history as fetch_history,
 )
 
 DATABASE_PATH = market_db_path()
@@ -168,463 +164,6 @@ async def init_db():
         await db.commit()
 
 
-async def fetch_baseline_prices() -> dict[int, dict]:
-    """/markets/prices/ — 1次请求，极快。
-
-    ⚠️ `adjusted_price` 是 CCP 用于工业作业成本（EIV）的**调整价**，是可为零的估值，
-    **不是**可成交卖价（2026-10 实测 16,055 条里 7,589 条为 0，PLEX 正是 0.0）。
-    所以它只单独进 `adjusted_price` 列；`sell_price` 的兜底口径是
-    「adjusted>0 时暂用 adjusted，否则退回 average_price」——绝不写 0，否则下游
-    （`domain.market_depth.sell_price_reliable` / 估值 / 价差）会把「有价」误判成「无价」。
-    真实卖价仍由区域订单簿覆盖；PLEX 由 `fetch_plex_global_book` 用全域盘口覆盖。
-    """
-    async with APIClient(timeout=60) as client:
-        data = await client.fetch_raw(f"{ESI_BASE_URL}/markets/prices/")
-    if data is None:
-        log.warning("基准价格拉取失败（网络/限流），本次价格更新将缺少兜底数据")
-        return {}
-    result = {}
-    for item in data:
-        adjusted = float(item.get("adjusted_price") or 0.0)
-        result[item["type_id"]] = {
-            "buy_price": item.get("average_price"),
-            "sell_price": adjusted if adjusted > 0 else item.get("average_price"),
-            "adjusted_price": adjusted,
-            "buy_volume": 0,
-            "sell_volume": 0,
-        }
-    return result
-
-
-async def fetch_plex_global_book() -> dict[int, dict]:
-    """用 Global PLEX Market（region `PLEX_REGION_ID`）的真实盘口覆盖 PLEX 兜底价。
-
-    区域市场对 PLEX 的 orders/history 都是 `[]`（2025-07-07 起全服统一交易），真盘口在
-    19000001。这里取 `order_type=all` 的全部页（实测 X-Pages=2），用统一深度价函数
-    `depth_price` 算买卖价——口径与区域订单完全一致，避免 PLEX 的 sell_price=0 被读端
-    当成「无价」（02-04）。
-
-    Returns:
-        `{44992: {buy_price, sell_price, buy_volume, sell_volume}}`；
-        任一页失败/空盘口 → 返回 `{}`（宁可不覆盖，也不写残缺值）。
-    """
-    base = f"{ESI_BASE_URL}/markets/{PLEX_REGION_ID}/orders/?order_type=all"
-    async with APIClient(timeout=120) as client:
-        headers = await client.get_headers(f"{base}&page=1")
-        if headers is None:
-            log.warning("PLEX 全域盘口页数探测失败，保留 baseline 兜底价")
-            return {}
-        try:
-            pages = max(1, int(headers.get("X-Pages", 1)))
-        except (TypeError, ValueError):
-            pages = 1
-        if pages > 20:  # 防御：极端情况不无限翻页
-            log.warning("PLEX 全域盘口页数异常（X-Pages=%s），按 20 页上限处理", pages)
-            pages = 20
-
-        orders: list[dict] = []
-        for page in range(1, pages + 1):
-            chunk = await client.fetch_raw(f"{base}&page={page}")
-            if chunk is None:
-                log.warning("PLEX 全域盘口第 %s/%s 页拉取失败，保留 baseline 兜底价", page, pages)
-                return {}
-            orders.extend(chunk)
-
-    sell_levels = [(o["price"], o.get("volume_remain", 0)) for o in orders if not o.get("is_buy_order")]
-    buy_levels = [(o["price"], o.get("volume_remain", 0)) for o in orders if o.get("is_buy_order")]
-    if not sell_levels and not buy_levels:
-        return {}
-    return {
-        PLEX_TYPE_ID: {
-            "buy_price": depth_price(buy_levels, BUY) or 0.0,
-            "sell_price": depth_price(sell_levels, SELL) or 0.0,
-            "buy_volume": sum(v for _, v in buy_levels),
-            "sell_volume": sum(v for _, v in sell_levels),
-        }
-    }
-
-
-async def _fetch_order_pages_detailed(
-    client: APIClient, region_id: int, order_type: str, total_pages: int
-) -> tuple[list, bool]:
-    """并发拉取一个区域指定方向的所有订单页（全局限流 ≤20 req/s）。
-
-    Returns:
-        (all_data, complete)：complete=False 表示存在页面失败，调用方不应替换旧数据。
-    """
-    all_data = []
-    failed = False
-    sem = asyncio.Semaphore(8)
-
-    async def get_page(p: int):
-        nonlocal failed
-        url = f"{ESI_BASE_URL}/markets/{region_id}/orders/?order_type={order_type}&page={p}"
-        async with sem:
-            try:
-                data = await client.fetch_raw(url)
-            except Exception:
-                log.exception("订单页拉取异常: %s", url)
-                failed = True
-                return []
-            if data is None:
-                log.warning("订单页拉取失败（非 200/限流/超时）: %s", url)
-                failed = True
-                return []
-            return data
-
-    # 拉取全部页面
-    pages = list(range(1, total_pages + 1))
-    for i in range(0, len(pages), 8):
-        batch = pages[i : i + 8]
-        results = await asyncio.gather(*[get_page(p) for p in batch])
-        for r in results:
-            all_data.extend(r)
-    return all_data, not failed
-
-
-async def fetch_order_pages(client: APIClient, region_id: int, order_type: str, total_pages: int) -> list:
-    """并发拉取一个区域指定方向的所有订单页（兼容旧签名，只返回数据）。"""
-    data, _complete = await _fetch_order_pages_detailed(client, region_id, order_type, total_pages)
-    return data
-
-
-async def discover_pages(client: APIClient, targets: list[tuple[str, int]] | None = None) -> dict:
-    """并发获取所有流的总页数（8次请求）"""
-    targets = targets or TRADE_REGIONS
-    keys = {}
-    tasks = []
-
-    async def discover(rid: int, ot: str):
-        cache_key = f"{rid}_{ot}"
-        cached_ts = _PAGE_CACHE_TIME.get(cache_key)
-        if cache_key in _PAGE_CACHE and (cached_ts is None or time.time() - cached_ts < _PAGE_CACHE_TTL_SECONDS):
-            keys[cache_key] = _PAGE_CACHE[cache_key]
-            return
-        url = f"{ESI_BASE_URL}/markets/{rid}/orders/?order_type={ot}&page=1"
-        headers = await client.get_headers(url)
-        if headers is None:
-            log.warning("页数发现失败（非 200/限流）: %s", url)
-            return
-        pages = int(headers.get("X-Pages", 1))
-        _PAGE_CACHE[cache_key] = pages
-        _PAGE_CACHE_TIME[cache_key] = time.time()
-        keys[cache_key] = pages
-
-    for _, rid in targets:
-        for ot in ("sell", "buy"):
-            tasks.append(discover(rid, ot))
-
-    await asyncio.gather(*tasks, return_exceptions=True)
-    return keys
-
-
-async def fetch_orders_detailed(
-    regions: list[tuple[str, int]] | None = None,
-) -> tuple[dict[int, dict[int, dict]], set[int]]:
-    """4 区域实时订单，按 region_id → type_id 组织，并返回完整拉取成功的区域。
-
-    Returns:
-        ({region_id: {type_id: {...}}}, complete_regions)
-        complete_regions 仅包含买卖两个方向所有页面都成功的区域。
-    """
-    targets = regions or TRADE_REGIONS
-    log.info("发现订单页数...")
-    async with APIClient(timeout=120) as client:
-        # 必须把 targets 传下去：不传会退回 TRADE_REGIONS，自定义区域（如 02-04 的 PLEX 全域
-        # 19000001）拿不到 X-Pages → page_map 全空 → 该区域被当成「完整但零数据」。
-        page_map = await discover_pages(client, targets)
-
-        total_reqs = sum(p for p in page_map.values() if p > 0)
-        log.info("  共 %s 页，开始拉取...", total_reqs)
-
-        result = {}
-        complete_regions: set[int] = set()
-        for _name, rid in targets:
-            levels: dict[int, dict[str, list[tuple[float, int]]]] = {}
-            region_complete = True
-            for ot in ("sell", "buy"):
-                key = f"{rid}_{ot}"
-                pages = page_map.get(key, -1)
-                if pages < 0:
-                    region_complete = False
-                    continue
-                if not pages:
-                    continue
-                data, ok = await _fetch_order_pages_detailed(client, rid, ot, pages)
-                if not ok:
-                    region_complete = False
-
-                for o in data:
-                    tid = o["type_id"]
-                    side = BUY if o.get("is_buy_order", False) else SELL
-                    sides = levels.setdefault(tid, {SELL: [], BUY: []})
-                    sides[side].append((o["price"], o.get("volume_remain", 0)))
-
-            region_data = {}
-            for tid, sides in levels.items():
-                buy_levels, sell_levels = sides[BUY], sides[SELL]
-                region_data[tid] = {
-                    "buy_price": depth_price(buy_levels, BUY) or 0.0,
-                    "sell_price": depth_price(sell_levels, SELL) or 0.0,
-                    "buy_volume": sum(v for _, v in buy_levels),
-                    "sell_volume": sum(v for _, v in sell_levels),
-                }
-
-            result[rid] = region_data
-            if region_complete:
-                complete_regions.add(rid)
-
-    total_items = sum(len(d) for d in result.values())
-    log.info("  获取 %s 条聚合记录（%s 个区域）", total_items, len(result))
-    return result, complete_regions
-
-
-async def fetch_orders(regions: list[tuple[str, int]] | None = None) -> dict[int, dict[int, dict]]:
-    """兼容旧签名：只返回 {region_id: {type_id: {...}}}。"""
-    result, _complete = await fetch_orders_detailed(regions)
-    return result
-
-
-def _complete_regions_only(
-    order_prices: dict[int, dict[int, dict]],
-    complete_regions: set[int] | None,
-) -> dict[int, dict[int, dict]]:
-    """只保留「买卖两方向全部页都成功」的区域，供成交量快照写入（02-06）。
-
-    `save_prices` 用 `complete_regions` 保护价格；快照路径必须同口径，否则部分失败的区域会
-    用残缺页覆盖当日成交量/挂单量。`complete_regions=None`（旧调用口径）视为全部完整。
-    """
-    if complete_regions is None:
-        return dict(order_prices)
-    return {rid: items for rid, items in order_prices.items() if rid in complete_regions}
-
-
-async def save_snapshot(all_regions: dict[int, dict[int, dict]]):
-    """保存各区域当日成交量快照"""
-    today = datetime.now(UTC).strftime("%Y-%m-%d")
-    async with aiosqlite.connect(_db_path(), timeout=30) as db:
-        await db.execute("PRAGMA busy_timeout=30000")
-        records = []
-        for region_id, items in all_regions.items():
-            for tid, p in items.items():
-                records.append(
-                    (
-                        tid,
-                        region_id,
-                        today,
-                        p["buy_price"],
-                        p["sell_price"],
-                        int(p["buy_volume"]),
-                        int(p["sell_volume"]),
-                    )
-                )
-        await db.executemany(
-            """
-            INSERT OR REPLACE INTO market_volume_snapshots
-            (type_id, region_id, date, buy_price, sell_price, buy_volume, sell_volume)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
-            records,
-        )
-        # 保留最近 30 天，避免快照无限增长
-        await db.execute("DELETE FROM market_volume_snapshots WHERE date < date('now', '-30 days')")
-        await db.commit()
-    log.info(f"  快照已保存: {len(records)} 条（{len(all_regions)} 个区域）")
-
-
-async def save_prices(
-    baseline: dict[int, dict],
-    order_prices: dict[int, dict[int, dict]],
-    region_ids: list[int] | None = None,
-    complete_regions: set[int] | None = None,
-) -> int:
-    """写入各区域价格（仅覆盖指定区域）。
-
-    失败保护：只有完整拉取成功（complete_regions）的区域才允许替换旧数据；
-    拉取失败/部分失败的区域跳过删除与插入，保留旧价格。
-    """
-    async with aiosqlite.connect(_db_path(), timeout=30) as db:
-        await db.execute("PRAGMA busy_timeout=30000")
-        # 确定本次实际成功的区域（order_prices 中存在且有数据）
-        target_regions = region_ids or list(order_prices.keys())
-        if complete_regions is None:
-            succeeded = [rid for rid in target_regions if order_prices.get(rid)]
-        else:
-            succeeded = [rid for rid in target_regions if order_prices.get(rid) and rid in complete_regions]
-        failed = [rid for rid in target_regions if rid not in succeeded]
-        if failed:
-            log.warning("  以下区域拉取失败/不完整，保留旧价格: %s", failed)
-
-        records = []
-        for region_id in succeeded:
-            # 清理该区域所有旧 fetch_time 快照，确保每个 (region_id, type_id) 只留最新 1 份
-            await db.execute("DELETE FROM market_prices WHERE region_id = ?", (region_id,))
-            items = order_prices[region_id]
-            merged = dict(baseline)
-            for tid, prices in items.items():
-                base = merged.get(tid)
-                merged[tid] = {**base, **prices} if base is not None else prices
-            for tid, p in merged.items():
-                if p["buy_price"] or p["sell_price"]:
-                    records.append(
-                        (
-                            tid,
-                            region_id,
-                            p["buy_price"],
-                            p["sell_price"],
-                            p.get("adjusted_price", 0.0),
-                            int(p["buy_volume"]),
-                            int(p["sell_volume"]),
-                        )
-                    )
-        for i in range(0, len(records), 500):
-            await db.executemany(
-                """
-                INSERT INTO market_prices (type_id, region_id, buy_price, sell_price, adjusted_price, buy_volume, sell_volume)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-                records[i : i + 500],
-            )
-        await db.commit()
-    return len(records)
-
-
-def _history_is_fresh(fetched_at: str | None, cutoff: datetime) -> bool:
-    """`fetched_at` 是否落在 TTL 内（缺失/解析失败一律当作过期 → 重拉）。"""
-    if not fetched_at:
-        return False
-    try:
-        ts = datetime.fromisoformat(fetched_at)
-    except ValueError:
-        return False
-    if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=UTC)
-    return ts >= cutoff
-
-
-async def _pending_history_tasks(
-    region_ids: list[int], type_ids: set[int], cutoff: datetime
-) -> list[tuple[int, int, str | None]]:
-    """算出本轮要拉的 `(region_id, type_id)`：没有记录、或记录早于 TTL 的才算；
-
-    完整说明见 docs/dev/module-notes.md 的 services/importers/getprices.py :: _pending_history_tasks 一节。
-    """
-    pending: list[tuple[int, int, str | None]] = []
-    filtered_out = 0
-    async with aiosqlite.connect(_db_path(), timeout=30) as db:
-        await db.execute("PRAGMA busy_timeout=30000")
-        await db.execute(PRICE_HISTORY_DDL)
-        await db.execute(PRICE_HISTORY_INDEX_DDL)
-        await db.commit()
-        for rid in region_ids:
-            cursor = await db.execute(
-                # SQLite 的 MAX() + 裸列会取「fetched_at 最大那行」的 etag，
-                # 正是该 (type,region) 最近一次响应的 ETag（条件请求用，02-07）
-                "SELECT type_id, MAX(fetched_at), etag FROM price_history WHERE region_id = ? GROUP BY type_id",
-                (rid,),
-            )
-            rows = await cursor.fetchall()
-            await cursor.close()
-            fresh: set[int] = set()
-            etags: dict[int, str | None] = {}
-            have_history: set[int] = set()
-            for row in rows:
-                try:
-                    tid = int(row[0])
-                    ts = row[1]
-                    tag = row[2] if len(row) > 2 else None
-                except (TypeError, ValueError, IndexError):
-                    continue
-                have_history.add(tid)
-                if _history_is_fresh(ts, cutoff):
-                    fresh.add(tid)
-                elif tag:
-                    etags[tid] = str(tag)
-            active_cursor = await db.execute(
-                "SELECT type_id FROM market_prices WHERE region_id = ? "
-                "AND COALESCE(buy_volume, 0) + COALESCE(sell_volume, 0) > 0",
-                (rid,),
-            )
-            active = {int(r[0]) for r in await active_cursor.fetchall()}
-            await active_cursor.close()
-            keep = (have_history | active) if active else None
-            for tid in sorted(type_ids - fresh):
-                if keep is not None and tid not in keep:
-                    filtered_out += 1
-                    continue
-                pending.append((rid, tid, etags.get(tid)))
-    if filtered_out:
-        log.info("市场历史候选过滤：跳过 %s 条「该区域无挂单且无历史」的组合（不发请求）", filtered_out)
-    return pending
-
-
-async def _fetch_history_with_limit(
-    client: APIClient, region_id: int, type_id: int, etag: str | None = None
-) -> tuple[list[dict] | None | object, str | None]:
-    """经 `GLOBAL_ESI_LIMITER` 拉单条市场历史（带 ETag 条件请求，02-07）。
-
-    `price_history.fetch_history(session=…)` 走的是 APIClient 的底层 session，**本身不过限流器**，
-    所以这里显式 `limiter.acquire()`，并复用 `APIClient(concurrency=…)` 的并发闸。
-    返回 `(data | NOT_MODIFIED | None, 本轮响应头里的新 ETag)`。
-    """
-    await client.limiter.acquire()
-    async with client.semaphore:  # type: ignore[union-attr]
-        holder: list = []
-        result = await fetch_history(
-            type_id,
-            region_id,
-            session=client.session,
-            etag=etag,
-            etag_holder=holder,
-        )
-        new_etag = holder[0] if holder else None
-        return result, (str(new_etag) if new_etag else None)
-
-
-async def _save_histories(entries: dict[tuple[int, int], tuple[list[tuple], str | None]], date_cutoff: str) -> int:
-    """批量写入历史：先按 `(type_id, region_id)` 裁掉 `date_cutoff` 之前的行，再 `INSERT OR REPLACE`。
-
-    裁剪放在插入前（`date < ?` 严格小于），把每个产物的历史限制在 `HISTORY_KEEP_DAYS` 窗口内。
-    entries 的值是 `(rows, etag)`；etag 写进每行，供下一轮 304 条件请求（02-07）。
-    """
-    if not entries:
-        return 0
-    written = 0
-    async with aiosqlite.connect(_db_path(), timeout=30) as db:
-        await db.execute("PRAGMA busy_timeout=30000")
-        for (type_id, region_id), (rows, etag) in entries.items():
-            await db.execute(
-                "DELETE FROM price_history WHERE type_id = ? AND region_id = ? AND date < ?",
-                (type_id, region_id, date_cutoff),
-            )
-            await db.executemany(
-                """
-                INSERT OR REPLACE INTO price_history
-                (type_id, region_id, date, average, highest, lowest, volume, order_count, fetched_at, etag)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [(*row, etag) for row in rows],
-            )
-            written += len(rows)
-        await db.commit()
-    return written
-
-
-async def _touch_histories(pairs: list[tuple[int, int]], fetched_at: str) -> int:
-    """304 命中时只把 `fetched_at` 续到本轮 —— 不重写 410 行行情（省 43KB/条，02-07）。"""
-    if not pairs:
-        return 0
-    async with aiosqlite.connect(_db_path(), timeout=30) as db:
-        await db.execute("PRAGMA busy_timeout=30000")
-        for type_id, region_id in pairs:
-            await db.execute(
-                "UPDATE price_history SET fetched_at = ? WHERE type_id = ? AND region_id = ?",
-                (fetched_at, type_id, region_id),
-            )
-        await db.commit()
-    return len(pairs)
-
-
 #: EVE Ref 每日全服市场历史归档 URL 模板
 EVEREF_HISTORY_URL = "https://data.everef.net/market-history/{year}/market-history-{date}.csv.bz2"
 EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0"
@@ -633,407 +172,6 @@ SKILL_INJECTOR_TYPE_ID = 40520
 SMALL_INJECTOR_TYPE_ID = 45635
 ALPHA_INJECTOR_TYPE_ID = 46375
 _CORE_POOL_LIMIT = 300
-
-
-def parse_everef_history_csv(bz2_bytes: bytes, target_regions: set[int]) -> list[tuple]:
-    """解析 EVE Ref 每日 `.csv.bz2` 市场历史文件并过滤到 `target_regions`。
-
-    CSV 列：`date,region_id,type_id,average,highest,lowest,order_count,volume`。
-    返回 `[(type_id, region_id, date, average, highest, lowest, volume, order_count), ...]`。
-    """
-    if not bz2_bytes or not target_regions:
-        return []
-    rows: list[tuple] = []
-    with bz2.BZ2File(io.BytesIO(bz2_bytes), "rb") as raw:
-        with io.TextIOWrapper(raw, encoding="utf-8", newline="") as text:
-            reader = csv.DictReader(text)
-            for rec in reader:
-                try:
-                    rid = int(rec["region_id"])
-                    if rid not in target_regions:
-                        continue
-                    tid = int(rec["type_id"])
-                    day = str(rec["date"]).strip()[:10]
-                    avg = float(rec["average"])
-                    high = float(rec.get("highest") or avg)
-                    low = float(rec.get("lowest") or avg)
-                    vol = int(float(rec.get("volume") or 0))
-                    order_count = int(float(rec.get("order_count") or 0))
-                except (KeyError, TypeError, ValueError):
-                    continue
-                if day and avg > 0:
-                    rows.append((tid, rid, day, avg, high, low, vol, order_count))
-    return rows
-
-
-async def _missing_everef_dates(region_ids: list[int], days_back: int) -> list[str]:
-    """找出最近 `days_back` 天里 `price_history` 覆盖稀疏或缺失的 UTC 日期（升序）。"""
-    now = datetime.now(UTC)
-    max_offset = 1 if now.hour < 12 else 0
-    candidates = [
-        (now - timedelta(days=offset)).strftime("%Y-%m-%d")
-        for offset in range(max_offset, max(1, int(days_back)) + max_offset)
-    ]
-    normal_rids = [rid for rid in region_ids if rid != PLEX_REGION_ID]
-    missing: list[str] = []
-    async with aiosqlite.connect(_db_path(), timeout=30) as db:
-        await db.execute("PRAGMA busy_timeout=30000")
-        await db.execute(PRICE_HISTORY_DDL)
-        await db.execute(PRICE_HISTORY_INDEX_DDL)
-        await db.commit()
-        for day in candidates:
-            sparse = False
-            for rid in normal_rids:
-                cur = await db.execute(
-                    "SELECT COUNT(*) FROM price_history WHERE region_id = ? AND date = ?",
-                    (rid, day),
-                )
-                row = await cur.fetchone()
-                await cur.close()
-                if int(row[0] if row else 0) < 100:
-                    sparse = True
-                    break
-            if not sparse and PLEX_REGION_ID in region_ids:
-                cur = await db.execute(
-                    "SELECT COUNT(*) FROM price_history WHERE region_id = ? AND date = ?",
-                    (PLEX_REGION_ID, day),
-                )
-                row = await cur.fetchone()
-                await cur.close()
-                if int(row[0] if row else 0) < 1:
-                    sparse = True
-            if sparse:
-                missing.append(day)
-    missing.sort()
-    return missing
-
-
-async def fetch_history_from_everef(
-    region_ids: list[int],
-    days_back: int = 14,
-    progress_cb: Callable[[int, str], None] | None = None,
-) -> int:
-    """从 EVE Ref 并发拉取缺失日期的 `.csv.bz2` 全量历史并批量写入 `price_history`。
-
-    任何网络错误只记 warning 并返回 0，绝不抛出，确保 ESI 兜底路径接管。
-    """
-    if not region_ids:
-        return 0
-    target_regions = set(region_ids)
-    try:
-        missing_dates = await _missing_everef_dates(region_ids, days_back)
-    except Exception as exc:
-        log.warning("EVE Ref 缺失日期检查失败，回退 ESI: %s", exc)
-        return 0
-    if not missing_dates:
-        return 0
-
-    total = len(missing_dates)
-    done = 0
-    total_written = 0
-    fetched_at = datetime.now(UTC).isoformat()
-    sem = asyncio.Semaphore(4)
-    timeout = aiohttp.ClientTimeout(total=20)
-    headers = {"User-Agent": EVEREF_USER_AGENT}
-
-    async def _download_one(session: aiohttp.ClientSession, day: str) -> tuple[str, bytes | None]:
-        year = day[:4]
-        url = EVEREF_HISTORY_URL.format(year=year, date=day)
-        async with sem:
-            try:
-                async with session.get(url, headers=headers, timeout=timeout) as resp:
-                    if resp.status == 404:
-                        log.debug("EVE Ref 当日归档暂未发布 (404): %s", url)
-                        return day, None
-                    if resp.status != 200:
-                        log.warning("EVE Ref 下载失败 status=%s url=%s", resp.status, url)
-                        return day, None
-                    return day, await resp.read()
-            except Exception as exc:
-                log.warning("EVE Ref 下载异常 day=%s: %s", day, exc)
-                return day, None
-
-    try:
-        async with aiohttp.ClientSession(trust_env=True) as session:
-            tasks = [asyncio.create_task(_download_one(session, d)) for d in missing_dates]
-            for fut in asyncio.as_completed(tasks):
-                day, blob = await fut
-                if blob:
-                    try:
-                        parsed = parse_everef_history_csv(blob, target_regions)
-                    except Exception as exc:
-                        log.warning("EVE Ref 解析失败 day=%s: %s", day, exc)
-                        parsed = []
-                    if parsed:
-                        async with aiosqlite.connect(_db_path(), timeout=30) as db:
-                            await db.execute("PRAGMA busy_timeout=30000")
-                            await db.executemany(
-                                """
-                                INSERT OR REPLACE INTO price_history
-                                (type_id, region_id, date, average, highest, lowest, volume, order_count, fetched_at, etag)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-                                """,
-                                [(*row, fetched_at) for row in parsed],
-                            )
-                            await db.commit()
-                        total_written += len(parsed)
-                done += 1
-                if progress_cb:
-                    pct = min(99, int(done / total * 100))
-                    progress_cb(pct, f"EVE Ref 极速同步历史 {done}/{total} 天")
-    except Exception as exc:
-        log.warning("EVE Ref 批量同步异常，回退 ESI: %s", exc)
-        return total_written
-
-    log.info("EVE Ref 极速同步完成：%s 天，写入 %s 行", total, total_written)
-    return total_written
-
-
-def _core_priority_type_ids(region_ids: list[int], all_type_ids: set[int]) -> set[int]:
-    """构建 Core Priority Pool（<= 300 个 type）：自选/活跃计划/高成交额/PLEX 锚点。"""
-    priority: list[int] = [
-        SKILL_EXTRACTOR_TYPE_ID,
-        SKILL_INJECTOR_TYPE_ID,
-        SMALL_INJECTOR_TYPE_ID,
-        ALPHA_INJECTOR_TYPE_ID,
-    ]
-    seen: set[int] = set(priority)
-
-    def _add(tid: int | None) -> None:
-        if not tid or len(priority) >= _CORE_POOL_LIMIT:
-            return
-        t = int(tid)
-        if t == PLEX_TYPE_ID or t in seen:
-            return
-        if (
-            not all_type_ids
-            or t in all_type_ids
-            or t
-            in (
-                SKILL_EXTRACTOR_TYPE_ID,
-                SKILL_INJECTOR_TYPE_ID,
-                SMALL_INJECTOR_TYPE_ID,
-                ALPHA_INJECTOR_TYPE_ID,
-            )
-        ):
-            seen.add(t)
-            priority.append(t)
-
-    db_mgr = get_container().db
-    try:
-        with db_mgr.connect("user", "bp") as conn:
-            has_watch = (
-                conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watchlist'").fetchone()
-                is not None
-            )
-            if has_watch:
-                for (tid,) in conn.execute("SELECT type_id FROM watchlist").fetchall():
-                    _add(tid)
-            has_plans = (
-                conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_plans'").fetchone()
-                is not None
-            )
-            if has_plans:
-                from core.constants import PLAN_ACTIVE_STATUSES
-                from services.storage.blueprint_reader import get_blueprint_products
-
-                ph = ",".join("?" * len(PLAN_ACTIVE_STATUSES))
-                plans = conn.execute(
-                    f"SELECT product_type_id, activity FROM production_plans WHERE status IN ({ph})",
-                    tuple(PLAN_ACTIVE_STATUSES),
-                ).fetchall()
-                has_bp = (
-                    conn.execute(
-                        "SELECT 1 FROM bp.sqlite_master WHERE type='table' AND name='blueprint_materials'"
-                    ).fetchone()
-                    is not None
-                )
-                for prod_id, activity in plans:
-                    _add(prod_id)
-                    if has_bp and prod_id:
-                        act = str(activity or "manufacturing")
-                        bp_row = get_blueprint_products(conn, int(prod_id), act)
-                        if bp_row:
-                            for (mat_id,) in conn.execute(
-                                "SELECT material_type_id FROM bp.blueprint_materials "
-                                "WHERE blueprint_type_id = ? AND activity = ?",
-                                (int(bp_row[0]), act),
-                            ).fetchall():
-                                _add(mat_id)
-    except Exception as exc:
-        log.debug("读取核心优先级池 user/bp 失败，降级使用 market_prices: %s", exc)
-
-    if len(priority) < _CORE_POOL_LIMIT and region_ids:
-        try:
-            with db_mgr.connect("mkt") as mconn:
-                ph = ",".join("?" * len(region_ids))
-                rows = mconn.execute(
-                    f"""SELECT type_id, MAX(COALESCE(sell_price, 0) * COALESCE(sell_volume, 0)) AS est_val
-                        FROM market_prices
-                        WHERE region_id IN ({ph})
-                        GROUP BY type_id
-                        ORDER BY est_val DESC
-                        LIMIT ?""",
-                    (*region_ids, _CORE_POOL_LIMIT * 2),
-                ).fetchall()
-                for tid, _val in rows:
-                    if len(priority) >= _CORE_POOL_LIMIT:
-                        break
-                    _add(tid)
-        except Exception as exc:
-            log.debug("读取 market_prices 高成交额物品失败: %s", exc)
-
-    return set(priority[:_CORE_POOL_LIMIT])
-
-
-def _material_type_ids() -> set[int]:
-    """被制造/反应蓝图当材料用的 type（实测 1646 个 distinct）。
-
-    这些 type 自己没有 `blueprint_products` 行 —— 单看产物集合会漏掉它们，
-    而「大盘指数 / 材料走势」要的正是它们的历史。一条 `DISTINCT` 查询即可
-    （结果只有千余行，不需要用 `IN (...)` 分批）。
-    """
-    with get_container().db.connect("bp") as conn:
-        rows = conn.execute(
-            "SELECT DISTINCT material_type_id FROM blueprint_materials WHERE activity IN ('manufacturing', 'reaction')"
-        ).fetchall()
-    return {int(r[0]) for r in rows if r[0] is not None}
-
-
-async def fetch_and_save_histories(
-    regions: list[tuple[str, int]],
-    progress_cb: Callable[[int, str], None] | None = None,
-    *,
-    use_everef: bool = True,
-    full_scan: bool = False,
-) -> int:
-    """按 TTL 增量拉取「产物 ∪ 材料」+「PLEX 全域」的市场历史，写入 market.db.price_history。
-
-    完整说明见 docs/dev/module-notes.md 的 services/importers/getprices.py :: fetch_and_save_histories 一节。
-    """
-    region_ids = [rid for _, rid in regions]
-    if not region_ids:
-        log.info("本次没有要更新的区域，跳过市场历史拉取")
-        return 0
-
-    everef_written = 0
-    if use_everef:
-        everef_regions = list(dict.fromkeys([*region_ids, PLEX_REGION_ID]))
-        everef_written = await fetch_history_from_everef(everef_regions, days_back=14, progress_cb=progress_cb)
-
-    repo = get_container().blueprint_repo
-    type_ids = set(repo.get_all_product_ids("manufacturing"))
-    type_ids |= set(repo.get_all_product_ids("reaction"))
-    type_ids |= _material_type_ids()
-    if not type_ids:
-        log.warning("蓝图库里没有可制造/反应产物及其材料，跳过市场历史拉取")
-        return everef_written
-    # PLEX 不属于「贸易中心的候选集」，它走上面的全域 region 单独一条任务
-    type_ids.discard(PLEX_TYPE_ID)
-
-    if not full_scan:
-        pool = _core_priority_type_ids(region_ids, type_ids)
-        if pool:
-            log.info("市场历史 ESI 补拉限定核心优先级池：%s 个物品（原 %s 个）", len(pool), len(type_ids))
-            type_ids = pool
-
-    now = datetime.now(UTC)
-    cutoff = now - timedelta(seconds=HISTORY_TTL_SECONDS)
-    pending = await _pending_history_tasks(region_ids, type_ids, cutoff)
-    # PLEX 全域历史：与贸易中心同一条 TTL/写入通道，只是 region 换成 19000001
-    pending.extend(await _pending_history_tasks([PLEX_REGION_ID], {PLEX_TYPE_ID}, cutoff))
-    if not pending:
-        log.info(
-            "市场历史均在 TTL（%s 小时）内，本轮 0 请求（%s 个 type × %s 个区域 + PLEX 全域）",
-            HISTORY_TTL_SECONDS // 3600,
-            len(type_ids),
-            len(region_ids),
-        )
-        if progress_cb:
-            progress_cb(100, "市场历史已是最新")
-        return everef_written
-
-    total = len(pending)
-    considered = len(type_ids) * len(region_ids) + 1  # +1 = PLEX 全域任务
-    log.info(
-        "市场历史待拉取 %s 条（%s 个 type × %s 个区域 + PLEX 全域 1 条；TTL 命中或过滤后跳过 %s 条）",
-        total,
-        len(type_ids),
-        len(region_ids),
-        considered - total,
-    )
-    fetched_at = now.isoformat()
-    date_cutoff = (now - timedelta(days=HISTORY_KEEP_DAYS)).strftime("%Y-%m-%d")
-    written = 0
-    not_modified = 0
-    empty_skipped = 0
-    done = 0
-    # APIClient 自带全局限流（GLOBAL_ESI_LIMITER，20 req/s）+ 并发闸 + 429 重试
-    async with APIClient(concurrency=10, timeout=30) as client:
-        for start in range(0, total, _HISTORY_BATCH):
-            batch = pending[start : start + _HISTORY_BATCH]
-
-            async def _run_item(rid: int, tid: int, etag: str | None):
-                try:
-                    return rid, tid, await _fetch_history_with_limit(client, rid, tid, etag), None
-                except BaseException as err:
-                    return rid, tid, None, err
-
-            tasks = [asyncio.create_task(_run_item(rid, tid, etag)) for rid, tid, etag in batch]
-            entries: dict[tuple[int, int], tuple[list[tuple], str | None]] = {}
-            touched: list[tuple[int, int]] = []
-            for fut in asyncio.as_completed(tasks):
-                rid, tid, outcome, exc = await fut
-                done += 1
-                if progress_cb and (done % 10 == 0 or done == total):
-                    progress_cb(min(100, int(done / total * 100)), f"拉取市场历史 {done}/{total}")
-                if exc is not None:
-                    log.warning("市场历史拉取异常，跳过 type=%s region=%s: %s", tid, rid, exc)
-                    continue
-                if outcome is None:
-                    continue
-                result, new_etag = outcome
-                if result is NOT_MODIFIED:
-                    # 304：行情一行没变，只续 fetched_at（下一轮 TTL 从这里算）
-                    touched.append((tid, rid))
-                    continue
-                if not result:
-                    empty_skipped += 1
-                    log.debug("市场历史为空/404，跳过 type=%s region=%s", tid, rid)
-                    continue
-                if not isinstance(result, list):
-                    log.warning("市场历史返回类型异常，跳过 type=%s region=%s: %r", tid, rid, type(result))
-                    continue
-                try:
-                    rows = [
-                        (
-                            tid,
-                            rid,
-                            e["date"],
-                            e["average"],
-                            e.get("highest", e["average"]),
-                            e.get("lowest", e["average"]),
-                            int(e.get("volume", 0)),
-                            int(e.get("order_count", 0)),
-                            fetched_at,
-                        )
-                        for e in result
-                    ]
-                except (KeyError, TypeError, ValueError):
-                    log.warning("市场历史数据格式异常，跳过 type=%s region=%s", tid, rid)
-                    continue
-                entries[(tid, rid)] = (rows, new_etag)
-            written += await _save_histories(entries, date_cutoff)
-            not_modified += await _touch_histories(touched, fetched_at)
-    log.info(
-        "市场历史写入 %s 行（EVE Ref %s 行；304 命中 %s 条；空/404 跳过 %s 条；本轮 ESI 请求 %s 条）",
-        written,
-        everef_written,
-        not_modified,
-        empty_skipped,
-        total,
-    )
-    return everef_written + written
 
 
 async def save_global_price_snapshot(baseline: dict[int, dict], day: str | None = None) -> int:
@@ -1260,3 +398,203 @@ def run_price_update(
 
 if __name__ == "__main__":
     run_price_update()
+
+
+async def fetch_and_save_histories(
+    regions: list[tuple[str, int]],
+    progress_cb: Callable[[int, str], None] | None = None,
+    *,
+    use_everef: bool = True,
+    full_scan: bool = False,
+) -> int:
+    """按 TTL 增量拉取「产物 ∪ 材料」+「PLEX 全域」的市场历史，写入 market.db.price_history。
+
+    完整说明见 docs/dev/module-notes.md 的 services/importers/getprices.py :: fetch_and_save_histories 一节。
+    """
+
+    region_ids = [rid for _, rid in regions]
+    if not region_ids:
+        log.info("本次没有要更新的区域，跳过市场历史拉取")
+        return 0
+
+    everef_written = 0
+    if use_everef:
+        everef_regions = list(dict.fromkeys([*region_ids, PLEX_REGION_ID]))
+        everef_written = await fetch_history_from_everef(everef_regions, days_back=14, progress_cb=progress_cb)
+
+    repo = get_container().blueprint_repo
+    type_ids = set(repo.get_all_product_ids("manufacturing"))
+    type_ids |= set(repo.get_all_product_ids("reaction"))
+    type_ids |= _material_type_ids()
+    if not type_ids:
+        log.warning("蓝图库里没有可制造/反应产物及其材料，跳过市场历史拉取")
+        return everef_written
+    # PLEX 不属于「贸易中心的候选集」，它走上面的全域 region 单独一条任务
+    type_ids.discard(PLEX_TYPE_ID)
+
+    if not full_scan:
+        pool = _core_priority_type_ids(region_ids, type_ids)
+        if pool:
+            log.info("市场历史 ESI 补拉限定核心优先级池：%s 个物品（原 %s 个）", len(pool), len(type_ids))
+            type_ids = pool
+
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(seconds=HISTORY_TTL_SECONDS)
+    pending = await _pending_history_tasks(region_ids, type_ids, cutoff)
+    # PLEX 全域历史：与贸易中心同一条 TTL/写入通道，只是 region 换成 19000001
+    pending.extend(await _pending_history_tasks([PLEX_REGION_ID], {PLEX_TYPE_ID}, cutoff))
+    if not pending:
+        log.info(
+            "市场历史均在 TTL（%s 小时）内，本轮 0 请求（%s 个 type × %s 个区域 + PLEX 全域）",
+            HISTORY_TTL_SECONDS // 3600,
+            len(type_ids),
+            len(region_ids),
+        )
+        if progress_cb:
+            progress_cb(100, "市场历史已是最新")
+        return everef_written
+
+    total = len(pending)
+    considered = len(type_ids) * len(region_ids) + 1  # +1 = PLEX 全域任务
+    log.info(
+        "市场历史待拉取 %s 条（%s 个 type × %s 个区域 + PLEX 全域 1 条；TTL 命中或过滤后跳过 %s 条）",
+        total,
+        len(type_ids),
+        len(region_ids),
+        considered - total,
+    )
+    fetched_at = now.isoformat()
+    date_cutoff = (now - timedelta(days=HISTORY_KEEP_DAYS)).strftime("%Y-%m-%d")
+    written = 0
+    not_modified = 0
+    empty_skipped = 0
+    done = 0
+    # APIClient 自带全局限流（GLOBAL_ESI_LIMITER，20 req/s）+ 并发闸 + 429 重试
+    async with APIClient(concurrency=10, timeout=30) as client:
+        for start in range(0, total, _HISTORY_BATCH):
+            batch = pending[start : start + _HISTORY_BATCH]
+
+            async def _run_item(rid: int, tid: int, etag: str | None):
+                try:
+                    return rid, tid, await _fetch_history_with_limit(client, rid, tid, etag), None
+                except BaseException as err:
+                    return rid, tid, None, err
+
+            tasks = [asyncio.create_task(_run_item(rid, tid, etag)) for rid, tid, etag in batch]
+            entries: dict[tuple[int, int], tuple[list[tuple], str | None]] = {}
+            touched: list[tuple[int, int]] = []
+            for fut in asyncio.as_completed(tasks):
+                rid, tid, outcome, exc = await fut
+                done += 1
+                if progress_cb and (done % 10 == 0 or done == total):
+                    progress_cb(min(100, int(done / total * 100)), f"拉取市场历史 {done}/{total}")
+                if exc is not None:
+                    log.warning("市场历史拉取异常，跳过 type=%s region=%s: %s", tid, rid, exc)
+                    continue
+                if outcome is None:
+                    continue
+                result, new_etag = outcome
+                if result is NOT_MODIFIED:
+                    # 304：行情一行没变，只续 fetched_at（下一轮 TTL 从这里算）
+                    touched.append((tid, rid))
+                    continue
+                if not result:
+                    empty_skipped += 1
+                    log.debug("市场历史为空/404，跳过 type=%s region=%s", tid, rid)
+                    continue
+                if not isinstance(result, list):
+                    log.warning("市场历史返回类型异常，跳过 type=%s region=%s: %r", tid, rid, type(result))
+                    continue
+                try:
+                    rows = [
+                        (
+                            tid,
+                            rid,
+                            e["date"],
+                            e["average"],
+                            e.get("highest", e["average"]),
+                            e.get("lowest", e["average"]),
+                            int(e.get("volume", 0)),
+                            int(e.get("order_count", 0)),
+                            fetched_at,
+                        )
+                        for e in result
+                    ]
+                except (KeyError, TypeError, ValueError):
+                    log.warning("市场历史数据格式异常，跳过 type=%s region=%s", tid, rid)
+                    continue
+                entries[(tid, rid)] = (rows, new_etag)
+            written += await _save_histories(entries, date_cutoff)
+            not_modified += await _touch_histories(touched, fetched_at)
+    log.info(
+        "市场历史写入 %s 行（EVE Ref %s 行；304 命中 %s 条；空/404 跳过 %s 条；本轮 ESI 请求 %s 条）",
+        written,
+        everef_written,
+        not_modified,
+        empty_skipped,
+        total,
+    )
+    return everef_written + written
+
+
+# 显式 re-export 原有公开与半公开符号，保持 Facade 与 monkeypatch 兼容
+from .getprices_history import (  # noqa: E402
+    _core_priority_type_ids as _core_priority_type_ids,
+)
+from .getprices_history import (
+    _fetch_history_with_limit as _fetch_history_with_limit,
+)
+from .getprices_history import (
+    _history_is_fresh as _history_is_fresh,
+)
+from .getprices_history import (
+    _material_type_ids as _material_type_ids,
+)
+from .getprices_history import (
+    _missing_everef_dates as _missing_everef_dates,
+)
+from .getprices_history import (
+    _pending_history_tasks as _pending_history_tasks,
+)
+from .getprices_history import (
+    _save_histories as _save_histories,
+)
+from .getprices_history import (
+    _touch_histories as _touch_histories,
+)
+from .getprices_history import (
+    fetch_history_from_everef as fetch_history_from_everef,
+)
+from .getprices_history import (
+    parse_everef_history_csv as parse_everef_history_csv,
+)
+from .getprices_orders import (  # noqa: E402
+    _complete_regions_only as _complete_regions_only,
+)
+from .getprices_orders import (
+    _fetch_order_pages_detailed as _fetch_order_pages_detailed,
+)
+from .getprices_orders import (
+    discover_pages as discover_pages,
+)
+from .getprices_orders import (
+    fetch_baseline_prices as fetch_baseline_prices,
+)
+from .getprices_orders import (
+    fetch_order_pages as fetch_order_pages,
+)
+from .getprices_orders import (
+    fetch_orders as fetch_orders,
+)
+from .getprices_orders import (
+    fetch_orders_detailed as fetch_orders_detailed,
+)
+from .getprices_orders import (
+    fetch_plex_global_book as fetch_plex_global_book,
+)
+from .getprices_orders import (
+    save_prices as save_prices,
+)
+from .getprices_orders import (
+    save_snapshot as save_snapshot,
+)

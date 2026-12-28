@@ -5,391 +5,36 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
-import {
-  RhineBadge,
-  RhineButton,
-  RhineSearchField,
-  RhineSelect,
-} from "../../../components/ui/RhineControls";
+import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
+import { CourierControlBar } from "./CourierControlBar";
 import { CourierSystemManagerModal, type ManagedSystem } from "./CourierSystemManagerModal";
+import { CourierTimelinePanel, type RoutePlanResp } from "./CourierTimelinePanel";
 import {
-  CourierTimelinePanel,
-  type LowsecSystemInfo,
-  type RoutePlanResp,
-  type RouteStep,
-} from "./CourierTimelinePanel";
-
-type RouteMode = "highsec" | "safe_shortcut" | "shortest";
-type DispatchStrategy = "balanced" | "corridor" | "roundtrip" | "quick";
-
-interface DispatchPrefs {
-  strategy: DispatchStrategy;
-  maxContracts: number;
-  maxTotalJumps: number;
-  minRewardM: number;
-}
-
-interface CourierPrefs {
-  shipCap?: number;
-  maxCol?: number;
-  routeMode?: RouteMode;
-  shortcutMaxKills?: number;
-  npcOnly?: boolean;
-  avoidGank?: boolean;
-  destSystem?: ManagedSystem | null;
-  maxDetourJumps?: number;
-  corridorOnly?: boolean;
-  sortBy?: string;
-  dispatchPrefs?: Partial<DispatchPrefs>;
-}
-
-interface CorridorInfo {
-  start_system_id: number;
-  start_system_name: string;
-  dest_system_id: number;
-  dest_system_name: string;
-  route_mode: RouteMode;
-  corridor_jumps: number | null;
-  highsec_jumps: number | null;
-  shortcut_saved_jumps?: number | null;
-  max_detour_jumps?: number;
-}
-
-interface CourierContractRow {
-  contract_id: number;
-  region_id: number;
-  title: string;
-  reward: number;
-  collateral: number;
-  volume: number;
-  days_to_complete: number;
-  start_location_id: number;
-  end_location_id: number;
-  start_name: string;
-  end_name: string;
-  start_system_id: number;
-  end_system_id: number;
-  start_system_name: string;
-  end_system_name: string;
-  start_security: number;
-  end_security: number;
-  start_is_structure: boolean;
-  end_is_structure: boolean;
-  jumps: number | null;
-  approach_jumps: number | null;
-  detour_jumps?: number | null;
-  isk_per_detour_jump?: number | null;
-  highsec_jumps: number | null;
-  shortcut_saved_jumps: number | null;
-  isk_per_jump: number;
-  isk_per_m3_jump: number;
-  high_risk_systems: { system_id: number; name: string; ship_kills: number }[];
-  lowsec_systems: LowsecSystemInfo[];
-  risk_flags: string[];
-}
-
-interface CourierChain {
-  chain_id: string;
-  chain_type: "roundtrip" | "oneway";
-  contract_ids: number[];
-  contracts: CourierContractRow[];
-  approach_jumps: number;
-  total_jumps: number;
-  highsec_total_jumps?: number | null;
-  shortcut_saved_jumps?: number | null;
-  total_reward: number;
-  isk_per_jump: number;
-  peak_volume_m3: number;
-  peak_collateral_isk: number;
-  lowsec_systems: LowsecSystemInfo[];
-  steps: RouteStep[];
-  solver_mode: string;
-  strategy_label?: string;
-  summary?: string;
-}
-
-interface NearbyAddition {
-  contract_id: number;
-  start_system_name: string;
-  end_system_name: string;
-  reward: number;
-  volume: number;
-  collateral: number;
-  extra_jumps: number;
-  marginal_isk_per_jump: number;
-  risk_flags: string[];
-}
-
-interface SystemSearchItem {
-  solar_system_id: number;
-  name: string;
-  region_name: string;
-  security: number;
-  ship_kills: number;
-  pod_kills: number;
-}
+  STORAGE_AVOID_KEY,
+  STORAGE_PREFS_KEY,
+  STORAGE_START_KEY,
+  STORAGE_WHITELIST_KEY,
+  buildCourierScanParams,
+  buildRouteConstraintPayload,
+  chainToRoutePlan,
+  loadManagedList,
+  loadStartSystem,
+  resolveCourierPrefs,
+  saveToStorage,
+  type CorridorInfo,
+  type CourierChain,
+  type CourierContractRow,
+  type DispatchPrefs,
+  type NearbyAddition,
+  type ResolvedCourierPrefs,
+} from "./courierTypesAndPrefs";
 
 export interface CourierTabPaneProps {
   regionId: number;
   regionIds?: number[];
   charName?: string;
 }
-
-const STORAGE_AVOID_KEY = "eve_courier_avoid_systems_v1";
-const STORAGE_WHITELIST_KEY = "eve_courier_whitelist_systems_v1";
-const STORAGE_START_KEY = "eve_courier_start_system_v1";
-const STORAGE_PREFS_KEY = "eve_courier_prefs_v1";
-const DEFAULT_START_SYSTEM: ManagedSystem = { system_id: 30000142, name: "Jita", security: 0.9 };
-
-const DEFAULT_DISPATCH_PREFS: DispatchPrefs = {
-  strategy: "balanced",
-  maxContracts: 6,
-  maxTotalJumps: 0,
-  minRewardM: 0,
-};
-
-const SHIP_PRESETS: { label: string; cap: number }[] = [
-  { label: "偷运 10k", cap: 10_000 },
-  { label: "深空 62.5k", cap: 62_500 },
-  { label: "货舰 350k", cap: 350_000 },
-];
-
-const ROUTE_MODES: { value: RouteMode; label: string }[] = [
-  { value: "highsec", label: "纯高安" },
-  { value: "safe_shortcut", label: "安全近道" },
-  { value: "shortest", label: "最短路径" },
-];
-
-const STRATEGY_OPTIONS: { value: DispatchStrategy; label: string }[] = [
-  { value: "balanced", label: "综合最优" },
-  { value: "corridor", label: "沿途顺路带货" },
-  { value: "roundtrip", label: "往返不空车" },
-  { value: "quick", label: "短途快跑" },
-];
-
-const ROUTE_MODE_LABEL: Record<RouteMode, string> = {
-  highsec: "纯高安",
-  safe_shortcut: "安全近道",
-  shortest: "最短路径",
-};
-
-const SORT_OPTIONS = [
-  { value: "isk_per_jump", label: "按 ISK/跳" },
-  { value: "total_isk_per_jump", label: "按总 ISK/跳" },
-  { value: "approach_jumps", label: "离我最近" },
-  { value: "detour_jumps", label: "绕路最少" },
-  { value: "isk_per_detour_jump", label: "按 ISK/绕路跳" },
-  { value: "reward", label: "按报酬" },
-  { value: "isk_per_m3_jump", label: "按 ISK/(m³·跳)" },
-  { value: "jumps", label: "按跳数升序" },
-];
-
-function isManagedSystem(value: unknown): value is ManagedSystem {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Record<string, unknown>;
-  return (
-    typeof item.system_id === "number" &&
-    typeof item.name === "string" &&
-    typeof item.security === "number"
-  );
-}
-
-function loadManagedList(key: string): ManagedSystem[] {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isManagedSystem);
-  } catch {
-    return [];
-  }
-}
-
-function loadStartSystem(): ManagedSystem {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_START_KEY);
-    if (!raw) return DEFAULT_START_SYSTEM;
-    const parsed = JSON.parse(raw);
-    if (isManagedSystem(parsed)) return parsed;
-  } catch {
-    // 忽略损坏缓存，回退默认值
-  }
-  return DEFAULT_START_SYSTEM;
-}
-
-function loadCourierPrefs(): CourierPrefs {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_PREFS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return {};
-    return parsed as CourierPrefs;
-  } catch {
-    return {};
-  }
-}
-
-function getSecurityTone(security: number): "green" | "yellow" | "red" {
-  if (security >= 0.45) return "green";
-  if (security > 0.0) return "yellow";
-  return "red";
-}
-
-interface SystemPickerDropdownProps {
-  label: string;
-  system: ManagedSystem | null;
-  placeholder: string;
-  clearable?: boolean;
-  onSelect: (sys: ManagedSystem) => void;
-  onClear?: () => void;
-}
-
-const SystemPickerDropdown: React.FC<SystemPickerDropdownProps> = ({
-  label,
-  system,
-  placeholder,
-  clearable = false,
-  onSelect,
-  onClear,
-}) => {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SystemSearchItem[]>([]);
-  const [searching, setSearching] = useState(false);
-  const ref = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onDocKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onDocKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onDocKey);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const q = query.trim();
-    if (!q) {
-      setResults([]);
-      return;
-    }
-    let active = true;
-    const t = window.setTimeout(() => {
-      setSearching(true);
-      void apiGet<{ items: SystemSearchItem[] }>(
-        `/api/commerce/contracts/courier/systems/search?q=${encodeURIComponent(q)}&limit=15`
-      )
-        .then((res) => {
-          if (active) setResults(res.items || []);
-        })
-        .catch(() => {
-          if (active) setResults([]);
-        })
-        .finally(() => {
-          if (active) setSearching(false);
-        });
-    }, 200);
-    return () => {
-      active = false;
-      window.clearTimeout(t);
-    };
-  }, [open, query]);
-
-  return (
-    <div ref={ref} className="relative flex items-center gap-1">
-      <span className="text-[var(--text-secondary)]">{label}</span>
-      <div className="inline-flex items-center">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className={`inline-flex items-center gap-1.5 px-2 py-0.5 border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] cursor-pointer min-w-[112px] max-w-[160px] justify-between ${
-            clearable && system ? "rounded-l-[2px] border-r-0" : "rounded-[2px]"
-          }`}
-        >
-          {system ? (
-            <>
-              <span className="font-medium truncate">{system.name}</span>
-              <RhineBadge tone={getSecurityTone(system.security)}>
-                {system.security.toFixed(1)}
-              </RhineBadge>
-            </>
-          ) : (
-            <span className="text-[var(--text-secondary)] truncate">{placeholder}</span>
-          )}
-        </button>
-        {clearable && system && onClear && (
-          <button
-            type="button"
-            title={`清空${label}`}
-            aria-label={`清空${label}`}
-            onClick={onClear}
-            className="px-1.5 py-0.5 h-full rounded-r-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer"
-          >
-            ×
-          </button>
-        )}
-      </div>
-      {open && (
-        <div className="absolute left-0 top-full mt-1 z-50 w-[260px] border border-[var(--border)] bg-[var(--bg-elevated)] rounded-[2px] shadow-2xl p-1.5 space-y-1.5">
-          <RhineSearchField
-            value={query}
-            onChange={setQuery}
-            placeholder={`输入星系名切换${label}…`}
-            className="w-full"
-          />
-          <div className="max-h-[200px] overflow-auto divide-y divide-[var(--border)]/40">
-            {searching ? (
-              <div className="p-2 text-center text-[var(--text-secondary)]">搜索中…</div>
-            ) : query.trim() && results.length === 0 ? (
-              <div className="p-2 text-center text-[var(--text-secondary)]">无匹配星系</div>
-            ) : !query.trim() ? (
-              <div className="p-2 text-center text-[var(--text-secondary)]">输入关键词检索{label}星系</div>
-            ) : (
-              results.map((sys) => (
-                <button
-                  key={sys.solar_system_id}
-                  type="button"
-                  onClick={() => {
-                    onSelect({
-                      system_id: sys.solar_system_id,
-                      name: sys.name,
-                      security: sys.security,
-                    });
-                    setOpen(false);
-                    setQuery("");
-                  }}
-                  className="w-full flex items-center justify-between px-2 py-1 text-left hover:bg-[var(--bg-hover)] cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{sys.name}</div>
-                    <div className="text-[10px] text-[var(--text-secondary)] truncate">
-                      {sys.region_name}
-                    </div>
-                  </div>
-                  <RhineBadge tone={getSecurityTone(sys.security)}>
-                    {sys.security.toFixed(1)}
-                  </RhineBadge>
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
 
 export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
   regionId,
@@ -400,83 +45,17 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
   const courierTick = useShellStore((s) => s.eventVersion.courier_contracts_updated || 0);
   const prevTick = useRef(courierTick);
 
-  const initialPrefs = useMemo(() => loadCourierPrefs(), []);
-
   const [startSystem, setStartSystem] = useState<ManagedSystem>(() => loadStartSystem());
-  const [destSystem, setDestSystem] = useState<ManagedSystem | null>(() =>
-    isManagedSystem(initialPrefs.destSystem) ? initialPrefs.destSystem : null
-  );
+  const [prefs, setPrefs] = useState<ResolvedCourierPrefs>(() => resolveCourierPrefs());
   const [locatingChar, setLocatingChar] = useState(false);
-
-  const [avoidList, setAvoidList] = useState<ManagedSystem[]>(() => loadManagedList(STORAGE_AVOID_KEY));
+  const [avoidList, setAvoidList] = useState<ManagedSystem[]>(() =>
+    loadManagedList(STORAGE_AVOID_KEY)
+  );
   const [whitelistList, setWhitelistList] = useState<ManagedSystem[]>(() =>
     loadManagedList(STORAGE_WHITELIST_KEY)
   );
   const [managerOpen, setManagerOpen] = useState(false);
-
-  const [npcOnly, setNpcOnly] = useState<boolean>(
-    typeof initialPrefs.npcOnly === "boolean" ? initialPrefs.npcOnly : true
-  );
-  const [routeMode, setRouteMode] = useState<RouteMode>(() =>
-    initialPrefs.routeMode === "safe_shortcut" || initialPrefs.routeMode === "shortest"
-      ? initialPrefs.routeMode
-      : "highsec"
-  );
-  const [shortcutMaxKills, setShortcutMaxKills] = useState<number>(() =>
-    typeof initialPrefs.shortcutMaxKills === "number" ? initialPrefs.shortcutMaxKills : 1
-  );
-  const [avoidGank, setAvoidGank] = useState<boolean>(
-    typeof initialPrefs.avoidGank === "boolean" ? initialPrefs.avoidGank : true
-  );
-  const [shipCap, setShipCap] = useState<number>(() =>
-    typeof initialPrefs.shipCap === "number" && initialPrefs.shipCap >= 100
-      ? initialPrefs.shipCap
-      : 62_500
-  );
-  const [maxCol, setMaxCol] = useState<number>(() =>
-    typeof initialPrefs.maxCol === "number" && initialPrefs.maxCol >= 10_000_000
-      ? initialPrefs.maxCol
-      : 1_500_000_000
-  );
-  const [maxDetourJumps, setMaxDetourJumps] = useState<number>(() =>
-    typeof initialPrefs.maxDetourJumps === "number" && initialPrefs.maxDetourJumps >= 0
-      ? initialPrefs.maxDetourJumps
-      : 3
-  );
-  const [corridorOnly, setCorridorOnly] = useState<boolean>(
-    typeof initialPrefs.corridorOnly === "boolean" ? initialPrefs.corridorOnly : false
-  );
   const [keyword, setKeyword] = useState("");
-  const [sortBy, setSortBy] = useState<string>(() =>
-    typeof initialPrefs.sortBy === "string" && initialPrefs.sortBy
-      ? initialPrefs.sortBy
-      : "isk_per_jump"
-  );
-
-  const [dispatchPrefs, setDispatchPrefs] = useState<DispatchPrefs>(() => {
-    const p = initialPrefs.dispatchPrefs;
-    const strategy: DispatchStrategy =
-      p?.strategy === "corridor" || p?.strategy === "roundtrip" || p?.strategy === "quick"
-        ? p.strategy
-        : DEFAULT_DISPATCH_PREFS.strategy;
-    return {
-      strategy,
-      maxContracts:
-        typeof p?.maxContracts === "number"
-          ? Math.min(10, Math.max(1, Math.round(p.maxContracts)))
-          : DEFAULT_DISPATCH_PREFS.maxContracts,
-      maxTotalJumps:
-        typeof p?.maxTotalJumps === "number"
-          ? Math.max(0, Math.round(p.maxTotalJumps))
-          : DEFAULT_DISPATCH_PREFS.maxTotalJumps,
-      minRewardM:
-        typeof p?.minRewardM === "number"
-          ? Math.max(0, p.minRewardM)
-          : DEFAULT_DISPATCH_PREFS.minRewardM,
-    };
-  });
-  const [dispatchMenuOpen, setDispatchMenuOpen] = useState(false);
-  const dispatchMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [rows, setRows] = useState<CourierContractRow[]>([]);
   const [corridor, setCorridor] = useState<CorridorInfo | null>(null);
@@ -497,93 +76,47 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
   const [nearbyAdditions, setNearbyAdditions] = useState<NearbyAddition[]>([]);
   const [findingNearby, setFindingNearby] = useState(false);
 
+  const {
+    destSystem,
+    npcOnly,
+    routeMode,
+    shortcutMaxKills,
+    avoidGank,
+    shipCap,
+    maxCol,
+    maxDetourJumps,
+    corridorOnly,
+    sortBy,
+    dispatchPrefs,
+  } = prefs;
+  const updatePref = useCallback(
+    <K extends keyof ResolvedCourierPrefs>(key: K, val: ResolvedCourierPrefs[K]) => {
+      setPrefs((prev) => ({ ...prev, [key]: val }));
+    },
+    []
+  );
+  const handleDispatchPrefsChange = useCallback((updater: React.SetStateAction<DispatchPrefs>) => {
+    setPrefs((prev) => ({
+      ...prev,
+      dispatchPrefs: typeof updater === "function" ? updater(prev.dispatchPrefs) : updater,
+    }));
+  }, []);
+
   const hasDest = destSystem !== null;
   const tableGrid = hasDest
     ? "grid grid-cols-[32px_minmax(145px,1.7fr)_minmax(145px,1.7fr)_54px_68px_64px_64px_70px_54px_76px_62px]"
     : "grid grid-cols-[32px_minmax(150px,1.8fr)_minmax(150px,1.8fr)_58px_68px_68px_72px_58px_78px_62px]";
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_AVOID_KEY, JSON.stringify(avoidList));
-    } catch {
-      // 忽略 localStorage 配额异常
-    }
-  }, [avoidList]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_WHITELIST_KEY, JSON.stringify(whitelistList));
-    } catch {
-      // 忽略 localStorage 配额异常
-    }
-  }, [whitelistList]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_START_KEY, JSON.stringify(startSystem));
-    } catch {
-      // 忽略 localStorage 配额异常
-    }
-  }, [startSystem]);
-
-  useEffect(() => {
-    const payload: CourierPrefs = {
-      shipCap,
-      maxCol,
-      routeMode,
-      shortcutMaxKills,
-      npcOnly,
-      avoidGank,
-      destSystem,
-      maxDetourJumps,
-      corridorOnly,
-      sortBy,
-      dispatchPrefs,
-    };
-    try {
-      window.localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(payload));
-    } catch {
-      // 忽略 localStorage 配额异常
-    }
-  }, [
-    shipCap,
-    maxCol,
-    routeMode,
-    shortcutMaxKills,
-    npcOnly,
-    avoidGank,
-    destSystem,
-    maxDetourJumps,
-    corridorOnly,
-    sortBy,
-    dispatchPrefs,
-  ]);
-
-  useEffect(() => {
-    if (!dispatchMenuOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (dispatchMenuRef.current && !dispatchMenuRef.current.contains(e.target as Node)) {
-        setDispatchMenuOpen(false);
-      }
-    };
-    const onDocKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDispatchMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onDocKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onDocKey);
-    };
-  }, [dispatchMenuOpen]);
+  useEffect(() => saveToStorage(STORAGE_AVOID_KEY, avoidList), [avoidList]);
+  useEffect(() => saveToStorage(STORAGE_WHITELIST_KEY, whitelistList), [whitelistList]);
+  useEffect(() => saveToStorage(STORAGE_START_KEY, startSystem), [startSystem]);
+  useEffect(() => saveToStorage(STORAGE_PREFS_KEY, prefs), [prefs]);
 
   const avoidIds = useMemo(() => avoidList.map((s) => s.system_id), [avoidList]);
   const whitelistIds = useMemo(() => whitelistList.map((s) => s.system_id), [whitelistList]);
   const nearbyMap = useMemo(() => {
     const map = new Map<number, NearbyAddition>();
-    for (const item of nearbyAdditions) {
-      map.set(item.contract_id, item);
-    }
+    for (const item of nearbyAdditions) map.set(item.contract_id, item);
     return map;
   }, [nearbyAdditions]);
 
@@ -603,31 +136,24 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     scanAbortRef.current = ctrl;
     const reqId = ++scanReqIdRef.current;
     setLoading(true);
-    const params = new URLSearchParams({
-      npc_only: String(npcOnly),
-      route_mode: routeMode,
-      avoid_gank_systems: String(avoidGank),
-      shortcut_max_kills: String(shortcutMaxKills),
-      start_system_id: String(startSystem.system_id),
-      max_volume_m3: String(shipCap),
-      max_collateral_isk: String(maxCol),
-      sort_by: sortBy,
-      limit: "500",
+    const params = buildCourierScanParams({
+      npcOnly,
+      routeMode,
+      avoidGank,
+      shortcutMaxKills,
+      startSystemId: startSystem.system_id,
+      shipCap,
+      maxCol,
+      sortBy,
+      destSystemId: destSystem?.system_id ?? null,
+      maxDetourJumps,
+      corridorOnly,
+      regionId,
+      regionIds,
+      avoidIds,
+      whitelistIds,
+      keyword,
     });
-    if (destSystem) {
-      params.set("dest_system_id", String(destSystem.system_id));
-      params.set("max_detour_jumps", String(maxDetourJumps));
-      if (corridorOnly) params.set("corridor_only", "true");
-    }
-    if (regionIds && regionIds.length > 0) {
-      params.set("region_ids", regionIds.join(","));
-    } else if (regionId > 0) {
-      params.set("region_id", String(regionId));
-    }
-    if (avoidIds.length > 0) params.set("avoid_systems", avoidIds.join(","));
-    if (whitelistIds.length > 0) params.set("safe_whitelist", whitelistIds.join(","));
-    if (keyword.trim()) params.set("q", keyword.trim());
-
     try {
       const res = await apiGet<{
         total_matched: number;
@@ -688,7 +214,7 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     if (!destSystem) return;
     const prevStart = startSystem;
     setStartSystem(destSystem);
-    setDestSystem(prevStart);
+    updatePref("destSystem", prevStart);
   };
 
   const readCharLocation = async () => {
@@ -709,7 +235,11 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
           name: res.solar_system_name,
           security: res.security ?? 0,
         });
-        pushToast("已读取角色位置", `${res.solar_system_name} (${(res.security ?? 0).toFixed(1)})`, "success");
+        pushToast(
+          "已读取角色位置",
+          `${res.solar_system_name} (${(res.security ?? 0).toFixed(1)})`,
+          "success"
+        );
       } else {
         pushToast("读取角色位置失败", res.message || "请确认角色已在线并授权", "warning");
       }
@@ -731,6 +261,18 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     });
   };
 
+  const routeConstraintPayload = buildRouteConstraintPayload({
+    startSystemId: startSystem.system_id,
+    destSystemId: destSystem?.system_id ?? null,
+    shipCap,
+    maxCol,
+    routeMode,
+    avoidGank,
+    avoidIds,
+    whitelistIds,
+    shortcutMaxKills,
+  });
+
   const planRoute = async (overrideIds?: number[]) => {
     const ids = overrideIds ?? selectedIds;
     const chosen = rows.filter((r) => ids.includes(r.contract_id));
@@ -742,16 +284,8 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     setActiveChainId(null);
     try {
       const res = await apiSend<RoutePlanResp>("POST", "/api/commerce/contracts/courier/plan-route", {
-        start_system_id: startSystem.system_id,
-        dest_system_id: destSystem?.system_id ?? null,
+        ...routeConstraintPayload,
         contracts: chosen,
-        ship_capacity_m3: shipCap,
-        max_collateral_isk: maxCol,
-        route_mode: routeMode,
-        avoid_gank_systems: avoidGank,
-        avoid_systems: avoidIds,
-        safe_whitelist: whitelistIds,
-        shortcut_max_kills: shortcutMaxKills,
       });
       setPlan(res);
       if (res.unfeasible) {
@@ -764,32 +298,14 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     }
   };
 
-  const selectChain = (chain: CourierChain) => {
+  const selectChain = (chain: CourierChain, elapsedOverride?: number) => {
     setActiveChainId(chain.chain_id);
     setSelectedIds(chain.contract_ids.slice(0, 10));
-    setPlan({
-      steps: chain.steps || [],
-      total_jumps: chain.total_jumps,
-      naive_jumps: chain.total_jumps,
-      saved_jumps: 0,
-      highsec_total_jumps: chain.highsec_total_jumps,
-      shortcut_saved_jumps: chain.shortcut_saved_jumps,
-      route_mode: routeMode,
-      total_reward: chain.total_reward,
-      isk_per_jump: chain.isk_per_jump,
-      peak_volume_m3: chain.peak_volume_m3,
-      peak_collateral_isk: chain.peak_collateral_isk,
-      high_risk_systems: [],
-      lowsec_systems: chain.lowsec_systems || [],
-      solver_mode: chain.solver_mode,
-      elapsed_ms: chainsElapsedMs,
-      chain_type: chain.chain_type,
-    });
+    setPlan(chainToRoutePlan(chain, routeMode, elapsedOverride ?? chainsElapsedMs));
   };
 
   const runSmartDispatch = async () => {
     setRecommending(true);
-    setDispatchMenuOpen(false);
     setAnchorContractId(null);
     setNearbyAdditions([]);
     try {
@@ -797,16 +313,8 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
         "POST",
         "/api/commerce/contracts/courier/recommend-chains",
         {
-          start_system_id: startSystem.system_id,
-          dest_system_id: destSystem?.system_id ?? null,
+          ...routeConstraintPayload,
           candidates: rows,
-          ship_capacity_m3: shipCap,
-          max_collateral_isk: maxCol,
-          route_mode: routeMode,
-          avoid_gank_systems: avoidGank,
-          avoid_systems: avoidIds,
-          safe_whitelist: whitelistIds,
-          shortcut_max_kills: shortcutMaxKills,
           max_chains: 5,
           strategy: dispatchPrefs.strategy,
           max_total_jumps: dispatchPrefs.maxTotalJumps,
@@ -821,7 +329,7 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
       if (list.length === 0) {
         pushToast("暂无推荐链", "当前筛选条件下未找到可行的智能派单方案", "info");
       } else {
-        selectChain(list[0]!);
+        selectChain(list[0]!, res.elapsed_ms || 0);
         pushToast("智能派单完成", `生成 ${list.length} 条推荐方案 (${res.elapsed_ms}ms)`, "success");
       }
     } catch (err) {
@@ -843,16 +351,8 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
         nearby_additions?: NearbyAddition[];
         elapsed_ms?: number;
       }>("POST", "/api/commerce/contracts/courier/recommend-chains", {
-        start_system_id: startSystem.system_id,
-        dest_system_id: destSystem?.system_id ?? null,
+        ...routeConstraintPayload,
         candidates: rows,
-        ship_capacity_m3: shipCap,
-        max_collateral_isk: maxCol,
-        route_mode: routeMode,
-        avoid_gank_systems: avoidGank,
-        avoid_systems: avoidIds,
-        safe_whitelist: whitelistIds,
-        shortcut_max_kills: shortcutMaxKills,
         anchor_contract_id: contractId,
       });
       const additions = res.nearby_additions || [];
@@ -884,348 +384,48 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2 px-3 pb-2 text-[var(--text-primary)]">
-      {/* 顶部两行紧凑莱茵控制台 */}
-      <div className="flex flex-col gap-1.5 p-2 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] shrink-0 text-[11px]">
-        {/* 第一行：起点 ⇄ 目的地 + 读角色位置 + 船型预设 + 舱容/抵押 */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 flex-wrap">
-            <SystemPickerDropdown
-              label="起点"
-              system={startSystem}
-              placeholder="选择起点"
-              onSelect={setStartSystem}
-            />
-            <RhineButton size="compact" onClick={() => void readCharLocation()} disabled={locatingChar}>
-              {locatingChar ? "读取中…" : "读角色位置"}
-            </RhineButton>
+      <CourierControlBar
+        startSystem={startSystem}
+        destSystem={destSystem}
+        locatingChar={locatingChar}
+        shipCap={shipCap}
+        maxCol={maxCol}
+        corridor={corridor}
+        maxDetourJumps={maxDetourJumps}
+        corridorOnly={corridorOnly}
+        routeMode={routeMode}
+        shortcutMaxKills={shortcutMaxKills}
+        avoidCount={avoidList.length}
+        whitelistCount={whitelistList.length}
+        npcOnly={npcOnly}
+        avoidGank={avoidGank}
+        sortBy={sortBy}
+        keyword={keyword}
+        dispatchPrefs={dispatchPrefs}
+        recommending={recommending}
+        planning={planning}
+        selectedCount={selectedIds.length}
+        onSelectStart={setStartSystem}
+        onSelectDest={(v) => updatePref("destSystem", v)}
+        onReadCharLocation={() => void readCharLocation()}
+        onSwapStartDest={swapStartDest}
+        onChangeShipCap={(v) => updatePref("shipCap", v)}
+        onChangeMaxCol={(v) => updatePref("maxCol", v)}
+        onChangeMaxDetourJumps={(v) => updatePref("maxDetourJumps", v)}
+        onChangeCorridorOnly={(v) => updatePref("corridorOnly", v)}
+        onChangeRouteMode={(v) => updatePref("routeMode", v)}
+        onChangeShortcutMaxKills={(v) => updatePref("shortcutMaxKills", v)}
+        onOpenManager={() => setManagerOpen(true)}
+        onChangeNpcOnly={(v) => updatePref("npcOnly", v)}
+        onChangeAvoidGank={(v) => updatePref("avoidGank", v)}
+        onChangeSortBy={(v) => updatePref("sortBy", v)}
+        onChangeKeyword={setKeyword}
+        onSubmitSearch={() => void loadScan()}
+        onChangeDispatchPrefs={handleDispatchPrefsChange}
+        onRunSmartDispatch={() => void runSmartDispatch()}
+        onPlanSelected={() => void planRoute()}
+      />
 
-            <button
-              type="button"
-              onClick={swapStartDest}
-              disabled={!destSystem}
-              title="互换起点与目的地"
-              aria-label="互换起点与目的地"
-              className="px-1.5 py-0.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] hover:border-[var(--primary)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              ⇄
-            </button>
-
-            <SystemPickerDropdown
-              label="目的地"
-              system={destSystem}
-              placeholder="不限方向"
-              clearable
-              onSelect={setDestSystem}
-              onClear={() => setDestSystem(null)}
-            />
-
-            {/* 船型预设 */}
-            <div className="flex items-center gap-1">
-              {SHIP_PRESETS.map((preset) => {
-                const active = shipCap === preset.cap;
-                return (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setShipCap(preset.cap)}
-                    className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] cursor-pointer ${
-                      active
-                        ? "border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/15 text-[var(--accent-cyan)] font-semibold"
-                        : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-              <span>舱容m³</span>
-              <input
-                type="number"
-                value={shipCap}
-                onChange={(e) => setShipCap(Math.max(100, Number(e.target.value) || 62500))}
-                className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
-              />
-            </label>
-            <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-              <span>抵押上限M</span>
-              <input
-                type="number"
-                value={Math.round(maxCol / 1_000_000)}
-                onChange={(e) => setMaxCol(Math.max(10, Number(e.target.value) || 1500) * 1_000_000)}
-                className="w-16 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
-              />
-            </label>
-          </div>
-        </div>
-
-        {/* 主干线提示条（仅当设置了目的地时显示） */}
-        {destSystem && (
-          <div className="flex items-center justify-between gap-2 flex-wrap px-2 py-1 rounded-[2px] border border-[var(--accent-cyan)]/40 bg-[var(--accent-cyan)]/8 text-[11px]">
-            <div className="flex items-center gap-2 flex-wrap">
-              <RhineBadge tone="cyan">主干线</RhineBadge>
-              <span>
-                主干线 <b>{corridor?.start_system_name ?? startSystem.name}</b> →{" "}
-                <b>{corridor?.dest_system_name ?? destSystem.name}</b>：
-                {ROUTE_MODE_LABEL[corridor?.route_mode ?? routeMode]}{" "}
-                <b className="tabular-nums">{corridor?.corridor_jumps ?? "—"}</b> 跳
-                {typeof corridor?.highsec_jumps === "number" && (
-                  <span className="text-[var(--text-secondary)]">
-                    （纯高安 <span className="tabular-nums">{corridor.highsec_jumps}</span> 跳）
-                  </span>
-                )}
-                {" · "}以下列出允许绕路 ≤ <b className="tabular-nums">{maxDetourJumps}</b> 跳的顺路快递
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-                <span>绕路≤</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={maxDetourJumps}
-                  onChange={(e) => setMaxDetourJumps(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-11 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
-                />
-                <span>跳</span>
-              </label>
-              <label className="inline-flex items-center gap-1 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={corridorOnly}
-                  onChange={(e) => setCorridorOnly(e.target.checked)}
-                  className="accent-[var(--primary)]"
-                />
-                <span>仅看沿途顺路</span>
-              </label>
-            </div>
-          </div>
-        )}
-
-        {/* 第二行：三档路线模式 + 规避管理 + 筛选排序 + 智能派单/设置 + 规划所选 */}
-        <div className="flex items-center justify-between gap-2 flex-wrap border-t border-[var(--border)]/50 pt-1.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="inline-flex rounded-[2px] border border-[var(--border)] overflow-hidden">
-              {ROUTE_MODES.map((m) => {
-                const active = routeMode === m.value;
-                return (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => setRouteMode(m.value)}
-                    className={`px-2 py-0.5 text-[10px] cursor-pointer transition-colors ${
-                      active
-                        ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
-                        : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                );
-              })}
-            </div>
-            {routeMode === "safe_shortcut" && (
-              <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-                <span>近道击杀≤</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={shortcutMaxKills}
-                  onChange={(e) => setShortcutMaxKills(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-11 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
-                />
-              </label>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setManagerOpen(true)}
-              className="px-2 py-0.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] text-[10px] cursor-pointer"
-            >
-              规避/白名单管理 (黑{avoidList.length}/白{whitelistList.length})
-            </button>
-
-            <label className="inline-flex items-center gap-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={npcOnly}
-                onChange={(e) => setNpcOnly(e.target.checked)}
-                className="accent-[var(--primary)]"
-              />
-              <span>仅NPC站</span>
-            </label>
-            <label className="inline-flex items-center gap-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={avoidGank}
-                onChange={(e) => setAvoidGank(e.target.checked)}
-                className="accent-[var(--primary)]"
-              />
-              <span>避高损(≥5)</span>
-            </label>
-          </div>
-
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <RhineSelect
-              size="compact"
-              ariaLabel="排序方式"
-              value={sortBy}
-              onChange={setSortBy}
-              options={SORT_OPTIONS}
-              className="min-w-[116px]"
-            />
-            <RhineSearchField
-              value={keyword}
-              onChange={setKeyword}
-              onSubmit={() => void loadScan()}
-              placeholder="搜星系/空间站/合同ID"
-              className="w-[150px]"
-            />
-
-            <div ref={dispatchMenuRef} className="relative inline-flex items-center gap-1">
-              <RhineButton
-                size="compact"
-                variant="primary"
-                onClick={() => void runSmartDispatch()}
-                disabled={recommending}
-              >
-                {recommending ? "派单计算中…" : "一键智能派单"}
-              </RhineButton>
-              <RhineButton
-                size="compact"
-                onClick={() => setDispatchMenuOpen((v) => !v)}
-                aria-expanded={dispatchMenuOpen}
-                aria-label="派单设置"
-              >
-                ⚙ 派单设置
-              </RhineButton>
-
-              {dispatchMenuOpen && (
-                <div className="absolute right-0 top-full mt-1 z-50 w-[280px] p-2.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-elevated)] shadow-2xl space-y-2 text-[11px]">
-                  <div className="flex items-center justify-between border-b border-[var(--border)]/70 pb-1">
-                    <span className="font-semibold text-[var(--text-primary)]">智能派单参数</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDispatchPrefs(DEFAULT_DISPATCH_PREFS);
-                        setMaxDetourJumps(3);
-                      }}
-                      className="text-[10px] text-[var(--text-secondary)] hover:text-[var(--primary)] cursor-pointer"
-                    >
-                      重置默认
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--text-secondary)] shrink-0">派单策略</span>
-                    <RhineSelect
-                      size="compact"
-                      ariaLabel="派单策略"
-                      value={dispatchPrefs.strategy}
-                      onChange={(val) =>
-                        setDispatchPrefs((prev) => ({ ...prev, strategy: val as DispatchStrategy }))
-                      }
-                      options={STRATEGY_OPTIONS}
-                      className="w-[148px]"
-                    />
-                  </div>
-
-                  <label className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--text-secondary)]">单链最多拼单数</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={dispatchPrefs.maxContracts}
-                      onChange={(e) =>
-                        setDispatchPrefs((prev) => ({
-                          ...prev,
-                          maxContracts: Math.min(10, Math.max(1, Number(e.target.value) || 1)),
-                        }))
-                      }
-                      className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
-                    />
-                  </label>
-
-                  <label className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--text-secondary)]">总跳数上限 (0=不限)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={200}
-                      value={dispatchPrefs.maxTotalJumps}
-                      onChange={(e) =>
-                        setDispatchPrefs((prev) => ({
-                          ...prev,
-                          maxTotalJumps: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
-                    />
-                  </label>
-
-                  <label className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--text-secondary)]">单笔最低报酬 (M ISK)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.5}
-                      value={dispatchPrefs.minRewardM}
-                      onChange={(e) =>
-                        setDispatchPrefs((prev) => ({
-                          ...prev,
-                          minRewardM: Math.max(0, Number(e.target.value) || 0),
-                        }))
-                      }
-                      className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
-                    />
-                  </label>
-
-                  <label className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--text-secondary)]">最大允许绕路跳数</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={30}
-                      value={maxDetourJumps}
-                      onChange={(e) => setMaxDetourJumps(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
-                    />
-                  </label>
-
-                  <div className="pt-1 border-t border-[var(--border)]/60 flex justify-end gap-1.5">
-                    <RhineButton size="compact" onClick={() => setDispatchMenuOpen(false)}>
-                      关闭
-                    </RhineButton>
-                    <RhineButton
-                      size="compact"
-                      variant="primary"
-                      onClick={() => void runSmartDispatch()}
-                      disabled={recommending}
-                    >
-                      立即派单
-                    </RhineButton>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <RhineButton
-              size="compact"
-              onClick={() => void planRoute()}
-              disabled={planning || selectedIds.length === 0}
-            >
-              规划所选 ({selectedIds.length}/10)
-            </RhineButton>
-          </div>
-        </div>
-      </div>
-
-      {/* 推荐方案卡片条 */}
       {chains.length > 0 && (
         <div className="flex items-stretch gap-2 overflow-x-auto pb-0.5 shrink-0">
           {chains.map((chain) => {
@@ -1247,9 +447,7 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
                     <RhineBadge tone={chain.chain_type === "roundtrip" ? "green" : "cyan"}>
                       {chain.chain_type === "roundtrip" ? "往返链" : "顺路链"}
                     </RhineBadge>
-                    {chain.strategy_label && (
-                      <RhineBadge tone="primary">{chain.strategy_label}</RhineBadge>
-                    )}
+                    {chain.strategy_label && <RhineBadge tone="primary">{chain.strategy_label}</RhineBadge>}
                     <span className="text-[11px] font-semibold">{chain.contract_ids.length} 单</span>
                   </div>
                   {isActive ? (
@@ -1273,9 +471,7 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
                   </div>
                 )}
                 {!isActive && (
-                  <div className="mt-1 text-[10px] text-[var(--primary)] font-medium">
-                    点击采用此方案
-                  </div>
+                  <div className="mt-1 text-[10px] text-[var(--primary)] font-medium">点击采用此方案</div>
                 )}
                 {chain.lowsec_systems && chain.lowsec_systems.length > 0 && (
                   <div className="mt-1 text-[10px] text-[var(--accent-yellow)] truncate">
@@ -1288,7 +484,6 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
         </div>
       )}
 
-      {/* 主表 + 美团外卖式时间轴面板 */}
       <div className="flex-1 min-h-0 flex gap-2">
         <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-hidden">
           {anchorContractId !== null && (
@@ -1325,7 +520,9 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
             {rows.length === 0 ? (
               <div className="p-8 text-center text-[12px] text-[var(--text-secondary)]">
-                {loading ? "正在读取本地快照…" : "暂无公开快递合同，请点击顶部「数据同步中心」同步公开合同"}
+                {loading
+                  ? "正在读取本地快照…"
+                  : "暂无公开快递合同，请点击顶部「数据同步中心」同步公开合同"}
               </div>
             ) : (
               <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
@@ -1424,10 +621,7 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
                           </span>
                         )}
                         {(row.high_risk_systems.length > 0 || (row.lowsec_systems?.length ?? 0) > 0) && (
-                          <span
-                            className="text-[var(--accent-yellow)] ml-0.5"
-                            title="途经低安/00或高危星系"
-                          >
+                          <span className="text-[var(--accent-yellow)] ml-0.5" title="途经低安/00或高危星系">
                             ⚠
                           </span>
                         )}
@@ -1472,7 +666,6 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
           </div>
         </div>
 
-        {/* 右侧美团外卖骑手式时间轴面板 */}
         {plan && (
           <CourierTimelinePanel
             plan={plan}
@@ -1488,7 +681,6 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
         )}
       </div>
 
-      {/* 规避黑名单 / 信任近道白名单二级弹窗 */}
       <CourierSystemManagerModal
         open={managerOpen}
         onClose={() => setManagerOpen(false)}

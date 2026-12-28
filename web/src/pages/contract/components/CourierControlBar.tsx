@@ -1,0 +1,483 @@
+/**
+ * 公开跑快递顶部控制台：起终点与船型配置、主干线提示、NPC/安全/避让开关、排序与智能派单触发区。
+ */
+
+import React, { useEffect, useRef, useState } from "react";
+import {
+  RhineBadge,
+  RhineButton,
+  RhineSearchField,
+  RhineSelect,
+} from "../../../components/ui/RhineControls";
+import type { ManagedSystem } from "./CourierSystemManagerModal";
+import { SystemPickerDropdown } from "./SystemPickerDropdown";
+import {
+  DEFAULT_DISPATCH_PREFS,
+  ROUTE_MODES,
+  ROUTE_MODE_LABEL,
+  SHIP_PRESETS,
+  SORT_OPTIONS,
+  STRATEGY_OPTIONS,
+  type CorridorInfo,
+  type DispatchPrefs,
+  type DispatchStrategy,
+  type RouteMode,
+} from "./courierTypesAndPrefs";
+
+export interface CourierControlBarProps {
+  startSystem: ManagedSystem;
+  destSystem: ManagedSystem | null;
+  locatingChar: boolean;
+  shipCap: number;
+  maxCol: number;
+  corridor: CorridorInfo | null;
+  maxDetourJumps: number;
+  corridorOnly: boolean;
+  routeMode: RouteMode;
+  shortcutMaxKills: number;
+  avoidCount: number;
+  whitelistCount: number;
+  npcOnly: boolean;
+  avoidGank: boolean;
+  sortBy: string;
+  keyword: string;
+  dispatchPrefs: DispatchPrefs;
+  recommending: boolean;
+  planning: boolean;
+  selectedCount: number;
+  onSelectStart: (sys: ManagedSystem) => void;
+  onSelectDest: (sys: ManagedSystem | null) => void;
+  onReadCharLocation: () => void;
+  onSwapStartDest: () => void;
+  onChangeShipCap: (cap: number) => void;
+  onChangeMaxCol: (col: number) => void;
+  onChangeMaxDetourJumps: (jumps: number) => void;
+  onChangeCorridorOnly: (val: boolean) => void;
+  onChangeRouteMode: (mode: RouteMode) => void;
+  onChangeShortcutMaxKills: (kills: number) => void;
+  onOpenManager: () => void;
+  onChangeNpcOnly: (val: boolean) => void;
+  onChangeAvoidGank: (val: boolean) => void;
+  onChangeSortBy: (val: string) => void;
+  onChangeKeyword: (val: string) => void;
+  onSubmitSearch: () => void;
+  onChangeDispatchPrefs: React.Dispatch<React.SetStateAction<DispatchPrefs>>;
+  onRunSmartDispatch: () => void;
+  onPlanSelected: () => void;
+}
+
+export const CourierControlBar: React.FC<CourierControlBarProps> = ({
+  startSystem,
+  destSystem,
+  locatingChar,
+  shipCap,
+  maxCol,
+  corridor,
+  maxDetourJumps,
+  corridorOnly,
+  routeMode,
+  shortcutMaxKills,
+  avoidCount,
+  whitelistCount,
+  npcOnly,
+  avoidGank,
+  sortBy,
+  keyword,
+  dispatchPrefs,
+  recommending,
+  planning,
+  selectedCount,
+  onSelectStart,
+  onSelectDest,
+  onReadCharLocation,
+  onSwapStartDest,
+  onChangeShipCap,
+  onChangeMaxCol,
+  onChangeMaxDetourJumps,
+  onChangeCorridorOnly,
+  onChangeRouteMode,
+  onChangeShortcutMaxKills,
+  onOpenManager,
+  onChangeNpcOnly,
+  onChangeAvoidGank,
+  onChangeSortBy,
+  onChangeKeyword,
+  onSubmitSearch,
+  onChangeDispatchPrefs,
+  onRunSmartDispatch,
+  onPlanSelected,
+}) => {
+  const [dispatchMenuOpen, setDispatchMenuOpen] = useState(false);
+  const dispatchMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!dispatchMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (dispatchMenuRef.current && !dispatchMenuRef.current.contains(e.target as Node)) {
+        setDispatchMenuOpen(false);
+      }
+    };
+    const onDocKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDispatchMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onDocKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onDocKey);
+    };
+  }, [dispatchMenuOpen]);
+
+  const handleDispatchTrigger = () => {
+    setDispatchMenuOpen(false);
+    onRunSmartDispatch();
+  };
+
+  return (
+    <div className="flex flex-col gap-1.5 p-2 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] shrink-0 text-[11px]">
+      {/* 第一行：起点 ⇄ 目的地 + 读角色位置 + 船型预设 + 舱容/抵押 */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <SystemPickerDropdown
+            label="起点"
+            system={startSystem}
+            placeholder="选择起点"
+            onSelect={onSelectStart}
+          />
+          <RhineButton size="compact" onClick={onReadCharLocation} disabled={locatingChar}>
+            {locatingChar ? "读取中…" : "读角色位置"}
+          </RhineButton>
+
+          <button
+            type="button"
+            onClick={onSwapStartDest}
+            disabled={!destSystem}
+            title="互换起点与目的地"
+            aria-label="互换起点与目的地"
+            className="px-1.5 py-0.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] hover:border-[var(--primary)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            ⇄
+          </button>
+
+          <SystemPickerDropdown
+            label="目的地"
+            system={destSystem}
+            placeholder="不限方向"
+            clearable
+            onSelect={onSelectDest}
+            onClear={() => onSelectDest(null)}
+          />
+
+          <div className="flex items-center gap-1">
+            {SHIP_PRESETS.map((preset) => {
+              const active = shipCap === preset.cap;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => onChangeShipCap(preset.cap)}
+                  className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] cursor-pointer ${
+                    active
+                      ? "border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/15 text-[var(--accent-cyan)] font-semibold"
+                      : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+            <span>舱容m³</span>
+            <input
+              type="number"
+              value={shipCap}
+              onChange={(e) => onChangeShipCap(Math.max(100, Number(e.target.value) || 62500))}
+              className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+            <span>抵押上限M</span>
+            <input
+              type="number"
+              value={Math.round(maxCol / 1_000_000)}
+              onChange={(e) =>
+                onChangeMaxCol(Math.max(10, Number(e.target.value) || 1500) * 1_000_000)
+              }
+              className="w-16 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* 主干线提示条（仅当设置了目的地时显示） */}
+      {destSystem && (
+        <div className="flex items-center justify-between gap-2 flex-wrap px-2 py-1 rounded-[2px] border border-[var(--accent-cyan)]/40 bg-[var(--accent-cyan)]/8 text-[11px]">
+          <div className="flex items-center gap-2 flex-wrap">
+            <RhineBadge tone="cyan">主干线</RhineBadge>
+            <span>
+              主干线 <b>{corridor?.start_system_name ?? startSystem.name}</b> →{" "}
+              <b>{corridor?.dest_system_name ?? destSystem.name}</b>：
+              {ROUTE_MODE_LABEL[corridor?.route_mode ?? routeMode]}{" "}
+              <b className="tabular-nums">{corridor?.corridor_jumps ?? "—"}</b> 跳
+              {typeof corridor?.highsec_jumps === "number" && (
+                <span className="text-[var(--text-secondary)]">
+                  （纯高安 <span className="tabular-nums">{corridor.highsec_jumps}</span> 跳）
+                </span>
+              )}
+              {" · "}以下列出允许绕路 ≤ <b className="tabular-nums">{maxDetourJumps}</b> 跳的顺路快递
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+              <span>绕路≤</span>
+              <input
+                type="number"
+                min={0}
+                max={30}
+                value={maxDetourJumps}
+                onChange={(e) => onChangeMaxDetourJumps(Math.max(0, Number(e.target.value) || 0))}
+                className="w-11 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+              />
+              <span>跳</span>
+            </label>
+            <label className="inline-flex items-center gap-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={corridorOnly}
+                onChange={(e) => onChangeCorridorOnly(e.target.checked)}
+                className="accent-[var(--primary)]"
+              />
+              <span>仅看沿途顺路</span>
+            </label>
+          </div>
+        </div>
+      )}
+
+      {/* 第二行：三档路线模式 + 规避管理 + 筛选排序 + 智能派单/设置 + 规划所选 */}
+      <div className="flex items-center justify-between gap-2 flex-wrap border-t border-[var(--border)]/50 pt-1.5">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex rounded-[2px] border border-[var(--border)] overflow-hidden">
+            {ROUTE_MODES.map((m) => {
+              const active = routeMode === m.value;
+              return (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => onChangeRouteMode(m.value)}
+                  className={`px-2 py-0.5 text-[10px] cursor-pointer transition-colors ${
+                    active
+                      ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
+                      : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+          {routeMode === "safe_shortcut" && (
+            <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+              <span>近道击杀≤</span>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                value={shortcutMaxKills}
+                onChange={(e) => onChangeShortcutMaxKills(Math.max(0, Number(e.target.value) || 0))}
+                className="w-11 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+              />
+            </label>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenManager}
+            className="px-2 py-0.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] text-[10px] cursor-pointer"
+          >
+            规避/白名单管理 (黑{avoidCount}/白{whitelistCount})
+          </button>
+
+          <label className="inline-flex items-center gap-1 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={npcOnly}
+              onChange={(e) => onChangeNpcOnly(e.target.checked)}
+              className="accent-[var(--primary)]"
+            />
+            <span>仅NPC站</span>
+          </label>
+          <label className="inline-flex items-center gap-1 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={avoidGank}
+              onChange={(e) => onChangeAvoidGank(e.target.checked)}
+              className="accent-[var(--primary)]"
+            />
+            <span>避高损(≥5)</span>
+          </label>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <RhineSelect
+            size="compact"
+            ariaLabel="排序方式"
+            value={sortBy}
+            onChange={onChangeSortBy}
+            options={SORT_OPTIONS}
+            className="min-w-[116px]"
+          />
+          <RhineSearchField
+            value={keyword}
+            onChange={onChangeKeyword}
+            onSubmit={onSubmitSearch}
+            placeholder="搜星系/空间站/合同ID"
+            className="w-[150px]"
+          />
+
+          <div ref={dispatchMenuRef} className="relative inline-flex items-center gap-1">
+            <RhineButton
+              size="compact"
+              variant="primary"
+              onClick={handleDispatchTrigger}
+              disabled={recommending}
+            >
+              {recommending ? "派单计算中…" : "一键智能派单"}
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              onClick={() => setDispatchMenuOpen((v) => !v)}
+              aria-expanded={dispatchMenuOpen}
+              aria-label="派单设置"
+            >
+              ⚙ 派单设置
+            </RhineButton>
+
+            {dispatchMenuOpen && (
+              <div className="absolute right-0 top-full mt-1 z-50 w-[280px] p-2.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-elevated)] shadow-2xl space-y-2 text-[11px]">
+                <div className="flex items-center justify-between border-b border-[var(--border)]/70 pb-1">
+                  <span className="font-semibold text-[var(--text-primary)]">智能派单参数</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeDispatchPrefs(DEFAULT_DISPATCH_PREFS);
+                      onChangeMaxDetourJumps(3);
+                    }}
+                    className="text-[10px] text-[var(--text-secondary)] hover:text-[var(--primary)] cursor-pointer"
+                  >
+                    重置默认
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)] shrink-0">派单策略</span>
+                  <RhineSelect
+                    size="compact"
+                    ariaLabel="派单策略"
+                    value={dispatchPrefs.strategy}
+                    onChange={(val) =>
+                      onChangeDispatchPrefs((prev) => ({
+                        ...prev,
+                        strategy: val as DispatchStrategy,
+                      }))
+                    }
+                    options={STRATEGY_OPTIONS}
+                    className="w-[148px]"
+                  />
+                </div>
+
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)]">单链最多拼单数</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={dispatchPrefs.maxContracts}
+                    onChange={(e) =>
+                      onChangeDispatchPrefs((prev) => ({
+                        ...prev,
+                        maxContracts: Math.min(10, Math.max(1, Number(e.target.value) || 1)),
+                      }))
+                    }
+                    className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)]">总跳数上限 (0=不限)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={200}
+                    value={dispatchPrefs.maxTotalJumps}
+                    onChange={(e) =>
+                      onChangeDispatchPrefs((prev) => ({
+                        ...prev,
+                        maxTotalJumps: Math.max(0, Number(e.target.value) || 0),
+                      }))
+                    }
+                    className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)]">单笔最低报酬 (M ISK)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    value={dispatchPrefs.minRewardM}
+                    onChange={(e) =>
+                      onChangeDispatchPrefs((prev) => ({
+                        ...prev,
+                        minRewardM: Math.max(0, Number(e.target.value) || 0),
+                      }))
+                    }
+                    className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)]">最大允许绕路跳数</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={maxDetourJumps}
+                    onChange={(e) =>
+                      onChangeMaxDetourJumps(Math.max(0, Number(e.target.value) || 0))
+                    }
+                    className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
+                  />
+                </label>
+
+                <div className="pt-1 border-t border-[var(--border)]/60 flex justify-end gap-1.5">
+                  <RhineButton size="compact" onClick={() => setDispatchMenuOpen(false)}>
+                    关闭
+                  </RhineButton>
+                  <RhineButton
+                    size="compact"
+                    variant="primary"
+                    onClick={handleDispatchTrigger}
+                    disabled={recommending}
+                  >
+                    立即派单
+                  </RhineButton>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <RhineButton
+            size="compact"
+            onClick={onPlanSelected}
+            disabled={planning || selectedCount === 0}
+          >
+            规划所选 ({selectedCount}/10)
+          </RhineButton>
+        </div>
+      </div>
+    </div>
+  );
+};
