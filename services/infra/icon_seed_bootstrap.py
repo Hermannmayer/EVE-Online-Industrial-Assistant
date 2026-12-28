@@ -122,8 +122,11 @@ def present_dedup_type_ids() -> set[int]:
     return {tid for tid, iid in mapping.items() if iid in existing_icon_ids}
 
 
-def count_dedup_cached_types() -> int:
-    """统计已通过去重图标包覆盖的 ``type_id`` 数量。"""
+def count_dedup_cached_types(cache_dir: str | Path | None = None) -> int:
+    """统计已通过去重图标包覆盖的 ``type_id`` 数量；指定目录不存在时返回 0。"""
+    target = Path(cache_dir) if cache_dir is not None else Path(icon_cache_dir())
+    if not target.is_dir():
+        return 0
     return len(present_dedup_type_ids())
 
 

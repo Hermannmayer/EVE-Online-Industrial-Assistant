@@ -7,12 +7,9 @@ import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import i18n from "../../../i18n";
 import { copyToClipboard, dispatchAskAiFromToolWindow, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
-import { RhineSplitView } from "../../../components/ui/RhineControls";
-import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import { useShellStore } from "../../../stores/useShellStore";
 import { useOnboardingStore } from "../../../stores/useOnboardingStore";
-import { CompareItemsDialog, ScoreParamsDialog } from "../../../components/dialogs/AdvancedDialogs";
-import { MarketAdviceDialog } from "../../../components/dialogs/ExtendedDialogs";
+import { ManufacturableDialogsHost, ManufacturableWorkspace } from "./ManufacturableTable";
 import { buildMfgRowContextMenu } from "./mfgContextMenu";
 import { buildManufacturableColumns } from "./mfgColumns";
 import {
@@ -36,9 +33,7 @@ import {
   setCachedMfgResults,
   setCachedMfgTree,
 } from "./manufacturable/mfgCache";
-import { MfgAddPlanDialog, MfgBatchAddPlanDialog, MfgBreakdownDialog, MfgMaterialsDialog } from "./MfgDialogs";
 import { MfgToolbar } from "./MfgToolbar";
-import { MfgTreePanel } from "./MfgTreePanel";
 import type {
   MfgAddPlanTarget,
   MfgAdviceTarget,
@@ -650,17 +645,6 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
 
   const askAiHandler = onAskAi ?? dispatchAskAiFromToolWindow;
 
-  const adviceDialogProps = {
-    open: Boolean(adviceTarget),
-    onOpenChange: (o: boolean) => {
-      if (!o) setAdviceTarget(null);
-    },
-    onAskAi: askAiHandler,
-    typeId: adviceTarget?.typeId ?? 0,
-    itemName: adviceTarget?.name ?? "",
-    region: hub,
-  };
-
   return (
     <div className="flex flex-col w-full h-full p-1.5 gap-1 bg-[var(--bg-dark)] text-[var(--text-primary)]">
       {/* 1. 单行自适应折行工具栏 */}
@@ -717,125 +701,81 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
         onToggleTop={() => void toggleTop(!onTop)}
       />
 
-      {/* 2. 3px 进度条 */}
-      <div className="w-full h-[3px] shrink-0 bg-[var(--bg-surface)] overflow-hidden">
-        {loading && <div className="w-1/2 h-full bg-[var(--primary)] animate-pulse" />}
-      </div>
+      <ManufacturableWorkspace
+        loading={loading}
+        rows={rows}
+        columns={columns}
+        visibleTreeRows={visibleTreeRows}
+        selectedTreeId={selectedTreeId}
+        emptyText={emptyText}
+        statusText={statusText}
+        limit={limit}
+        totalMatched={totalMatched}
+        onClearTree={() => {
+          setSelectedTreeId(null);
+          setSelectedTreeName("");
+        }}
+        onSelectTree={(id, name) => {
+          setSelectedTreeId(id);
+          setSelectedTreeName(name);
+        }}
+        onToggleExpand={(id) => {
+          setExpandedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+          });
+        }}
+        onRowDoubleClick={(row) => void openMaterials(row)}
+        getContextMenu={(row) =>
+          buildMfgRowContextMenu({
+            row,
+            hub,
+            bpMe,
+            bpTe,
+            bpNameCache,
+            t,
+            pushToast,
+            resolveBlueprintName,
+            addResearchPlan,
+            copyRowTsv,
+            setBreakdownTarget,
+            setAdviceTarget,
+            setCompareOpen,
+            setAddPlanTarget,
+          })
+        }
+        onLoadAll={() => setLimit(0)}
+      />
 
-      {/* 3. 左树 + 右 12 列评分表 */}
-      <div className="flex-1 min-h-0">
-        <RhineSplitView
-          direction="horizontal"
-          initialRatio={0.14}
-          minFirstPx={120}
-          maxFirstPx={280}
-          persistKey="mfg_browser_split"
-          first={
-            <MfgTreePanel
-              nodes={visibleTreeRows}
-              selectedId={selectedTreeId}
-              onClear={() => {
-                setSelectedTreeId(null);
-                setSelectedTreeName("");
-              }}
-              onSelect={(id, name) => {
-                setSelectedTreeId(id);
-                setSelectedTreeName(name);
-              }}
-              onToggleExpand={(id) => {
-                setExpandedIds((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(id)) next.delete(id);
-                  else next.add(id);
-                  return next;
-                });
-              }}
-            />
-          }
-          second={
-            <div className="w-full h-full border border-[var(--border)] bg-[var(--bg-dark)] overflow-hidden">
-              <RhineDataTable
-                data={rows}
-                columns={columns}
-                persistKey="win_manufacturable_v4"
-                rowHeight={26}
-                getRowId={(r) => String(r.type_id)}
-                emptyText={emptyText}
-                onRowDoubleClick={(row) => void openMaterials(row)}
-                getContextMenu={(row) =>
-                  buildMfgRowContextMenu({
-                    row,
-                    hub,
-                    bpMe,
-                    bpTe,
-                    bpNameCache,
-                    t,
-                    pushToast,
-                    resolveBlueprintName,
-                    addResearchPlan,
-                    copyRowTsv,
-                    setBreakdownTarget,
-                    setAdviceTarget,
-                    setCompareOpen,
-                    setAddPlanTarget,
-                  })
-                }
-              />
-            </div>
-          }
-        />
-      </div>
-
-      {/* 4. 底部细脚注状态行 */}
-      <div className="h-[20px] shrink-0 px-2 flex items-center justify-end gap-2 text-[11px] text-[var(--text-secondary)]">
-        <span className="truncate">{statusText}</span>
-        {!loading && limit > 0 && totalMatched > rows.length && (
-          <button
-            type="button"
-            onClick={() => setLimit(0)}
-            className="shrink-0 text-[var(--primary)] hover:underline cursor-pointer"
-          >
-            {t("windows.commerce.mfg.status.loadAll", { total: totalMatched })}
-          </button>
-        )}
-      </div>
-
-      {/* 弹窗集合 */}
-      <ScoreParamsDialog
-        open={scoreParamsOpen}
-        onOpenChange={setScoreParamsOpen}
-        onSaved={() => {
+      <ManufacturableDialogsHost
+        scoreParamsOpen={scoreParamsOpen}
+        onScoreParamsOpenChange={setScoreParamsOpen}
+        onScoreParamsSaved={() => {
           invalidateMfgCache("results");
           void loadManufacturable({ forceRefresh: true });
         }}
-      />
-
-      <CompareItemsDialog open={compareOpen} onOpenChange={setCompareOpen} />
-
-      <MarketAdviceDialog {...adviceDialogProps} />
-
-      <MfgBreakdownDialog target={breakdownTarget} onClose={() => setBreakdownTarget(null)} />
-
-      <MfgMaterialsDialog
-        target={materialsTarget}
-        bpMe={bpMe}
+        compareOpen={compareOpen}
+        onCompareOpenChange={setCompareOpen}
+        adviceTarget={adviceTarget}
+        onCloseAdvice={() => setAdviceTarget(null)}
+        onAskAi={askAiHandler}
         hub={hub}
-        onClose={() => setMaterialsTarget(null)}
-      />
-
-      <MfgAddPlanDialog
-        target={addPlanTarget}
-        onChange={setAddPlanTarget}
-        onClose={() => setAddPlanTarget(null)}
-        onSubmit={() => void submitAddPlan()}
-      />
-
-      <MfgBatchAddPlanDialog
-        target={batchAddTarget}
-        submitting={batchSubmitting}
-        onChange={setBatchAddTarget}
-        onClose={() => setBatchAddTarget(null)}
-        onSubmit={() => void submitBatchAddPlans()}
+        breakdownTarget={breakdownTarget}
+        onCloseBreakdown={() => setBreakdownTarget(null)}
+        materialsTarget={materialsTarget}
+        bpMe={bpMe}
+        onCloseMaterials={() => setMaterialsTarget(null)}
+        addPlanTarget={addPlanTarget}
+        onChangeAddPlan={setAddPlanTarget}
+        onCloseAddPlan={() => setAddPlanTarget(null)}
+        onSubmitAddPlan={() => void submitAddPlan()}
+        batchAddTarget={batchAddTarget}
+        batchSubmitting={batchSubmitting}
+        onChangeBatchAdd={setBatchAddTarget}
+        onCloseBatchAdd={() => setBatchAddTarget(null)}
+        onSubmitBatchAdd={() => void submitBatchAddPlans()}
       />
     </div>
   );

@@ -9,21 +9,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 _MAX_SOURCE_LINES = 800
 
-_LINE_BUDGET_ALLOWLIST: dict[str, int] = {
-    "services/infra/schema_migrations.py": 1480,
-    "services/storage/inventory_manager.py": 982,
-    "services/importers/sde_loader.py": 936,
-    "services/esi/data_sync_service.py": 904,
-    "services/infra/update_service.py": 887,
-    "services/industry/plan_service.py": 856,
-    "api/routes/industry/plans.py": 849,
-    "web/src/pages/windows/commerce/ManufacturableWindow.tsx": 843,
-    "domain/contract_analysis.py": 824,
-    "services/importers/getlpstore.py": 815,
-    "api/routes/industry/parallel.py": 812,
-    "api/routes/ai/chat.py": 808,
-    "services/importers/getcontracts.py": 807,
-}
+_LINE_BUDGET_ALLOWLIST: dict[str, int] = {}
 
 
 def test_services_top_level_has_no_ungrouped_modules() -> None:

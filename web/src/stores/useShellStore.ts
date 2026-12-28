@@ -7,6 +7,7 @@ import i18n from "../i18n";
 import { applyAppLanguage } from "../i18n";
 import { isAiPopoutAlive, publishAiBridge } from "../lib/aiBridge";
 import { apiGet, apiSend } from "../lib/api";
+import { useOnboardingStore } from "./useOnboardingStore";
 import {
   type AccentId,
   type BgMode,
@@ -337,7 +338,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
         bg_mode: (rawRhine.bg_mode as BgMode) || "horizon",
         transition: (rawRhine.transition as TransitionMode) || "iris",
         logo_style: (rawRhine.logo_style as LogoStyle) || "cell",
-        splash_enabled: rawRhine.splash_enabled ?? true,
+        splash_enabled: rawRhine.splash_enabled ?? false,
         toast_enabled: rawRhine.toast_enabled ?? true,
       };
       const fontSize = Math.min(20, Math.max(10, Number(settings.font_size ?? 13) || 13));
@@ -356,6 +357,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
           : get().aiConfigured;
       applyDomTheme(themeId, rhine.accent, fontSize);
       applyAppLanguage(settings.language);
+      useOnboardingStore.getState().hydrateFromUiLayout(uiLayout);
       set({
         initialized: true,
         themeId,

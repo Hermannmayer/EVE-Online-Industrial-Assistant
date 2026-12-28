@@ -49,6 +49,7 @@ export class WindowManager {
   private state: SavedState = { width: 1400, height: 800, maximized: false, onTop: false };
   private saveTimer: NodeJS.Timeout | null = null;
   private destroying = false;
+  private bootBg = "#0d1015";
 
   constructor(private readonly options: WindowManagerOptions) {
     this.state = this.readState();
@@ -125,46 +126,89 @@ export class WindowManager {
     return this.main && !this.main.isDestroyed() ? this.main : null;
   }
 
-  createMain(onShown?: () => void): BrowserWindow {
+  private createMainShell(bg = this.bootBg): BrowserWindow {
     const work = screen.getPrimaryDisplay().workArea;
     const width = Math.min(this.state.width, work.width);
     const height = Math.min(this.state.height, work.height);
-    const clampedX = Math.min(Math.max(this.state.x ?? work.x + (work.width - width) / 2, work.x), work.x + work.width - width);
-    const clampedY = Math.min(Math.max(this.state.y ?? work.y + (work.height - height) / 2, work.y), work.y + work.height - height);
+    const x = Math.min(Math.max(this.state.x ?? work.x + (work.width - width) / 2, work.x), work.x + work.width - width);
+    const y = Math.min(Math.max(this.state.y ?? work.y + (work.height - height) / 2, work.y), work.y + work.height - height);
     const win = new BrowserWindow({
-      x: Math.round(clampedX),
-      y: Math.round(clampedY),
-      width,
-      height,
-      minWidth: 1024,
-      minHeight: 640,
-      frame: false,
-      resizable: true,
-      show: false,
-      backgroundColor: "#0d1015",
-      ...(this.options.icon ? { icon: this.options.icon } : {}),
-      webPreferences: this.prefs(),
+      x: Math.round(x), y: Math.round(y), width, height, minWidth: 1024, minHeight: 640,
+      frame: false, resizable: true, show: false, backgroundColor: bg,
+      ...(this.options.icon ? { icon: this.options.icon } : {}), webPreferences: this.prefs(),
     });
-    win.once("ready-to-show", () => {
-      win.show();
-      onShown?.();
-    });
-    win.on("resize", () => this.saveState());
-    win.on("move", () => this.saveState());
-    win.on("maximize", () => this.saveState());
-    win.on("unmaximize", () => this.saveState());
-    win.on("enter-full-screen", () => this.saveState());
-    win.on("leave-full-screen", () => this.saveState());
-    win.on("close", () => this.saveState());
-    this.guardNavigation(win);
+    for (const ev of ["resize", "move", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen", "close"] as const) {
+      win.on(ev as "resize", () => this.saveState());
+    }
     win.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
       return { action: "deny" };
     });
-    void win.loadURL(this.options.pageUrl);
-    if (this.state.maximized) win.maximize();
     if (this.state.onTop) win.setAlwaysOnTop(true);
     this.main = win;
+    return win;
+  }
+
+  /** 启动前按持久化主题打开唯一主窗口并展示轻量启动页，避免独立小弹窗与双加载界面。 */
+  createBootWindow(userDataDir: string): BrowserWindow {
+    let light = false;
+    let accent = "orange";
+    const candidates = [
+      process.env.EVE_ASSISTANT_APP_ROOT ? path.join(process.env.EVE_ASSISTANT_APP_ROOT, "data", "settings.json") : "",
+      path.join(userDataDir, "data", "settings.json"),
+      path.resolve(__dirname, "..", "..", "data", "settings.json"),
+      path.join(userDataDir, "settings.json"),
+    ].filter(Boolean);
+    const settingsPath = candidates.find((p) => fs.existsSync(p));
+    if (settingsPath) {
+      try {
+        const s = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as { theme?: string; rhine?: { accent?: string } };
+        light = String(s.theme ?? "").includes("light");
+        accent = String(s.rhine?.accent ?? "orange");
+      } catch { /* 读取失败时回退默认暗色 */ }
+    }
+    const bg = (this.bootBg = light ? "#f3f0e8" : "#0d1015");
+    const fg = light ? "#26282e" : "#e6edf3";
+    const muted = light ? "#6c7079" : "#8b949e";
+    const primary = accent === "green" ? "#16a34a" : accent === "blue" ? "#2563eb" : accent === "crimson" ? "#dc2626" : "#ff6b2b";
+    const win = this.createMainShell(bg);
+    win.once("ready-to-show", () => {
+      if (this.state.maximized) win.maximize();
+      win.show();
+    });
+    const html = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:${bg};color:${fg};font:13px/1.5 'Microsoft YaHei UI',system-ui,sans-serif;user-select:none;-webkit-app-region:drag}.s{height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}.b{width:180px;height:2px;background:rgba(128,128,128,.22);overflow:hidden;border-radius:1px}.b>span{display:block;width:40%;height:100%;background:${primary};animation:l 1.1s ease-in-out infinite}.t{font-size:11px;color:${muted};letter-spacing:.08em}@keyframes l{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}</style><div class="s"><div style="font-weight:700;letter-spacing:.06em">EVE Online 工业助手</div><div class="b"><span></span></div><div id="boot-sub" class="t">正在启动本地数据引擎…</div></div>`;
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    return win;
+  }
+
+  /** 在启动阶段安全更新主窗口启动页状态文案。 */
+  setBootStatus(text: string): void {
+    const win = this.mainWindow;
+    if (!win) return;
+    void win.webContents.executeJavaScript(`var el=document.getElementById('boot-sub');if(el)el.textContent=${JSON.stringify(text)};`).catch(() => undefined);
+  }
+
+  /** Sidecar 就绪后注入鉴权配置并在同一主窗口无缝切换至工作台。 */
+  attachBackend(next: { pageUrl: string; apiBaseUrl: string; token: string }): BrowserWindow {
+    this.options.pageUrl = next.pageUrl;
+    this.options.apiBaseUrl = next.apiBaseUrl;
+    this.options.token = next.token;
+    const win = this.mainWindow;
+    if (!win) return this.createMain();
+    this.guardNavigation(win);
+    void win.loadURL(this.options.pageUrl);
+    return win;
+  }
+
+  createMain(onShown?: () => void): BrowserWindow {
+    const win = this.createMainShell(this.bootBg);
+    win.once("ready-to-show", () => {
+      if (this.state.maximized) win.maximize();
+      win.show();
+      onShown?.();
+    });
+    this.guardNavigation(win);
+    void win.loadURL(this.options.pageUrl);
     return win;
   }
 

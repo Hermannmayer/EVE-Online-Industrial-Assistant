@@ -21,6 +21,47 @@ from datetime import datetime
 
 from core.logger import log
 from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
+from services.infra.schema_migrations_mkt_bp import (
+    _MKT_V6_TABLES_SQL,
+    _migrate_bp_v1_to_v2,
+    _migrate_bp_v2_to_v3,
+    _migrate_mkt_v1_to_v2,
+    _migrate_mkt_v2_to_v3,
+    _migrate_mkt_v3_to_v4,
+    _migrate_mkt_v4_to_v5,
+    _migrate_mkt_v5_to_v6,
+)
+from services.infra.schema_migrations_user_early import (
+    _PRODUCTION_PLANS_V2_EXT_COLUMNS,
+    _migrate_user_v4_to_v5,
+    _migrate_user_v5_to_v6,
+    _migrate_user_v6_to_v7,
+    _migrate_user_v7_to_v8,
+    _migrate_user_v8_to_v9,
+    _migrate_user_v9_to_v10,
+    _migrate_user_v10_to_v11,
+    _migrate_user_v11_to_v12,
+    _migrate_user_v12_to_v13,
+    _migrate_user_v13_to_v14,
+    _migrate_user_v14_to_v15,
+)
+from services.infra.schema_migrations_user_late import (
+    _ORDER_EVENTS_SQL,
+    _USER_V17_TABLES_SQL,
+    _USER_V25_TABLES_SQL,
+    ESI_TOKENS_SQL,
+    _migrate_user_v15_to_v16,
+    _migrate_user_v16_to_v17,
+    _migrate_user_v17_to_v18,
+    _migrate_user_v18_to_v19,
+    _migrate_user_v19_to_v20,
+    _migrate_user_v20_to_v21,
+    _migrate_user_v21_to_v22,
+    _migrate_user_v22_to_v23,
+    _migrate_user_v23_to_v24,
+    _migrate_user_v24_to_v25,
+    _migrate_user_v25_to_v26,
+)
 
 # 迁移前自动备份保留份数
 BACKUP_KEEP = 5
@@ -56,6 +97,14 @@ def _with_conn(db_path: str, conn: sqlite3.Connection | None):
     finally:
         if own_conn:
             c.close()
+
+
+def _exec_statements(conn: sqlite3.Connection, sql: str) -> None:
+    """在当前事务内逐条执行分号分隔的 SQL 语句（避免 executescript 隐式提交）。"""
+    for raw in sql.split(";"):
+        stmt = raw.strip()
+        if stmt:
+            conn.execute(stmt)
 
 
 def _make_add_columns_migration(
@@ -95,123 +144,11 @@ def _make_ddl_migration(statements: tuple[str, ...], label: str) -> Callable[...
     return _migrate
 
 
-_migrate_mkt_v1_to_v2 = _make_add_columns_migration(
-    "market_prices",
-    [("adjusted_price", "REAL DEFAULT 0.0")],
-    "新增 adjusted_price 列",
-)
-
-
-def _migrate_mkt_v2_to_v3(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v2→v3: market_prices(fetch_time) 索引 — 加速 MAX(fetch_time) 与按时间过滤（主线程查询）"""
-    with _with_conn(db_path, conn) as (c, own_conn):
-        if not _table_exists(c, "market_prices"):
-            return "market_prices 表不存在，跳过"
-        c.execute("CREATE INDEX IF NOT EXISTS idx_market_prices_fetch_time ON market_prices(fetch_time)")
-        if own_conn:
-            c.commit()
-        return "新增 market_prices(fetch_time) 索引"
-
-
-def _migrate_mkt_v3_to_v4(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v3→v4: 为 market_volume_snapshots 收集统计信息（挂单变化聚合查询的规划器输入）。
-
-    **刻意不建 `(region_id, date)` 索引** —— 2026-09-26 在真实 63.8 万行库上实测：
-    加了那个索引，SQLite 改用 region_id 单列去探，丢掉 join 侧
-    `(type_id, region_id, date)` 主键的精确定位，查询从 **168 ms 变成 5760 ms（34× 慢）**；
-    而 `ANALYZE` 之后规划器改用主键跳扫（`ANY(type_id) AND region_id=? AND date>?`），
-    查询 **153 ms** —— 既不盲扫，也不比基线慢。索引在这里是负收益，见 AUDIT-20260926.md 的 P2-2。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "market_volume_snapshots"):
-            return "market_volume_snapshots 表不存在，跳过"
-        c.execute("ANALYZE market_volume_snapshots")  # 实测 132 ms / 638,837 行
-        if own_conn:
-            c.commit()
-        return "已收集 market_volume_snapshots 统计信息（挂单变化聚合走主键跳扫）"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_mkt_v4_to_v5(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v4→v5: 新增 market_prices(region_id, type_id) 复合索引以加速按星域过滤的价格查询。"""
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "market_prices"):
-            return "market_prices 表不存在，跳过"
-        c.execute("CREATE INDEX IF NOT EXISTS idx_market_prices_region_type ON market_prices(region_id, type_id)")
-        if own_conn:
-            c.commit()
-        return "新增 market_prices(region_id, type_id) 索引"
-    finally:
-        if own_conn:
-            c.close()
-
-
-_MKT_V6_TABLES_SQL = """
-CREATE TABLE IF NOT EXISTS market_index_daily (
-    type_id INTEGER NOT NULL,
-    region_id INTEGER NOT NULL,
-    date TEXT NOT NULL,
-    price REAL NOT NULL,
-    volume INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (type_id, region_id, date)
-);
-CREATE INDEX IF NOT EXISTS idx_market_index_daily_region_date
-    ON market_index_daily(region_id, date);
-CREATE TABLE IF NOT EXISTS ai_brief_cache (
-    scope TEXT PRIMARY KEY,
-    payload_json TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-"""
-
-
-def _migrate_mkt_v5_to_v6(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v5→v6: 收口 market_index_daily 物化表及索引、price_history(region_id, date) 索引与 ai_brief_cache。"""
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        _exec_statements(c, _MKT_V6_TABLES_SQL)
-        idx_note = ""
-        if _table_exists(c, "price_history"):
-            c.execute("CREATE INDEX IF NOT EXISTS idx_price_history_region_date ON price_history(region_id, date)")
-            idx_note = " + price_history(region_id, date) 索引"
-        if own_conn:
-            c.commit()
-        return f"新增 market_index_daily / ai_brief_cache 表{idx_note}"
-    finally:
-        if own_conn:
-            c.close()
-
-
 _migrate_user_v1_to_v2 = _make_add_columns_migration(
     "user_blueprints",
     [("cost_per_run", "REAL DEFAULT 0")],
     "新增 cost_per_run 列",
 )
-
-
-# production_plans 的 v2 扩展列（v2→v3 首次加入；v8→v9 对「迁移先于建表」的历史库重新补齐）
-_PRODUCTION_PLANS_V2_EXT_COLUMNS: list[tuple[str, str]] = [
-    ("calculated_time", "REAL DEFAULT 0"),
-    ("notes", "TEXT DEFAULT ''"),
-    ("group_number", "INTEGER DEFAULT 0"),
-    ("sub_level", "INTEGER DEFAULT 0"),
-    ("output_location", "TEXT DEFAULT ''"),
-    ("market_margin", "REAL DEFAULT 0"),
-    ("personal_margin", "REAL DEFAULT 0"),
-    ("daily_output", "REAL DEFAULT 0"),
-    ("materials_ready", "INTEGER DEFAULT 0"),
-    ("iskph", "REAL DEFAULT 0"),
-    ("deposit_hangar_id", "INTEGER DEFAULT NULL"),
-    ("deposited", "INTEGER DEFAULT 0"),
-]
-
 
 _migrate_user_v2_to_v3 = _make_add_columns_migration(
     "production_plans",
@@ -229,816 +166,6 @@ _migrate_user_v3_to_v4 = _make_add_columns_migration(
     "production_plans 执行列",
     post_sql=("CREATE INDEX IF NOT EXISTS idx_prod_plans_assigned_bp ON production_plans(assigned_blueprint_id)",),
 )
-
-
-def _migrate_user_v4_to_v5(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v4→v5: hangars/production_plans 加 solar_system_id，并补 v2→v3 遗漏的 facility_cost_mult。
-
-    facility_cost_mult 此前仅存在于 CREATE TABLE 路径，ALTER 迁移遗漏；
-    老库在此一并补齐，避免成本计算读到 NULL。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "hangars") and not _table_exists(c, "production_plans"):
-            return "hangars/production_plans 表不存在，跳过"
-        net = 0
-        net += _add_columns(db_path, "hangars", [("solar_system_id", "INTEGER DEFAULT NULL")], conn=c)
-        net += _add_columns(
-            db_path,
-            "production_plans",
-            [
-                ("solar_system_id", "INTEGER DEFAULT NULL"),
-                ("facility_cost_mult", "REAL DEFAULT 1.0"),
-            ],
-            conn=c,
-        )
-        if own_conn:
-            c.commit()
-        return f"机库/计划加 solar_system_id (新增 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v5_to_v6(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v5→v6: hangars 加设施类型/设施税/改件 JSON 列（机库级工业配置）"""
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "hangars"):
-            return "hangars 表不存在，跳过"
-        net = _add_columns(
-            db_path,
-            "hangars",
-            [
-                ("facility_type", "TEXT DEFAULT NULL"),
-                ("facility_tax", "REAL DEFAULT NULL"),
-                ("rigs", "TEXT DEFAULT NULL"),
-            ],
-            conn=c,
-        )
-        if own_conn:
-            c.commit()
-        return f"hangars 工业配置列 (新增 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v6_to_v7(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v6→v7: plan_blueprint_bindings 多蓝图绑定表（一条计划绑定多张库存蓝图）"""
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        c.execute(
-            "CREATE TABLE IF NOT EXISTS plan_blueprint_bindings ("
-            "plan_id INTEGER NOT NULL, blueprint_id INTEGER NOT NULL, runs_used INTEGER DEFAULT 0, "
-            "PRIMARY KEY (plan_id, blueprint_id))"
-        )
-        if own_conn:
-            c.commit()
-        return "新增 plan_blueprint_bindings 多蓝图绑定表"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v7_to_v8(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v7→v8: 回填 production_plans 空星系快照（从材料机库带出）。
-
-    修复成本核算用错星系（空快照 → 回退 sell_hub=吉他 SCI）的历史数据：
-    只填补 solar_system_id 为空且有材料机库的计划；机库无星系/未绑定 → 保持 NULL。
-    幂等：只 UPDATE 为 NULL 的行，重复运行不产生变化。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "production_plans") or not _table_exists(c, "hangars"):
-            return "production_plans/hangars 表不存在，跳过"
-        cur = c.execute(
-            """
-            UPDATE production_plans
-            SET solar_system_id = (
-                SELECT solar_system_id FROM hangars WHERE hangars.id = production_plans.mat_hangar_id
-            )
-            WHERE solar_system_id IS NULL AND mat_hangar_id IS NOT NULL
-              AND EXISTS (
-                  SELECT 1 FROM hangars
-                  WHERE hangars.id = production_plans.mat_hangar_id AND solar_system_id IS NOT NULL
-              )
-            """
-        )
-        if own_conn:
-            c.commit()
-        return f"回填 {cur.rowcount} 条空星系计划"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v8_to_v9(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v8→v9: 对缺失 v2 扩展列的 production_plans 重新补列。
-
-    成因：v2→v3 迁移在 production_plans 尚未建表时运行会跳过加列但仍升版本，
-    之后按 CREATE TABLE 路径（industry_view.PLAN_DB_SCHEMA）建出的表缺这 12 列，
-    运行时报 no such column（倒计时补算 / 建计划 / 完成入库均受影响）。
-    幂等：已存在的列跳过，重复运行无变化。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "production_plans"):
-            return "production_plans 表不存在，跳过"
-        net = _add_columns(db_path, "production_plans", _PRODUCTION_PLANS_V2_EXT_COLUMNS, conn=c)
-        if own_conn:
-            c.commit()
-        return f"production_plans 补齐 v2 扩展列 (新增 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v9_to_v10(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v9→v10: production_plans 新增 deducted_materials 列（启动扣减快照，撤销精确返还）。
-
-    撤销返还不再依赖评分重算（评分失败时静默丢材料），
-    改为 start_plan 持久化实际扣减 {type_id: qty} JSON，cancel_plan 直接读快照。
-    幂等：已存在的列跳过，重复运行无变化。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "production_plans"):
-            return "production_plans 表不存在，跳过"
-        net = _add_columns(db_path, "production_plans", [("deducted_materials", "TEXT DEFAULT ''")], conn=c)
-        if own_conn:
-            c.commit()
-        return f"production_plans 扣减快照列 (新增 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v15_to_v16(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v15→v16: user_blueprints 原图权威化（runs<0 → is_bpo=1, runs=0）。
-
-    游戏里原图的「流程数」列本就显示 -1，故 `runs < 0` 即原图。归一后
-    `is_bpo` 成为「原图」的唯一权威（该状态永不消耗、永不删除），`runs` 恒为
-    非负。解析侧同步把 `runs<0` 与英文 Original 判为原图，使「粘贴 → 落库」
-    成为不动点（见 domain/blueprint_sync.normalize_clipboard_attr），否则下次
-    剪贴板全量同步会按 is_bpo 不同把本迁移的结果删旧插新。
-
-    第二条 UPDATE 是未来守卫：把任何 `is_bpo=1` 却带非零 runs 的行一并归一
-    （现库命中 0 行），保证原图行的形态唯一。
-    幂等：重复运行两条 UPDATE 各命中 0 行。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "user_blueprints"):
-            return "user_blueprints 表不存在，跳过"
-        neg = c.execute("UPDATE user_blueprints SET is_bpo=1, runs=0 WHERE runs < 0").rowcount
-        norm = c.execute("UPDATE user_blueprints SET runs=0 WHERE is_bpo=1 AND runs <> 0").rowcount
-        if own_conn:
-            c.commit()
-    finally:
-        if own_conn:
-            c.close()
-    return f"原图归一：runs<0 → is_bpo=1/runs=0 共 {neg} 行；is_bpo=1 行 runs 归一 {norm} 行"
-
-
-def _migrate_user_v14_to_v15(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v14→v15: production_plans 新增 material_cost_snapshot 列（启动时成本快照）。
-
-    版本号说明：本迁移原登记为 v12→v13，与「科研作业列」相撞；合并时顺延到 v14→v15，
-    使 v12 的老库依次跑完 12→13→14→15，已到 13/14 的库也能补上本列。
-
-    入库/撤销改用**启动那一刻**的真实成本，不再被在产期间的价格重算改写：
-    - 重算白名单含 in_progress（industry_view._auto_calculate_plans），会改写 material_cost
-    - complete_plan 原先读 material_cost → 下线时按「最后一次重算」的口径入库
-    - cancel_plan 原先读「撤销那一刻」的机库加权成本 → 与扣减时不一致
-
-    快照 JSON：``{"total": <启动时材料总成本>, "unit": {"<type_id>": <扣减时加权平均单价>}}``。
-    旧计划该列为空 → 完成/撤销回退原有逻辑（向后兼容）。
-    幂等：已存在的列跳过，重复运行无变化。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "production_plans"):
-            return "production_plans 表不存在，跳过"
-        net = _add_columns(db_path, "production_plans", [("material_cost_snapshot", "TEXT DEFAULT ''")], conn=c)
-        if own_conn:
-            c.commit()
-        return f"production_plans 启动成本快照列 (新增 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v13_to_v14(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v13→v14: 修复「user_version 已是 13、但科研作业列不存在」的历史库。
-
-    成因：科研列被登记为 v12→v13，而某些库的版本号已先行到 13（例如外部
-    以更高版本号运行过、或版本号与迁移函数错配）。此时 v12→v13 **不会执行**
-    （ensure_schema 只跑 version < target 的迁移），列永久缺失且版本已前进 ——
-    与 v8→v9 修「迁移先于建表」的缺口是同一类问题（见该函数注释）。
-
-    本迁移幂等重放加列，并把可能为 NULL 的 activity 回填成 manufacturing。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        added = _add_columns(
-            db_path,
-            "production_plans",
-            [
-                ("activity", "TEXT DEFAULT 'manufacturing'"),
-                ("decryptor_type_id", "INTEGER DEFAULT NULL"),
-                ("success_rate", "REAL DEFAULT NULL"),
-                ("research_target_level", "INTEGER DEFAULT 0"),
-                ("actual_output_runs", "INTEGER DEFAULT NULL"),
-            ],
-            conn=c,
-        )
-        backfilled = 0
-        if _table_exists(c, "production_plans"):
-            cur = c.execute(
-                "UPDATE production_plans SET activity='manufacturing' WHERE activity IS NULL OR activity=''"
-            )
-            backfilled = cur.rowcount or 0
-        if own_conn:
-            c.commit()
-        return f"补齐科研作业列 {added} 个，回填 activity {backfilled} 行"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v12_to_v13(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v12→v13: production_plans 增科研作业列（拷贝/发明/ME-TE 研究并入计划）。
-
-    - activity: 作业类型；旧行默认 'manufacturing'（行为完全不变）。
-      取值见 domain.research：manufacturing / copying / invention /
-      researching_material_efficiency / researching_time_efficiency。
-    - decryptor_type_id: 发明用解码器（8 种，见 domain.research.DECRYPTORS）；NULL=不使用。
-    - success_rate: 发明的用户覆盖成功率；NULL=按技能算。
-    - research_target_level: ME/TE 研究的目标等级。
-    - actual_output_runs: 发明完成后手填的实际产出流程；
-      NULL=未回填（按期望值估算），0=发明失败，>0=实际拿到的流程数。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        added = _add_columns(
-            db_path,
-            "production_plans",
-            [
-                ("activity", "TEXT DEFAULT 'manufacturing'"),
-                ("decryptor_type_id", "INTEGER DEFAULT NULL"),
-                ("success_rate", "REAL DEFAULT NULL"),
-                ("research_target_level", "INTEGER DEFAULT 0"),
-                ("actual_output_runs", "INTEGER DEFAULT NULL"),
-            ],
-            conn=c,
-        )
-        if own_conn:
-            c.commit()
-        return f"新增科研作业列 {added} 个"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v11_to_v12(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v11→v12: production_plans 增引用式子项需求列（共享合并 / 母项联动重算）。
-
-    - source_mother_ids: 逗号分隔的母项 plan id（子项被哪些母项引用；空=普通计划/叶子）。
-    - component_parent_type_id: 共享树内父组件 type_id（层级/级联删除/采购排除单表推导）。
-    - demand: 全局聚合需求（跨所有引用母项）。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        added = _add_columns(
-            db_path,
-            "production_plans",
-            [
-                ("source_mother_ids", "TEXT DEFAULT ''"),
-                ("component_parent_type_id", "INTEGER DEFAULT NULL"),
-                ("demand", "INTEGER DEFAULT 0"),
-            ],
-            conn=c,
-        )
-        if own_conn:
-            c.commit()
-        return f"新增引用式子项需求列 {added} 个"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v10_to_v11(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v10→v11: price_snapshots 表从 UI 层收口到集中迁移。
-
-    该表用于保存计划价格快照，此前由 IndustryPage.init_plan_db 直接创建。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        c.execute(
-            """
-            CREATE TABLE IF NOT EXISTS price_snapshots (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                type_id INTEGER NOT NULL,
-                region_id INTEGER NOT NULL,
-                sell_price REAL,
-                buy_price REAL,
-                snapshot_time TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-                UNIQUE(type_id, region_id, snapshot_time)
-            )
-            """
-        )
-        if own_conn:
-            c.commit()
-        return "新增 price_snapshots 表"
-    finally:
-        if own_conn:
-            c.close()
-
-
-# v16→v17：资产快照 + 挂单两张表（物品查询页空闲态仪表盘）。
-# 单一事实来源：迁移函数与测试共用同一段 DDL，避免测试手抄副本与迁移漂移。
-_USER_V17_TABLES_SQL = """
-CREATE TABLE IF NOT EXISTS asset_snapshots (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    snap_date TEXT NOT NULL UNIQUE,          -- YYYY-MM-DD（本地日期），每天一行
-    total REAL DEFAULT 0,                    -- 总资产（库存 + 挂单 + 钱包）
-    orders REAL DEFAULT 0,                   -- 挂单金额（卖单按 sell 价、买单按 buy 价）
-    inventory REAL DEFAULT 0,                -- 库存材料金额
-    wallet REAL DEFAULT 0,                   -- 钱包余额（用户手填）
-    created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-);
-CREATE TABLE IF NOT EXISTS open_orders (
-    order_id INTEGER PRIMARY KEY,
-    is_buy INTEGER DEFAULT 0,
-    price REAL DEFAULT 0,
-    volume_total INTEGER DEFAULT 0,
-    volume_remain INTEGER DEFAULT 0,
-    location_id INTEGER DEFAULT 0,
-    location_name TEXT DEFAULT '',
-    type_id INTEGER DEFAULT 0,
-    type_name TEXT DEFAULT '',
-    issued TEXT DEFAULT '',
-    duration INTEGER DEFAULT 0,
-    char_id INTEGER DEFAULT 0,               -- 挂单归属角色（ESI 给 character_id；日志导出取 charID 列；启发式解析取不到时为 0）
-    is_corp INTEGER DEFAULT 0,               -- 军团单标记（个人单/军团单是两份独立导出，混着比会把对方判成「已成交」）
-    imported_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-);
-"""
-
-
-# 订单变动台账（v17→v18）。与 `services/asset_snapshot_service.SCHEMA` 的同名表保持一致
-# （那边用 IF NOT EXISTS 兜底新库/测试，两边重复执行幂等）。
-_ORDER_EVENTS_SQL = """
-CREATE TABLE IF NOT EXISTS order_events (
-    order_id INTEGER NOT NULL,
-    applied_at TEXT NOT NULL,
-    outcome TEXT DEFAULT '',        -- filled / cancelled
-    is_buy INTEGER DEFAULT 0,
-    price REAL DEFAULT 0,
-    volume INTEGER DEFAULT 0,
-    delta REAL DEFAULT 0,           -- 本次对钱包余额的增减（ISK，正=加）
-    PRIMARY KEY (order_id, applied_at)
-);
-"""
-
-
-# ESI OAuth 刷新令牌（v18→v19）。**不可重建的用户数据** —— 丢了就得让用户
-# 重新走一遍浏览器授权，所以放 user.db 而不是 settings.json。
-# 每次刷新后必须把响应里的 refresh_token 原样写回：CCP 文档明说返回的令牌
-# 可能和提交的不同（会启用轮换），只存第一次那个迟早失效。
-# 使用方也会执行同一段 DDL 兜底：
-# `sqlite3.connect` 会创建空库文件，全新安装时它可能晚于 schema 迁移才出现。
-ESI_TOKENS_SQL = """
-CREATE TABLE IF NOT EXISTS esi_tokens (
-    character_id INTEGER PRIMARY KEY,
-    character_name TEXT NOT NULL,
-    refresh_token TEXT NOT NULL,
-    access_token TEXT,
-    access_expires_at TEXT,                -- %Y-%m-%dT%H:%M:%SZ，读时比较，剩 <60s 即刷新
-    updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
-);
-"""
-
-
-def _exec_statements(conn: sqlite3.Connection, sql: str) -> None:
-    """在当前事务内逐条执行分号分隔的 SQL 语句（避免 executescript 隐式提交）。"""
-    for raw in sql.split(";"):
-        stmt = raw.strip()
-        if stmt:
-            conn.execute(stmt)
-
-
-def _migrate_user_v16_to_v17(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v16→v17: 新增 asset_snapshots（每日资产快照）与 open_orders（挂单）两张表。
-
-    供「物品查询页空闲态仪表盘」使用：资产折线图按天记录总资产/挂单/库存/钱包，
-    挂单列表从游戏导出的本地订单文件导入。仅加表，不改既有列。
-    幂等：CREATE TABLE IF NOT EXISTS，重复运行无变化。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        _exec_statements(c, _USER_V17_TABLES_SQL)
-        if own_conn:
-            c.commit()
-        return "新增 asset_snapshots / open_orders 表"
-    except sqlite3.OperationalError as e:
-        if "duplicate" in str(e).lower():
-            return "asset_snapshots / open_orders 表已存在（跳过）"
-        raise
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v17_to_v18(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v17→v18: asset_snapshots 新增 line_value 列 + 新增 order_events 台账表。
-
-    - ``line_value``：资产折线图第 5 条线「运行中产线价值」（只取制造中产线的
-      材料占用 × 卖单价）。存量行的历史值补 0 —— 那一天没记过这条线，不该编造。
-    - ``order_events``：用户确认「订单变动」（成交 / 手动撤销）后落一条台账。
-      **只做记录**，不参与任何计算 —— 钱包余额的增减是当次动作做的，台账是事后可查的凭据。
-      ``order_id`` 不设外键：挂单随时会被清掉，台账要留得住。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        net = _add_columns(db_path, "asset_snapshots", [("line_value", "REAL DEFAULT 0")], conn=c)
-        _exec_statements(c, _ORDER_EVENTS_SQL)
-        if own_conn:
-            c.commit()
-        return f"asset_snapshots.line_value (新增 {net} 列) + order_events 表"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v18_to_v19(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v18→v19: 新增 esi_tokens 表（按角色绑定 ESI 刷新令牌）。
-
-    每个角色一行，主键是 ESI 的 character_id。只加表，不改既有列。
-    幂等：CREATE TABLE IF NOT EXISTS，重复运行无变化。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        _exec_statements(c, ESI_TOKENS_SQL)
-        if own_conn:
-            c.commit()
-        return "新增 esi_tokens 表"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v19_to_v20(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v19→v20: open_orders 加归属列 ``char_id`` / ``is_corp``。
-
-    挂单有两个来源（游戏日志导出、ESI），一个账号还能绑多个角色，而变动识别是拿
-    「表里现有的全部」和「本次拿到的全部」做差 —— 不分组就会把别的角色、或另一份
-    导出（个人单 / 军团单）里的挂单判成「已成交」，进而**错误增减钱包**。
-
-    存量行补 0（归属未知），所以升级后首次导入时这些老行不参与比较 —— 表现为
-    **漏报一次而不是误扣**；``order_id`` 是主键（``INSERT OR REPLACE``），第一遍
-    导入就把它们改写成真值，第二遍起恢复正常。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        net = _add_columns(
-            db_path,
-            "open_orders",
-            [("char_id", "INTEGER DEFAULT 0"), ("is_corp", "INTEGER DEFAULT 0")],
-            conn=c,
-        )
-        if own_conn:
-            c.commit()
-        return f"open_orders.char_id/is_corp (新增 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v20_to_v21(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v20→v21: 回填制造计划的 ``product_name``（按 ``product_type_id`` 取 SDE 权威名）。
-
-    成因：多蓝图批量加入规划时，worker 只收一个 ``product_name``（调用方取
-    ``valid[0]``），而一次多选可以横跨**多种产品** —— 于是整批行都写成第一张蓝图的
-    产品名。``product_type_id`` 一直是对的，只有这个冗余展示列串味，所以界面上表现成
-    「几条不同产品的产线名字全变成同一个」（实测用户库 3 行「索敌增强器 II」/
-    「中型工业核心 II」被写成「金星 II」）。代码侧已修。
-
-    **只碰制造计划**：科研计划（``activity`` 为 copying/invention/…）的
-    ``product_type_id`` 存的是**蓝图 id**、``product_name`` 是蓝图名，与 ``item``
-    表的口径不是一回事（``services/research_plans.py``），改了反而会弄坏。
-
-    幂等：只 UPDATE 与 SDE 真名不同的行；reference.db 缺失或查不到该 type_id 时跳过。
-    """
-    ref_path = _DB_PATH_MAP["ref"]
-    if not os.path.exists(ref_path):
-        return "reference.db 不存在，跳过"
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "production_plans"):
-            return "production_plans 表不存在，跳过"
-        if c.in_transaction:
-            c.commit()
-        c.execute("ATTACH DATABASE ? AS refdb", (ref_path,))
-        try:
-            if not c.execute("SELECT 1 FROM refdb.sqlite_master WHERE type='table' AND name='item'").fetchone():
-                return "reference.db 没有 item 表，跳过"
-            cur = c.execute(
-                """
-                UPDATE production_plans
-                   SET product_name = (
-                       SELECT COALESCE(NULLIF(TRIM(i.zh_name), ''), i.en_name)
-                         FROM refdb.item i
-                        WHERE i.type_id = production_plans.product_type_id
-                   )
-                 WHERE (activity IS NULL OR activity = 'manufacturing')
-                   AND EXISTS (
-                       SELECT 1 FROM refdb.item i
-                        WHERE i.type_id = production_plans.product_type_id
-                          AND COALESCE(NULLIF(TRIM(i.zh_name), ''), i.en_name)
-                              IS NOT production_plans.product_name
-                   )
-                """
-            )
-            changed = cur.rowcount
-            c.commit()
-        finally:
-            if c.in_transaction:
-                c.rollback()
-            c.execute("DETACH DATABASE refdb")
-        return f"回填 {changed} 条制造计划的产品名"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v21_to_v22(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v21→v22: watchlist_items 新增 ``added_price`` 列（加入关注时的 Jita 卖价）。
-
-    关注表要显示「加入时 → 现在」的涨跌，`added_price` 是那一端的锚点。
-    存量行**一律留 NULL**：加入时的价格在过去没记过，编不出来；读端见到 NULL 就不显示涨跌。
-    取不到价格时写 NULL 而不是 0 —— 0 会被读端当成「那时卖 0 ISK」，涨跌算成无穷大。
-    幂等：已存在的列跳过，重复运行无变化。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "watchlist_items"):
-            return "watchlist_items 表不存在，跳过"
-        net = _add_columns(db_path, "watchlist_items", [("added_price", "REAL DEFAULT NULL")], conn=c)
-        if own_conn:
-            c.commit()
-        return f"watchlist_items.added_price (新增 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v22_to_v23(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v22→v23: production_plans 新增 ``bp_attempt_short``（发明强制完成的尝试流程缺口）。
-
-    03-3：启动按「声明尝试数 = runs×parallels」扣材料，完成就必须消耗同样多的输入流程。
-    绑定 BPC 可用流程不足时，非强制完成会拒绝；用户明确强制放行时把缺口
-    （声明尝试数 − 实际可用流程）写进本列留痕，不再静默少扣后直接 completed。
-    **存量行一律 NULL**（= 无缺口/未发生），不误标历史计划。
-    幂等：列已存在的库跳过（`_add_columns` 吞 duplicate）。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        net = _add_columns(db_path, "production_plans", [("bp_attempt_short", "INTEGER DEFAULT NULL")], conn=c)
-        if own_conn:
-            c.commit()
-        return f"production_plans.bp_attempt_short (新增 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v23_to_v24(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v23→v24: production_plans 新增 ``subitem_cost_snapshot``（子项自制成本固化）。
-
-    03-11：母项成本依赖同组子项计划行（`plan_metrics.mother_subitem_cost_map`）；子项行
-    被删除（母项下线自动清理 / 手动删行）后取不到自制价，母项成本回退**买入市价** →
-    偏高、利润被吃掉。删除前把子项「单件自制成本 + 覆盖数量」固化进母项本列，读端优先
-    用现算子项、缺失类型从 snapshot 回退，口径与删除前一致。
-    格式：``{"<product_type_id>": {"unit_cost": float, "covered_qty": float|null}}``。
-    **存量行留空串**（= 没发生过固化的老计划），读端按无 snapshot 处理。
-    幂等：列已存在的库跳过（`_add_columns` 吞 duplicate）。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        net = _add_columns(db_path, "production_plans", [("subitem_cost_snapshot", "TEXT DEFAULT ''")], conn=c)
-        if own_conn:
-            c.commit()
-        return f"production_plans.subitem_cost_snapshot (新增 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-_USER_V25_TABLES_SQL = """
-CREATE TABLE IF NOT EXISTS watchlist_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    type_id INTEGER NOT NULL,
-    region_id INTEGER NOT NULL DEFAULT 10000002,
-    note TEXT,
-    price_threshold_buy REAL,
-    price_threshold_sell REAL,
-    volume_ratio_threshold REAL,
-    min_net_spread_pct REAL,
-    last_alert_at TEXT,
-    last_buy_price REAL,
-    last_sell_price REAL,
-    added_price REAL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE TABLE IF NOT EXISTS hangars (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
-    notes TEXT DEFAULT '',
-    solar_system_id INTEGER DEFAULT NULL,
-    facility_type TEXT DEFAULT NULL,
-    facility_tax REAL DEFAULT NULL,
-    rigs TEXT DEFAULT NULL
-);
-CREATE TABLE IF NOT EXISTS inventory_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    hangar_id INTEGER NOT NULL,
-    type_id INTEGER NOT NULL,
-    quantity INTEGER NOT NULL DEFAULT 0,
-    cost_price REAL DEFAULT 0,
-    created_at TEXT,
-    FOREIGN KEY (hangar_id) REFERENCES hangars(id) ON DELETE CASCADE
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_item ON inventory_items(hangar_id, type_id);
-CREATE TABLE IF NOT EXISTS user_blueprints (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    hangar_id INTEGER NOT NULL,
-    blueprint_type_id INTEGER NOT NULL,
-    is_bpo INTEGER NOT NULL DEFAULT 1,
-    me_level INTEGER NOT NULL DEFAULT 0,
-    te_level INTEGER NOT NULL DEFAULT 0,
-    runs INTEGER NOT NULL DEFAULT 1,
-    quantity INTEGER NOT NULL DEFAULT 1,
-    notes TEXT DEFAULT '',
-    cost_per_run REAL DEFAULT 0,
-    FOREIGN KEY (hangar_id) REFERENCES hangars(id) ON DELETE CASCADE
-);
-CREATE TABLE IF NOT EXISTS ai_trading_profile (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    capital TEXT,
-    focus TEXT,
-    risk TEXT,
-    updated_at TEXT
-);
-CREATE TABLE IF NOT EXISTS ai_brief_history (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at TEXT,
-    scope TEXT,
-    category TEXT,
-    direction TEXT,
-    title TEXT,
-    type_id INTEGER,
-    item_name TEXT,
-    base_price REAL
-);
-"""
-
-
-def _migrate_user_v24_to_v25(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v24→v25: 删除重复索引 idx_prod_plans_bp，收口 watchlist / inventory / AI 表结构。
-
-    - 删除与 ``idx_prod_plans_assigned_bp`` 完全重复的 ``idx_prod_plans_bp``。
-    - 将此前分散在 ``watchlist_manager.py`` / ``inventory_manager.py`` / ``ai_bridge.py``
-      的运行期建表收口到集中迁移（幂等 IF NOT EXISTS + 补齐可选列）。
-    """
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        c.execute("DROP INDEX IF EXISTS idx_prod_plans_bp")
-        if _table_exists(c, "production_plans"):
-            plan_cols = {str(r[1]) for r in c.execute("PRAGMA table_info(production_plans)").fetchall()}
-            if "assigned_blueprint_id" in plan_cols:
-                c.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_prod_plans_assigned_bp ON production_plans(assigned_blueprint_id)"
-                )
-        _exec_statements(c, _USER_V25_TABLES_SQL)
-        net = 0
-        net += _add_columns(
-            db_path,
-            "watchlist_items",
-            [
-                ("volume_ratio_threshold", "REAL"),
-                ("min_net_spread_pct", "REAL"),
-                ("last_alert_at", "TEXT"),
-                ("added_price", "REAL DEFAULT NULL"),
-            ],
-            conn=c,
-        )
-        c.execute(
-            """DELETE FROM watchlist_items
-               WHERE id NOT IN (
-                   SELECT MAX(id) FROM watchlist_items GROUP BY type_id, region_id
-               )"""
-        )
-        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_type_region ON watchlist_items(type_id, region_id)")
-        net += _add_columns(
-            db_path,
-            "ai_brief_history",
-            [
-                ("direction", "TEXT"),
-                ("scope", "TEXT"),
-            ],
-            conn=c,
-        )
-        if own_conn:
-            c.commit()
-        return f"删除重复索引 idx_prod_plans_bp + 收口 watchlist/inventory/ai 表 (补齐 {net} 列)"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_bp_v2_to_v3(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v2→v3: 蓝图表查找索引（实测逐件研究成本 3.92ms → 0.10ms）"""
-    from services.storage.blueprint_reader import blueprint_index_sql
-
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "blueprint_materials"):
-            return "蓝图表不存在，跳过"
-        for sql in blueprint_index_sql():
-            c.execute(sql)
-        if own_conn:
-            c.commit()
-        return "蓝图查找索引已就绪"
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_bp_v1_to_v2(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v1→v2: blueprint_materials 新增 wastefactor 列"""
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, "blueprint_materials"):
-            return "blueprint_materials 表不存在，跳过"
-        c.execute("ALTER TABLE blueprint_materials ADD COLUMN wastefactor INTEGER DEFAULT 10")
-        if own_conn:
-            c.commit()
-        return "新增 wastefactor 列"
-    except sqlite3.OperationalError as e:
-        if "duplicate" in str(e).lower():
-            return "wastefactor 列已存在（跳过）"
-        raise
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _migrate_user_v25_to_v26(db_path: str, conn: sqlite3.Connection | None = None) -> str:
-    """v25→v26: 新增 kv_settings 键值配置表。"""
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        c.execute(
-            """
-            CREATE TABLE IF NOT EXISTS kv_settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-            """
-        )
-        if own_conn:
-            c.commit()
-        return "新增 kv_settings 键值配置表"
-    finally:
-        if own_conn:
-            c.close()
 
 
 # ── 迁移函数注册 ──
@@ -1321,7 +448,7 @@ def _restore_from_backup(db_path: str, backup_path: str) -> bool:
             try:
                 os.remove(tmp_restore)
             except OSError:
-                pass
+                log.debug("清理临时回滚文件失败: %s", tmp_restore, exc_info=True)
         log.exception("  ❌ 迁移失败后从备份回滚失败: %s ← %s", db_path, backup_path)
         return False
 
@@ -1477,3 +604,54 @@ def get_db_version(db_alias: str) -> int | None:
 def get_expected_version(db_alias: str) -> int | None:
     """返回代码中定义的预期版本号（诊断用）"""
     return DB_SCHEMA_VERSIONS.get(db_alias)
+
+
+__all__ = [
+    "BACKUP_KEEP",
+    "DB_SCHEMA_VERSIONS",
+    "ESI_TOKENS_SQL",
+    "_MIGRATIONS",
+    "_MKT_V6_TABLES_SQL",
+    "_ORDER_EVENTS_SQL",
+    "_PRODUCTION_PLANS_V2_EXT_COLUMNS",
+    "_USER_V17_TABLES_SQL",
+    "_USER_V25_TABLES_SQL",
+    "_add_columns",
+    "_ensure_perf_indexes",
+    "_migrate_bp_v1_to_v2",
+    "_migrate_bp_v2_to_v3",
+    "_migrate_mkt_v1_to_v2",
+    "_migrate_mkt_v2_to_v3",
+    "_migrate_mkt_v3_to_v4",
+    "_migrate_mkt_v4_to_v5",
+    "_migrate_mkt_v5_to_v6",
+    "_migrate_user_v1_to_v2",
+    "_migrate_user_v2_to_v3",
+    "_migrate_user_v3_to_v4",
+    "_migrate_user_v4_to_v5",
+    "_migrate_user_v5_to_v6",
+    "_migrate_user_v6_to_v7",
+    "_migrate_user_v7_to_v8",
+    "_migrate_user_v8_to_v9",
+    "_migrate_user_v9_to_v10",
+    "_migrate_user_v10_to_v11",
+    "_migrate_user_v11_to_v12",
+    "_migrate_user_v12_to_v13",
+    "_migrate_user_v13_to_v14",
+    "_migrate_user_v14_to_v15",
+    "_migrate_user_v15_to_v16",
+    "_migrate_user_v16_to_v17",
+    "_migrate_user_v17_to_v18",
+    "_migrate_user_v18_to_v19",
+    "_migrate_user_v19_to_v20",
+    "_migrate_user_v20_to_v21",
+    "_migrate_user_v21_to_v22",
+    "_migrate_user_v22_to_v23",
+    "_migrate_user_v23_to_v24",
+    "_migrate_user_v24_to_v25",
+    "_migrate_user_v25_to_v26",
+    "ensure_all_schemas",
+    "ensure_schema",
+    "get_db_version",
+    "get_expected_version",
+]

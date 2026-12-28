@@ -71,4 +71,27 @@ describe("OnboardingFlow (Batch 8)", () => {
     anchor.remove();
     anchor2.remove();
   });
+
+  it("restores dismissed state from backend ui_layout when localStorage is empty on a new port", () => {
+    window.localStorage.clear();
+    useOnboardingStore.getState().hydrateFromUiLayout({
+      "onboarding.state": {
+        version: 1,
+        persona: "industry",
+        tourOpen: false,
+        tourStep: 0,
+        tourCompleted: true,
+        checklistDismissed: true,
+        completedSteps: ["sync", "char"],
+      },
+    });
+    expect(useOnboardingStore.getState().checklistDismissed).toBe(true);
+    expect(useOnboardingStore.getState().persona).toBe("industry");
+    render(
+      <MemoryRouter>
+        <OnboardingChecklistCard />
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId("onboarding-checklist")).not.toBeInTheDocument();
+  });
 });

@@ -81,19 +81,20 @@ export class Sidecar {
     return Boolean(this.child && !this.child.killed);
   }
 
-  private command(token: string): {
+  private async command(token: string, onStage?: (msg: string) => void): Promise<{
     command: string;
     args: string[];
     cwd: string;
     env: NodeJS.ProcessEnv;
-  } {
+  }> {
     const tail = ["--host", "127.0.0.1", "--port", "0", "--parent-pid", String(process.pid)];
     if (app.isPackaged) {
       const backend = path.join(process.resourcesPath, "backend");
       const appDir = path.join(backend, "app");
       const site = path.join(backend, "site-packages");
       const userDataDir = app.getPath("userData");
-      this.migrateLegacyAppData(appDir, userDataDir);
+      await this.migrateLegacyAppData(appDir, userDataDir, onStage);
+      onStage?.("正在启动本地数据引擎…");
       const command =
         process.platform === "win32"
           ? path.join(backend, "python", "python.exe")
@@ -110,6 +111,7 @@ export class Sidecar {
         },
       };
     }
+    onStage?.("正在启动本地数据引擎…");
     const root = path.resolve(__dirname, "..", "..");
     const fallback = process.platform === "win32" ? path.join(root, ".venv", "Scripts", "python.exe") : path.join(root, ".venv", "bin", "python");
     return {
@@ -120,11 +122,11 @@ export class Sidecar {
     };
   }
 
-  async start(): Promise<SidecarInfo> {
+  async start(onStage?: (msg: string) => void): Promise<SidecarInfo> {
     if (this.child) throw new Error("Sidecar 已在运行");
     this.stopping = false;
     const token = randomUUID();
-    const spec = this.command(token);
+    const spec = await this.command(token, onStage);
     const child = spawn(spec.command, spec.args, { cwd: spec.cwd, env: spec.env, windowsHide: true });
     this.child = child;
     child.stdout.setEncoding("utf8");
@@ -225,29 +227,28 @@ export class Sidecar {
     }, 1000);
   }
 
-  private migrateLegacyAppData(legacyAppDir: string, userDataDir: string): void {
+  private async migrateLegacyAppData(
+    legacyAppDir: string,
+    userDataDir: string,
+    onStage?: (msg: string) => void
+  ): Promise<void> {
     const marker = path.join(userDataDir, ".legacy-migrated");
     const targetUserDb = path.join(userDataDir, "database", "user.db");
     const legacyUserDb = path.join(legacyAppDir, "database", "user.db");
     if (fs.existsSync(marker) || fs.existsSync(targetUserDb) || !fs.existsSync(legacyUserDb)) return;
-    const stageDir = path.join(userDataDir, ".legacy-migration-stage");
+    onStage?.("正在迁移旧版数据，请稍候…");
     try {
-      fs.rmSync(stageDir, { recursive: true, force: true });
-      fs.mkdirSync(stageDir, { recursive: true });
+      await fs.promises.mkdir(userDataDir, { recursive: true });
       for (const d of ["database", "data"]) {
         const src = path.join(legacyAppDir, d);
-        if (fs.existsSync(src)) fs.cpSync(src, path.join(stageDir, d), { recursive: true, force: true });
+        if (fs.existsSync(src)) {
+          await fs.promises.cp(src, path.join(userDataDir, d), { recursive: true, force: false, errorOnExist: false });
+        }
       }
-      for (const d of ["database", "data"]) {
-        const stg = path.join(stageDir, d);
-        if (fs.existsSync(stg)) fs.cpSync(stg, path.join(userDataDir, d), { recursive: true, force: false, errorOnExist: false });
-      }
-      fs.writeFileSync(marker, new Date().toISOString(), "utf8");
+      await fs.promises.writeFile(marker, new Date().toISOString(), "utf8");
       console.log(`[sidecar] 已自动迁移旧安装目录数据到 ${userDataDir}`);
     } catch (error) {
       console.error("[sidecar] 迁移旧目录数据失败", error);
-    } finally {
-      fs.rmSync(stageDir, { recursive: true, force: true });
     }
   }
 

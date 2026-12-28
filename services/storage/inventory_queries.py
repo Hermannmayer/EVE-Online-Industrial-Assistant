@@ -1,0 +1,350 @@
+"""库存只读查询、成本快照汇总与机库估值计算。"""
+
+from __future__ import annotations
+
+from core.constants import PLAN_LOCKED_STATUSES
+from core.sql_utils import chunked, in_placeholders
+from services.infra.database_manager import DatabaseManager
+from services.infra.terminology import term
+
+
+def _sell_price_reliable(row: dict) -> bool | None:
+    """延迟通过 inventory_manager 读取 sell_price_reliable，兼容测试 monkeypatch。"""
+    from services.storage import inventory_manager as _im
+
+    return _im.sell_price_reliable(row)
+
+
+def _resolve_db(_db: DatabaseManager | None) -> DatabaseManager:
+    """优先使用注入的 _db，否则延迟读取 inventory_manager._default_db() 以兼容 monkeypatch。"""
+    if _db is not None:
+        return _db
+    from services.storage import inventory_manager as _im
+
+    return _im._default_db()
+
+
+def get_items(
+    hangar_id: int,
+    *,
+    include_derived: bool = True,
+    need_ids: set[int] | None = None,
+    _db: DatabaseManager | None = None,
+) -> list[dict]:
+    """机库物品列表。
+
+    include_derived=False 只取基础字段（数量/成本/名称/卖单价），跳过计划占用聚合 ——
+    供「粘贴导入预览」这类只用数量/名称的调用方。
+    need_ids 非空时只返回这些 type_id 的行。
+    """
+    with _resolve_db(_db).connect("user", "ref", "mkt", "bp") as conn:
+        c = conn.cursor()
+        base_sql = """
+            SELECT ii.id, ii.type_id, ii.quantity, ii.cost_price,
+                   i.zh_name, i.en_name,
+                   mp.sell_price, mp.buy_price, mp.buy_volume, mp.sell_volume
+            FROM inventory_items ii
+            LEFT JOIN ref.item i ON ii.type_id = i.type_id
+            LEFT JOIN mkt.market_prices mp ON mp.type_id = i.type_id
+                AND mp.region_id = 10000002
+            WHERE ii.hangar_id = ?
+            """
+        if need_ids:
+            rows = []
+            for batch in chunked(sorted(need_ids)):
+                placeholders = in_placeholders(len(batch))
+                c.execute(f"{base_sql} AND ii.type_id IN ({placeholders})", [hangar_id, *batch])
+                rows.extend(c.fetchall())
+        else:
+            c.execute(base_sql, [hangar_id])
+            rows = c.fetchall()
+        type_ids = list(dict.fromkeys(r[1] for r in rows))
+        usage_map: dict[int, tuple[int, int]] = {}
+        if include_derived and type_ids:
+            locked_placeholders = in_placeholders(len(PLAN_LOCKED_STATUSES))
+            for batch in chunked(type_ids):
+                placeholders = in_placeholders(len(batch))
+                c.execute(
+                    f"""
+                    SELECT bm.material_type_id,
+                        COALESCE(SUM(CASE WHEN pp.status = 'pending'
+                                         THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN pp.status IN ({locked_placeholders})
+                                         THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0)
+                    FROM production_plans pp
+                    JOIN (SELECT product_type_id, activity, MIN(blueprint_type_id) AS blueprint_type_id
+                          FROM bp.blueprint_products GROUP BY product_type_id, activity) bp
+                        ON bp.product_type_id = pp.product_type_id AND bp.activity = COALESCE(NULLIF(pp.activity, ''), 'manufacturing')
+                    JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = bp.blueprint_type_id AND bm.activity = bp.activity
+                    WHERE bm.material_type_id IN ({placeholders})
+                    GROUP BY bm.material_type_id
+                """,
+                    (*PLAN_LOCKED_STATUSES, *batch),
+                )
+                for row in c.fetchall():
+                    usage_map[int(row[0])] = (int(row[1] or 0), int(row[2] or 0))
+
+        items = []
+        for r in rows:
+            tid = r[1]
+            override = term.item_override(tid)
+            display_name = override or (r[4] or r[5]) or str(tid)
+            plan_qty, plan_active = usage_map.get(tid, (0, 0))
+
+            stock_qty = r[2]
+            remain = max(0, stock_qty - plan_qty)
+
+            items.append(
+                {
+                    "id": r[0],
+                    "type_id": tid,
+                    "quantity": stock_qty,
+                    "cost_price": r[3] or 0,
+                    "zh_name": r[4] or "",
+                    "en_name": r[5] or "",
+                    "display_name": display_name,
+                    "sell_price": r[6],
+                    "buy_price": r[7],
+                    "buy_volume": r[8],
+                    "sell_volume": r[9],
+                    "price_credible": _sell_price_reliable(
+                        {
+                            "sell_price": r[6],
+                            "buy_price": r[7],
+                            "buy_volume": r[8],
+                            "sell_volume": r[9],
+                        }
+                    ),
+                    "plan_usage": plan_qty,
+                    "plan_active": plan_active,
+                    "plan_remain": remain,
+                }
+            )
+        items.sort(key=lambda it: it["display_name"])
+        return items
+
+
+def get_item_price(type_id: int, *, _db: DatabaseManager | None = None) -> float | None:
+    """获取 Jita 星域物品最低卖单价，无数据时返回 None。"""
+    with _resolve_db(_db).connect("mkt") as conn:
+        c = conn.cursor()
+        c.execute("SELECT sell_price FROM market_prices WHERE type_id = ? AND region_id = 10000002 LIMIT 1", (type_id,))
+        r = c.fetchone()
+        return r[0] if r else None
+
+
+def get_inventory_cost_map(_db: DatabaseManager | None = None) -> dict[int, tuple[int, float]]:
+    """跨机库汇总各物品库存数量与加权平均成本（成本按数量加权）。
+
+    零成本库存（cost_price 为 0 或 NULL）也计入库存，加权成本按 0 处理；
+    quantity <= 0 的行不计入（视为无库存）。
+
+    Args:
+        _db: 可选注入的 DatabaseManager（便于测试）；None 时用模块级单例。
+
+    Returns:
+        {type_id: (总数量, 加权平均成本)}，仅含 quantity > 0 的物品。
+    """
+    result: dict[int, tuple[int, float]] = {}
+    with _resolve_db(_db).connect("user") as conn:
+        c = conn.cursor()
+        c.execute(
+            """
+            SELECT type_id,
+                   SUM(quantity) AS total_qty,
+                   SUM(quantity * COALESCE(cost_price, 0)) / NULLIF(SUM(quantity), 0) AS avg_cost
+            FROM inventory_items
+            WHERE quantity > 0
+            GROUP BY type_id
+            """
+        )
+        for tid, qty, cost in c.fetchall():
+            result[int(tid)] = (int(qty), float(cost or 0))
+    return result
+
+
+def get_hangar_stock(hangar_id: int, *, _db: DatabaseManager | None = None) -> dict[int, int]:
+    """单机库库存快照 {type_id: quantity}（quantity > 0 才计入）。
+
+    供「启动生产计划」材料校验/扣减使用。
+    """
+    result: dict[int, int] = {}
+    with _resolve_db(_db).connect("user") as conn:
+        c = conn.cursor()
+        c.execute(
+            "SELECT type_id, quantity FROM inventory_items WHERE hangar_id = ? AND quantity > 0",
+            (hangar_id,),
+        )
+        for tid, qty in c.fetchall():
+            result[int(tid)] = int(qty)
+    return result
+
+
+def get_hangar_cost_map(hangar_id: int, *, _db: DatabaseManager | None = None) -> dict[int, float]:
+    """单机库物品成本快照 {type_id: 加权平均成本}。
+
+    轻量单查询（不走 get_items 的 N+1），供撤销启动返还时按原成本回补、避免稀释。
+    """
+    result: dict[int, float] = {}
+    with _resolve_db(_db).connect("user") as conn:
+        rows = conn.execute(
+            "SELECT type_id, cost_price FROM inventory_items WHERE hangar_id = ?",
+            (hangar_id,),
+        ).fetchall()
+        for tid, cost in rows:
+            result[int(tid)] = float(cost or 0)
+    return result
+
+
+def get_inventory_rows(
+    hangar_id: int,
+    *,
+    region_id: int = 10000002,
+    _db: DatabaseManager | None = None,
+) -> list[dict]:
+    """机库物品明细行 —— 名称 / 分类 / 卖价 / 可信度 / 近 7 日均量 / 卖单量。
+
+    与 ``get_total_value`` 同一口径（同一条 ``sell_price_reliable`` 判据、同一个 region），
+    供 AI 盘点抽屉与工具层 ``analytics.appraise`` 使用。
+
+    Returns:
+        每项 ``{type_id, name, quantity, unit_price, reliable, category, cost_price,
+        day_volume, sell_volume}``，按 ``type_id`` 聚合（同物品多行合并数量，
+        成本取数量加权平均）。
+    """
+    rows: list[dict] = []
+    with _resolve_db(_db).connect("user", "mkt", "ref") as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT ii.type_id,
+                   SUM(ii.quantity) AS qty,
+                   SUM(ii.quantity * ii.cost_price) / NULLIF(SUM(ii.quantity), 0) AS cost,
+                   MIN(COALESCE(NULLIF(i.zh_name, ''), i.en_name,
+                                CAST(ii.type_id AS TEXT))) AS name,
+                   MIN(COALESCE(NULLIF(cat.zh_name, ''),
+                                NULLIF(i.zh_market_group_name, ''), '其他')) AS category,
+                   MIN(mp.sell_price) AS sell_price,
+                   MIN(mp.buy_price) AS buy_price,
+                   MIN(mp.buy_volume) AS buy_volume,
+                   MIN(mp.sell_volume) AS sell_volume
+            FROM inventory_items ii
+            LEFT JOIN ref.item i ON i.type_id = ii.type_id
+            LEFT JOIN ref.category cat ON cat.category_id = i.category_id
+            LEFT JOIN mkt.market_prices mp
+                   ON mp.type_id = ii.type_id AND mp.region_id = ?
+            WHERE ii.hangar_id = ? AND ii.quantity > 0
+            GROUP BY ii.type_id
+            ORDER BY ii.type_id
+            """,
+            (region_id, hangar_id),
+        )
+        raw = cursor.fetchall()
+        cursor.execute(
+            """
+            SELECT type_id, SUM(volume)
+            FROM mkt.price_history
+            WHERE region_id = ? AND date >= date('now', 'localtime', '-6 days')
+            GROUP BY type_id
+            """,
+            (region_id,),
+        )
+        volumes = {int(tid): float(total or 0) for tid, total in cursor.fetchall()}
+
+    for type_id, qty, cost, name, category, sell_price, buy_price, buy_volume, sell_volume in raw:
+        price = float(sell_price) if sell_price else None
+        credible = (
+            _sell_price_reliable(
+                {
+                    "sell_price": sell_price,
+                    "buy_price": buy_price,
+                    "buy_volume": buy_volume,
+                    "sell_volume": sell_volume,
+                }
+            )
+            if price is not None
+            else None
+        )
+        rows.append(
+            {
+                "type_id": int(type_id),
+                "name": str(name or type_id),
+                "quantity": int(qty or 0),
+                "unit_price": price,
+                "reliable": credible,
+                "category": str(category or "其他"),
+                "cost_price": float(cost) if cost else None,
+                "day_volume": (volumes[int(type_id)] / 7.0) if int(type_id) in volumes else None,
+                "sell_volume": float(sell_volume) if sell_volume is not None else None,
+            }
+        )
+    return rows
+
+
+def get_total_value(
+    hangar_id: int,
+    price_type: str = "sell",
+    discount: float = 0,
+    *,
+    _db: DatabaseManager | None = None,
+) -> dict:
+    """机库估值合计。
+
+    不可信的市价不进合计，两侧各按自己的盘口判断：
+    - `price_type="sell"`：用 `domain.market_depth.sell_price_reliable`（三态）判卖单价。
+    - `price_type="buy"`：买单价只要求 `buy_price > 0` 且 `buy_volume > 0`。
+
+    不可信的行改记进 `unreliable_total` / `unreliable_count`；无价行（`None`）不计入两者。
+
+    Returns:
+        `market_total` / `discounted_total` / `discount` / `items_with_price` /
+        `unreliable_total` / `unreliable_count`。
+    """
+    col = "sell_price" if price_type == "sell" else "buy_price"
+    with _resolve_db(_db).connect("user", "mkt") as conn:
+        c = conn.cursor()
+        c.execute(
+            f"""
+            SELECT ii.quantity, mkt.market_prices.{col},
+                   mkt.market_prices.buy_price, mkt.market_prices.buy_volume,
+                   mkt.market_prices.sell_volume
+            FROM inventory_items ii
+            LEFT JOIN mkt.market_prices ON mkt.market_prices.type_id = ii.type_id
+            AND mkt.market_prices.region_id = 10000002
+            WHERE ii.hangar_id = ?
+        """,
+            (hangar_id,),
+        )
+        total = 0.0
+        count = 0
+        unreliable_total = 0.0
+        unreliable_count = 0
+        for qty, price, buy_price, buy_volume, sell_volume in c.fetchall():
+            if not price:
+                continue
+            count += 1
+            if price_type == "sell":
+                credible = _sell_price_reliable(
+                    {
+                        "sell_price": price,
+                        "buy_price": buy_price,
+                        "buy_volume": buy_volume,
+                        "sell_volume": sell_volume,
+                    }
+                )
+            else:
+                credible = bool(buy_volume and buy_volume > 0)
+            if credible is False:
+                unreliable_total += qty * price
+                unreliable_count += 1
+                continue
+            total += qty * price
+        factor = (100 - discount) / 100
+        return {
+            "market_total": round(total, 2),
+            "discounted_total": round(total * factor, 2),
+            "discount": discount,
+            "items_with_price": count,
+            "unreliable_total": round(unreliable_total, 2),
+            "unreliable_count": unreliable_count,
+        }

@@ -1130,6 +1130,7 @@ def test_geticon_main_ignores_sidecar_sys_argv(monkeypatch):
         captured.extend(type_ids)
 
     monkeypatch.setattr(sys, "argv", ["server.py", "--host", "127.0.0.1", "--port", "0", "--parent-pid", "12345"])
+    monkeypatch.setattr("services.infra.icon_seed_bootstrap.try_restore_icons_seed", lambda *_a, **_kw: (False, "skip"))
     monkeypatch.setattr(sde_cache, "load_yaml_async", _fake_load_yaml_async)
     monkeypatch.setattr(geticon, "_load_type_ids_with_icons", lambda: {34, 35})
     monkeypatch.setattr(geticon, "download_all", _fake_download_all)

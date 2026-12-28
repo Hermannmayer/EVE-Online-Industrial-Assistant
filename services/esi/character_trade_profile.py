@@ -9,7 +9,6 @@ from typing import Any
 from core.logger import log
 from core.skill_keys import ACCOUNTING, ADVANCED_BROKER_RELATIONS, BROKER_RELATIONS
 from services.esi import char_config_resolver
-from services.esi.client import APIClient
 from services.esi.esi_oauth_service import (
     ESI_BASE,
     EsiAuthRevoked,
@@ -233,6 +232,8 @@ async def _fetch_character_standings(character_id: int) -> tuple[list[dict[str, 
             return cached[1], cached[2], cached[3]
 
     try:
+        from services.esi.client import APIClient
+
         access, cid, _name = await get_valid_access_token(character_id)
         async with APIClient(timeout=15) as client:
             raw = await _get_json(

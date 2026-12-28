@@ -11,7 +11,7 @@
 ### Features
 
 - **Inno Setup 6 安装器重构**: Windows 安装器从 NSIS 迁移至 Inno Setup 6，启用 `CloseApplications=force`、`PrepareToInstall` 自动清理主程序与 `{app}` 下残留 `python.exe` 以及旧 NSIS 卸载项自动清理，彻底根治 v1.0.2 覆盖安装时弹「无法关闭」的问题；软件内拉起安装包后自动优雅退出
-- **冷启动与窗口复用**: `index.html` 嵌入主题感知首帧骨架，主窗口就绪后再关闭 Splash 消除冷启动白屏；常用工具窗（采购/启动器/购物车/可制造/AI 助手）接入关闭隐藏复用池
+- **冷启动与窗口复用**: `index.html` 嵌入主题感知首帧骨架，移除独立 360×140 小弹窗，启动即按持久化主题打开唯一主窗口并在 `ready-to-show` 后最大化（消除闪黑闪白）；`migrateLegacyAppData` 改为异步单次 `fs.promises.cp` 彻底根治升级启动「未响应」；默认关闭第二遍全屏启动动画（`splash_enabled: false`）；懒导入 `APIClient` 使后端冷启动 import 耗时降低 23%；常用工具窗（采购/启动器/购物车/可制造/AI 助手）接入关闭隐藏复用池
 
 ### Performance
 
@@ -20,11 +20,11 @@
 
 ### Bug Fixes
 
-- **UI 组件与 ESI 授权引导**: 统一 `RhineSelect`/`RhineTabs` 莱茵样式与字号，修复页签切换卡顿半秒与「编辑计划」弹窗下拉菜单向右溢出边界的问题；完善 ESI 权限范围与配置引导
+- **UI 组件、新手引导与 ESI 授权**: 统一 `RhineSelect`/`RhineTabs` 莱茵样式与字号，修复页签切换卡顿半秒与「编辑计划」弹窗下拉菜单向右溢出边界的问题；新手三步引导状态双写后端 `settings.json`（`ui_layout["onboarding.state"]`）解决随机端口重启后反复弹出问题，并增强仪表盘首页卡片视觉强调与进度条；完善 ESI 权限范围与配置引导
 
 ### Refactors
 
-- **市场晴雨表拆分**: 将 `services/market/market_barometer_service.py` 拆分为 513 行主体与 350 行 `market_barometer_recompute.py`，均低于 600 行并从架构门禁白名单移出
+- **全仓架构治理清零**: 拆分全部剩余 13 个 >800 行超长源文件（含 `schema_migrations.py`、`inventory_manager.py`、`sde_loader.py`、`update_service.py`、`data_sync_service.py`、`plan_service.py`、`getlpstore.py`、`getcontracts.py`、`plans.py`、`parallel.py`、`chat.py`、`contract_analysis.py`、`ManufacturableWindow.tsx` 及 `market_barometer_service.py`），`_LINE_BUDGET_ALLOWLIST` 彻底清零
 
 ## v1.0.2 (2026-12-28)
 

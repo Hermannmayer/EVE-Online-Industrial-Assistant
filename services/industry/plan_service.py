@@ -1,12 +1,10 @@
 """生产计划共享落库 — 统一「加入制造规划」的检查/落库/重算。
 
 把 industry_view._on_plan_add 的完整流程抽为共享函数，供仓库右键、查询页复用。
-评分（ScoreWorker）与 AddPlanDialog 是 UI 层组件，编排由调用方（plan_service_add_flow）完成。
+行富化、机库名补齐与自制成本估算见 ``plan_service_enrich``。
 """
 
 from __future__ import annotations
-
-from typing import Any
 
 from core.constants import (
     PLAN_ACTIVE_STATUSES,
@@ -19,7 +17,48 @@ from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from services.esi.char_config_resolver import resolve_char_config
+from services.industry.plan_service_enrich import (
+    _attach_group_make_costs,
+    _attach_make_costs,
+    _enrich_rows,
+    _line_levels,
+    _load_enrich_data,
+    _make_cost_hangar,
+    _make_cost_hub,
+    _plan_group,
+    _plan_sub_level,
+    enrich_plan_hangar_names,
+)
 from services.infra import name_resolver
+
+__all__ = [
+    "_attach_group_make_costs",
+    "_attach_make_costs",
+    "_enrich_rows",
+    "_fetch_rows",
+    "_is_shared_child",
+    "_line_levels",
+    "_load_enrich_data",
+    "_make_cost_hangar",
+    "_make_cost_hub",
+    "_placeholders",
+    "_plan_group",
+    "_plan_sub_level",
+    "_sub_level",
+    "calculate_plan_metrics",
+    "collect_refresh_type_ids",
+    "datetime_now_str",
+    "enrich_plan_hangar_names",
+    "get_container",
+    "group_and_sort_plans",
+    "insert_plan",
+    "insert_plans_batch",
+    "load_active_plans_for_procurement",
+    "load_plan",
+    "load_plans",
+    "load_plans_for_wizard",
+    "save_price_snapshots",
+]
 
 
 def _placeholders(values: tuple[str, ...]) -> str:
@@ -251,179 +290,21 @@ def insert_plans_batch(rows: list[dict], *, auto_bind: bool = True) -> list[int]
 
 
 def datetime_now_str() -> str:
+    """返回当前 UTC 时间字符串（YYYY-MM-DD HH:MM:SS）。"""
     from datetime import UTC, datetime
 
     return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def enrich_plan_hangar_names(rows: list[dict], hangar_names: dict[int, str]) -> list[dict]:
-    """为计划行补派生显示字段（内存，不落库）。
-
-    - ``facility`` 为空且有材料机库 → 显示材料机库名称；
-    - ``output_hangar`` = 输出机库（deposit_hangar_id）名称，无则空串。
-    """
-    for row in rows:
-        hid = row.get("mat_hangar_id")
-        if not row.get("facility") and hid in hangar_names:
-            row["facility"] = hangar_names[hid]
-        deposit = row.get("deposit_hangar_id")
-        row["output_hangar"] = hangar_names.get(deposit, "") if deposit else ""
-    return rows
-
-
-def _load_enrich_data(conn):
-    """一次连接内收集 owned_bp / prod_to_bp / hangar_names / 蓝图绑定张数（供 _enrich_rows 复用）。"""
-    owned_bp = {r[0] for r in conn.execute("SELECT DISTINCT blueprint_type_id FROM user_blueprints").fetchall()}
-    prod_to_bp: dict[int, list[int]] = {}
-    #: 蓝图 → 它造出来的物品（图标用）—— 同一个查询顺手建反向表
-    bp_to_prod: dict[int, int] = {}
-    for tid, bpid in conn.execute(
-        "SELECT product_type_id, blueprint_type_id FROM bp.blueprint_products WHERE activity='manufacturing'"
-    ).fetchall():
-        prod_to_bp.setdefault(tid, []).append(bpid)
-        bp_to_prod.setdefault(int(bpid), int(tid))
-    hangar_names = dict(conn.execute("SELECT id, name FROM hangars").fetchall())
-    # 蓝图绑定张数（关联表口径）：plan_id -> [blueprint_id,...]；并行产线条数 need 张
-    binding_map: dict[int, list[int]] = {}
-    try:
-        for pid, bpid in conn.execute(
-            "SELECT b.plan_id, b.blueprint_id FROM plan_blueprint_bindings b "
-            "JOIN production_plans pp ON pp.id=b.plan_id ORDER BY b.blueprint_id"
-        ).fetchall():
-            binding_map.setdefault(int(pid), []).append(int(bpid))
-    except Exception:
-        log.debug("旧库无 plan_blueprint_bindings 表，绑定张数回退单值列", exc_info=True)
-    need_map: dict[int, int] = {}
-    for pid, par in conn.execute("SELECT id, COALESCE(parallels,1) FROM production_plans").fetchall():
-        need_map[int(pid)] = max(int(par), 1)
-    # 各蓝图能覆盖几条并行产线 = 该行**份数**（一张蓝图只能进一个作业）—— 与
-    # plan_execution.blueprint_line_capacity 同一规则，界面「蓝图」列的 ✔/差N 按它比。
-    from services.industry.plan_execution import blueprint_line_capacity
-
-    cap_map: dict[int, int] = {
-        int(bid): blueprint_line_capacity(quantity)
-        for bid, quantity in conn.execute("SELECT id, quantity FROM user_blueprints").fetchall()
-    }
-    # 各蓝图的 ME/TE —— 逐线计算的等级来源（逐线只按绑定蓝图的等级算）
-    bp_level: dict[int, tuple[int, int]] = {
-        int(bid): (int(me or 0), int(te or 0))
-        for bid, me, te in conn.execute("SELECT id, me_level, te_level FROM user_blueprints").fetchall()
-    }
-    return {
-        "owned_bp": owned_bp,
-        "prod_to_bp": prod_to_bp,
-        "bp_to_prod": bp_to_prod,
-        "hangar_names": hangar_names,
-        "binding_map": binding_map,
-        "need_map": need_map,
-        "bp_level": bp_level,
-        "cap_map": cap_map,
-    }
-
-
-def _line_levels(bound: list[int], need: int, bp_level: dict[int, tuple[int, int]]) -> list[tuple[int, int]]:
-    """逐线 ME/TE 列表（长度 = need 条产线）。
-
-    - 第 i 条线 = 第 i 个绑定蓝图的 (me, te)（绑定顺序由 `binding_map` 的
-      `ORDER BY blueprint_id` 保证稳定）
-    - **未绑的线**取「已绑里最差那张」：ME 只影响材料、TE 只影响时长，
-      故 `min(me)` 与 `min(te)` **分别取**（各自取最差即各自的保守界）
-    - **一张都没绑** → 返回 ``[]``，由 `calculate_plan_metrics` 回退计划级 me/te
-    """
-    levels = [bp_level[b] for b in bound if b in bp_level]
-    if not levels:
-        return []
-    worst_me = min(me for me, _te in levels)
-    worst_te = min(te for _me, te in levels)
-    out = list(levels[:need])
-    out.extend([(worst_me, worst_te)] * max(0, need - len(out)))
-    return out
-
-
-def _enrich_rows(rows: list[dict], enrich: dict) -> list[dict]:
-    """补 has_image/group_id/child_level/category/icon_type_id + 机库显示名 + 蓝图绑定张数（不落库）。"""
-    owned_bp = enrich["owned_bp"]
-    prod_to_bp = enrich["prod_to_bp"]
-    bp_to_prod = enrich.get("bp_to_prod") or {}
-    hangar_names = enrich["hangar_names"]
-    binding_map = enrich["binding_map"]
-    need_map = enrich["need_map"]
-    bp_level = enrich["bp_level"]
-    cap_map = enrich["cap_map"]
-    from services.industry.plan_job_kinds import product_is_blueprint
-
-    for row in rows:
-        ptid = row.get("product_type_id")
-        has_bp = bool(row.get("assigned_blueprint_id")) or any(
-            b in owned_bp for b in prod_to_bp.get(int(ptid or 0), [])
-        )
-        row["has_image"] = has_bp
-        row["group_id"] = row.get("group_number", 0)
-        row["child_level"] = row.get("sub_level", 0)
-        # 图标用的 type_id：科研行的产物是**蓝图**，而图标缓存里只有物品（没有蓝图 png）——
-        # 直接拿 product_type_id 去查必然查不到，界面就退回类别首字（「科」）。
-        # 取「这张蓝图造出来的那个物品」的图标；反查不到留 0，界面自己回退。
-        row["icon_type_id"] = (
-            bp_to_prod.get(int(ptid or 0), 0) if product_is_blueprint(row.get("activity")) else int(ptid or 0)
-        )
-        # 绑定张数：关联表优先，回退单值列
-        pid = row.get("id")
-        if pid is not None:
-            bound = binding_map.get(int(pid))
-            if bound is None and row.get("assigned_blueprint_id"):
-                bound = [row["assigned_blueprint_id"]]
-            row["bound_blueprint_ids"] = list(bound) if bound else []
-            row["need_blueprints"] = int(need_map.get(int(pid), 1))
-            # 覆盖条数按容量比（BPO 一条顶全部、BPC 行按份数），界面据此显示 ✔N/M 或 差N张
-            need_n = row["need_blueprints"]
-            row["bound_capacity"] = sum(min(int(cap_map.get(b, 0)), need_n) for b in row["bound_blueprint_ids"])
-            row["line_levels"] = _line_levels(row["bound_blueprint_ids"], row["need_blueprints"], bp_level)
-        else:
-            row["bound_blueprint_ids"] = []
-            row["need_blueprints"] = 1
-            row["bound_capacity"] = 0
-            row["line_levels"] = []
-
-    # 类别：优先按行存的 activity（同一张蓝图可能既有制造计划又有拷贝计划，
-    # 蓝图反查无法区分）；activity 缺失/未知的历史行才回退蓝图反查。
-    from services.industry.plan_category import category_for_activity, load_category_map
-
-    rows_needing_lookup = [r for r in rows if not str(r.get("activity") or "").strip() and r.get("blueprint_type_id")]
-    cat_map: dict[int, str] = {}
-    if rows_needing_lookup:
-        bp_ids = [int(r["blueprint_type_id"]) for r in rows_needing_lookup]
-        with get_container().db.connect("bp") as bp_conn:
-            cat_map = load_category_map(bp_conn, bp_ids)
-    for row in rows:
-        act = str(row.get("activity") or "").strip()
-        if act:
-            row["category"] = category_for_activity(act)
-        else:
-            row["category"] = cat_map.get(int(row.get("blueprint_type_id") or 0), "manufacturing")
-        # 解码器名（计划表「解码器」列排序/展示用；无 → 空）
-        if row.get("decryptor_type_id"):
-            from domain.research import get_decryptor
-
-            d = get_decryptor(row.get("decryptor_type_id"))
-            row["decryptor_name"] = d.name if d else ""
-
-    enrich_plan_hangar_names(rows, hangar_names)
-    return rows
-
-
 def _fetch_rows(where_sql: str = "", params: tuple = ()) -> list[dict]:
     """SELECT * FROM production_plans（可选 WHERE），统一排序与 enrich。
 
-    ⚠️ **不含**「自制成本/件」（`make_cost`）：那条链路要问评分服务，而本函数也被
-    产线小助手的 **5s 轮询**（`load_plans_for_wizard`）调用 —— 成本只挂计划大表的
-    `load_plans` 上（理由见 `_attach_make_costs`）。
+    不含「自制成本/件」（`make_cost`），以免拖慢产线小助手的 5s 轮询。
     """
     with get_container().db.connect("user", "bp", "ref") as conn:
         sql = "SELECT * FROM production_plans"
         if where_sql:
             sql += " WHERE " + where_sql
-        # `id ASC` 作稳定 tiebreak：同批插入的计划共享 created_at（如 insert_plans_batch），
-        # 只按时间排会得到未定义顺序，拆分出来的两行可能上下乱跳
         sql += " ORDER BY created_at DESC, id ASC"
         c = conn.cursor()
         c.execute(sql, params)
@@ -435,201 +316,8 @@ def _fetch_rows(where_sql: str = "", params: tuple = ()) -> list[dict]:
     return enriched
 
 
-def _make_cost_hub(row: dict, ps: dict) -> str:
-    """本行「自制成本」用的材料 Hub（行自己的 > 全局设置 > Jita）。"""
-    return str(row.get("mat_hub") or ps.get("mat_hub") or "Jita")
-
-
-def _make_cost_hangar(row: dict) -> int:
-    """本行「自制成本」用的材料机库 id（0 = 未指定 → helper 按 NPC 设施算）。"""
-    return int(row.get("mat_hangar_id") or 0)
-
-
-def _plan_sub_level(p: dict) -> int:
-    """计划行的拆解层级（`sub_level`，旧字段名 `child_level`）。"""
-    return int(p.get("child_level") or p.get("sub_level") or 0)
-
-
-def _plan_group(p: dict) -> int:
-    """计划行的拆解组号（`group_number`，enrich 后另有 `group_id` 别名）。"""
-    return int(p.get("group_id") or p.get("group_number") or 0)
-
-
-def _attach_group_make_costs(rows: list[dict], service, *, price_type: str, mat_mult: float, ps: dict) -> None:
-    """第二遍：拆解组的**母项**按「同组更深子项的自制单件成本」折算自己的 `make_cost`。
-
-    口径（用户 2026-10-04 拍板）：母项的自制成本 = 料钱 + 作业费 + 研究费，其中
-    **同组自制件按它自己的自制单件成本计**（不按买入市价）；其余材料仍按市价。
-    折算走 `ScoringService.manufacturing_unit_costs(cost_overrides=...)`，
-    所以母项与子项同一套价格口径/机库设施。
-
-    两处关键实现约束：
-
-    1. **子项行必须直接从 user.db 查**（按 `group_number`）—— 不能用当前 filter 的
-       `rows`：大表筛成「待排」之类时子项常常不在结果集里，漏掉就会按市价算，
-       母项成本虚高（这正是本方法要修的缺陷）。
-       **子项行已被删除时**（母项下线自动清理 / 手动删行）从母项
-       `subitem_cost_snapshot` 回退删除前固化的自制价（审计 03-11），仍不按市价算。
-    2. 按 `sub_level` **降序**处理（深的先算）：嵌套拆解里子项要先按孙项的自制价折算完，
-       母项才能读到折算后的子项成本。
-
-    只写回 `rows` 里那些行（被筛掉的组内行只在内存里参与折算）。任何异常都只影响这一列。
-    """
-    gids = {_plan_group(r) for r in rows}
-    gids.discard(0)
-    if not gids or service is None:
-        return
-
-    sorted_gids = sorted(gids)
-    try:
-        with get_container().db.connect("user") as conn:
-            cur = conn.cursor()
-            group_rows: list[dict[str, Any]] = []
-            for batch in chunked(sorted_gids):
-                placeholders = in_placeholders(len(batch))
-                cur.execute(
-                    f"SELECT * FROM production_plans WHERE group_number IN ({placeholders})",
-                    tuple(batch),
-                )
-                cols = [d[0] for d in cur.description]
-                group_rows.extend(dict(zip(cols, r, strict=False)) for r in cur.fetchall())
-    except Exception:
-        # 组内行取不到只是少一列精度（母项回退市价），不能让整张计划表加载失败
-        log.exception("读拆解组计划行失败，「自制成本/件」按市价口径")
-        return
-
-    seen = {int(r.get("id") or 0) for r in rows}
-    all_rows = list(rows) + [r for r in group_rows if int(r.get("id") or 0) not in seen]
-
-    # 组内每个计划的自制单件成本（第一遍只算过当前 filter 的行；被筛掉的行在这里补算）
-    plan_cost: dict[int, float] = {}
-    for r in all_rows:
-        if "make_cost" in r and r.get("make_cost") is not None:
-            plan_cost[int(r.get("id") or 0)] = float(r["make_cost"])
-
-    missing = [r for r in all_rows if "make_cost" not in r and int(r.get("product_type_id") or 0)]
-    buckets: dict[tuple[str, int], list[dict]] = {}
-    for r in missing:
-        buckets.setdefault((_make_cost_hub(r, ps), _make_cost_hangar(r)), []).append(r)
-    for (hub, hangar), bucket in buckets.items():
-        try:
-            costs = service.manufacturing_unit_costs(
-                [int(r["product_type_id"]) for r in bucket],
-                mat_hub=hub,
-                price_type_mat=price_type,
-                mat_mult=mat_mult,
-                hangar_id=hangar or None,
-            )
-        except Exception:
-            log.exception("批量算「自制成本/件」失败（拆解组内被筛掉的行）")
-            continue
-        for r in bucket:
-            tid = int(r.get("product_type_id") or 0)
-            if tid in costs:
-                plan_cost[int(r.get("id") or 0)] = float(costs[tid])
-
-    for row in sorted(all_rows, key=lambda r: -_plan_sub_level(r)):
-        gid = _plan_group(row)
-        tid = int(row.get("product_type_id") or 0)
-        lvl = _plan_sub_level(row)
-        if not gid or not tid:
-            continue
-        overrides: dict[int, float] = {}
-        for sub in all_rows:
-            if _plan_group(sub) != gid or _plan_sub_level(sub) <= lvl:
-                continue
-            sub_tid = int(sub.get("product_type_id") or 0)
-            sub_cost = plan_cost.get(int(sub.get("id") or 0))
-            if sub_tid and sub_cost:
-                overrides[sub_tid] = float(sub_cost)
-        # 子项行被删除后（母项下线自动清理 / 手动删行），live 子行取不到自制价 ——
-        # 从母项的 `subitem_cost_snapshot` 回退（审计 03-11）；否则母项「自制成本/件」
-        # 会静默回退买入市价、偏高。live 值优先，snapshot 只补缺。
-        from services.industry.plan_metrics import parse_subitem_snapshot
-
-        for snap_tid, snap_cost in parse_subitem_snapshot(row.get("subitem_cost_snapshot")).items():
-            overrides.setdefault(int(snap_tid), snap_cost.unit_cost)
-        if not overrides:
-            continue
-        try:
-            new_costs = service.manufacturing_unit_costs(
-                [tid],
-                mat_hub=_make_cost_hub(row, ps),
-                price_type_mat=price_type,
-                mat_mult=mat_mult,
-                hangar_id=_make_cost_hangar(row) or None,
-                cost_overrides=overrides,
-            )
-        except Exception:
-            log.exception("母项自制成本折算失败 plan=%s", row.get("id"))
-            continue
-        if tid in new_costs:
-            plan_cost[int(row.get("id") or 0)] = float(new_costs[tid])
-
-    for row in rows:
-        pid = int(row.get("id") or 0)
-        if pid in plan_cost:
-            row["make_cost"] = plan_cost[pid]
-
-
-def _attach_make_costs(rows: list[dict]) -> list[dict]:
-    """给每行补「自己造一件」的成本 → 派生字段 `make_cost`（算不出 → `None`，界面显示 `—`）。
-
-    完整说明见 docs/dev/module-notes.md 的 services/plan_service.py :: _attach_make_costs 一节。
-    """
-    if not rows:
-        return rows
-    from services.infra.user_settings import get_price_settings
-
-    ps = get_price_settings()
-    price_type = str(ps.get("mat_price_type") or "sell")
-    mat_mult = float(ps.get("mat_mult") or 1.0)
-
-    # ── 第一遍：按 (材料 Hub, 材料机库) 分组批量算所有行 ──
-    groups: dict[tuple[str, int], list[int]] = {}
-    for row in rows:
-        tid = int(row.get("product_type_id") or 0)
-        if not tid:
-            row["make_cost"] = None
-            continue
-        groups.setdefault((_make_cost_hub(row, ps), _make_cost_hangar(row)), []).append(tid)
-
-    cost_map: dict[int, float] = {}
-    service = None
-    if groups:
-        try:
-            service = get_container().scoring_service()
-            for (hub, hangar), type_ids in groups.items():
-                cost_map.update(
-                    service.manufacturing_unit_costs(
-                        type_ids,
-                        mat_hub=hub,
-                        price_type_mat=price_type,
-                        mat_mult=mat_mult,
-                        hangar_id=hangar or None,
-                    )
-                )
-        except Exception:
-            # 成本补不出来只是少一列信息，绝不能让整张计划表加载失败
-            log.exception("批量算「自制成本/件」失败，本列留空")
-    for row in rows:
-        row["make_cost"] = cost_map.get(int(row.get("product_type_id") or 0))
-
-    # ── 第二遍：拆解母项按同组自制件的自制单件成本折算 ──
-    try:
-        _attach_group_make_costs(rows, service, price_type=price_type, mat_mult=mat_mult, ps=ps)
-    except Exception:
-        log.exception("拆解母项「自制成本/件」折算失败，母项沿用市价口径")
-    return rows
-
-
 def load_plan(plan_id: int) -> dict | None:
-    """按 id 取单条计划（与 `load_plans` 同一条 `_fetch_rows` + enrich 管线）。
-
-    部分启动必须用它重新取数：调用方改完 `parallels` 与蓝图绑定后，只有重走
-    enrich 才能让 `line_levels`/`materials_all_lines` 反映新的产线条数。
-    取的是全量 enrich（含绑定表与蓝图等级），`WHERE id=?` 只多一层过滤。
-    """
+    """按 id 取单条计划（与 `load_plans` 同一条 `_fetch_rows` + enrich 管线）。"""
     rows = _fetch_rows("id = ?", (plan_id,))
     return rows[0] if rows else None
 
@@ -653,10 +341,7 @@ def load_plans(filter_key: str) -> list[dict]:
 
 
 def load_plans_for_wizard() -> list[dict]:
-    """产线启动小助手数据源：全部非完成计划（completed/done 排除），走同一 enrich。
-
-    占用区与中部列表共用这一次查询，内存拆用（active 子集 → 占用；选中角色 → 列表）。
-    """
+    """产线启动小助手数据源：全部非完成计划（completed/done 排除），走同一 enrich。"""
     return _fetch_rows(
         f"status NOT IN ({_placeholders(PLAN_TERMINAL_STATUSES)})",
         PLAN_TERMINAL_STATUSES,
@@ -676,12 +361,7 @@ def _is_shared_child(p: dict) -> bool:
 
 
 def group_and_sort_plans(plans: list[dict]) -> list[dict]:
-    """母项在前树状排序 + 独立计划 + 独立「共享组件」区殿后。
-
-    有组（group_id!=0）的计划按组聚成连续块，块内母项(child_level==0)居首、
-    子项按 sub_level 升序依次在下；跨多母项引用的共享子行提升到独立的
-    合成「共享组件」根节点（group_id=-1）下；独立计划（无组）按原顺序殿后。纯函数（无 DB）。
-    """
+    """母项在前树状排序 + 独立计划 + 独立「共享组件」区殿后。"""
     from services.industry.plan_start_check import pending_children_count
     from services.infra.ui_text import text as t
 
@@ -809,13 +489,7 @@ def save_price_snapshots() -> int:
 
 
 def load_active_plans_for_procurement() -> list[dict]:
-    """加载采购对话框所需的活跃计划列表。
-
-    `activity` / `blueprint_type_id` / `decryptor_type_id` 是**科研行取料**用的：
-    `plan_aggregator.aggregate_procurement` 对科研行走
-    `plan_execution.material_requirements`（数据核心 + 解码器按作业次数算），
-    少了这几列会被当成制造行、一份材料都算不出来。
-    """
+    """加载采购对话框所需的活跃计划列表（含科研行取料字段）。"""
     plans: list[dict] = []
     with get_container().db.connect("user", "ref", "mkt") as conn:
         c = conn.cursor()

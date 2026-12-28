@@ -94,11 +94,12 @@ export const OnboardingChecklistCard: React.FC<OnboardingChecklistCardProps> = (
   ];
 
   const doneCount = steps.filter((s) => s.done).length;
+  const progressPct = Math.round((doneCount / Math.max(1, steps.length)) * 100);
 
   return (
     <section
       data-testid="onboarding-checklist"
-      className="mb-3 rounded-[4px] border border-[var(--primary)]/40 bg-[var(--bg-surface)] px-4 py-3"
+      className="mb-3 rounded-[4px] border border-[var(--primary)]/60 border-l-[3px] border-l-[var(--primary)] bg-gradient-to-r from-[var(--primary)]/12 via-[var(--bg-surface)] to-[var(--bg-surface)] px-4 py-3 shadow-sm"
     >
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 min-w-0">
@@ -106,7 +107,7 @@ export const OnboardingChecklistCard: React.FC<OnboardingChecklistCardProps> = (
           <h2 className="text-[14px] font-semibold text-[var(--text-bright)]">
             {t("onboarding.checklist.title")}
           </h2>
-          <span className="px-2 py-0.5 text-[11px] rounded-[3px] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
+          <span className="px-2 py-0.5 text-[11px] font-semibold rounded-[3px] bg-[var(--primary)]/15 border border-[var(--primary)]/40 text-[var(--primary)] tabular-nums">
             {t("onboarding.checklist.progress", { done: doneCount, total: steps.length })}
           </span>
         </div>
@@ -121,6 +122,13 @@ export const OnboardingChecklistCard: React.FC<OnboardingChecklistCardProps> = (
             {t("onboarding.checklist.dismiss")}
           </RhineButton>
         </div>
+      </div>
+
+      <div className="mt-2 h-[3px] w-full rounded-full bg-[var(--border)]/70 overflow-hidden">
+        <div
+          className="h-full bg-[var(--primary)] transition-all duration-300"
+          style={{ width: `${progressPct}%` }}
+        />
       </div>
 
       {!collapsed && (
@@ -149,7 +157,7 @@ export const OnboardingChecklistCard: React.FC<OnboardingChecklistCardProps> = (
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
-            {steps.map((step) => (
+            {steps.map((step, idx) => (
               <div
                 key={step.key}
                 data-testid={`onboarding-step-${step.key}`}
@@ -157,14 +165,25 @@ export const OnboardingChecklistCard: React.FC<OnboardingChecklistCardProps> = (
                 className={`flex flex-col justify-between gap-2 p-2.5 rounded-[3px] border ${
                   step.done
                     ? "border-[var(--accent-green)]/40 bg-[var(--accent-green)]/5"
-                    : "border-[var(--border)] bg-[var(--bg-dark)]/40"
+                    : "border-[var(--primary)]/35 bg-[var(--bg-dark)]/55"
                 }`}
               >
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-medium text-[var(--text-bright)]">
-                      {step.title}
-                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`inline-flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-bold shrink-0 tabular-nums ${
+                          step.done
+                            ? "bg-[var(--accent-green)]/20 text-[var(--accent-green)]"
+                            : "bg-[var(--primary)]/20 text-[var(--primary)]"
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span className="text-[12px] font-medium text-[var(--text-bright)] truncate">
+                        {step.title}
+                      </span>
+                    </div>
                     {step.done && (
                       <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-[2px] bg-[var(--accent-green)]/15 text-[var(--accent-green)]">
                         {t("onboarding.checklist.doneBadge")}

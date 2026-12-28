@@ -163,4 +163,33 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     wm.destroyAll();
     expect(toolWin.destroy).toHaveBeenCalledTimes(1);
   });
+
+  it("reuses the single boot BrowserWindow on attachBackend and enforces navigation guard", () => {
+    const wm = new WindowManager({
+      pageUrl: "",
+      apiBaseUrl: "",
+      token: "",
+      preload: "/tmp/preload.js",
+      stateFile: "/tmp/nonexistent-window-state.json",
+    });
+
+    const bootWin = wm.createBootWindow("/tmp/nonexistent-user-data") as unknown as FakeBrowserWindow;
+    expect(mockState.createdWindowOpts.length).toBe(1);
+    expect(mockState.createdWindowOpts[0].show).toBe(false);
+    expect(bootWin.loadURL).toHaveBeenCalledTimes(1);
+
+    const attached = wm.attachBackend({
+      pageUrl: "http://127.0.0.1:18889/",
+      apiBaseUrl: "http://127.0.0.1:18889",
+      token: "tok-attach",
+    }) as unknown as FakeBrowserWindow;
+    expect(attached).toBe(bootWin);
+    expect(mockState.createdWindowOpts.length).toBe(1);
+    expect(wm.getApiAuth()).toEqual({ apiBaseUrl: "http://127.0.0.1:18889", apiToken: "tok-attach" });
+    expect(bootWin.loadURL).toHaveBeenLastCalledWith("http://127.0.0.1:18889/");
+    expect(mockState.lastWillNavigate).not.toBeNull();
+    const prevent = vi.fn();
+    mockState.lastWillNavigate!({ preventDefault: prevent }, "file:///etc/passwd");
+    expect(prevent).toHaveBeenCalledTimes(1);
+  });
 });

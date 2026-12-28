@@ -191,9 +191,9 @@ def check_icons() -> tuple[int, int]:
     if os.path.exists(cache_dir):
         cached = len([f for f in os.listdir(cache_dir) if f.endswith(".png")])
         noicon = len([f for f in os.listdir(cache_dir) if f.endswith(".noicon")])
-    from services.infra.icon_seed_bootstrap import count_dedup_cached_types
+        from services.infra.icon_seed_bootstrap import count_dedup_cached_types
 
-    cached = max(cached, count_dedup_cached_types())
+        cached = max(cached, count_dedup_cached_types(cache_dir))
     try:
         conn = _open_readonly(REF_DB_PATH)
         if conn is None:

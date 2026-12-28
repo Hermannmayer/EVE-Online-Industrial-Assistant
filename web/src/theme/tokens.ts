@@ -23,7 +23,7 @@ export const RHINE_DEFAULTS: RhineOptions = {
   bg_mode: "horizon",
   transition: "iris",
   logo_style: "cell",
-  splash_enabled: true,
+  splash_enabled: false,
   toast_enabled: true,
 };
 

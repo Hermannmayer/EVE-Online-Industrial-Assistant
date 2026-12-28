@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, Tray } from "electron";
+import { app, dialog, Menu, nativeImage, Tray } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { registerIpcHandlers, unregisterIpcHandlers } from "./ipc-handlers";
@@ -37,11 +37,11 @@ if (!hasLock) {
     return candidates.find((candidate) => fs.existsSync(candidate)) ?? "";
   };
 
-  const buildManager = (info: SidecarInfo): WindowManager => {
+  const buildManager = (info?: SidecarInfo): WindowManager => {
     return new WindowManager({
-      pageUrl: isDev ? DEV_WEB_URL : info.url,
-      apiBaseUrl: info.url,
-      token: info.token,
+      pageUrl: info ? (isDev ? DEV_WEB_URL : info.url) : "",
+      apiBaseUrl: info?.url ?? "",
+      token: info?.token ?? "",
       preload: preloadPath(),
       stateFile: stateFile(),
       icon: appIconPath() || undefined,
@@ -65,28 +65,10 @@ if (!hasLock) {
     tray.on("double-click", () => manager?.showMain());
   };
 
-  const createSplash = (): BrowserWindow => {
-    const win = new BrowserWindow({
-      width: 360,
-      height: 140,
-      frame: false,
-      resizable: false,
-      center: true,
-      show: true,
-      backgroundColor: "#0c1118",
-      icon: appIconPath() || undefined,
-      webPreferences: { contextIsolation: true, nodeIntegration: false },
-    });
-    const html = encodeURIComponent(
-      '<!doctype html><meta charset="utf-8"><style>body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0c1118;color:#e6edf3;font:14px/1.6 system-ui,sans-serif;user-select:none}small{color:#8b949e;margin-top:6px}</style><div>EVE Online 工业助手</div><small>正在启动本地数据引擎…</small>'
-    );
-    void win.loadURL(`data:text/html;charset=utf-8,${html}`);
-    return win;
-  };
-
   const boot = async (): Promise<void> => {
     await app.whenReady();
-    const splash = createSplash();
+    manager = buildManager();
+    manager.createBootWindow(app.getPath("userData"));
     sidecar = new Sidecar({
       onRestart: (info) => {
         if (quitting) return;
@@ -101,26 +83,16 @@ if (!hasLock) {
     });
     let info: SidecarInfo;
     try {
-      info = await sidecar.start();
+      info = await sidecar.start((msg) => manager?.setBootStatus(msg));
     } catch (error) {
-      if (!splash.isDestroyed()) splash.close();
+      manager.destroyAll();
       dialog.showErrorBox("启动失败", error instanceof Error ? error.message : String(error));
       quit();
       return;
     }
-    manager = buildManager(info);
+    manager.attachBackend({ pageUrl: isDev ? DEV_WEB_URL : info.url, apiBaseUrl: info.url, token: info.token });
     registerIpcHandlers(manager, quit);
     createTray();
-    let splashClosed = false;
-    const closeSplash = (): void => {
-      if (splashClosed) return;
-      splashClosed = true;
-      clearTimeout(splashFallback);
-      if (!splash.isDestroyed()) splash.close();
-    };
-    const splashFallback = setTimeout(closeSplash, 8000);
-    splashFallback.unref?.();
-    manager.createMain(closeSplash);
   };
 
   app.on("second-instance", () => manager?.showMain());

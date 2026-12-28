@@ -3,6 +3,7 @@
  */
 
 import { create } from "zustand";
+import { apiSend } from "../lib/api";
 
 export const ONBOARDING_STORAGE_KEY = "eve_onboarding_v1";
 
@@ -29,32 +30,36 @@ const DEFAULT_STATE: OnboardingPersistedState = {
   completedSteps: [],
 };
 
+function normalizePersisted(raw: unknown): OnboardingPersistedState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const parsed = raw as Partial<OnboardingPersistedState>;
+  const persona =
+    parsed.persona === "industry" || parsed.persona === "trade" || parsed.persona === "contract"
+      ? parsed.persona
+      : null;
+  const completedSteps = Array.isArray(parsed.completedSteps)
+    ? parsed.completedSteps.filter(
+        (k): k is OnboardingStepKey =>
+          k === "sync" || k === "char" || k === "hangar" || k === "first_action"
+      )
+    : [];
+  return {
+    version: typeof parsed.version === "number" ? parsed.version : 1,
+    persona,
+    tourOpen: Boolean(parsed.tourOpen),
+    tourStep: typeof parsed.tourStep === "number" && parsed.tourStep >= 0 ? Math.floor(parsed.tourStep) : 0,
+    tourCompleted: Boolean(parsed.tourCompleted),
+    checklistDismissed: Boolean(parsed.checklistDismissed),
+    completedSteps: Array.from(new Set(completedSteps)),
+  };
+}
+
 function loadState(): OnboardingPersistedState {
   if (typeof window === "undefined") return { ...DEFAULT_STATE };
   try {
     const raw = window.localStorage.getItem(ONBOARDING_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_STATE };
-    const parsed = JSON.parse(raw) as Partial<OnboardingPersistedState>;
-    if (!parsed || typeof parsed !== "object") return { ...DEFAULT_STATE };
-    const persona =
-      parsed.persona === "industry" || parsed.persona === "trade" || parsed.persona === "contract"
-        ? parsed.persona
-        : null;
-    const completedSteps = Array.isArray(parsed.completedSteps)
-      ? parsed.completedSteps.filter(
-          (k): k is OnboardingStepKey =>
-            k === "sync" || k === "char" || k === "hangar" || k === "first_action"
-        )
-      : [];
-    return {
-      version: typeof parsed.version === "number" ? parsed.version : 1,
-      persona,
-      tourOpen: Boolean(parsed.tourOpen),
-      tourStep: typeof parsed.tourStep === "number" && parsed.tourStep >= 0 ? Math.floor(parsed.tourStep) : 0,
-      tourCompleted: Boolean(parsed.tourCompleted),
-      checklistDismissed: Boolean(parsed.checklistDismissed),
-      completedSteps: Array.from(new Set(completedSteps)),
-    };
+    return normalizePersisted(JSON.parse(raw)) ?? { ...DEFAULT_STATE };
   } catch {
     return { ...DEFAULT_STATE };
   }
@@ -69,6 +74,13 @@ function saveState(state: OnboardingPersistedState): void {
   }
 }
 
+function persistToBackend(state: OnboardingPersistedState): void {
+  if (typeof window === "undefined" || typeof fetch !== "function") return;
+  void apiSend("PATCH", "/api/system/settings", {
+    ui_layout: { "onboarding.state": state },
+  }).catch(() => undefined);
+}
+
 export interface OnboardingStore extends OnboardingPersistedState {
   setPersona: (persona: OnboardingPersona) => void;
   startTour: (step?: number) => void;
@@ -78,6 +90,7 @@ export interface OnboardingStore extends OnboardingPersistedState {
   dismissChecklist: () => void;
   reopenChecklist: () => void;
   markStepCompleted: (step: OnboardingStepKey) => void;
+  hydrateFromUiLayout: (uiLayout: Record<string, unknown> | undefined) => void;
   resetOnboarding: () => void;
 }
 
@@ -98,7 +111,9 @@ export const useOnboardingStore = create<OnboardingStore>((set, get) => ({
 
   setPersona: (persona) => {
     set({ persona });
-    saveState(pickPersisted(get()));
+    const next = pickPersisted(get());
+    saveState(next);
+    persistToBackend(next);
   },
 
   startTour: (step = 0) => {
@@ -108,12 +123,15 @@ export const useOnboardingStore = create<OnboardingStore>((set, get) => ({
 
   nextTourStep: (totalSteps) => {
     const cur = get().tourStep;
-    if (cur + 1 >= totalSteps) {
+    const finished = cur + 1 >= totalSteps;
+    if (finished) {
       set({ tourOpen: false, tourStep: 0, tourCompleted: true });
     } else {
       set({ tourStep: cur + 1 });
     }
-    saveState(pickPersisted(get()));
+    const next = pickPersisted(get());
+    saveState(next);
+    if (finished) persistToBackend(next);
   },
 
   prevTourStep: () => {
@@ -123,27 +141,43 @@ export const useOnboardingStore = create<OnboardingStore>((set, get) => ({
 
   skipTour: () => {
     set({ tourOpen: false, tourStep: 0, tourCompleted: true });
-    saveState(pickPersisted(get()));
+    const next = pickPersisted(get());
+    saveState(next);
+    persistToBackend(next);
   },
 
   dismissChecklist: () => {
     set({ checklistDismissed: true });
-    saveState(pickPersisted(get()));
+    const next = pickPersisted(get());
+    saveState(next);
+    persistToBackend(next);
   },
 
   reopenChecklist: () => {
     set({ checklistDismissed: false });
-    saveState(pickPersisted(get()));
+    const next = pickPersisted(get());
+    saveState(next);
+    persistToBackend(next);
   },
 
   markStepCompleted: (step) => {
     if (get().completedSteps.includes(step)) return;
     set((s) => ({ completedSteps: [...s.completedSteps, step] }));
-    saveState(pickPersisted(get()));
+    const next = pickPersisted(get());
+    saveState(next);
+    persistToBackend(next);
+  },
+
+  hydrateFromUiLayout: (uiLayout) => {
+    const restored = normalizePersisted(uiLayout?.["onboarding.state"]);
+    if (!restored) return;
+    set({ ...restored });
+    saveState(restored);
   },
 
   resetOnboarding: () => {
     set({ ...DEFAULT_STATE });
     saveState({ ...DEFAULT_STATE });
+    persistToBackend({ ...DEFAULT_STATE });
   },
 }));
