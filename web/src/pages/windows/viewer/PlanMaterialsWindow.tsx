@@ -2,7 +2,8 @@
  * 制造材料查看窗口（/window/plan-materials）。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
@@ -107,6 +108,24 @@ export const PlanMaterialsWindow: React.FC = () => {
     () => [...items].sort((a, b) => compareSortValues(a[sortKey], b[sortKey], sortDir)),
     [items, sortKey, sortDir]
   );
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: sortedItems.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 30,
+    overscan: 10,
+    initialRect: { width: 1000, height: 600 },
+  });
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const useFallback = sortedItems.length > 0 && virtualItems.length === 0;
+  const renderedIndices = useFallback
+    ? sortedItems.slice(0, 50).map((_, idx) => idx)
+    : virtualItems.map((vRow) => vRow.index);
+  const padTop = !useFallback && virtualItems.length > 0 ? virtualItems[0]!.start : 0;
+  const padBottom =
+    !useFallback && virtualItems.length > 0
+      ? Math.max(0, rowVirtualizer.getTotalSize() - virtualItems[virtualItems.length - 1]!.end)
+      : 0;
 
   return (
     <StandaloneToolWindowShell
@@ -192,7 +211,7 @@ export const PlanMaterialsWindow: React.FC = () => {
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
           {loading ? (
             <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
               {t("windows.viewer.planMaterials.loading")}
@@ -223,7 +242,10 @@ export const PlanMaterialsWindow: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]/40">
-                {sortedItems.map((m) => (
+                {padTop > 0 && <tr><td colSpan={5} style={{ height: padTop, padding: 0, border: 0 }} /></tr>}
+                {renderedIndices.map((idx) => {
+                  const m = sortedItems[idx]!;
+                  return (
                   <tr key={m.type_id} className="hover:bg-[var(--row-hover-bg)]">
                     <td
                       className="px-2.5 py-1.5 text-[var(--text-bright)] cursor-pointer"
@@ -261,7 +283,9 @@ export const PlanMaterialsWindow: React.FC = () => {
                       {m.unit_price > 0 ? fmtIsk(m.unit_price, 2) : "—"}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
+                {padBottom > 0 && <tr><td colSpan={5} style={{ height: padBottom, padding: 0, border: 0 }} /></tr>}
               </tbody>
             </table>
           )}

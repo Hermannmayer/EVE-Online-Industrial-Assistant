@@ -4,6 +4,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -125,6 +126,24 @@ export const MacroMatrixPane: React.FC<{
   const [loading, setLoading] = useState(false);
   const [updatedDate, setUpdatedDate] = useState<string | null>(null);
   const [sectors, setSectors] = useState<MacroSectorRow[]>([]);
+  const sectorScrollRef = useRef<HTMLDivElement>(null);
+  const sectorVirtualizer = useVirtualizer({
+    count: sectors.length,
+    getScrollElement: () => sectorScrollRef.current,
+    estimateSize: () => 30,
+    overscan: 8,
+    initialRect: { width: 1000, height: 320 },
+  });
+  const virtualSectors = sectorVirtualizer.getVirtualItems();
+  const sectorFallback = sectors.length > 0 && virtualSectors.length === 0;
+  const sectorIndices = sectorFallback
+    ? sectors.slice(0, 50).map((_, idx) => idx)
+    : virtualSectors.map((vRow) => vRow.index);
+  const sectorPadTop = !sectorFallback && virtualSectors.length > 0 ? virtualSectors[0]!.start : 0;
+  const sectorPadBottom =
+    !sectorFallback && virtualSectors.length > 0
+      ? Math.max(0, sectorVirtualizer.getTotalSize() - virtualSectors[virtualSectors.length - 1]!.end)
+      : 0;
   const [selectedSectorKey, setSelectedSectorKey] = useState<string>("");
   const [watchedIds, setWatchedIds] = useState<Set<number>>(new Set());
   const [merSummary, setMerSummary] = useState<{
@@ -578,7 +597,7 @@ export const MacroMatrixPane: React.FC<{
         }
         className="shrink-0"
       >
-        <div className="w-full overflow-x-auto">
+        <div ref={sectorScrollRef} className="w-full max-h-[320px] overflow-auto">
           <table className="w-full border-collapse tabular-nums" style={{ fontSize: "var(--fs-base)" }}>
             <thead>
               <tr
@@ -652,7 +671,10 @@ export const MacroMatrixPane: React.FC<{
                   </td>
                 </tr>
               ) : (
-                sectors.map((sec, idx) => {
+                <>
+                {sectorPadTop > 0 && <tr><td colSpan={8} style={{ height: sectorPadTop, padding: 0, border: 0 }} /></tr>}
+                {sectorIndices.map((idx) => {
+                  const sec = sectors[idx]!;
                   const isSelected = activeSector?.key === sec.key;
                   const sig = sectorSignal(sec, t);
                   return (
@@ -703,7 +725,9 @@ export const MacroMatrixPane: React.FC<{
                       </td>
                     </tr>
                   );
-                })
+                })}
+                {sectorPadBottom > 0 && <tr><td colSpan={8} style={{ height: sectorPadBottom, padding: 0, border: 0 }} /></tr>}
+                </>
               )}
             </tbody>
           </table>

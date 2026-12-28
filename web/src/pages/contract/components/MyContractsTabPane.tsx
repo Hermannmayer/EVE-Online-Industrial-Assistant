@@ -2,7 +2,8 @@
  * 合同市场页「我的合同」Tab：拉取角色发起/接收的个人 ESI 合同并支持一键游戏内打开。
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { apiFetch, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -98,6 +99,24 @@ export const MyContractsTabPane: React.FC<MyContractsTabPaneProps> = ({
   const [error, setError] = useState("");
   const [needAuth, setNeedAuth] = useState(false);
   const [openingId, setOpeningId] = useState<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 40,
+    overscan: 10,
+    initialRect: { width: 1000, height: 600 },
+  });
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const useFallbackRows = items.length > 0 && virtualItems.length === 0;
+  const renderedIndices = useFallbackRows
+    ? items.slice(0, 50).map((_, idx) => idx)
+    : virtualItems.map((vRow) => vRow.index);
+  const padTop = !useFallbackRows && virtualItems.length > 0 ? virtualItems[0]!.start : 0;
+  const padBottom =
+    !useFallbackRows && virtualItems.length > 0
+      ? Math.max(0, rowVirtualizer.getTotalSize() - virtualItems[virtualItems.length - 1]!.end)
+      : 0;
 
   const fetchPersonal = useCallback(async () => {
     setLoading(true);
@@ -210,7 +229,7 @@ export const MyContractsTabPane: React.FC<MyContractsTabPaneProps> = ({
       )}
 
       {/* 合同表格 */}
-      <div className="flex-1 min-h-0 overflow-auto rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)]">
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)]">
         <table className="w-full border-collapse text-[12px] tabular-nums">
           <thead className="sticky top-0 z-10 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[var(--text-secondary)]">
             <tr>
@@ -238,8 +257,11 @@ export const MyContractsTabPane: React.FC<MyContractsTabPaneProps> = ({
                 </td>
               </tr>
             ) : (
-              items.map((item) => {
-                const dir = getDirectionMeta(item);
+              <>
+                {padTop > 0 && <tr><td colSpan={8} style={{ height: padTop, padding: 0, border: 0 }} /></tr>}
+                {renderedIndices.map((idx) => {
+                  const item = items[idx]!;
+                  const dir = getDirectionMeta(item);
                 const typeLabel = TYPE_LABELS[item.type || ""] || item.type || "—";
                 const statusMeta = STATUS_META[item.status || ""] || {
                   label: item.status || "—",
@@ -295,8 +317,10 @@ export const MyContractsTabPane: React.FC<MyContractsTabPaneProps> = ({
                       </RhineButton>
                     </td>
                   </tr>
-                );
-              })
+                  );
+                })}
+                {padBottom > 0 && <tr><td colSpan={8} style={{ height: padBottom, padding: 0, border: 0 }} /></tr>}
+              </>
             )}
           </tbody>
         </table>

@@ -2,7 +2,8 @@
  * 成本核算查看窗口（/window/cost-breakdown）。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, fmtIsk, fmtNum } from "../../../lib/api";
@@ -141,6 +142,25 @@ export const CostBreakdownWindow: React.FC = () => {
     const list = rawPen?.materials ?? [];
     return [...list].sort((a, b) => compareSortValues(a[rawSortKey], b[rawSortKey], rawSortDir));
   }, [rawPen, rawSortKey, rawSortDir]);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const activeRowCount = viewTab === "raw" && rawPen ? sortedRawMaterials.length : materials.length;
+  const rowVirtualizer = useVirtualizer({
+    count: activeRowCount,
+    getScrollElement: () => tableScrollRef.current,
+    estimateSize: () => 28,
+    overscan: 10,
+    initialRect: { width: 1000, height: 600 },
+  });
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const useFallback = activeRowCount > 0 && virtualItems.length === 0;
+  const renderedIndices = useFallback
+    ? Array.from({ length: Math.min(activeRowCount, 50) }, (_, idx) => idx)
+    : virtualItems.map((vRow) => vRow.index);
+  const padTop = !useFallback && virtualItems.length > 0 ? virtualItems[0]!.start : 0;
+  const padBottom =
+    !useFallback && virtualItems.length > 0
+      ? Math.max(0, rowVirtualizer.getTotalSize() - virtualItems[virtualItems.length - 1]!.end)
+      : 0;
 
   const rawSaveVsDirect = rawPen ? matCost - rawPen.raw_buy_cost : 0;
   const priceTypeLabel = (type: string) =>
@@ -292,7 +312,7 @@ export const CostBreakdownWindow: React.FC = () => {
                 </div>
                 <span className="font-mono text-[10px]">{t("windows.viewer.costBreakdown.doubleClickHint")}</span>
               </div>
-              <div className="flex-1 min-h-0 overflow-auto">
+              <div ref={tableScrollRef} className="flex-1 min-h-0 overflow-auto">
                 {viewTab === "raw" && rawPen ? (
                   <table className="w-full text-left border-collapse">
                     <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
@@ -318,7 +338,10 @@ export const CostBreakdownWindow: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border)]/40">
-                      {sortedRawMaterials.map((m) => (
+                      {padTop > 0 && <tr><td colSpan={6} style={{ height: padTop, padding: 0, border: 0 }} /></tr>}
+                      {renderedIndices.map((idx) => {
+                        const m = sortedRawMaterials[idx]!;
+                        return (
                         <tr key={m.type_id} className="hover:bg-[var(--row-hover-bg)]">
                           <td className="px-2 py-1.5 cursor-pointer" onDoubleClick={() => void copyText(m.name)}>
                             <div className="flex items-center gap-1.5 min-w-0">
@@ -342,7 +365,9 @@ export const CostBreakdownWindow: React.FC = () => {
                             {fmtIsk(m.sell_subtotal, 2)}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
+                      {padBottom > 0 && <tr><td colSpan={6} style={{ height: padBottom, padding: 0, border: 0 }} /></tr>}
                     </tbody>
                   </table>
                 ) : (
@@ -359,7 +384,9 @@ export const CostBreakdownWindow: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border)]/40">
-                      {materials.map((m, i) => {
+                      {padTop > 0 && <tr><td colSpan={7} style={{ height: padTop, padding: 0, border: 0 }} /></tr>}
+                      {renderedIndices.map((i) => {
+                        const m = materials[i]!;
                         const nm = String(m.name ?? m.type_id ?? "—");
                         const tq = Number(m.total_qty ?? 0);
                         const up = Number(m.unit_price ?? 0);
@@ -408,6 +435,7 @@ export const CostBreakdownWindow: React.FC = () => {
                           </tr>
                         );
                       })}
+                      {padBottom > 0 && <tr><td colSpan={7} style={{ height: padBottom, padding: 0, border: 0 }} /></tr>}
                     </tbody>
                   </table>
                 )}

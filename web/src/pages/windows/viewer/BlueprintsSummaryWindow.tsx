@@ -2,7 +2,8 @@
  * 所需蓝图清单查看窗口（/window/summary/blueprints）。
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
 import { apiGet, fmtNum } from "../../../lib/api";
 import { formatBlueprintGameName } from "../../../lib/desktop";
@@ -98,6 +99,24 @@ export const BlueprintsSummaryWindow: React.FC = () => {
       return compareSortValues(a[sortKey], b[sortKey], sortDir);
     });
   }, [items, search, onlyShort, sortKey, sortDir]);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: displayItems.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 30,
+    overscan: 10,
+    initialRect: { width: 1000, height: 600 },
+  });
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const useFallback = displayItems.length > 0 && virtualItems.length === 0;
+  const renderedIndices = useFallback
+    ? displayItems.slice(0, 50).map((_, idx) => idx)
+    : virtualItems.map((vRow) => vRow.index);
+  const padTop = !useFallback && virtualItems.length > 0 ? virtualItems[0]!.start : 0;
+  const padBottom =
+    !useFallback && virtualItems.length > 0
+      ? Math.max(0, rowVirtualizer.getTotalSize() - virtualItems[virtualItems.length - 1]!.end)
+      : 0;
 
   return (
     <StandaloneToolWindowShell
@@ -181,7 +200,7 @@ export const BlueprintsSummaryWindow: React.FC = () => {
             {t("windows.common.emptySummary")}
           </div>
         ) : (
-          <div className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
+          <div ref={scrollRef} className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-auto">
             <table className="w-full text-[12px] border-collapse">
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
@@ -209,7 +228,9 @@ export const BlueprintsSummaryWindow: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]/40">
-                {displayItems.map((r) => {
+                {padTop > 0 && <tr><td colSpan={7} style={{ height: padTop, padding: 0, border: 0 }} /></tr>}
+                {renderedIndices.map((idx) => {
+                  const r = displayItems[idx]!;
                   const enough = r.enough;
                   const absent = r.absent;
                   const statusLabel = enough
@@ -261,6 +282,7 @@ export const BlueprintsSummaryWindow: React.FC = () => {
                     </tr>
                   );
                 })}
+                {padBottom > 0 && <tr><td colSpan={7} style={{ height: padBottom, padding: 0, border: 0 }} /></tr>}
               </tbody>
             </table>
           </div>
