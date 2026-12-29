@@ -65,6 +65,22 @@ export function isDesktopEnv(): boolean {
   return Boolean(window.electronDesktop);
 }
 
+/** 在桌面壳或浏览器中安全打开外部 http(s) 链接。 */
+export async function openExternalUrl(url: string): Promise<boolean> {
+  if (!/^https?:\/\//i.test(url)) return false;
+  const api = getDesktopApi();
+  if (api?.open_external_url) {
+    try {
+      const res = await api.open_external_url(url);
+      if (res?.ok) return true;
+    } catch {
+      // fallback to window.open
+    }
+  }
+  const opened = window.open(url, "_blank", "noopener,noreferrer");
+  return opened !== null;
+}
+
 let _liveApiBaseUrl = "";
 let _liveApiToken = "";
 let _backendSubscribed = false;

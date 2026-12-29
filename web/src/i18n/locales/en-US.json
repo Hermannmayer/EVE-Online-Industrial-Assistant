@@ -1242,7 +1242,10 @@
   "errorBoundary": {
     "title": "Something went wrong",
     "message": "The interface hit an unexpected error. Reload to restore the workspace.",
-    "reload": "Reload"
+    "reload": "Reload",
+    "copyDiagnostics": "Copy diagnostics",
+    "copied": "Copied",
+    "reportIssue": "Report issue"
   },
   "backup": {
     "failedTitle": "Backup failed",
