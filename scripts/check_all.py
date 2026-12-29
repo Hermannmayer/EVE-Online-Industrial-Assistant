@@ -1,0 +1,230 @@
+"""一键全栈验收脚本 — 按改动范围（--fast）或完整 CI 矩阵（--full）执行门禁并输出耗时汇总。"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
+sys.stderr.reconfigure(errors="replace")  # type: ignore[union-attr]
+
+_PYTHON_PREFIXES = ("api/", "bootstrap/", "core/", "domain/", "services/", "scripts/", "tests/")
+_PYTHON_EXACT = {"pyproject.toml"}
+_DOC_PREFIXES = ("docs/",)
+_DOC_EXACT = {"README.md", "CHANGELOG.md", "AGENTS.md"}
+
+
+@dataclass(frozen=True)
+class CheckTask:
+    """单个验收检查任务定义。"""
+
+    name: str
+    cmd: list[str]
+    cwd: Path = ROOT
+    env: dict[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """单个验收检查执行结果。"""
+
+    name: str
+    returncode: int
+    duration_sec: float
+
+
+def _resolve_executable(tool: str) -> str:
+    """解析跨平台可执行文件路径（Windows 下优先解析 .cmd/.exe）。"""
+    resolved = shutil.which(tool)
+    return resolved if resolved else tool
+
+
+def _collect_changed_files(root: Path = ROOT) -> list[str]:
+    """收集工作区未提交改动与相对 HEAD 的变更文件列表（POSIX 相对路径）。"""
+    changed: set[str] = set()
+    status_proc = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if status_proc.returncode == 0:
+        for line in status_proc.stdout.splitlines():
+            if len(line) >= 4:
+                path_part = line[3:].strip()
+                if " -> " in path_part:
+                    path_part = path_part.split(" -> ", 1)[1].strip()
+                changed.add(path_part.replace("\\", "/"))
+    diff_proc = subprocess.run(
+        ["git", "diff", "--name-only", "HEAD"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if diff_proc.returncode == 0:
+        for line in diff_proc.stdout.splitlines():
+            if line.strip():
+                changed.add(line.strip().replace("\\", "/"))
+    return sorted(changed)
+
+
+def build_full_tasks(root: Path = ROOT) -> list[CheckTask]:
+    """构建与 CI 一致的全量验收任务列表。"""
+    uv = _resolve_executable("uv")
+    npm = _resolve_executable("npm")
+    web_dir = root / "web"
+    desktop_dir = root / "desktop-electron"
+    pytest_env = {"EVE_TEST_LEDGER": "0"}
+
+    return [
+        CheckTask("ruff", [uv, "run", "ruff", "check", "."], cwd=root),
+        CheckTask("mypy", [uv, "run", "mypy", ".", "--ignore-missing-imports"], cwd=root),
+        CheckTask("check_version", [uv, "run", "python", "scripts/check_version.py"], cwd=root),
+        CheckTask("check_docs_links", [uv, "run", "python", "scripts/check_docs_links.py"], cwd=root),
+        CheckTask("check_i18n_keys", [uv, "run", "python", "scripts/check_i18n_keys.py"], cwd=root),
+        CheckTask(
+            "pytest (full)",
+            [uv, "run", "pytest", "tests/", "-q", "-n", "auto", "--maxfail=5"],
+            cwd=root,
+            env=pytest_env,
+        ),
+        CheckTask("web:typecheck", [npm, "run", "typecheck"], cwd=web_dir),
+        CheckTask("web:test", [npm, "run", "test"], cwd=web_dir),
+        CheckTask("web:build", [npm, "run", "build"], cwd=web_dir),
+        CheckTask("desktop:typecheck", [npm, "run", "typecheck"], cwd=desktop_dir),
+        CheckTask("desktop:test", [npm, "run", "test"], cwd=desktop_dir),
+    ]
+
+
+def build_fast_tasks(changed_files: list[str], root: Path = ROOT) -> list[CheckTask]:
+    """根据改动文件列表推导增量验收任务列表。"""
+    uv = _resolve_executable("uv")
+    npm = _resolve_executable("npm")
+    web_dir = root / "web"
+    desktop_dir = root / "desktop-electron"
+    pytest_env = {"EVE_TEST_LEDGER": "0"}
+
+    has_python = any(f in _PYTHON_EXACT or f.startswith(_PYTHON_PREFIXES) for f in changed_files)
+    has_web = any(f.startswith("web/") for f in changed_files)
+    has_desktop = any(f.startswith("desktop-electron/") for f in changed_files)
+    has_docs = any(f in _DOC_EXACT or f.startswith(_DOC_PREFIXES) for f in changed_files)
+
+    if not any((has_python, has_web, has_desktop, has_docs)):
+        return [
+            CheckTask("ruff", [uv, "run", "ruff", "check", "."], cwd=root),
+            CheckTask("check_version", [uv, "run", "python", "scripts/check_version.py"], cwd=root),
+            CheckTask("check_docs_links", [uv, "run", "python", "scripts/check_docs_links.py"], cwd=root),
+            CheckTask("check_i18n_keys", [uv, "run", "python", "scripts/check_i18n_keys.py"], cwd=root),
+        ]
+
+    tasks: list[CheckTask] = []
+    if has_python:
+        tasks.append(CheckTask("ruff", [uv, "run", "ruff", "check", "."], cwd=root))
+        tasks.append(CheckTask("check_version", [uv, "run", "python", "scripts/check_version.py"], cwd=root))
+        changed_tests = [
+            f for f in changed_files if f.startswith("tests/") and f.endswith(".py") and (root / f).exists()
+        ]
+        gate_test = "tests/test_architecture_gates.py"
+        targets = changed_tests if changed_tests else [gate_test]
+        if gate_test not in targets and (root / gate_test).exists():
+            targets.append(gate_test)
+        tasks.append(
+            CheckTask(
+                "pytest (targeted)",
+                [uv, "run", "pytest", *targets, "-q"],
+                cwd=root,
+                env=pytest_env,
+            )
+        )
+
+    if has_web:
+        tasks.append(CheckTask("check_i18n_keys", [uv, "run", "python", "scripts/check_i18n_keys.py"], cwd=root))
+        tasks.append(CheckTask("web:typecheck", [npm, "run", "typecheck"], cwd=web_dir))
+        tasks.append(CheckTask("web:test", [npm, "run", "test"], cwd=web_dir))
+
+    if has_desktop:
+        tasks.append(CheckTask("desktop:typecheck", [npm, "run", "typecheck"], cwd=desktop_dir))
+        tasks.append(CheckTask("desktop:test", [npm, "run", "test"], cwd=desktop_dir))
+        if not has_python:
+            tasks.append(
+                CheckTask(
+                    "pytest (gates)",
+                    [uv, "run", "pytest", "tests/test_architecture_gates.py", "-q"],
+                    cwd=root,
+                    env=pytest_env,
+                )
+            )
+
+    if has_docs:
+        tasks.append(CheckTask("check_docs_links", [uv, "run", "python", "scripts/check_docs_links.py"], cwd=root))
+
+    return tasks
+
+
+def _run_task(task: CheckTask) -> CheckResult:
+    """执行单个检查任务并记录耗时。"""
+    print(f"\n==> [{task.name}] {' '.join(task.cmd)} (cwd={task.cwd.relative_to(ROOT) if task.cwd != ROOT else '.'})")
+    merged_env = os.environ.copy()
+    if task.env:
+        merged_env.update(task.env)
+    started = time.perf_counter()
+    proc = subprocess.run(task.cmd, cwd=task.cwd, env=merged_env, check=False)
+    elapsed = time.perf_counter() - started
+    return CheckResult(name=task.name, returncode=proc.returncode, duration_sec=elapsed)
+
+
+def _print_summary(results: list[CheckResult]) -> None:
+    """打印统一格式的检查耗时与状态汇总表。"""
+    total_sec = sum(r.duration_sec for r in results)
+    print("\n" + "=" * 64)
+    print(f"{'Check':<24} {'Status':<10} {'Time':>10}")
+    print("-" * 64)
+    for res in results:
+        status = "PASS" if res.returncode == 0 else f"FAIL({res.returncode})"
+        print(f"{res.name:<24} {status:<10} {res.duration_sec:>8.2f}s")
+    print("-" * 64)
+    print(f"{'Total':<24} {'':<10} {total_sec:>8.2f}s")
+    print("=" * 64)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """解析命令行参数并执行增量或全量验收。"""
+    parser = argparse.ArgumentParser(description="EVE Online Industrial Assistant 一键全栈验收脚本")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fast", action="store_true", help="仅运行受当前工作区改动影响的检查（默认）")
+    mode.add_argument("--full", action="store_true", help="完整运行 CI 全套门禁检查")
+    parser.add_argument("--dry-run", action="store_true", help="仅打印计划执行的命令，不实际运行")
+    args = parser.parse_args(argv)
+
+    if args.full:
+        tasks = build_full_tasks(ROOT)
+        mode_label = "full"
+    else:
+        changed = _collect_changed_files(ROOT)
+        tasks = build_fast_tasks(changed, ROOT)
+        mode_label = f"fast ({len(changed)} changed files)"
+
+    print(f"check_all mode: {mode_label}, {len(tasks)} task(s)")
+    if args.dry_run:
+        for task in tasks:
+            rel_cwd = task.cwd.relative_to(ROOT) if task.cwd != ROOT else Path(".")
+            print(f"  - [{task.name}] ({rel_cwd}) {' '.join(task.cmd)}")
+        return 0
+
+    results = [_run_task(task) for task in tasks]
+    _print_summary(results)
+    return 0 if all(r.returncode == 0 for r in results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

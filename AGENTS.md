@@ -38,7 +38,7 @@
 ## 4. 前后端契约、React、性能与门禁硬红线（机械校验）
 
 1. **契约先行，禁止凭记忆手写后端返回结构**：
-   - 修改 FastAPI 路由响应或请求体后，必须执行 `cd web && npm run gen:api-types` 更新 `web/src/lib/api-types.generated.ts`。
+   - 修改 FastAPI 路由响应或请求体后，必须执行 `cd web && npm run gen:api-types`（或 `uv run python scripts/export_openapi.py --sync-web`）更新 `web/src/lib/api-types.generated.ts`。
    - 前端新增调用必须引用生成的 schema 类型，禁止凭记忆手写 `interface` 猜测后端字段名。
 2. **单文件行数硬上限（800 行）**：
    - `api/`、`core/`、`domain/`、`services/` 下的 `.py` 与 `web/src/` 下的 `.ts`/`.tsx`（不含 `*.generated.ts`、`__tests__/`、`*.test.*`、`*.spec.*`、`i18n/`）新文件一律 ≤ 800 行。
