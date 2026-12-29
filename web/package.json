@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "e2e": "playwright test",
     "gen:api-types": "uv run python ../scripts/export_openapi.py .openapi.tmp.json && npx openapi-typescript .openapi.tmp.json -o src/lib/api-types.generated.ts && node -e \"require('fs').rmSync('.openapi.tmp.json',{force:true})\""
   },
   "dependencies": {
@@ -32,6 +33,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",

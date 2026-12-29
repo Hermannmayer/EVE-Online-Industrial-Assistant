@@ -112,3 +112,61 @@ jobs:
 
     - name: 版本一致性校验
       run: python scripts/check_version.py
+
+  e2e-smoke:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Set up Python 3.12
+      uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: true
+
+    - name: Install Python dependencies (uv sync --dev)
+      run: uv sync --dev
+
+    - name: Set up Node 22
+      uses: actions/setup-node@v5
+      with:
+        node-version: "22"
+        cache: "npm"
+        cache-dependency-path: web/package-lock.json
+
+    - name: Install frontend dependencies
+      working-directory: web
+      run: npm ci
+
+    - name: Build frontend
+      working-directory: web
+      run: npm run build
+
+    - name: Cache Playwright browsers
+      uses: actions/cache@v4
+      id: playwright-cache
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+
+    - name: Install Playwright Chromium
+      working-directory: web
+      run: npx playwright install chromium --with-deps
+
+    - name: Run Playwright E2E smoke
+      working-directory: web
+      run: npm run e2e
+
+    - name: Upload E2E failure artifacts
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: e2e-smoke-artifacts
+        path: |
+          web/test-results
+          web/playwright-report
+        retention-days: 7

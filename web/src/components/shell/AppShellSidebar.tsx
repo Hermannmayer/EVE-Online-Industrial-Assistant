@@ -148,6 +148,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
           <button
             key={item.key}
             type="button"
+            data-nav-key={item.key}
             data-tour-id={item.key === "industry" ? "tour-primary-entry" : undefined}
             onClick={() => onSelectNav(item.key)}
             onMouseEnter={() => onPrefetchNav?.(item.key)}
@@ -209,6 +210,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
         <div className="flex items-center justify-center gap-0.5 h-[50px]">
           <button
             type="button"
+            data-testid="sidebar-btn-hangar"
             title={t("shell.hangarSettings")}
             onClick={onOpenHangar}
             style={{ fontSize: "var(--fs-xs)" }}
@@ -219,6 +221,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
           </button>
           <button
             type="button"
+            data-testid="sidebar-btn-char"
             title={t("shell.charSettings")}
             onClick={onOpenChar}
             style={{ fontSize: "var(--fs-xs)" }}
@@ -229,6 +232,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
           </button>
           <button
             type="button"
+            data-testid="sidebar-btn-system"
             title={t("shell.systemSettings")}
             onClick={onOpenSystem}
             style={{ fontSize: "var(--fs-xs)" }}
