@@ -36,12 +36,8 @@ test.describe("Full-app E2E smoke", () => {
     page.on("console", (msg) => {
       if (msg.type() === "error") {
         const locUrl = msg.location()?.url || "";
-        // 演示环境与 CI 仅携带少量或零物品图标，/api/icons/*.png 404 属于预期；
-        // 存量 UI 图标缺失（compass/table/chart-bar.svg）亦放行以免阻塞现有门禁
-        if (
-          (locUrl.includes("/api/icons/") || locUrl.includes("/assets/icons/")) &&
-          msg.text().includes("404")
-        ) {
+        // 演示环境与 CI 仅携带少量或零物品图标，/api/icons/*.png 404 属于预期静态缺失
+        if (locUrl.includes("/api/icons/") && msg.text().includes("404")) {
           return;
         }
         consoleErrors.push(locUrl ? `${msg.text()} (${locUrl})` : msg.text());
