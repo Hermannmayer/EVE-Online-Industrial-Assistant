@@ -232,3 +232,19 @@ def test_e2e_synthetic_schema_matches_canonical(tmp_path: Path, monkeypatch) -> 
     assert _cols_from_db(mkt_db, "global_price_daily") == _cols_from_ddl(
         getprices.GLOBAL_PRICE_DDL, "global_price_daily"
     )
+
+
+def test_check_all_e2e_flag_appends_synthetic_playwright_task() -> None:
+    """--e2e 必须追加带 E2E_FORCE_SYNTHETIC=1 的 Playwright 任务，且默认 --full 不拉起 Chromium。"""
+    from scripts import check_all
+
+    full_names = [t.name for t in check_all.build_full_tasks(ROOT)]
+    assert "e2e:synthetic-playwright" not in full_names
+
+    e2e_task = check_all.build_e2e_task(ROOT)
+    assert e2e_task.name == "e2e:synthetic-playwright"
+    assert e2e_task.env == {"E2E_FORCE_SYNTHETIC": "1"}
+    assert e2e_task.cwd == ROOT / "web"
+
+    rc = check_all.main(["--full", "--e2e", "--dry-run"])
+    assert rc == 0

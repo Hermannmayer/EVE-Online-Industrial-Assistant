@@ -1,4 +1,4 @@
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const net = require("node:net");
 const path = require("node:path");
 
@@ -32,9 +32,12 @@ const web = spawn(npm, ["run", "dev", "--", "--host", "127.0.0.1"], {
 });
 
 function stopWeb() {
-  if (web.killed) return;
-  if (process.platform === "win32") spawn("taskkill", ["/pid", String(web.pid), "/T", "/F"], { stdio: "ignore" });
-  else web.kill("SIGTERM");
+  if (web.killed || web.exitCode !== null) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(web.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  } else {
+    web.kill("SIGTERM");
+  }
 }
 
 waitForPort(5173)

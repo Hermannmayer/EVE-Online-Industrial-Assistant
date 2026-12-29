@@ -202,12 +202,28 @@ def _print_summary(results: list[CheckResult]) -> None:
     print("=" * 64)
 
 
+def build_e2e_task(root: Path = ROOT) -> CheckTask:
+    """构建 CI 同款最小合成库 Playwright E2E 巡检任务。"""
+    npm = _resolve_executable("npm")
+    return CheckTask(
+        "e2e:synthetic-playwright",
+        [npm, "run", "e2e"],
+        cwd=root / "web",
+        env={"E2E_FORCE_SYNTHETIC": "1"},
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     """解析命令行参数并执行增量或全量验收。"""
     parser = argparse.ArgumentParser(description="EVE Online Industrial Assistant 一键全栈验收脚本")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fast", action="store_true", help="仅运行受当前工作区改动影响的检查（默认）")
     mode.add_argument("--full", action="store_true", help="完整运行 CI 全套门禁检查")
+    parser.add_argument(
+        "--e2e",
+        action="store_true",
+        help="额外运行 E2E_FORCE_SYNTHETIC=1 Playwright 点击巡检（复现 CI e2e-smoke 路径）",
+    )
     parser.add_argument("--dry-run", action="store_true", help="仅打印计划执行的命令，不实际运行")
     args = parser.parse_args(argv)
 
@@ -218,6 +234,10 @@ def main(argv: list[str] | None = None) -> int:
         changed = _collect_changed_files(ROOT)
         tasks = build_fast_tasks(changed, ROOT)
         mode_label = f"fast ({len(changed)} changed files)"
+
+    if args.e2e:
+        tasks.append(build_e2e_task(ROOT))
+        mode_label = f"{mode_label} + e2e"
 
     print(f"check_all mode: {mode_label}, {len(tasks)} task(s)")
     if args.dry_run:

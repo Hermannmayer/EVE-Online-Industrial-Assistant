@@ -114,8 +114,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        get_scheduler().stop()
         events.get_broadcaster().shutdown()
+        get_scheduler().stop(timeout=0.5)
 
 
 def create_app(

@@ -56,3 +56,30 @@ def test_system_shutdown_endpoint_token_guard_and_callback() -> None:
         assert ok.status_code == 200
         assert ok.json() == {"ok": True, "shutting_down": True}
         assert called["count"] == 1
+
+
+def test_server_request_shutdown_triggers_broadcaster_and_should_exit() -> None:
+    """验证 /api/system/shutdown 会关闭 SSE 广播器并置位 should_exit，避免关窗撞 700ms 超时。"""
+    from types import SimpleNamespace
+
+    from api import events
+
+    broadcaster = events.get_broadcaster()
+    broadcaster.reset_shutdown()
+    fake_server = SimpleNamespace(should_exit=False)
+    app = create_app(app_token="secret-token")
+
+    def _request_shutdown() -> None:
+        events.get_broadcaster().shutdown()
+        fake_server.should_exit = True
+
+    app.state.request_shutdown = _request_shutdown
+    try:
+        with TestClient(app) as client:
+            resp = client.post("/api/system/shutdown", headers={"X-App-Token": "secret-token"})
+            assert resp.status_code == 200
+            assert resp.json() == {"ok": True, "shutting_down": True}
+            assert broadcaster.is_shutting_down() is True
+            assert fake_server.should_exit is True
+    finally:
+        broadcaster.reset_shutdown()

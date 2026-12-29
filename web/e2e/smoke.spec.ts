@@ -52,6 +52,14 @@ test.describe("Full-app E2E smoke", () => {
       }
     });
 
+    // CI 合成库仅含少量物品，预先标记跳过首启动数据初始化向导，避免弹窗异步弹出形成竞态
+    await page.addInitScript(() => {
+      try {
+        window.sessionStorage.setItem("eve_init_auto_skipped", "1");
+      } catch {
+        // ignore storage errors
+      }
+    });
     await page.goto("/", { waitUntil: "networkidle" });
     const sidebar = page.locator('nav[data-tour-id="tour-sidebar-nav"]');
     await expect(sidebar).toBeVisible();

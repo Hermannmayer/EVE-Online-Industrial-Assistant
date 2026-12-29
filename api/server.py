@@ -121,7 +121,7 @@ def _cleanup_runtime() -> None:
     for cancel_event in active_cancels:
         cancel_event.set()
 
-    get_scheduler().stop(timeout=3.0)
+    get_scheduler().stop(timeout=1.0)
     drained = get_job_manager().shutdown(wait=True, cancel_futures=True)
 
     if drained is not False:
@@ -176,9 +176,23 @@ def main(argv: list[str] | None = None) -> None:
     try:
         app = create_app(app_token=effective_token)
         port = int(sock.getsockname()[1])
-        config = uvicorn.Config(app, host=str(args.host), port=port, log_level="warning", access_log=False)
+        config = uvicorn.Config(
+            app,
+            host=str(args.host),
+            port=port,
+            log_level="warning",
+            access_log=False,
+            timeout_graceful_shutdown=1,
+        )
         server = _ReadyServer(config, port=port)
-        app.state.request_shutdown = lambda: setattr(server, "should_exit", True)
+
+        def _request_shutdown() -> None:
+            from api.events import get_broadcaster
+
+            get_broadcaster().shutdown()
+            server.should_exit = True
+
+        app.state.request_shutdown = _request_shutdown
         _start_parent_watchdog(args.parent_pid, server)
         try:
             server.run(sockets=[sock])

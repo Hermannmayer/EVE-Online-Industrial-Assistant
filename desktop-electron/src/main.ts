@@ -113,6 +113,7 @@ if (!hasLock) {
   app.on("before-quit", (event) => {
     if (sidecar?.running && !gracefulDone) {
       event.preventDefault(); gracefulDone = true; quitting = true;
+      manager?.hideMain();
       void sidecar.stopGraceful().finally(() => app.quit());
     }
   });
