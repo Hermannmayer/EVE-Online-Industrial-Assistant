@@ -24,8 +24,11 @@ def test_courier_recommend_chains_empty_candidates_returns_empty(monkeypatch: py
     assert res["elapsed_ms"] >= 0
 
 
-def test_courier_recommend_chains_filters_private_403_and_respects_detour() -> None:
-    """structure_private_403 合同应被过滤，且推荐链应返回 elapsed_ms。"""
+def test_courier_recommend_chains_filters_private_403_and_respects_detour(monkeypatch: pytest.MonkeyPatch) -> None:
+    """structure_private_403 合同应被过滤，且推荐链应返回 elapsed_ms（不依赖本地参考库）。"""
+    from services.market import logistics
+
+    monkeypatch.setattr(logistics, "get_system_name", lambda sid: str(sid))
     candidates = [
         {
             "contract_id": 101,

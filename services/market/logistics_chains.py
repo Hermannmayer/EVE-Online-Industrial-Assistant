@@ -222,6 +222,15 @@ def recommend_courier_chains(
         }
 
     # 一键智能派单模式
+    if not valid:
+        return {
+            "mode": "smart",
+            "start_system_id": start_sys,
+            "dest_system_id": dest_sys or None,
+            "strategy": strategy_norm,
+            "chains": [],
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
     corridor_base_jumps: int | None = None
     corridor_hs_base_jumps: int | None = None
     if is_corridor:
@@ -382,6 +391,15 @@ def recommend_courier_chains(
 
     scored_seeds.sort(key=lambda x: x[0], reverse=True)
     seed_items = scored_seeds[:10]
+    if not seed_items:
+        return {
+            "mode": "smart",
+            "start_system_id": start_sys,
+            "dest_system_id": dest_sys or None,
+            "strategy": strategy_norm,
+            "chains": [],
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
 
     seen_sets: set[frozenset[int]] = set()
     chains: list[dict[str, Any]] = []
