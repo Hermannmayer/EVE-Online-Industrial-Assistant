@@ -22,6 +22,18 @@ _ME_RE = re.compile(r"(?:ME|材料研究|材料效率)\s*[:：]?\s*(\d{1,2})\s*%
 _TE_RE = re.compile(r"(?:TE|时间研究|时间效率)\s*[:：]?\s*(\d{1,2})\s*%?", re.IGNORECASE)
 _RUNS_RE = re.compile(r"(?:流程|Runs?|次数)\s*[:：]?\s*(\d[\d,]*)", re.IGNORECASE)
 _WALLET_DATE_RE = re.compile(r"\d{4}[./-]\d{1,2}[./-]\d{1,2}")
+_DSCAN_DIST_RE = re.compile(r"^(?:-|\d[\d.,\s]*(?:AU|km|m))$", re.IGNORECASE)
+_KILLMAIL_META_RE = re.compile(
+    r"^(?:\d{4}\.\d{2}\.\d{2}\s+\d{2}:\d{2}"
+    r"|(?:Victim|Corp|Corporation|Alliance|Faction|Destroyed|System|Security|Damage Taken|"
+    r"Involved parties|Destroyed items|Dropped items)\s*:?"
+    r"|(?:受害者|军团|联盟|派系|摧毁|星系|安全等级|承受伤害|参与人员|被摧毁物品|掉落物品)\s*[:：]?)",
+    re.IGNORECASE,
+)
+_ITEM_STATUS_SUFFIX_RE = re.compile(
+    r"\s*(?:\((?:damaged|packaged|cargo|drone\s+bay|fitted)\)|（(?:损坏|包装|货舱|无人机舱)）)\s*$",
+    re.IGNORECASE,
+)
 _HANGAR_HEADER_TOKENS = frozenset(
     {
         "名称",
@@ -110,10 +122,32 @@ def _strip_bp_suffix(name: str) -> str:
     """剥离蓝图原图/拷贝标记及尾部连接符，保留用于查库的物品名称。"""
     cleaned = _BPC_RE.sub("", name)
     cleaned = _BPO_RE.sub("", cleaned)
+    cleaned = _strip_status_suffix(cleaned)
     cleaned = re.sub(r"\s*[-–—]\s*$", "", cleaned)
     cleaned = re.sub(r"\(\s*\)|（\s*）", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned)
     return cleaned.rstrip("*").strip()
+
+
+def _strip_status_suffix(name: str) -> str:
+    """剥离物品名尾部的损坏、包装、货舱、无人机舱等状态标签。"""
+    cleaned = name
+    while True:
+        updated = _ITEM_STATUS_SUFFIX_RE.sub("", cleaned).strip()
+        if updated == cleaned:
+            break
+        cleaned = updated
+    return cleaned
+
+
+def _parse_decimal_qty(token: str) -> int | None:
+    """解析整数字段或带 `.0` 的小数数量（如 `1,000.0`），非法返回 None。"""
+    cleaned = _clean_number_token(token)
+    if not cleaned:
+        return None
+    if not re.fullmatch(r"\d+(?:\.0+)?", cleaned):
+        return None
+    return max(1, int(float(cleaned)))
 
 
 def _parse_single_name_qty(text: str) -> tuple[str, int, str]:
@@ -207,7 +241,27 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
         else:
             parts = [p.strip() for p in _MULTI_SPACE_RE.split(line) if p.strip()]
 
-        if not parts or _is_header_row(parts):
+        if not parts or _is_header_row(parts) or _KILLMAIL_META_RE.match(line):
+            continue
+
+        # D-Scan 定向扫描：4 列 type_id \t name \t group \t distance
+        if len(parts) == 4 and parts[0].isdigit() and _DSCAN_DIST_RE.match(parts[3]):
+            dscan_name = _strip_status_suffix(parts[1].rstrip("*").strip())
+            if dscan_name:
+                formats_seen.add("dscan")
+                entries.append(
+                    {
+                        "name": dscan_name,
+                        "qty": 1,
+                        "clip_vol": 0.0,
+                        "is_blueprint": False,
+                        "is_bpc": False,
+                        "me": 0,
+                        "te": 0,
+                        "runs": 0,
+                        "source_format": "dscan",
+                    }
+                )
             continue
 
         is_blueprint, is_bpc, me, te, runs = _extract_bp_attrs(line)
@@ -219,6 +273,7 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
         if len(parts) == 1:
             single = parts[0].strip()
             name, qty, raw_unsplit = _parse_single_name_qty(single)
+            name = _strip_status_suffix(name)
             if has_contract_hint:
                 name = _strip_bp_suffix(name)
                 raw_unsplit = ""
@@ -260,7 +315,7 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
                     name = p.rstrip("*").strip()
         else:
             row_fmt = "contract" if has_contract_hint else "hangar"
-            name = parts[0].rstrip("*").strip()
+            name = _strip_status_suffix(parts[0].rstrip("*").strip())
             qty = 1
             for p in parts[1:]:
                 lower = p.lower()
@@ -268,13 +323,10 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
                     continue
                 if _BPC_RE.search(p) or _BPO_RE.search(p) or _ME_RE.search(p) or _TE_RE.search(p) or _RUNS_RE.search(p):
                     continue
-                token = _clean_number_token(p)
-                try:
-                    if token and "." not in token:
-                        qty = max(1, int(token))
-                        break
-                except ValueError:
-                    continue
+                parsed_qty = _parse_decimal_qty(p)
+                if parsed_qty is not None:
+                    qty = parsed_qty
+                    break
 
         clip_vol = 0.0
         for p in parts[1:]:

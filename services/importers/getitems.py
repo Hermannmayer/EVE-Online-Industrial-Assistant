@@ -63,8 +63,8 @@ CREATE TABLE IF NOT EXISTS item (
     market_group_id INTEGER,
     en_market_group_name TEXT, zh_market_group_name TEXT,
     volume REAL, iconID INTEGER,
-    portion_size INTEGER DEFAULT 1,
-    meta_group_id INTEGER, category_id INTEGER
+    meta_group_id INTEGER, category_id INTEGER,
+    portion_size INTEGER DEFAULT 1
 )
 """
 
