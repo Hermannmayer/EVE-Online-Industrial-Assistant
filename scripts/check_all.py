@@ -103,6 +103,11 @@ def build_full_tasks(root: Path = ROOT) -> list[CheckTask]:
         CheckTask("web:build", [npm, "run", "build"], cwd=web_dir),
         CheckTask("desktop:typecheck", [npm, "run", "typecheck"], cwd=desktop_dir),
         CheckTask("desktop:test", [npm, "run", "test"], cwd=desktop_dir),
+        CheckTask(
+            "e2e:synthetic-smoke",
+            [uv, "run", "python", "scripts/e2e_server.py", "--synthetic", "--smoke-check"],
+            cwd=root,
+        ),
     ]
 
 

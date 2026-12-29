@@ -1,5 +1,24 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+function readAppVersion(): string {
+  try {
+    const versionFile = path.resolve(__dirname, '../../core/version.py')
+    const raw = fs.readFileSync(versionFile, 'utf-8')
+    const match = raw.match(/^__version__\s*=\s*["']([^"']+)["']/m)
+    if (match?.[1]) return match[1]
+  } catch {
+    // 回退默认版本，避免孤立构建失败
+  }
+  return '1.0.4'
+}
+
+const APP_VERSION = readAppVersion()
 
 // VitePress 配置 — EVE 工业助手 中英双语文档站（莱茵生命设计风格 · 玩家/开发者双轨）
 // GitHub Pages 站点根路径为 /EVE-Online-Industrial-Assistant/（仓库名），base 必须匹配
@@ -11,6 +30,42 @@ export default withMermaid(
       ['meta', { name: 'theme-color', content: '#ff6b2b' }],
       ['meta', { name: 'og:type', content: 'website' }],
     ],
+
+    // 构建时自动同步 core/version.py 版本到首页下载按钮（无需每次发版手改 docs/index.md）
+    transformPageData(pageData) {
+      const actions = pageData.frontmatter?.hero?.actions
+      if (Array.isArray(actions)) {
+        for (const action of actions) {
+          if (
+            action &&
+            typeof action.link === 'string' &&
+            action.link.includes('/releases/latest') &&
+            typeof action.text === 'string'
+          ) {
+            action.text = /\(v\d+\.\d+\.\d+\)/.test(action.text)
+              ? action.text.replace(/\(v\d+\.\d+\.\d+\)/, `(v${APP_VERSION})`)
+              : `${action.text} (v${APP_VERSION})`
+          }
+        }
+      }
+    },
+
+    // 构建时自动同步文档页内莱茵生命档案条版本号（DOC-INDEX // vX.Y.Z、VERSION: vX.Y.Z）
+    vite: {
+      plugins: [
+        {
+          name: 'rhine-sync-app-version',
+          enforce: 'pre',
+          transform(code, id) {
+            if (!id.endsWith('.md')) return null
+            const updated = code
+              .replace(/DOC-INDEX \/\/ v\d+\.\d+\.\d+/g, `DOC-INDEX // v${APP_VERSION}`)
+              .replace(/VERSION: v\d+\.\d+\.\d+/g, `VERSION: v${APP_VERSION}`)
+            return updated === code ? null : { code: updated, map: null }
+          },
+        },
+      ],
+    },
 
     locales: {
       root: {

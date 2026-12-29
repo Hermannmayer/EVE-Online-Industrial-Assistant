@@ -107,6 +107,7 @@ def insert_plan(
 ) -> int:
     """INSERT 一条 pending 制造计划（24 列，含派生指标），返回 plan_id。"""
     metrics = metrics or {}
+    get_container().plan_repo.ensure_table()
     with get_container().db.connect("user") as conn:
         cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(production_plans)").fetchall()}
         has_mkt_cols = "market_margin" in cols and "personal_margin" in cols

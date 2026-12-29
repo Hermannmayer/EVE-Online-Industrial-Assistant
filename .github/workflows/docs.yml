@@ -3,7 +3,7 @@ name: Deploy Docs
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "api/routes/**", "scripts/gen_api_docs.py"]
+    paths: ["docs/**", "api/routes/**", "scripts/gen_api_docs.py", "core/version.py", "CHANGELOG.md"]
   workflow_dispatch:
 
 concurrency:

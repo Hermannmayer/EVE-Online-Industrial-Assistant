@@ -162,5 +162,20 @@ def test_check_all_fast_routing_and_full_matrix() -> None:
         "web:build",
         "desktop:typecheck",
         "desktop:test",
+        "e2e:synthetic-smoke",
     ):
         assert required in full_tasks
+
+
+def test_e2e_synthetic_smoke_passes() -> None:
+    """本地强制走 CI 同款最小合成库冒烟，防止 e2e_server 建表与真实查询再次漂移。"""
+    import sys
+
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "e2e_server.py"), "--synthetic", "--smoke-check"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"

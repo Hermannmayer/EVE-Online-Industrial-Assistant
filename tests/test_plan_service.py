@@ -63,7 +63,11 @@ class _StubScoring:
 
 
 def _patch_container(db_manager, monkeypatch, scoring=None):
-    container = SimpleNamespace(db=db_manager, scoring_service=lambda: scoring or _StubScoring())
+    container = SimpleNamespace(
+        db=db_manager,
+        plan_repo=PlanRepository(db_manager),
+        scoring_service=lambda: scoring or _StubScoring(),
+    )
     monkeypatch.setattr(plan_service, "get_container", lambda: container)
     # insert_plan/insert_plans_batch 内部自动绑定走 plan_execution._container，也指向临时库
     monkeypatch.setattr(plan_execution, "_container", lambda: container)
