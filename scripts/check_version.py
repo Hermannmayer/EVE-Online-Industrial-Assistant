@@ -18,8 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = ROOT / "core" / "version.py"
 CHANGELOG_FILE = ROOT / "CHANGELOG.md"
 PYPROJECT_FILE = ROOT / "pyproject.toml"
+UV_LOCK_FILE = ROOT / "uv.lock"
 DESKTOP_PACKAGE_FILE = ROOT / "desktop-electron" / "package.json"
-WEB_PACKAGE_FILE = ROOT / "web" / "package.json"
 
 # 兼容 Windows GBK 控制台：无法编码的字符（emoji 等）用 ? 替换
 # （TextIO.reconfigure 为 Python 3.7+ 运行时存在但 typeshed 未收录）
@@ -29,6 +29,7 @@ sys.stderr.reconfigure(errors="replace")  # type: ignore[union-attr]
 # CHANGELOG 最新版本段：`<!-- version list -->` 之后第一个 `## vX.Y.Z (date)` 标题
 _VERSION_HEADING_RE = re.compile(r"^##\s+v?(\d+\.\d+\.\d+)\b", re.MULTILINE)
 _VERSION_FILE_RE = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
+_UV_LOCK_VERSION_RE = re.compile(r'name\s*=\s*"eve-industrial-assistant"\s*\r?\nversion\s*=\s*"([^"]+)"')
 _TAG_RE = re.compile(r"^v?(\d+\.\d+\.\d+)$")
 
 
@@ -97,11 +98,22 @@ def _read_package_json_version(path: Path) -> str:
     return str(version)
 
 
+def _read_uv_lock_version() -> str | None:
+    """从 uv.lock 解析主包 eve-industrial-assistant 的 version（文件不存在时返回 None）。"""
+    if not UV_LOCK_FILE.exists():
+        return None
+    m = _UV_LOCK_VERSION_RE.search(UV_LOCK_FILE.read_text(encoding="utf-8"))
+    if not m:
+        sys.exit(f"❌ {UV_LOCK_FILE} 中未找到 eve-industrial-assistant 的 version 字段")
+    return m.group(1)
+
+
 _RELEASE_ALLOWED_EXACT = frozenset(
     {
         "core/version.py",
         "CHANGELOG.md",
         "pyproject.toml",
+        "uv.lock",
         "README.md",
         "desktop-electron/package.json",
         "desktop-electron/package-lock.json",
@@ -154,8 +166,8 @@ def main() -> int:
     version = _read_version_file()
     changelog_version = _read_latest_changelog_version()
     pyproject_version = _read_pyproject_version()
+    uv_lock_version = _read_uv_lock_version()
     desktop_version = _read_package_json_version(DESKTOP_PACKAGE_FILE)
-    web_version = _read_package_json_version(WEB_PACKAGE_FILE)
 
     errors: list[str] = []
 
@@ -165,11 +177,11 @@ def main() -> int:
     if version != pyproject_version:
         errors.append(f"core/version.py = {version!r} ≠ pyproject.toml [project].version = {pyproject_version!r}")
 
+    if uv_lock_version is not None and version != uv_lock_version:
+        errors.append(f"core/version.py = {version!r} ≠ uv.lock = {uv_lock_version!r}")
+
     if version != desktop_version:
         errors.append(f"core/version.py = {version!r} ≠ desktop-electron/package.json = {desktop_version!r}")
-
-    if version != web_version:
-        errors.append(f"core/version.py = {version!r} ≠ web/package.json = {web_version!r}")
 
     # 发版态：HEAD 指向 tag → 全源必须一致且提交不得混入业务源码重构
     if (tag := _head_exact_tag()) is not None:
@@ -192,12 +204,13 @@ def main() -> int:
             print(f"   - {e}")
         print(
             "   请同步 core/version.py / CHANGELOG.md / pyproject.toml / "
-            "desktop-electron/package.json / web/package.json / git tag 的版本。"
+            "uv.lock / desktop-electron/package.json / git tag 的版本。"
         )
         return 1
 
+    lock_part = " = uv.lock" if uv_lock_version is not None else ""
     print(
-        f"✅ 版本一致性校验通过：core/version.py = CHANGELOG = pyproject.toml = desktop = web = {version!r}"
+        f"✅ 版本一致性校验通过：core/version.py = CHANGELOG = pyproject.toml{lock_part} = desktop = {version!r}"
         + (f" = git tag v{tag}" if tag else "")
     )
     return 0

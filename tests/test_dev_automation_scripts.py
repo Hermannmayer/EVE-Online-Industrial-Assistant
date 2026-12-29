@@ -27,6 +27,10 @@ def _init_temp_repo(tmp_path: Path) -> Path:
         '[project]\nname = "demo"\nversion = "1.0.4"\n',
         encoding="utf-8",
     )
+    (repo / "uv.lock").write_text(
+        '[[package]]\nname = "eve-industrial-assistant"\nversion = "1.0.4"\n',
+        encoding="utf-8",
+    )
     (repo / "CHANGELOG.md").write_text(
         "# 更新日志\n\n<!-- version list -->\n\n## v1.0.4 (2026-12-29)\n\n### Changes\n\n- init\n",
         encoding="utf-8",
@@ -40,11 +44,11 @@ def _init_temp_repo(tmp_path: Path) -> Path:
         encoding="utf-8",
     )
     (repo / "web" / "package.json").write_text(
-        json.dumps({"name": "web", "version": "1.0.4"}, indent=2),
+        json.dumps({"name": "web", "version": "0.0.0"}, indent=2),
         encoding="utf-8",
     )
     (repo / "web" / "package-lock.json").write_text(
-        json.dumps({"name": "web", "version": "1.0.4", "packages": {"": {"version": "1.0.4"}}}, indent=2),
+        json.dumps({"name": "web", "version": "0.0.0", "packages": {"": {"version": "0.0.0"}}}, indent=2),
         encoding="utf-8",
     )
     shutil.copy2(ROOT / "scripts" / "check_version.py", repo / "scripts" / "check_version.py")
@@ -100,8 +104,9 @@ def test_cut_release_updates_all_sources_commits_and_tags(tmp_path: Path) -> Non
     assert rc == 0
     assert '__version__ = "1.0.5"' in (repo / "core" / "version.py").read_text(encoding="utf-8")
     assert 'version = "1.0.5"' in (repo / "pyproject.toml").read_text(encoding="utf-8")
-    assert json.loads((repo / "web" / "package.json").read_text(encoding="utf-8"))["version"] == "1.0.5"
+    assert 'version = "1.0.5"' in (repo / "uv.lock").read_text(encoding="utf-8")
     assert json.loads((repo / "desktop-electron" / "package.json").read_text(encoding="utf-8"))["version"] == "1.0.5"
+    assert json.loads((repo / "web" / "package.json").read_text(encoding="utf-8"))["version"] == "0.0.0"
 
     changelog = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
     assert "## v1.0.5 (2026-12-30)" in changelog

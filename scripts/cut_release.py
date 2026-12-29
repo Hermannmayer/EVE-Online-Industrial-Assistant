@@ -17,6 +17,7 @@ sys.stderr.reconfigure(errors="replace")  # type: ignore[union-attr]
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _PY_VERSION_RE = re.compile(r'^(__version__\s*=\s*["\'])([^"\']+)(["\'])', re.MULTILINE)
 _PYPROJECT_VERSION_RE = re.compile(r'^(\[project\][\s\S]*?^version\s*=\s*["\'])([^"\']+)(["\'])', re.MULTILINE)
+_UV_LOCK_VERSION_RE = re.compile(r'(name\s*=\s*"eve-industrial-assistant"\s*\r?\nversion\s*=\s*")([^"]+)(")')
 _PKG_VERSION_RE = re.compile(r'("version":\s*")[^"]+(")')
 _CHANGELOG_MARKER = "<!-- version list -->"
 
@@ -26,8 +27,6 @@ _RELEASE_METADATA_FILES = (
     "CHANGELOG.md",
     "desktop-electron/package.json",
     "desktop-electron/package-lock.json",
-    "web/package.json",
-    "web/package-lock.json",
 )
 
 
@@ -112,8 +111,6 @@ def _update_version_files(version: str, root: Path) -> None:
     targets = (
         (root / "desktop-electron" / "package.json", 1),
         (root / "desktop-electron" / "package-lock.json", 2),
-        (root / "web" / "package.json", 1),
-        (root / "web" / "package-lock.json", 2),
     )
     for path, count in targets:
         text = path.read_text(encoding="utf-8")
@@ -121,6 +118,14 @@ def _update_version_files(version: str, root: Path) -> None:
         if replaced < count:
             raise SystemExit(f"❌ {path} 中只找到 {replaced} 处 version 字段，预期 {count} 处")
         path.write_text(updated, encoding="utf-8", newline="")
+
+    uv_lock_file = root / "uv.lock"
+    if uv_lock_file.exists():
+        u_text = uv_lock_file.read_text(encoding="utf-8")
+        u_new, u_count = _UV_LOCK_VERSION_RE.subn(rf"\g<1>{version}\g<3>", u_text, count=1)
+        if u_count != 1:
+            raise SystemExit(f"❌ 未能在 {uv_lock_file} 更新 eve-industrial-assistant 的 version")
+        uv_lock_file.write_text(u_new, encoding="utf-8", newline="")
 
 
 def cut_release(
@@ -144,9 +149,13 @@ def cut_release(
     needs_changelog = not _has_changelog_version(changelog_text, version)
     notes = _collect_git_notes(root, _latest_tag(root)) if (needs_changelog and notes_from_git) else []
 
+    release_files = list(_RELEASE_METADATA_FILES)
+    if (root / "uv.lock").exists():
+        release_files.append("uv.lock")
+
     if dry_run:
         print(f"ℹ️  [dry-run] 将切版至 v{version}（日期 {today_str}）：")
-        for rel in _RELEASE_METADATA_FILES:
+        for rel in release_files:
             print(f"   - 将更新 {rel}")
         if needs_changelog:
             print(f"   - 将在 CHANGELOG.md 插入 ## v{version} ({today_str})（{len(notes)} 条摘要）")
@@ -171,7 +180,7 @@ def cut_release(
     if check_proc.returncode != 0:
         raise SystemExit("❌ 版本一致性校验未通过，已中止提交与打标")
 
-    add_proc = _git(["add", *_RELEASE_METADATA_FILES], root)
+    add_proc = _git(["add", *release_files], root)
     if add_proc.returncode != 0:
         raise SystemExit(f"❌ git add 失败: {add_proc.stderr.strip()}")
 
