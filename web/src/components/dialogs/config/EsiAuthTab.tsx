@@ -2,52 +2,14 @@
  * ESI 全生命周期管理标签页：本地加密声明、已授权角色列表、验活/续期/撤销与权限范围定制。
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { apiGet, apiSend } from "../../../lib/api";
-import { useShellStore } from "../../../stores/useShellStore";
-import { RhineBadge, RhineButton } from "../../ui/RhineControls";
-import { RhineIcon } from "../../ui/RhineIcon";
-
-interface ScopeItem {
-  scope: string;
-  label: string;
-  description: string;
-  access_type: "read_only" | "ui_action";
-  privacy_note: string;
-  tier: "core" | "optional";
-  group?: "core" | "personal_industry" | "corp_industry" | "other_extensions";
-  required_role?: string;
-  default_enabled: boolean;
-}
-
-interface EsiAccountStatus {
-  character_id: number;
-  character_name: string;
-  access_valid: boolean;
-  access_expires_at: string;
-  access_remaining_seconds: number;
-  has_refresh_token: boolean;
-  granted_scopes: string[];
-  updated_at: string;
-  storage_encryption: string;
-}
-
-interface EsiStatusResponse {
-  client_id: string;
-  default_client_id?: string;
-  is_custom_client_id?: boolean;
-  callback_url: string;
-  ccp_manage_url: string;
-  privacy_notice: string;
-  scope_catalog: ScopeItem[];
-  accounts: EsiAccountStatus[];
-}
-
-interface EsiAuthTabProps {
-  /** 授权或撤销成功后通知父对话框刷新角色列表。 */
-  onAuthChanged?: () => void;
-}
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type EsiAccountStatus,
+  type EsiAuthTabProps,
+  type EsiStatusResponse,
+  type ScopeItem,
+} from "./esiAuthTypes";
+import { resolveScopeGroup, useEsiAuthPolling } from "./useEsiAuthPolling";
 
 /** 格式化剩余秒数为可读分钟文本。 */
 function formatRemaining(seconds: number): string {
@@ -73,6 +35,11 @@ function formatUpdatedAt(iso: string): string {
     minute: "2-digit",
   });
 }
+import { useTranslation } from "react-i18next";
+import { apiGet, apiSend } from "../../../lib/api";
+import { useShellStore } from "../../../stores/useShellStore";
+import { RhineBadge, RhineButton } from "../../ui/RhineControls";
+import { RhineIcon } from "../../ui/RhineIcon";
 
 export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
   const { t } = useTranslation();
@@ -83,11 +50,6 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
   const [error, setError] = useState("");
   const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
   const [scopesInitialized, setScopesInitialized] = useState(false);
-
-  const [authorizingKey, setAuthorizingKey] = useState<string | null>(null);
-  const [authJobId, setAuthJobId] = useState<string | null>(null);
-  const [authStage, setAuthStage] = useState<string>("");
-  const [partialWarning, setPartialWarning] = useState("");
   const [refreshingId, setRefreshingId] = useState<number | null>(null);
   const [revokingId, setRevokingId] = useState<number | null>(null);
   const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
@@ -95,14 +57,6 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
   const [savingClientId, setSavingClientId] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [clientIdOpen, setClientIdOpen] = useState(false);
-  const pollTimerRef = useRef<number | null>(null);
-  const stopPoll = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  }, []);
-  useEffect(() => () => stopPoll(), [stopPoll]);
 
   /** 拉取 ESI 授权状态与权限目录；默认仅勾选 core 核心基础权限（开箱即用不报 invalid_scope）。 */
   const loadStatus = useCallback(async () => {
@@ -159,27 +113,6 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
     return map;
   }, [status]);
 
-  const resolveScopeGroup = (
-    item: ScopeItem
-  ): "core" | "personal_industry" | "corp_industry" | "other_extensions" => {
-    if (
-      item.group === "core" ||
-      item.group === "personal_industry" ||
-      item.group === "corp_industry" ||
-      item.group === "other_extensions"
-    ) {
-      return item.group;
-    }
-    if (item.tier === "core") return "core";
-    if (item.scope.includes(".corporations.") || item.scope.includes("corporation")) {
-      return "corp_industry";
-    }
-    if (item.scope.startsWith("esi-ui.") || item.scope.startsWith("esi-location.") || item.scope.startsWith("esi-contracts.") || item.scope.includes("standings")) {
-      return "other_extensions";
-    }
-    return "personal_industry";
-  };
-
   const scopeGroups = useMemo(() => {
     const core: ScopeItem[] = [];
     const personal: ScopeItem[] = [];
@@ -201,101 +134,21 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
     );
   };
 
-  /** 取消进行中的异步授权任务并释放回调端口 8721。 */
-  const handleCancelAuthorize = async () => {
-    stopPoll();
-    const jid = authJobId;
-    setAuthJobId(null);
-    setAuthStage("");
-    setAuthorizingKey(null);
-    if (!jid) return;
-    try {
-      await apiSend("POST", `/api/system/esi/authorize/cancel/${jid}`);
-      pushToast(t("dialogs.config.esiAuth.cancelledTitle"), t("dialogs.config.esiAuth.cancelledMsg"), "info");
-    } catch {
-      // 任务可能已结束，忽略取消错误
-    }
-  };
-
-  /** 按当前勾选权限发起异步浏览器 OAuth 授权并轮询 3 步进度。 */
-  const handleAuthorize = async (characterName?: string) => {
-    const key = characterName ? `reauth:${characterName}` : "new";
-    if (authorizingKey) return;
-    if (selectedScopes.length === 0) {
-      setError("请至少勾选一项授权权限。");
-      return;
-    }
-    stopPoll();
-    setAuthorizingKey(key);
-    setAuthStage("waiting_browser");
-    setError("");
-    setPartialWarning("");
-    try {
-      const started = await apiSend<{ ok: boolean; job_id: string; stage: string }>(
-        "POST",
-        "/api/system/esi/authorize/start",
-        {
-          ...(characterName ? { character_name: characterName } : {}),
-          scopes: selectedScopes,
-          import_skills: true,
-        }
-      );
-      const jid = started.job_id;
-      setAuthJobId(jid);
-      setAuthStage(started.stage || "waiting_browser");
-
-      const poll = async () => {
-        try {
-          const st = await apiGet<{
-            state: string;
-            stage: string;
-            character_name?: string;
-            note?: string;
-            error?: string;
-            token_saved?: boolean;
-            skills_synced?: boolean;
-          }>(`/api/system/esi/authorize/status/${jid}`);
-          setAuthStage(st.stage || st.state);
-          if (st.state === "running") {
-            pollTimerRef.current = window.setTimeout(() => void poll(), 700);
-            return;
-          }
-          stopPoll();
-          setAuthJobId(null);
-          setAuthorizingKey(null);
-          setAuthStage("");
-          if (st.state === "done") {
-            pushToast(t("dialogs.config.esiAuth.authSuccessTitle"), st.note || t("dialogs.config.esiAuth.authSuccessFallback", { name: st.character_name || "" }), "success");
-            await loadStatus();
-            onAuthChanged?.();
-          } else if (st.state === "partial") {
-            const msg = st.note || t("dialogs.config.esiAuth.partialFallback", { name: st.character_name || "" });
-            setPartialWarning(msg);
-            pushToast(t("dialogs.config.esiAuth.partialTitle"), msg, "warning");
-            await loadStatus();
-            onAuthChanged?.();
-          } else if (st.state === "cancelled") {
-            // 用户主动取消
-          } else {
-            setError(st.error || t("dialogs.config.esiAuth.authFailedFallback"));
-          }
-        } catch (err) {
-          stopPoll();
-          setAuthJobId(null);
-          setAuthorizingKey(null);
-          setAuthStage("");
-          setError(t("dialogs.config.esiAuth.pollFailed", { err: String(err) }));
-        }
-      };
-
-      pollTimerRef.current = window.setTimeout(() => void poll(), 500);
-    } catch (err) {
-      setAuthorizingKey(null);
-      setAuthStage("");
-      setAuthJobId(null);
-      setError(t("dialogs.config.esiAuth.startFailed", { err: String(err) }));
-    }
-  };
+  const {
+    authorizingKey,
+    authStage,
+    partialWarning,
+    handleAuthorize,
+    handleCancelAuthorize,
+  } = useEsiAuthPolling({
+    selectedScopes,
+    emptyScopesError: "请至少勾选一项授权权限。",
+    t,
+    pushToast,
+    setError,
+    loadStatus,
+    onAuthChanged,
+  });
 
   /** 刷新指定角色令牌并原地更新账号状态。 */
   const handleRefresh = async (characterId: number, characterName: string) => {

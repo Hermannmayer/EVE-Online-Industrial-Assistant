@@ -14,100 +14,19 @@ import { RhineDataTable, type TableContextItem } from "../../components/table/Rh
 import { RhineBadge, RhineButton, RhineCard } from "../../components/ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
 
-export interface MacroBenchmarkItem {
-  type_id?: number;
-  typeId?: number;
-  name?: string;
-  price?: number | null;
-  chg_1d?: number | null;
-  chg_7d?: number | null;
-  chg_30d?: number | null;
-  daily_isk?: number | null;
-  weight_pct?: number | null;
-}
+import { MacroSectorTable } from "./MacroSectorTable";
+import {
+  type MacroBenchmarkItem,
+  type MacroResponse,
+  type MacroSectorRow,
+  type SectorSortKey,
+  chgToneClass,
+  cleanItemName,
+  fmtPct,
+  itemTypeId,
+} from "./macroMatrixUtils";
 
-export interface MacroSectorRow {
-  key: string;
-  name: string;
-  item_count: number;
-  daily_isk_30d: number | null;
-  chg_1d: number | null;
-  chg_7d: number | null;
-  chg_30d: number | null;
-  chg_90d: number | null;
-  benchmarks?: MacroBenchmarkItem[];
-  all_items?: MacroBenchmarkItem[];
-}
-
-interface MacroResponse {
-  region_id: number;
-  updated_date: string | null;
-  include_components: boolean;
-  sectors: MacroSectorRow[];
-}
-
-type SectorSortKey = "name" | "item_count" | "chg_1d" | "chg_7d" | "chg_30d" | "chg_90d" | "daily_isk_30d";
-
-function cleanItemName(name: string): string {
-  return name.replace(/\*+$/g, "").trim();
-}
-
-function fmtPct(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(Number(val))) return "—";
-  const n = Number(val);
-  return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
-}
-
-function chgToneClass(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(Number(val))) return "text-[var(--text-secondary)]";
-  if (val > 0.05) return "text-[var(--accent-green)]";
-  if (val < -0.05) return "text-[var(--accent-red)]";
-  return "text-[var(--text-secondary)]";
-}
-
-function heatBgStyle(val: number | null | undefined): React.CSSProperties {
-  if (val === null || val === undefined || !Number.isFinite(Number(val))) {
-    return { backgroundColor: "transparent", borderColor: "var(--border)" };
-  }
-  const v = Number(val);
-  const alpha = Math.min(0.32, Math.max(0.08, Math.abs(v) / 25));
-  if (v > 0.05) {
-    return {
-      backgroundColor: `rgba(52, 211, 153, ${alpha.toFixed(2)})`,
-      borderColor: "rgba(52, 211, 153, 0.45)",
-    };
-  }
-  if (v < -0.05) {
-    return {
-      backgroundColor: `rgba(255, 77, 90, ${alpha.toFixed(2)})`,
-      borderColor: "rgba(255, 77, 90, 0.45)",
-    };
-  }
-  return {
-    backgroundColor: "rgba(139, 149, 167, 0.12)",
-    borderColor: "var(--border)",
-  };
-}
-
-function sectorSignal(row: MacroSectorRow, t: TFunction): { label: string; tone: "green" | "red" | "yellow" | "neutral" } {
-  const c7 = row.chg_7d;
-  const c30 = row.chg_30d;
-  if (c7 === null || c7 === undefined || !Number.isFinite(c7)) {
-    return { label: t("monitor.macro.signalPending"), tone: "neutral" };
-  }
-  if (c7 >= 5) return { label: t("monitor.macro.signalStrongUp"), tone: "green" };
-  if (c7 <= -5) return { label: t("monitor.macro.signalPullback"), tone: "red" };
-  if (c30 !== null && c30 !== undefined && Number.isFinite(c30)) {
-    if (c7 > 1 && c30 > 0) return { label: t("monitor.macro.signalMildUp"), tone: "green" };
-    if (c7 < -1 && c30 < 0) return { label: t("monitor.macro.signalWeakening"), tone: "red" };
-    if (c7 * c30 < -2) return { label: t("monitor.macro.signalTurningPoint"), tone: "yellow" };
-  }
-  return { label: t("monitor.macro.signalSideways"), tone: "neutral" };
-}
-
-function itemTypeId(item: MacroBenchmarkItem): number {
-  return Number(item.type_id ?? item.typeId ?? 0) || 0;
-}
+export type { MacroBenchmarkItem, MacroSectorRow };
 
 export const MacroMatrixPane: React.FC<{
   regionId: number;
@@ -587,152 +506,18 @@ export const MacroMatrixPane: React.FC<{
         </div>
       </div>
 
-      {/* 上半部：8 列可排序宏观板块收益矩阵 */}
-      <RhineCard
-        title={t("monitor.macro.matrixTitle")}
-        extra={
-          <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-            {t("monitor.macro.matrixHint")}
-          </span>
-        }
-        className="shrink-0"
-      >
-        <div ref={sectorScrollRef} className="w-full max-h-[320px] overflow-auto">
-          <table className="w-full border-collapse tabular-nums" style={{ fontSize: "var(--fs-base)" }}>
-            <thead>
-              <tr
-                className="bg-[var(--bg-surface-light)] border-b border-[var(--header-border)] text-[var(--text-secondary)]"
-                style={{ fontSize: "var(--fs-sm)" }}
-              >
-                <th
-                  className={`text-left px-3 py-1.5 cursor-pointer select-none hover:text-[var(--text-bright)] ${
-                    sortBy === "name" ? "text-[var(--primary)] font-semibold" : ""
-                  }`}
-                  onClick={() => toggleSort("name")}
-                >
-                  {t("monitor.macro.colSector")}{sortArrow("name")}
-                </th>
-                <th
-                  className={`text-right px-2 py-1.5 w-[76px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
-                    sortBy === "item_count" ? "text-[var(--primary)] font-semibold" : ""
-                  }`}
-                  onClick={() => toggleSort("item_count")}
-                >
-                  {t("monitor.macro.colMembers")}{sortArrow("item_count")}
-                </th>
-                <th
-                  className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
-                    sortBy === "chg_1d" ? "text-[var(--primary)] font-semibold" : ""
-                  }`}
-                  onClick={() => toggleSort("chg_1d")}
-                >
-                  {t("monitor.macro.colChg1dPct")}{sortArrow("chg_1d")}
-                </th>
-                <th
-                  className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
-                    sortBy === "chg_7d" ? "text-[var(--primary)] font-semibold" : ""
-                  }`}
-                  onClick={() => toggleSort("chg_7d")}
-                >
-                  {t("monitor.common.chg7dPct")}{sortArrow("chg_7d")}
-                </th>
-                <th
-                  className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
-                    sortBy === "chg_30d" ? "text-[var(--primary)] font-semibold" : ""
-                  }`}
-                  onClick={() => toggleSort("chg_30d")}
-                >
-                  {t("monitor.macro.colChg30dPct")}{sortArrow("chg_30d")}
-                </th>
-                <th
-                  className={`text-center px-2 py-1.5 w-[96px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
-                    sortBy === "chg_90d" ? "text-[var(--primary)] font-semibold" : ""
-                  }`}
-                  onClick={() => toggleSort("chg_90d")}
-                >
-                  {t("monitor.macro.colChg90dPct")}{sortArrow("chg_90d")}
-                </th>
-                <th
-                  className={`text-right px-3 py-1.5 w-[138px] cursor-pointer select-none hover:text-[var(--text-bright)] ${
-                    sortBy === "daily_isk_30d" ? "text-[var(--primary)] font-semibold" : ""
-                  }`}
-                  onClick={() => toggleSort("daily_isk_30d")}
-                >
-                  {t("monitor.macro.colAvgDaily30d")}{sortArrow("daily_isk_30d")}
-                </th>
-                <th className="text-center px-2 py-1.5 w-[96px]">{t("monitor.macro.colStatusSignal")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sectors.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-[var(--text-secondary)]">
-                    {t("monitor.macro.empty")}
-                  </td>
-                </tr>
-              ) : (
-                <>
-                {sectorPadTop > 0 && <tr><td colSpan={8} style={{ height: sectorPadTop, padding: 0, border: 0 }} /></tr>}
-                {sectorIndices.map((idx) => {
-                  const sec = sectors[idx]!;
-                  const isSelected = activeSector?.key === sec.key;
-                  const sig = sectorSignal(sec, t);
-                  return (
-                    <tr
-                      key={sec.key}
-                      onClick={() => setSelectedSectorKey(sec.key)}
-                      className={`border-b border-[var(--border)]/35 cursor-pointer transition-colors ${
-                        isSelected
-                          ? "bg-[var(--bg-surface-light)] ring-1 ring-inset ring-[var(--primary)]"
-                          : idx % 2 === 1
-                          ? "bg-[var(--row-stripe-bg)] hover:bg-[var(--row-hover-bg)]"
-                          : "hover:bg-[var(--row-hover-bg)]"
-                      }`}
-                    >
-                      <td className="px-3 py-1.5 font-semibold text-[var(--text-bright)]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span
-                            className={`inline-block w-1.5 h-3 rounded-[1px] ${
-                              isSelected ? "bg-[var(--primary)]" : "bg-transparent"
-                            }`}
-                          />
-                          {sec.name}
-                        </span>
-                      </td>
-                      <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">
-                        {fmtNum(sec.item_count)}
-                      </td>
-                      {(["chg_1d", "chg_7d", "chg_30d", "chg_90d"] as const).map((field) => {
-                        const val = sec[field];
-                        return (
-                          <td key={field} className="px-1.5 py-1 text-center">
-                            <span
-                              style={{ ...heatBgStyle(val), fontSize: "var(--fs-sm)" }}
-                              className={`inline-flex items-center justify-center w-[76px] h-[22px] rounded-[3px] border font-semibold ${chgToneClass(
-                                val
-                              )}`}
-                            >
-                              {fmtPct(val)}
-                            </span>
-                          </td>
-                        );
-                      })}
-                      <td className="px-3 py-1.5 text-right text-[var(--text-primary)]">
-                        {fmtIsk(sec.daily_isk_30d, 1)}
-                      </td>
-                      <td className="px-2 py-1.5 text-center">
-                        <RhineBadge tone={sig.tone}>{sig.label}</RhineBadge>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {sectorPadBottom > 0 && <tr><td colSpan={8} style={{ height: sectorPadBottom, padding: 0, border: 0 }} /></tr>}
-                </>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </RhineCard>
+      <MacroSectorTable
+        sectors={sectors}
+        activeSectorKey={activeSector?.key ?? null}
+        sortBy={sortBy}
+        sortArrow={sortArrow}
+        onToggleSort={toggleSort}
+        onSelectSector={setSelectedSectorKey}
+        sectorScrollRef={sectorScrollRef}
+        sectorIndices={sectorIndices}
+        sectorPadTop={sectorPadTop}
+        sectorPadBottom={sectorPadBottom}
+      />
 
       {/* 下半部：选中板块代表物品 / 全部成分展开 */}
       <RhineCard

@@ -22,34 +22,29 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { copyToClipboard, formatBlueprintGameName } from "../../lib/desktop";
+import { copyToClipboard } from "../../lib/desktop";
 import { useShellStore } from "../../stores/useShellStore";
 import { RhineContextMenu, type RhineMenuItem } from "../ui/RhineContextMenu";
+import {
+  type RhineColumnMeta,
+  type TableContextItem,
+  alignClass,
+  buildBuiltinRowMenuItems,
+  colFlexStyle,
+  extractPrimaryName,
+  formatMultibuyLine,
+  isEditableTarget,
+  readPersistedSorting,
+  sanitizeSortingState,
+  serializeCellValue,
+  writePersistedSorting,
+} from "./rhineDataTableUtils";
 
-export interface RhineColumnMeta<TData = unknown> {
-  align?: "left" | "center" | "right";
-  stretch?: boolean;
-  numeric?: boolean;
-  barPos?: (row: TData) => number;
-  barColor?: string | ((row: TData) => string);
-  tooltip?: (row: TData) => string;
-}
+export type { RhineColumnMeta, TableContextItem };
 
 declare module "@tanstack/react-table" {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface ColumnMeta<TData extends RowData, TValue> extends RhineColumnMeta<TData> {}
-}
-
-export interface TableContextItem<T> {
-  label: string;
-  icon?: string;
-  shortcut?: string;
-  checked?: boolean;
-  danger?: boolean;
-  disabled?: boolean;
-  separator?: boolean;
-  children?: TableContextItem<T>[];
-  onClick?: (row: T, selected: T[]) => void;
 }
 
 interface RhineDataTableProps<T> {
@@ -69,101 +64,6 @@ interface RhineDataTableProps<T> {
   onRowClick?: (row: T, index: number, ev: React.MouseEvent) => void;
   onRowDoubleClick?: (row: T, index: number, columnId: string) => void;
   getContextMenu?: (row: T, selected: T[]) => TableContextItem<T>[];
-}
-
-const PRIMARY_NAME_KEYS = [
-  "zh_name",
-  "product_name",
-  "bp_name",
-  "name",
-  "item_name",
-  "blueprint_name",
-  "material_name",
-  "title",
-  "label",
-] as const;
-
-const MULTIBUY_QTY_KEYS = ["shortfall", "missing", "buy_qty", "qty", "quantity", "runs"] as const;
-
-function extractPrimaryName(item: unknown): string {
-  if (!item || typeof item !== "object") return "";
-  const rec = item as Record<string, unknown>;
-  for (const key of PRIMARY_NAME_KEYS) {
-    const v = rec[key];
-    if (typeof v === "string" && v.trim()) return formatBlueprintGameName(v.trim());
-  }
-  return "";
-}
-
-function formatMultibuyLine(item: unknown): string {
-  const name = extractPrimaryName(item);
-  if (!name) return "";
-  const rec = item as Record<string, unknown>;
-  for (const key of MULTIBUY_QTY_KEYS) {
-    const v = rec[key];
-    if (typeof v === "number" && Number.isFinite(v) && v > 0) {
-      return `${name}\t${Math.ceil(v)}`;
-    }
-  }
-  return name;
-}
-
-function serializeCellValue(val: unknown): string {
-  if (val === null || val === undefined) return "";
-  if (typeof val === "string") return val.replace(/[\r\n\t]+/g, " ").trim();
-  if (typeof val === "number" || typeof val === "boolean") return String(val);
-  return "";
-}
-
-function colFlexStyle(size: number, stretch: boolean | undefined): React.CSSProperties {
-  if (stretch) {
-    return { flex: "1 1 auto", minWidth: size };
-  }
-  return { width: size, flex: `0 0 ${size}px` };
-}
-
-function alignClass(align: "left" | "center" | "right"): string {
-  if (align === "right") return "justify-end text-right";
-  if (align === "center") return "justify-center text-center";
-  return "justify-start text-left";
-}
-
-function isEditableTarget(el: Element | null): boolean {
-  if (!el) return false;
-  const tag = el.tagName.toUpperCase();
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el as HTMLElement).isContentEditable;
-}
-
-const TABLE_SORT_STORAGE_KEY = "rhine_table_sort_v1";
-
-function sanitizeSortingState(raw: unknown): SortingState {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((it): it is { id: string; desc?: boolean } => Boolean(it && typeof it === "object" && typeof (it as { id?: unknown }).id === "string"))
-    .map((it) => ({ id: it.id, desc: Boolean(it.desc) }));
-}
-
-function readPersistedSorting(persistKey: string): SortingState | null {
-  try {
-    const raw = window.localStorage.getItem(TABLE_SORT_STORAGE_KEY);
-    if (!raw) return null;
-    const map = JSON.parse(raw) as Record<string, unknown>;
-    if (!(persistKey in map)) return null;
-    return sanitizeSortingState(map[persistKey]);
-  } catch {
-    return null;
-  }
-}
-
-function writePersistedSorting(persistKey: string, sorting: SortingState): void {
-  try {
-    const raw = window.localStorage.getItem(TABLE_SORT_STORAGE_KEY);
-    const map = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-    map[persistKey] = sorting;
-    window.localStorage.setItem(TABLE_SORT_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage errors
-  }
 }
 
 export function RhineDataTable<T>({
@@ -421,43 +321,25 @@ export function RhineDataTable<T>({
         : rows.filter((r) => r.original === menuState.row).slice(0, 1);
 
     const custom = getContextMenu ? getContextMenu(menuState.row, activeItems) : [];
-    const builtin: TableContextItem<T>[] = [];
-    const primary = extractPrimaryName(menuState.row);
-
-    if (primary) {
-      builtin.push({
-        label: t("common.table.copyName", {
-          name: primary.length > 16 ? `${primary.slice(0, 16)}…` : primary,
-        }),
-        onClick: () => {
-          void copyToClipboard(primary);
-          pushToast(t("common.table.nameCopiedTitle"), primary, "success");
-        },
-      });
-    }
-
-    const multibuyCount = activeItems.map(extractPrimaryName).filter(Boolean).length;
-    if (multibuyCount > 1 || (multibuyCount === 1 && !primary)) {
-      builtin.push({
-        label: t("common.table.copyMultibuy", { count: multibuyCount }),
-        onClick: () => copyRowsAsMultibuy(activeItems),
-      });
-    }
-
-    if (activeModels.length > 0) {
-      builtin.push({
-        label: t("common.table.copySelectedRows", { count: activeModels.length }),
-        onClick: () => copyRowsAsTsv(activeModels),
-      });
-    }
-
-    if (persistKey && Object.keys(columnSizing).length > 0) {
-      builtin.push({ label: "", separator: true });
-      builtin.push({
-        label: t("common.table.resetAllWidths"),
-        onClick: resetAllColumnWidths,
-      });
-    }
+    const builtin = buildBuiltinRowMenuItems<T>({
+      row: menuState.row,
+      activeItems,
+      activeRowCount: activeModels.length,
+      hasCustomSizing: Boolean(persistKey && Object.keys(columnSizing).length > 0),
+      labels: {
+        copyName: (name) => t("common.table.copyName", { name }),
+        copyMultibuy: (count) => t("common.table.copyMultibuy", { count }),
+        copySelectedRows: (count) => t("common.table.copySelectedRows", { count }),
+        resetAllWidths: t("common.table.resetAllWidths"),
+      },
+      onCopyName: (name) => {
+        void copyToClipboard(name);
+        pushToast(t("common.table.nameCopiedTitle"), name, "success");
+      },
+      onCopyMultibuy: (items) => copyRowsAsMultibuy(items),
+      onCopyTsv: () => copyRowsAsTsv(activeModels),
+      onResetWidths: resetAllColumnWidths,
+    });
 
     if (custom.length > 0 && builtin.length > 0) {
       return [...custom, { label: "", separator: true }, ...builtin];
