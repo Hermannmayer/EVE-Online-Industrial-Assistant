@@ -15,7 +15,7 @@ EVE Industrial Assistant is organized around real New Eden industrial and tradin
 - **Build-vs-Buy Decisions**: Compare making intermediate components in-house versus buying them directly in Jita or another hub at current buy/sell prices.
 - **Startable Check & Gantt Timeline**: Track which queued jobs have complete materials in your hangar and monitor active production timelines at a glance.
 
-![Manufacturing & Production Workspace](/screenshots/industry.png)
+![Manufacturing & Production Workspace](/screenshots/en/industry.png)
 
 ## 2. 5-Hub Market, Watchlist & Gank-Avoidance Hauling
 
@@ -24,7 +24,7 @@ EVE Industrial Assistant is organized around real New Eden industrial and tradin
 - **Safer Routing**: Avoid high-risk gank bottlenecks along your haul route and export clean shopping lists.
 - **Watchlist Alerts**: Pin key minerals, moon goo, or finished hulls to spot sudden price spikes or dips.
 
-![5-Hub Market & Trade Scanner](/screenshots/trade.png)
+![5-Hub Market & Trade Scanner](/screenshots/en/trade.png)
 
 ## 3. Hangar Storage, Paste Appraisal & Contracts
 
@@ -32,7 +32,7 @@ EVE Industrial Assistant is organized around real New Eden industrial and tradin
 - **Contract Verification**: Cross-check public or private item-exchange contracts against live hub prices to spot underpriced bargains or scams.
 - **Blueprint & Inventory Tracking**: Keep tabs on stock levels, blueprint ME/TE research states, and shortfall quantities for upcoming manufacturing runs.
 
-![Hangar Storage & Inventory](/screenshots/storage.png)
+![Hangar Storage & Inventory](/screenshots/en/storage.png)
 
 ## 4. Desktop Ergonomics: Popout Windows & Optional BYOK AI
 

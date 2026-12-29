@@ -16,7 +16,7 @@
 <br />
 
 <!-- Tip: Can be replaced with a Dark/Light split hero image or 10s looping GIF -->
-<img src="docs/public/screenshots/industry.png" alt="EVE Online Industrial Assistant — Rhine Lab Dark Theme" width="100%" />
+<img src="docs/public/screenshots/en/industry.png" alt="EVE Online Industrial Assistant — Rhine Lab Dark Theme" width="100%" />
 
 </div>
 
@@ -40,8 +40,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/public/screenshots/manufacturable.png" alt="Manufacturable Profit Scanner" /><br /><sub><b>Manufacturable Scanner</b>: Filter profitable blueprints by net margin, ISK/hr, and daily volume</sub></td>
-    <td width="50%"><img src="docs/public/screenshots/industry-gantt.png" alt="Production Gantt Schedule" /><br /><sub><b>Production Gantt & Slots</b>: Monitor parallel lines, finish times, and material coverage</sub></td>
+    <td width="50%"><img src="docs/public/screenshots/en/manufacturable.png" alt="Manufacturable Profit Scanner" /><br /><sub><b>Manufacturable Scanner</b>: Filter profitable blueprints by net margin, ISK/hr, and daily volume</sub></td>
+    <td width="50%"><img src="docs/public/screenshots/en/industry-gantt.png" alt="Production Gantt Schedule" /><br /><sub><b>Production Gantt & Slots</b>: Monitor parallel lines, finish times, and material coverage</sub></td>
   </tr>
 </table>
 
@@ -53,8 +53,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/public/screenshots/trade.png" alt="Cross-Region Arbitrage & Trade" /><br /><sub><b>Cross-Region Trade & Arbitrage</b>: Hub spreads, liquidity scores, and trade cart</sub></td>
-    <td width="50%"><img src="docs/public/screenshots/contract.png" alt="Contract Scanner & Appraisal" /><br /><sub><b>Contract Scanner & Valuation</b>: Multi-region appraisal and item breakdown</sub></td>
+    <td width="50%"><img src="docs/public/screenshots/en/trade.png" alt="Cross-Region Arbitrage & Trade" /><br /><sub><b>Cross-Region Trade & Arbitrage</b>: Hub spreads, liquidity scores, and trade cart</sub></td>
+    <td width="50%"><img src="docs/public/screenshots/en/contract.png" alt="Contract Scanner & Appraisal" /><br /><sub><b>Contract Scanner & Valuation</b>: Multi-region appraisal and item breakdown</sub></td>
   </tr>
 </table>
 
@@ -66,8 +66,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/public/screenshots/storage.png" alt="Hangar Inventory & Blueprints" /><br /><sub><b>Multi-Hangar & Blueprint Library</b>: Weighted cost tracking and BPO/BPC management</sub></td>
-    <td width="50%"><img src="docs/public/screenshots/storage-ai.png" alt="Popout Windows & Optional AI Assistant" /><br /><sub><b>Popout Windows & Optional AI</b>: Keep tool windows on top while playing</sub></td>
+    <td width="50%"><img src="docs/public/screenshots/en/storage.png" alt="Hangar Inventory & Blueprints" /><br /><sub><b>Multi-Hangar & Blueprint Library</b>: Weighted cost tracking and BPO/BPC management</sub></td>
+    <td width="50%"><img src="docs/public/screenshots/en/storage-ai.png" alt="Popout Windows & Optional AI Assistant" /><br /><sub><b>Popout Windows & Optional AI</b>: Keep tool windows on top while playing</sub></td>
   </tr>
 </table>
 
