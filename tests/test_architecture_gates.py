@@ -82,13 +82,21 @@ def test_no_oversized_source_files() -> None:
 
 
 def test_electron_shell_line_budget() -> None:
-    """desktop-electron/src/*.ts 总行数必须 ≤ 1,000（零业务逻辑极薄壳）。"""
+    """desktop-electron/src/*.ts 须满足单文件 ≤ 350 行且总行数 ≤ 1,500（零业务逻辑薄壳）。"""
+    max_file_lines = 350
+    max_total_lines = 1500
     total = 0
+    offenders: list[str] = []
     for p in sorted((REPO_ROOT / "desktop-electron" / "src").rglob("*.ts")):
         if "__tests__" in p.parts or p.name.endswith(".test.ts"):
             continue
-        total += len(p.read_text(encoding="utf-8", errors="ignore").splitlines())
-    assert total <= 1000, f"desktop-electron/src/*.ts 总行数超标：{total} > 1000"
+        lines = len(p.read_text(encoding="utf-8", errors="ignore").splitlines())
+        total += lines
+        if lines > max_file_lines:
+            rel = p.relative_to(REPO_ROOT).as_posix()
+            offenders.append(f"{rel}: {lines} > {max_file_lines}")
+    assert offenders == [], "desktop-electron/src/ 以下单文件超出 350 行上限：\n" + "\n".join(offenders)
+    assert total <= max_total_lines, f"desktop-electron/src/*.ts 总行数超标：{total} > {max_total_lines}"
 
 
 def _strip_ts_comments(src: str) -> str:

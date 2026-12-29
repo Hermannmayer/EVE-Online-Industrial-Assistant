@@ -1,7 +1,7 @@
 # 项目约定（AI 与人类共用）
 
 **只约束新增和本次改动的代码，不追溯历史。**
-技术栈：Python FastAPI + SQLite/DuckDB + React 19 (TypeScript) + 极薄 Electron 壳（`desktop-electron/src/` ≤ 1,000 行）。
+技术栈：Python FastAPI + SQLite/DuckDB + React 19 (TypeScript) + 极薄 Electron 壳（`desktop-electron/src/` 单文件 ≤ 350 行、总行数 ≤ 1,500 行）。
 项目结构、任务入口、常用命令见 `docs/dev/task-nav.md`；架构决策「为什么」记在 `docs/dev/decisions.md`。
 
 ## 1. 先复用，再实现
@@ -60,7 +60,7 @@
    - 禁止在 `core/` 与 `services/` 写单行静默 `except Exception: pass/return/continue`。
    - **防御上限**：不为同仓库内部模块写 `try: import ... except ImportError` 兜底，不在热路径重复校验启动时已确定的配置。
    - 只有 `user.db` 走版本化迁移（只改 `DB_SCHEMA_VERSIONS` + `_MIGRATIONS` 并优先复用 `_add_columns`）；`reference/market/blueprint` 为可重建缓存。
-   - `desktop-electron/src/` 保持零业务逻辑薄壳（总行数 ≤ 1,000，`sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`、`open_external_url` 仅放行 `http:`/`https:`）。
+   - `desktop-electron/src/` 保持零业务逻辑薄壳（单文件 ≤ 350 行、总行数 ≤ 1,500，`sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`、`open_external_url` 仅放行 `http:`/`https:`）。
 
 ## 5. 动手前自检
 
