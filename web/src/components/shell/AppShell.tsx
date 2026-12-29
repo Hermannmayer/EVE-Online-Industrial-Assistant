@@ -11,6 +11,7 @@ import { useIsDesktop } from "../ui/RhineControls";
 import { RhineBackground } from "./RhineBackground";
 import { RhineToastOverlay, RhineTransitionOverlay } from "./RhineOverlays";
 import { RhineConfirmHost } from "../ui/RhineConfirmHost";
+import { CloseActionDialog } from "./CloseActionDialog";
 import { type NavKey } from "../../theme/tokens";
 import { AppShellTitleBar } from "./AppShellTitleBar";
 import { AppShellToolbar } from "./AppShellToolbar";
@@ -67,6 +68,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
   const [regionMenuOpen, setRegionMenuOpen] = useState(false);
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [closeDialogOpen, setCloseDialogOpen] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [bodyWidth, setBodyWidth] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth : 1280
@@ -324,6 +326,41 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
 
   const closeWindow = () => {
     const api = getDesktopApi();
+    if (!api?.window_close) {
+      window.close();
+      return;
+    }
+    const action = useShellStore.getState().settingsRaw.close_action;
+    if (action === "tray") {
+      if (api.window_hide_to_tray) void api.window_hide_to_tray();
+      else void api.window_close();
+      return;
+    }
+    if (action === "exit") {
+      void api.window_close();
+      return;
+    }
+    setCloseDialogOpen(true);
+  };
+
+  const handleCloseActionChoose = async (choice: "tray" | "exit", remember: boolean) => {
+    setCloseDialogOpen(false);
+    if (remember) {
+      try {
+        await apiSend("PATCH", "/api/system/settings", { close_action: choice });
+        useShellStore.setState((st) => ({
+          settingsRaw: { ...st.settingsRaw, close_action: choice },
+        }));
+      } catch (err) {
+        pushToast(t("shell.closeDialog.saveFailed"), String(err), "error");
+      }
+    }
+    const api = getDesktopApi();
+    if (choice === "tray") {
+      if (api?.window_hide_to_tray) void api.window_hide_to_tray();
+      else void api?.window_close?.();
+      return;
+    }
     if (api?.window_close) void api.window_close();
     else window.close();
   };
@@ -466,6 +503,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
           />
         )}
       </Suspense>
+      <CloseActionDialog
+        open={closeDialogOpen}
+        onOpenChange={setCloseDialogOpen}
+        onChoose={handleCloseActionChoose}
+      />
       <RhineConfirmHost />
     </div>
   );

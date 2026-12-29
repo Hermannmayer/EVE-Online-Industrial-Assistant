@@ -9,6 +9,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { inferLocalModelCapabilities } from "../helpers";
 import { useAiSettings } from "../useAiSettings";
 import { useBackupSettings } from "../useBackupSettings";
+import { useGeneralSettings } from "../useGeneralSettings";
 import { SyncConfigDialog } from "../SyncConfigDialog";
 import { useShellStore } from "../../../../stores/useShellStore";
 import { resetShellStore } from "../../../../test/helpers";
@@ -177,5 +178,47 @@ describe("SyncConfigDialog", () => {
       expect(screen.getByText("运行中")).toBeInTheDocument();
       expect(onSaved).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("useGeneralSettings close_action", () => {
+  beforeEach(() => {
+    resetShellStore();
+    useShellStore.setState({ settingsRaw: { close_action: "ask", app_version: "1.0.0" } });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("初始化 close_action 并跟踪 dirty 状态与 PATCH 持久化", async () => {
+    const patchPayloads: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      if (init?.method === "PATCH") {
+        patchPayloads.push(JSON.parse(String(init.body || "{}")));
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const { result } = renderHook(() => useGeneralSettings(true, 0));
+    expect(result.current.closeActionDraft).toBe("ask");
+    expect(result.current.generalDirty).toBe(false);
+
+    act(() => {
+      result.current.setCloseActionDraft("tray");
+    });
+    expect(result.current.generalDirty).toBe(true);
+
+    await act(async () => {
+      await result.current.applyGeneral();
+    });
+
+    const settingsPatch = patchPayloads.find((p) => "close_action" in p);
+    expect(settingsPatch?.close_action).toBe("tray");
+    expect(useShellStore.getState().settingsRaw.close_action).toBe("tray");
+    expect(result.current.generalDirty).toBe(false);
   });
 });

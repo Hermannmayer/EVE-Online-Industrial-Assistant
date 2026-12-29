@@ -23,6 +23,7 @@ if (!hasLock) {
   let manager: WindowManager | null = null;
   let sidecar: Sidecar | null = null;
   let tray: Tray | null = null;
+  let trayBalloonShown = false;
   const hotkeys = new HotkeyManager();
   let quitting = false;
   let gracefulDone = false;
@@ -69,7 +70,24 @@ if (!hasLock) {
         { label: "退出", click: () => quit() },
       ])
     );
+    tray.on("click", () => manager?.showMain());
     tray.on("double-click", () => manager?.showMain());
+  };
+
+  const notifyHiddenToTray = (): void => {
+    if (trayBalloonShown || !tray || process.platform !== "win32" || typeof tray.displayBalloon !== "function") {
+      return;
+    }
+    trayBalloonShown = true;
+    try {
+      tray.displayBalloon({
+        iconType: "info",
+        title: "EVE Online 工业助手",
+        content: "应用已最小化到系统托盘，点击托盘图标可重新打开，右键可退出。",
+      });
+    } catch {
+      // ignore system notification policy errors
+    }
   };
 
   const boot = async (): Promise<void> => {
@@ -88,7 +106,7 @@ if (!hasLock) {
       registerAppProtocol(path.join(appDir, "web", "dist"), app.getPath("userData"), () => manager?.getApiAuth().apiBaseUrl ?? "", appDir);
     }
     manager = buildManager();
-    registerIpcHandlers(manager, quit, hotkeys);
+    registerIpcHandlers(manager, quit, hotkeys, notifyHiddenToTray);
     manager.createMain();
     createTray();
     hotkeys.registerAppraisal(readAppraisalHotkeySetting(app.getPath("userData")), () => {

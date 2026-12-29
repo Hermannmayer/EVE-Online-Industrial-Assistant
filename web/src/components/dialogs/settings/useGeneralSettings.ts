@@ -42,6 +42,13 @@ interface UpdateStatusResult {
   error?: string;
 }
 
+export type CloseActionPref = "ask" | "tray" | "exit";
+
+export function resolveCloseActionPref(raw: unknown): CloseActionPref {
+  if (raw === "tray" || raw === "exit") return raw;
+  return "ask";
+}
+
 function resolveSavedLanguagePref(raw: unknown): LanguagePreference {
   if (raw === "auto" || raw === "zh-CN" || raw === "en-US") return raw;
   return getStoredLanguagePreference();
@@ -60,6 +67,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
   const savedUpdateMirror = typeof settingsRaw.update_mirror_prefix === "string" ? settingsRaw.update_mirror_prefix : "";
   const savedAppraisalHotkey =
     typeof settingsRaw.appraisal_hotkey === "string" ? settingsRaw.appraisal_hotkey : "CommandOrControl+Shift+E";
+  const savedCloseAction = resolveCloseActionPref(settingsRaw.close_action);
 
   const [intervalDraft, setIntervalDraft] = useState(updateInterval);
   const [fontDraft, setFontDraft] = useState(fontSize);
@@ -68,6 +76,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
   const [autoUpdateCheckDraft, setAutoUpdateCheckDraft] = useState(savedAutoUpdateCheck);
   const [updateMirrorDraft, setUpdateMirrorDraft] = useState(savedUpdateMirror);
   const [appraisalHotkeyDraft, setAppraisalHotkeyDraft] = useState(savedAppraisalHotkey);
+  const [closeActionDraft, setCloseActionDraft] = useState<CloseActionPref>(savedCloseAction);
   const [hotkeyStatus, setHotkeyStatus] = useState<HotkeyStatusResult | null>(null);
   const [aboutVisible, setAboutVisible] = useState(false);
 
@@ -99,7 +108,8 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     languagePref !== savedLanguagePref ||
     autoUpdateCheckDraft !== savedAutoUpdateCheck ||
     updateMirrorDraft.trim() !== savedUpdateMirror.trim() ||
-    appraisalHotkeyDraft.trim() !== savedAppraisalHotkey.trim();
+    appraisalHotkeyDraft.trim() !== savedAppraisalHotkey.trim() ||
+    closeActionDraft !== savedCloseAction;
 
   useEffect(() => {
     if (!open) return;
@@ -114,6 +124,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     setAppraisalHotkeyDraft(
       typeof raw.appraisal_hotkey === "string" ? raw.appraisal_hotkey : "CommandOrControl+Shift+E"
     );
+    setCloseActionDraft(resolveCloseActionPref(raw.close_action));
     void getAppraisalHotkeyStatus().then((st) => {
       if (st) setHotkeyStatus(st);
     });
@@ -144,6 +155,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
       update_check_enabled: autoUpdateCheckDraft,
       update_mirror_prefix: mirror,
       appraisal_hotkey: hotkey,
+      close_action: closeActionDraft,
     });
     const nextHotkeyStatus = await setAppraisalHotkey(hotkey);
     if (nextHotkeyStatus) setHotkeyStatus(nextHotkeyStatus);
@@ -159,6 +171,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
         update_check_enabled: autoUpdateCheckDraft,
         update_mirror_prefix: mirror,
         appraisal_hotkey: hotkey,
+        close_action: closeActionDraft,
       },
     }));
   };
@@ -308,6 +321,8 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     setUpdateMirrorDraft,
     appraisalHotkeyDraft,
     setAppraisalHotkeyDraft,
+    closeActionDraft,
+    setCloseActionDraft,
     hotkeyStatus,
     currentVersion,
     checkingUpdate,

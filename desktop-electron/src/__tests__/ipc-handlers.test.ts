@@ -181,4 +181,22 @@ describe("ipc-handlers runtime security & channel contract", () => {
     getApiAuth(subFrameEvent);
     expect(subFrameEvent.returnValue).toEqual({ apiBaseUrl: "", apiToken: "" });
   });
+
+  it("window_hide_to_tray hides main window and triggers optional callback; window_close always quits", async () => {
+    const manager = makeFakeManager();
+    const quit = vi.fn();
+    const onHideToTray = vi.fn();
+    registerIpcHandlers(manager, quit, undefined, onHideToTray);
+    expect(handlers.size).toBe(22);
+
+    const hideRes = await handlers.get("window_hide_to_tray")!({});
+    expect(hideRes).toEqual({ ok: true });
+    expect(manager.hideMain).toHaveBeenCalledTimes(1);
+    expect(onHideToTray).toHaveBeenCalledTimes(1);
+    expect(quit).not.toHaveBeenCalled();
+
+    const closeRes = await handlers.get("window_close")!({});
+    expect(closeRes).toEqual({ ok: true });
+    expect(quit).toHaveBeenCalledTimes(1);
+  });
 });

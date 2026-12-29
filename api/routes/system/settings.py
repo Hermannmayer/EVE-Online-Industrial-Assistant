@@ -22,6 +22,8 @@ from .common import _RHINE_DEFAULTS, _format_sync_domain, _localized_trade_hubs,
 
 router = APIRouter()
 
+_CLOSE_ACTION_ALLOWED: frozenset[str] = frozenset({"ask", "tray", "exit"})
+
 _PATCHABLE_SETTINGS_KEYS: frozenset[str] = frozenset(
     {
         "theme",
@@ -38,6 +40,7 @@ _PATCHABLE_SETTINGS_KEYS: frozenset[str] = frozenset(
         "update_manifest_url",
         "update_mirror_prefix",
         "appraisal_hotkey",
+        "close_action",
         "price_settings",
         "mfg_score_params",
         "decompose_outsource_blacklist",
@@ -97,6 +100,8 @@ def get_settings() -> dict[str, Any]:
     data.setdefault("update_manifest_url", "")
     data.setdefault("update_mirror_prefix", "")
     data.setdefault("appraisal_hotkey", "CommandOrControl+Shift+E")
+    raw_close_action = str(data.get("close_action") or "").strip()
+    data["close_action"] = raw_close_action if raw_close_action in _CLOSE_ACTION_ALLOWED else "ask"
     data["language"] = user_settings.normalize_language_setting(data.get("language"))
     data["resolved_language"] = user_settings.normalize_language(data["language"])
     raw_keep = data.get("backup_keep")
@@ -161,6 +166,12 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
                 patch["appraisal_hotkey"] = raw_hk
             else:
                 patch.pop("appraisal_hotkey", None)
+        if "close_action" in patch:
+            raw_ca = str(patch.get("close_action") or "").strip()
+            if raw_ca in _CLOSE_ACTION_ALLOWED:
+                patch["close_action"] = raw_ca
+            else:
+                patch.pop("close_action", None)
         for _url_key in ("update_manifest_url", "update_mirror_prefix"):
             if _url_key in patch:
                 _raw_url = str(patch.get(_url_key) or "").strip()

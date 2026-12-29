@@ -80,6 +80,7 @@ _SETTINGS_WHITELIST = frozenset(
         "backup_keep",
         "update_check_enabled",
         "appraisal_hotkey",
+        "close_action",
         "splash_enabled",
         "default_mat_hub",
         "default_sell_hub",

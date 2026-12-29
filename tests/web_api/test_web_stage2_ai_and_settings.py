@@ -343,3 +343,22 @@ def test_startup_checks_and_init_status(isolated_web_env: dict[str, Any]) -> Non
     steps = init_st.json()["steps"]
     assert len(steps) >= 8
     assert all("key" in s and "done" in s and "label" in s for s in steps)
+
+
+def test_system_settings_close_action(isolated_web_env: dict[str, Any]) -> None:
+    client = isolated_web_env["client"]
+    default_resp = client.get("/api/system/settings")
+    assert default_resp.status_code == 200
+    assert default_resp.json()["close_action"] == "ask"
+
+    for action in ("tray", "exit", "ask"):
+        patch_resp = client.patch("/api/system/settings", json={"close_action": action})
+        assert patch_resp.status_code == 200
+        assert patch_resp.json()["close_action"] == action
+        assert client.get("/api/system/settings").json()["close_action"] == action
+
+    client.patch("/api/system/settings", json={"close_action": "tray"})
+    for bad in ("invalid", 123, "", None):
+        bad_resp = client.patch("/api/system/settings", json={"close_action": bad})
+        assert bad_resp.status_code == 200
+        assert bad_resp.json()["close_action"] == "tray"

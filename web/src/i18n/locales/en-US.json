@@ -1275,5 +1275,17 @@
   "dialogs.settings.generalSettings.appraisalHotkeyReset": "Reset Default",
   "dialogs.settings.generalSettings.appraisalHotkeyDisable": "Disable",
   "dialogs.settings.generalSettings.appraisalHotkeyConflict": "Hotkey {{hotkey}} is unavailable or conflicts with another app",
-  "dialogs.settings.generalSettings.appraisalHotkeyDesc": "Default Ctrl+Shift+E. Use Borderless Windowed mode in-game so the overlay stays visible."
+  "dialogs.settings.generalSettings.appraisalHotkeyDesc": "Default Ctrl+Shift+E. Use Borderless Windowed mode in-game so the overlay stays visible.",
+  "dialogs.settings.generalSettings.closeActionTitle": "Main Window Close Behavior",
+  "dialogs.settings.generalSettings.closeActionLabel": "When clicking Close (×)",
+  "dialogs.settings.generalSettings.closeActionAsk": "Ask every time",
+  "dialogs.settings.generalSettings.closeActionTray": "Minimize to system tray",
+  "dialogs.settings.generalSettings.closeActionExit": "Exit application",
+  "dialogs.settings.generalSettings.closeActionDesc": "Independent tool windows stay open when minimized to tray. Alt+F4, taskbar close, and tray Exit always quit.",
+  "shell.closeDialog.title": "Close Main Window",
+  "shell.closeDialog.message": "Choose what to do when closing the main window:",
+  "shell.closeDialog.remember": "Remember my choice (changeable anytime in Settings → General)",
+  "shell.closeDialog.minimizeToTray": "Minimize to Tray",
+  "shell.closeDialog.exitApp": "Exit",
+  "shell.closeDialog.saveFailed": "Failed to save close behavior"
 }

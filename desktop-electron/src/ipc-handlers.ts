@@ -16,7 +16,12 @@ function isTrustedSender(event: Electron.IpcMainEvent, manager: WindowManager): 
   return Boolean(isMainFrame && origin && ((pageOrigin && origin === pageOrigin) || (apiOrigin && origin === apiOrigin)));
 }
 
-export function registerIpcHandlers(manager: WindowManager, quit: () => void, hotkeys?: HotkeyManager): void {
+export function registerIpcHandlers(
+  manager: WindowManager,
+  quit: () => void,
+  hotkeys?: HotkeyManager,
+  onHideToTray?: () => void,
+): void {
   ipcMain.on("get_api_auth", (event) => {
     event.returnValue = isTrustedSender(event, manager) ? manager.getApiAuth() : { apiBaseUrl: "", apiToken: "" };
   });
@@ -38,6 +43,7 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void, ho
   ipcMain.handle("window_set_on_top", (_event, onTop: boolean) => manager.setMainOnTop(Boolean(onTop)));
   ipcMain.handle("window_hide_to_tray", () => {
     manager.hideMain();
+    onHideToTray?.();
     return { ok: true };
   });
   ipcMain.handle("window_close", () => {

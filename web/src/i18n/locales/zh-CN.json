@@ -1275,5 +1275,17 @@
   "dialogs.settings.generalSettings.appraisalHotkeyReset": "恢复默认",
   "dialogs.settings.generalSettings.appraisalHotkeyDisable": "禁用",
   "dialogs.settings.generalSettings.appraisalHotkeyConflict": "快捷键 {{hotkey}} 注册冲突或无效，请更换组合键",
-  "dialogs.settings.generalSettings.appraisalHotkeyDesc": "默认 Ctrl+Shift+E；独占全屏下 Windows 会遮挡浮窗，请将游戏设为「固定窗口」模式。"
+  "dialogs.settings.generalSettings.appraisalHotkeyDesc": "默认 Ctrl+Shift+E；独占全屏下 Windows 会遮挡浮窗，请将游戏设为「固定窗口」模式。",
+  "dialogs.settings.generalSettings.closeActionTitle": "关闭主窗口行为",
+  "dialogs.settings.generalSettings.closeActionLabel": "点击关闭按钮 (×) 时",
+  "dialogs.settings.generalSettings.closeActionAsk": "每次询问",
+  "dialogs.settings.generalSettings.closeActionTray": "最小化到系统托盘",
+  "dialogs.settings.generalSettings.closeActionExit": "直接退出程序",
+  "dialogs.settings.generalSettings.closeActionDesc": "最小化到托盘后独立工具窗保持显示；Alt+F4、任务栏关闭与托盘右键「退出」将直接退出。",
+  "shell.closeDialog.title": "关闭主窗口",
+  "shell.closeDialog.message": "请选择点击关闭按钮时的操作：",
+  "shell.closeDialog.remember": "记住我的选择（可在「系统设置 → 常规」中随时修改）",
+  "shell.closeDialog.minimizeToTray": "最小化到托盘",
+  "shell.closeDialog.exitApp": "直接退出",
+  "shell.closeDialog.saveFailed": "保存关闭行为失败"
 }

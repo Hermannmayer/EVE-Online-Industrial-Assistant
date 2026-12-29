@@ -25,6 +25,8 @@ export const GeneralSettingsTab: React.FC<{
     setUpdateMirrorDraft,
     appraisalHotkeyDraft,
     setAppraisalHotkeyDraft,
+    closeActionDraft,
+    setCloseActionDraft,
     hotkeyStatus,
     currentVersion,
     checkingUpdate,
@@ -206,38 +208,65 @@ export const GeneralSettingsTab: React.FC<{
                 </div>
 
                 {isDesktopEnv() && (
-                  <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
-                    <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                      {t("dialogs.settings.generalSettings.appraisalHotkeyTitle")}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <RhineInput
-                        value={appraisalHotkeyDraft}
-                        onChange={(e) => setAppraisalHotkeyDraft(e.target.value)}
-                        placeholder="CommandOrControl+Shift+E"
-                        className="w-60"
-                      />
-                      <RhineButton
-                        size="compact"
-                        onClick={() => setAppraisalHotkeyDraft("CommandOrControl+Shift+E")}
-                      >
-                        {t("dialogs.settings.generalSettings.appraisalHotkeyReset")}
-                      </RhineButton>
-                      <RhineButton size="compact" onClick={() => setAppraisalHotkeyDraft("")}>
-                        {t("dialogs.settings.generalSettings.appraisalHotkeyDisable")}
-                      </RhineButton>
-                    </div>
-                    {hotkeyStatus?.conflict && (
-                      <div className="text-[var(--accent-yellow)]" style={{ fontSize: "var(--fs-xs)" }}>
-                        {t("dialogs.settings.generalSettings.appraisalHotkeyConflict", {
-                          hotkey: hotkeyStatus.accelerator,
-                        })}
+                  <>
+                    <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
+                      <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
+                        {t("dialogs.settings.generalSettings.closeActionTitle")}
                       </div>
-                    )}
-                    <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                      {t("dialogs.settings.generalSettings.appraisalHotkeyDesc")}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
+                          {t("dialogs.settings.generalSettings.closeActionLabel")}
+                        </span>
+                        <RhineSelect
+                          ariaLabel={t("dialogs.settings.generalSettings.closeActionLabel")}
+                          value={closeActionDraft}
+                          onChange={(v) => setCloseActionDraft(v as "ask" | "tray" | "exit")}
+                          className="w-56"
+                          options={[
+                            { value: "ask", label: t("dialogs.settings.generalSettings.closeActionAsk") },
+                            { value: "tray", label: t("dialogs.settings.generalSettings.closeActionTray") },
+                            { value: "exit", label: t("dialogs.settings.generalSettings.closeActionExit") },
+                          ]}
+                        />
+                      </div>
+                      <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                        {t("dialogs.settings.generalSettings.closeActionDesc")}
+                      </div>
                     </div>
-                  </div>
+
+                    <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
+                      <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
+                        {t("dialogs.settings.generalSettings.appraisalHotkeyTitle")}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <RhineInput
+                          value={appraisalHotkeyDraft}
+                          onChange={(e) => setAppraisalHotkeyDraft(e.target.value)}
+                          placeholder="CommandOrControl+Shift+E"
+                          className="w-60"
+                        />
+                        <RhineButton
+                          size="compact"
+                          onClick={() => setAppraisalHotkeyDraft("CommandOrControl+Shift+E")}
+                        >
+                          {t("dialogs.settings.generalSettings.appraisalHotkeyReset")}
+                        </RhineButton>
+                        <RhineButton size="compact" onClick={() => setAppraisalHotkeyDraft("")}>
+                          {t("dialogs.settings.generalSettings.appraisalHotkeyDisable")}
+                        </RhineButton>
+                      </div>
+                      {hotkeyStatus?.conflict && (
+                        <div className="text-[var(--accent-yellow)]" style={{ fontSize: "var(--fs-xs)" }}>
+                          {t("dialogs.settings.generalSettings.appraisalHotkeyConflict", {
+                            hotkey: hotkeyStatus.accelerator,
+                          })}
+                        </div>
+                      )}
+                      <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                        {t("dialogs.settings.generalSettings.appraisalHotkeyDesc")}
+                      </div>
+                    </div>
+                  </>
                 )}
 
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
