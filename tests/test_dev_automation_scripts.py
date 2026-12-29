@@ -179,3 +179,56 @@ def test_e2e_synthetic_smoke_passes() -> None:
         check=False,
     )
     assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+
+
+def test_e2e_synthetic_schema_matches_canonical(tmp_path: Path, monkeypatch) -> None:
+    """合成库关键表列名集合必须与各 importer 权威 DDL 完全一致。"""
+    import importlib
+    import sqlite3
+
+    monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(tmp_path))
+    e2e_server = importlib.import_module("scripts.e2e_server")
+    e2e_server._bootstrap_minimal_dbs(tmp_path)
+
+    from services.importers import getblueprints, getindustry, getitems, getprices, getrigdata, sde_loader
+    from services.market.price_history import PRICE_HISTORY_DDL
+
+    def _cols_from_db(db_file: Path, table: str) -> set[str]:
+        with sqlite3.connect(str(db_file)) as conn:
+            return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+    def _cols_from_ddl(ddl: str, table: str) -> set[str]:
+        with sqlite3.connect(":memory:") as conn:
+            conn.executescript(ddl)
+            return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+    ref_db = tmp_path / "database" / "reference.db"
+    bp_db = tmp_path / "database" / "blueprint.db"
+    mkt_db = tmp_path / "database" / "market.db"
+
+    assert _cols_from_db(ref_db, "item") == _cols_from_ddl(getitems.ITEM_TABLE_DDL, "item")
+    assert _cols_from_db(ref_db, "market_tree") == _cols_from_ddl(getitems.MARKET_TREE_TABLE_DDL, "market_tree")
+    assert _cols_from_db(ref_db, "region") == _cols_from_ddl(sde_loader.REGION_TABLE_DDL, "region")
+    assert _cols_from_db(ref_db, "solar_system") == _cols_from_ddl(sde_loader.SOLAR_SYSTEM_TABLE_DDL, "solar_system")
+    assert _cols_from_db(ref_db, "stargate") == _cols_from_ddl(sde_loader.STARGATE_TABLE_DDL, "stargate")
+    assert _cols_from_db(ref_db, "industry_system_costs") == _cols_from_ddl(
+        getindustry.INDUSTRY_SYSTEM_COSTS_DDL, "industry_system_costs"
+    )
+    assert _cols_from_db(ref_db, "industry_facilities") == _cols_from_ddl(
+        getindustry.INDUSTRY_FACILITIES_DDL, "industry_facilities"
+    )
+    rig_canonical = tmp_path / "rig_canonical.db"
+    getrigdata.init_db(str(rig_canonical))
+    assert _cols_from_db(ref_db, "structure_rigs") == _cols_from_db(rig_canonical, "structure_rigs")
+
+    for tbl in ("blueprint_products", "blueprint_activities", "blueprint_materials", "blueprint_skills"):
+        assert _cols_from_db(bp_db, tbl) == _cols_from_ddl(getblueprints.CREATE_TABLES_SQL, tbl)
+
+    assert _cols_from_db(mkt_db, "market_prices") == _cols_from_ddl(getprices.MARKET_PRICES_DDL, "market_prices")
+    assert _cols_from_db(mkt_db, "market_volume_snapshots") == _cols_from_ddl(
+        getprices.MARKET_VOLUME_SNAPSHOTS_DDL, "market_volume_snapshots"
+    )
+    assert _cols_from_db(mkt_db, "price_history") == _cols_from_ddl(PRICE_HISTORY_DDL, "price_history")
+    assert _cols_from_db(mkt_db, "global_price_daily") == _cols_from_ddl(
+        getprices.GLOBAL_PRICE_DDL, "global_price_daily"
+    )

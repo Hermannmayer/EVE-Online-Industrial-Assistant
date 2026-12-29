@@ -59,28 +59,35 @@ KEY_MANUFACTURING_SKILLS = [
 ]
 
 
+INDUSTRY_SYSTEM_COSTS_DDL = """
+CREATE TABLE IF NOT EXISTS industry_system_costs (
+    solar_system_id INTEGER,
+    activity TEXT,
+    cost_index REAL,
+    fetch_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (solar_system_id, activity)
+)
+"""
+
+INDUSTRY_FACILITIES_DDL = """
+CREATE TABLE IF NOT EXISTS industry_facilities (
+    facility_id INTEGER PRIMARY KEY,
+    solar_system_id INTEGER,
+    type_id INTEGER,
+    owner_id INTEGER,
+    region_id INTEGER,
+    tax REAL,
+    fetch_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+"""
+
+
 async def create_tables():
     """创建 reference.db 和 user.db 中的表"""
     # reference.db: 工业系统成本指数 + 工业设施
     async with _ref_db() as db:
-        await db.executescript("""
-            CREATE TABLE IF NOT EXISTS industry_system_costs (
-                solar_system_id INTEGER,
-                activity TEXT,
-                cost_index REAL,
-                fetch_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (solar_system_id, activity)
-            );
-            CREATE TABLE IF NOT EXISTS industry_facilities (
-                facility_id INTEGER PRIMARY KEY,
-                solar_system_id INTEGER,
-                type_id INTEGER,
-                owner_id INTEGER,
-                region_id INTEGER,
-                tax REAL,
-                fetch_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-        """)
+        await db.execute(INDUSTRY_SYSTEM_COSTS_DDL)
+        await db.execute(INDUSTRY_FACILITIES_DDL)
         await db.commit()
 
     # user.db: 用户技能

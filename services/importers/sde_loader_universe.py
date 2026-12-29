@@ -180,7 +180,7 @@ async def write_region_names(progress_cb: Callable[[int, str], None] | None = No
     """补齐 `region.zh_name`（CCP 官方中文星域名），返回写入条数。"""
     sl = _facade()
     async with sl._ref_db() as db:
-        await db.execute("CREATE TABLE IF NOT EXISTS region (region_id INTEGER PRIMARY KEY, region_name TEXT)")
+        await db.execute(sl.REGION_TABLE_DDL)
         await _ensure_region_zh_column(db)
         cur = await db.execute("SELECT region_id FROM region WHERE zh_name IS NULL OR zh_name = ''")
         missing = [int(r[0]) for r in await cur.fetchall()]
@@ -361,7 +361,7 @@ async def write_universe(progress_cb=None):
     ]
     async with sl._ref_db() as db:
         if r_rows:
-            await db.execute("CREATE TABLE IF NOT EXISTS region (region_id INTEGER PRIMARY KEY, region_name TEXT)")
+            await db.execute(sl.REGION_TABLE_DDL)
             for i in range(0, len(r_rows), sl.BATCH_SIZE):
                 await db.executemany(
                     "INSERT OR REPLACE INTO region (region_id, region_name) VALUES (?, ?)",
@@ -376,9 +376,7 @@ async def write_universe(progress_cb=None):
                 )
             log.info(f"solar_system 写入完成 ({len(s_rows)} 条)")
         if sg_rows:
-            await db.execute(
-                "CREATE TABLE IF NOT EXISTS stargate (stargate_id INTEGER PRIMARY KEY, solar_system_id INTEGER, destination_system_id INTEGER)"
-            )
+            await db.execute(sl.STARGATE_TABLE_DDL)
             for i in range(0, len(sg_rows), sl.BATCH_SIZE):
                 await db.executemany(
                     "INSERT OR REPLACE INTO stargate (stargate_id, solar_system_id, destination_system_id) VALUES (?, ?, ?)",

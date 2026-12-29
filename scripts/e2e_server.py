@@ -16,153 +16,118 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _bootstrap_minimal_dbs(app_root: Path) -> None:
-    """在缺少本地 SDE 库的 CI 环境中构造最小可运行的合成 4 库与基础演示数据。"""
+    """在缺少本地 SDE 库的 CI 环境中构造最小可运行的合成 4 库（复用各 importer 权威 DDL，零手写建表）。"""
     db_dir = app_root / "database"
     db_dir.mkdir(parents=True, exist_ok=True)
     (app_root / "data" / "caches" / "icons").mkdir(parents=True, exist_ok=True)
 
-    ref_conn = sqlite3.connect(str(db_dir / "reference.db"), timeout=30.0)
+    from services.importers import getblueprints, getindustry, getitems, getprices, getrigdata, sde_loader
+    from services.infra.item_kind import item_name_index_sql
+    from services.infra.schema_migrations import DB_SCHEMA_VERSIONS
+    from services.market.price_history import PRICE_HISTORY_DDL
+    from services.storage.blueprint_reader import blueprint_index_sql
+
+    ref_db = db_dir / "reference.db"
+    ref_conn = sqlite3.connect(str(ref_db), timeout=30.0)
     try:
-        ref_conn.executescript(
-            """
-            PRAGMA user_version = 1;
-            CREATE TABLE IF NOT EXISTS item (
-                type_id INTEGER PRIMARY KEY,
-                zh_name TEXT,
-                en_name TEXT,
-                name TEXT,
-                description TEXT DEFAULT '',
-                volume REAL DEFAULT 1.0,
-                packaged_volume REAL DEFAULT 1.0,
-                base_price REAL DEFAULT 100.0,
-                market_group_id INTEGER,
-                en_market_group_name TEXT DEFAULT '',
-                zh_market_group_name TEXT DEFAULT '',
-                group_id INTEGER DEFAULT 18,
-                en_group_name TEXT DEFAULT '',
-                zh_group_name TEXT DEFAULT '',
-                iconID INTEGER,
-                category_id INTEGER DEFAULT 4,
-                meta_group_id INTEGER DEFAULT 1,
-                published INTEGER DEFAULT 1
-            );
-            CREATE TABLE IF NOT EXISTS solar_system (
-                solar_system_id INTEGER PRIMARY KEY,
-                zh_name TEXT,
-                en_name TEXT,
-                region_id INTEGER,
-                constellation_id INTEGER DEFAULT 20000020,
-                security REAL DEFAULT 0.9
-            );
-            CREATE TABLE IF NOT EXISTS stargate (
-                stargate_id INTEGER PRIMARY KEY,
-                solar_system_id INTEGER,
-                destination_system_id INTEGER
-            );
-            CREATE TABLE IF NOT EXISTS region (
-                region_id INTEGER PRIMARY KEY,
-                zh_name TEXT,
-                en_name TEXT
-            );
-            CREATE TABLE IF NOT EXISTS market_tree (
-                market_group_id INTEGER PRIMARY KEY,
-                parent_group_id INTEGER,
-                zh_name TEXT,
-                en_name TEXT,
-                icon_id INTEGER
-            );
-            CREATE TABLE IF NOT EXISTS structure_rigs (
-                type_id INTEGER PRIMARY KEY,
-                zh_name TEXT,
-                en_name TEXT,
-                me_bonus REAL DEFAULT 2.0,
-                te_bonus REAL DEFAULT 20.0,
-                cost_bonus REAL DEFAULT 0.0
-            );
-            CREATE TABLE IF NOT EXISTS industry_system_costs (
-                solar_system_id INTEGER,
-                activity TEXT,
-                cost_index REAL,
-                fetch_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (solar_system_id, activity)
-            );
-            CREATE TABLE IF NOT EXISTS industry_facilities (
-                facility_id INTEGER PRIMARY KEY,
-                solar_system_id INTEGER,
-                type_id INTEGER,
-                owner_id INTEGER,
-                region_id INTEGER,
-                tax REAL DEFAULT 0.0
-            );
-            INSERT OR IGNORE INTO region (region_id, zh_name, en_name) VALUES
-                (10000002, '伏尔戈', 'The Forge'),
-                (10000042, '美特伯里斯', 'Metropolis');
-            INSERT OR IGNORE INTO solar_system (solar_system_id, zh_name, en_name, region_id, security) VALUES
-                (30000142, '吉他', 'Jita', 10000002, 0.946),
-                (30002053, '赫克', 'Hek', 10000042, 0.512);
-            INSERT OR IGNORE INTO stargate (stargate_id, solar_system_id, destination_system_id) VALUES
+        ref_conn.execute("PRAGMA user_version = 1")
+        ref_conn.execute(getitems.ITEM_TABLE_DDL)
+        ref_conn.execute(getitems.MARKET_TREE_TABLE_DDL)
+        ref_conn.execute(sde_loader.REGION_TABLE_DDL)
+        ref_conn.execute(sde_loader.SOLAR_SYSTEM_TABLE_DDL)
+        ref_conn.execute(sde_loader.STARGATE_TABLE_DDL)
+        ref_conn.execute(getindustry.INDUSTRY_SYSTEM_COSTS_DDL)
+        ref_conn.execute(getindustry.INDUSTRY_FACILITIES_DDL)
+        for idx_sql in item_name_index_sql():
+            ref_conn.execute(idx_sql)
+        ref_conn.executemany(
+            "INSERT OR IGNORE INTO region (region_id, region_name, zh_name) VALUES (?, ?, ?)",
+            [
+                (10000002, "The Forge", "伏尔戈"),
+                (10000042, "Metropolis", "美特伯里斯"),
+            ],
+        )
+        ref_conn.executemany(
+            "INSERT OR IGNORE INTO solar_system "
+            "(solar_system_id, solar_system_name, region_id, constellation_id, security) VALUES (?, ?, ?, ?, ?)",
+            [
+                (30000142, "Jita", 10000002, 20000020, 0.946),
+                (30002053, "Hek", 10000042, 20000300, 0.512),
+            ],
+        )
+        ref_conn.executemany(
+            "INSERT OR IGNORE INTO stargate (stargate_id, solar_system_id, destination_system_id) VALUES (?, ?, ?)",
+            [
                 (50000001, 30000142, 30002053),
-                (50000002, 30002053, 30000142);
-            INSERT OR IGNORE INTO market_tree (market_group_id, parent_group_id, zh_name, en_name) VALUES
-                (1, NULL, '飞船', 'Ships'),
-                (2, NULL, '基础矿物', 'Minerals');
-            INSERT OR IGNORE INTO item (type_id, zh_name, en_name, name, volume, market_group_id) VALUES
-                (34, '三钛合金', 'Tritanium', '三钛合金', 0.01, 2),
-                (35, '类银超金属', 'Pyerite', '类银超金属', 0.01, 2),
-                (587, '裂谷级', 'Rifter', '裂谷级', 27289.0, 1),
-                (687, '裂谷级蓝图', 'Rifter Blueprint', '裂谷级蓝图', 0.01, NULL);
-            INSERT OR IGNORE INTO industry_system_costs (solar_system_id, activity, cost_index) VALUES
-                (30000142, 'manufacturing', 0.05),
-                (30002053, 'manufacturing', 0.03);
-            """
+                (50000002, 30002053, 30000142),
+            ],
+        )
+        ref_conn.executemany(
+            "INSERT OR IGNORE INTO market_tree (market_group_id, parent_group_id, en_name, zh_name) VALUES (?, ?, ?, ?)",
+            [
+                (1, None, "Ships", "飞船"),
+                (2, None, "Minerals", "基础矿物"),
+            ],
+        )
+        ref_conn.executemany(
+            "INSERT OR IGNORE INTO item "
+            "(type_id, en_name, zh_name, group_id, en_group_name, zh_group_name, "
+            "market_group_id, en_market_group_name, zh_market_group_name, volume, portion_size, category_id, meta_group_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (34, "Tritanium", "三钛合金", 18, "Mineral", "矿物", 2, "Minerals", "基础矿物", 0.01, 1, 4, 1),
+                (35, "Pyerite", "类银超金属", 18, "Mineral", "矿物", 2, "Minerals", "基础矿物", 0.01, 1, 4, 1),
+                (587, "Rifter", "裂谷级", 25, "Frigate", "护卫舰", 1, "Ships", "飞船", 27289.0, 1, 6, 1),
+                (
+                    687,
+                    "Rifter Blueprint",
+                    "裂谷级蓝图",
+                    105,
+                    "Frigate Blueprint",
+                    "护卫舰蓝图",
+                    None,
+                    "",
+                    "",
+                    0.01,
+                    1,
+                    9,
+                    1,
+                ),
+            ],
+        )
+        ref_conn.executemany(
+            "INSERT OR IGNORE INTO industry_system_costs (solar_system_id, activity, cost_index) VALUES (?, ?, ?)",
+            [
+                (30000142, "manufacturing", 0.05),
+                (30002053, "manufacturing", 0.03),
+            ],
         )
         ref_conn.commit()
     finally:
         ref_conn.close()
+    getrigdata.init_db(str(ref_db))
 
     bp_conn = sqlite3.connect(str(db_dir / "blueprint.db"), timeout=30.0)
     try:
-        bp_conn.executescript(
-            """
-            PRAGMA user_version = 3;
-            CREATE TABLE IF NOT EXISTS blueprint_products (
-                blueprint_type_id INTEGER,
-                activity TEXT DEFAULT 'manufacturing',
-                product_type_id INTEGER,
-                quantity INTEGER DEFAULT 1,
-                probability REAL DEFAULT 1.0,
-                PRIMARY KEY (blueprint_type_id, activity, product_type_id)
-            );
-            CREATE TABLE IF NOT EXISTS blueprint_activities (
-                blueprint_type_id INTEGER,
-                activity TEXT DEFAULT 'manufacturing',
-                time INTEGER DEFAULT 600,
-                max_production_limit INTEGER DEFAULT 1,
-                PRIMARY KEY (blueprint_type_id, activity)
-            );
-            CREATE TABLE IF NOT EXISTS blueprint_materials (
-                blueprint_type_id INTEGER,
-                activity TEXT DEFAULT 'manufacturing',
-                material_type_id INTEGER,
-                quantity INTEGER DEFAULT 1,
-                wastefactor INTEGER DEFAULT 10,
-                PRIMARY KEY (blueprint_type_id, activity, material_type_id)
-            );
-            CREATE TABLE IF NOT EXISTS blueprint_skills (
-                blueprint_type_id INTEGER,
-                activity TEXT DEFAULT 'manufacturing',
-                skill_type_id INTEGER,
-                level INTEGER DEFAULT 1,
-                PRIMARY KEY (blueprint_type_id, activity, skill_type_id)
-            );
-            INSERT OR IGNORE INTO blueprint_products (blueprint_type_id, activity, product_type_id, quantity, probability)
-                VALUES (687, 'manufacturing', 587, 1, 1.0);
-            INSERT OR IGNORE INTO blueprint_activities (blueprint_type_id, activity, time, max_production_limit)
-                VALUES (687, 'manufacturing', 1200, 10);
-            INSERT OR IGNORE INTO blueprint_materials (blueprint_type_id, activity, material_type_id, quantity, wastefactor)
-                VALUES (687, 'manufacturing', 34, 24000, 10),
-                       (687, 'manufacturing', 35, 6000, 10);
-            """
+        bp_conn.execute("PRAGMA user_version = 3")
+        bp_conn.executescript(getblueprints.CREATE_TABLES_SQL)
+        for idx_sql in blueprint_index_sql():
+            bp_conn.execute(idx_sql)
+        bp_conn.execute(
+            "INSERT OR IGNORE INTO blueprint_products "
+            "(blueprint_type_id, activity, product_type_id, quantity, probability) VALUES (687, 'manufacturing', 587, 1, 1.0)"
+        )
+        bp_conn.execute(
+            "INSERT OR IGNORE INTO blueprint_activities "
+            "(blueprint_type_id, activity, time, max_production_limit) VALUES (687, 'manufacturing', 1200, 10)"
+        )
+        bp_conn.executemany(
+            "INSERT OR IGNORE INTO blueprint_materials "
+            "(blueprint_type_id, activity, material_type_id, quantity, wastefactor) VALUES (?, ?, ?, ?, ?)",
+            [
+                (687, "manufacturing", 34, 24000, 10),
+                (687, "manufacturing", 35, 6000, 10),
+            ],
         )
         bp_conn.commit()
     finally:
@@ -170,27 +135,20 @@ def _bootstrap_minimal_dbs(app_root: Path) -> None:
 
     mkt_conn = sqlite3.connect(str(db_dir / "market.db"), timeout=30.0)
     try:
-        mkt_conn.executescript(
-            """
-            PRAGMA user_version = 1;
-            CREATE TABLE IF NOT EXISTS market_prices (
-                type_id INTEGER NOT NULL,
-                region_id INTEGER NOT NULL,
-                buy_price REAL DEFAULT 0,
-                sell_price REAL DEFAULT 0,
-                adjusted_price REAL DEFAULT 0.0,
-                buy_volume INTEGER DEFAULT 0,
-                sell_volume INTEGER DEFAULT 0,
-                fetch_time TEXT,
-                PRIMARY KEY (type_id, region_id)
-            );
-            INSERT OR IGNORE INTO market_prices
-                (type_id, region_id, buy_price, sell_price, adjusted_price, buy_volume, sell_volume, fetch_time)
-            VALUES
-                (34, 10000002, 4.2, 4.5, 4.3, 4000000, 5000000, '2026-12-29T00:00:00'),
-                (35, 10000002, 11.2, 12.0, 11.5, 1500000, 2000000, '2026-12-29T00:00:00'),
-                (587, 10000002, 410000.0, 450000.0, 430000.0, 80, 120, '2026-12-29T00:00:00');
-            """
+        mkt_conn.execute(f"PRAGMA user_version = {DB_SCHEMA_VERSIONS['mkt']}")
+        mkt_conn.execute(getprices.MARKET_PRICES_DDL)
+        mkt_conn.execute(getprices.MARKET_VOLUME_SNAPSHOTS_DDL)
+        mkt_conn.execute(PRICE_HISTORY_DDL)
+        mkt_conn.execute(getprices.GLOBAL_PRICE_DDL)
+        mkt_conn.executemany(
+            "INSERT OR IGNORE INTO market_prices "
+            "(type_id, region_id, buy_price, sell_price, adjusted_price, buy_volume, sell_volume, fetch_time) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (34, 10000002, 4.2, 4.5, 4.3, 4000000, 5000000, "2026-12-29T00:00:00"),
+                (35, 10000002, 11.2, 12.0, 11.5, 1500000, 2000000, "2026-12-29T00:00:00"),
+                (587, 10000002, 410000.0, 450000.0, 430000.0, 80, 120, "2026-12-29T00:00:00"),
+            ],
         )
         mkt_conn.commit()
     finally:
@@ -234,6 +192,21 @@ def _run_api_smoke_check(app) -> int:
                 resp = client.get(path)
                 if resp.status_code >= 500:
                     failures.append(f"GET {path} -> {resp.status_code}: {resp.text[:200]}")
+
+        parameterized_gets = [
+            "/api/contracts?region_id=10000002",
+            "/api/contracts/regions",
+            "/api/trade/rank?from_region=10000002&to_region=10000042",
+            "/api/trade/market-tree",
+            "/api/hangars",
+            "/api/blueprints",
+            "/api/industry/plans",
+            "/api/market-monitor/overview",
+        ]
+        for get_url in parameterized_gets:
+            resp = client.get(get_url)
+            if resp.status_code >= 500:
+                failures.append(f"GET {get_url} -> {resp.status_code}: {resp.text[:200]}")
 
         create_resp = client.post(
             "/api/industry/plans",

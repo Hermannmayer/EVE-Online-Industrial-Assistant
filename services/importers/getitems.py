@@ -54,28 +54,34 @@ async def _ref_db():
             await db.close()
 
 
+ITEM_TABLE_DDL = """
+CREATE TABLE IF NOT EXISTS item (
+    type_id INTEGER PRIMARY KEY,
+    en_name TEXT, zh_name TEXT,
+    group_id INTEGER,
+    en_group_name TEXT, zh_group_name TEXT,
+    market_group_id INTEGER,
+    en_market_group_name TEXT, zh_market_group_name TEXT,
+    volume REAL, iconID INTEGER,
+    portion_size INTEGER DEFAULT 1,
+    meta_group_id INTEGER, category_id INTEGER
+)
+"""
+
+MARKET_TREE_TABLE_DDL = """
+CREATE TABLE IF NOT EXISTS market_tree (
+    market_group_id INTEGER PRIMARY KEY,
+    parent_group_id INTEGER,
+    en_name TEXT, zh_name TEXT, icon_id INTEGER
+)
+"""
+
+
 async def initialize_database():
     """初始化数据库结构"""
     async with _ref_db() as db:
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS item (
-                type_id INTEGER PRIMARY KEY,
-                en_name TEXT, zh_name TEXT,
-                group_id INTEGER,
-                en_group_name TEXT, zh_group_name TEXT,
-                market_group_id INTEGER,
-                en_market_group_name TEXT, zh_market_group_name TEXT,
-                volume REAL, iconID INTEGER,
-                meta_group_id INTEGER, category_id INTEGER
-            )
-        """)
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS market_tree (
-                market_group_id INTEGER PRIMARY KEY,
-                parent_group_id INTEGER,
-                en_name TEXT, zh_name TEXT, icon_id INTEGER
-            )
-        """)
+        await db.execute(ITEM_TABLE_DDL)
+        await db.execute(MARKET_TREE_TABLE_DDL)
         # 名称索引：item 表此前只有主键，剪贴板导入的名称解析只能全表扫 5 万行。
         # 老库由下次初始化补齐（这里先到先建，sde_loader 侧同样会建，IF NOT EXISTS 幂等）。
         from services.infra.item_kind import item_name_index_sql

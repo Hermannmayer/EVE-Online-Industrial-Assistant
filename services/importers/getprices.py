@@ -116,6 +116,34 @@ def write_progress(cur: int, total: int, phase: str = ""):
         log.exception("写进度文件失败")
 
 
+MARKET_PRICES_DDL = """
+CREATE TABLE IF NOT EXISTS market_prices (
+    type_id INTEGER NOT NULL,
+    region_id INTEGER NOT NULL,
+    buy_price REAL,
+    sell_price REAL,
+    adjusted_price REAL DEFAULT 0.0,
+    buy_volume BIGINT DEFAULT 0,
+    sell_volume BIGINT DEFAULT 0,
+    fetch_time TIMESTAMP NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (type_id, region_id)
+)
+"""
+
+MARKET_VOLUME_SNAPSHOTS_DDL = """
+CREATE TABLE IF NOT EXISTS market_volume_snapshots (
+    type_id INTEGER NOT NULL,
+    region_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    buy_price REAL DEFAULT 0,
+    sell_price REAL DEFAULT 0,
+    buy_volume BIGINT DEFAULT 0,
+    sell_volume BIGINT DEFAULT 0,
+    PRIMARY KEY (type_id, region_id, date)
+)
+"""
+
+
 async def init_db():
     """确保 market_prices 和 market_volume_snapshots 表存在（幂等）
 
@@ -126,31 +154,8 @@ async def init_db():
     """
     async with aiosqlite.connect(_db_path(), timeout=30) as db:
         await db.execute("PRAGMA busy_timeout=30000")
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS market_prices (
-                type_id INTEGER NOT NULL,
-                region_id INTEGER NOT NULL,
-                buy_price REAL,
-                sell_price REAL,
-                adjusted_price REAL DEFAULT 0.0,
-                buy_volume BIGINT DEFAULT 0,
-                sell_volume BIGINT DEFAULT 0,
-                fetch_time TIMESTAMP NOT NULL DEFAULT (datetime('now')),
-                PRIMARY KEY (type_id, region_id)
-            )
-        """)
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS market_volume_snapshots (
-                type_id INTEGER NOT NULL,
-                region_id INTEGER NOT NULL,
-                date TEXT NOT NULL,
-                buy_price REAL DEFAULT 0,
-                sell_price REAL DEFAULT 0,
-                buy_volume BIGINT DEFAULT 0,
-                sell_volume BIGINT DEFAULT 0,
-                PRIMARY KEY (type_id, region_id, date)
-            )
-        """)
+        await db.execute(MARKET_PRICES_DDL)
+        await db.execute(MARKET_VOLUME_SNAPSHOTS_DDL)
         # price_history 也在这里确保存在（DDL 单一来源在 services.market.price_history）；
         # etag 列给条件请求用（02-07）。market.db 是可重建缓存，按克制条款第 3 条
         # 允许就地 ALTER；失败只可能是「列已存在」，忽略即可。

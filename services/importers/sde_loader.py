@@ -72,6 +72,18 @@ def _ensure_dict(data):
     return data or {}
 
 
+REGION_TABLE_DDL = "CREATE TABLE IF NOT EXISTS region (region_id INTEGER PRIMARY KEY, region_name TEXT, zh_name TEXT)"
+SOLAR_SYSTEM_TABLE_DDL = (
+    "CREATE TABLE IF NOT EXISTS solar_system ("
+    "solar_system_id INTEGER PRIMARY KEY, solar_system_name TEXT, "
+    "region_id INTEGER, constellation_id INTEGER, security REAL)"
+)
+STARGATE_TABLE_DDL = (
+    "CREATE TABLE IF NOT EXISTS stargate ("
+    "stargate_id INTEGER PRIMARY KEY, solar_system_id INTEGER, destination_system_id INTEGER)"
+)
+
+
 async def initialize_database():
     """创建 16 个新表 + item 表新增列"""
     sql_statements = [
@@ -88,10 +100,10 @@ async def initialize_database():
         "CREATE TABLE IF NOT EXISTS research_agent (agent_id INTEGER PRIMARY KEY, corporation_id INTEGER, skill_type_id INTEGER, research_cost_modifier REAL)",
         "CREATE TABLE IF NOT EXISTS npc_corporation (corporation_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
         "CREATE TABLE IF NOT EXISTS agent (agent_id INTEGER PRIMARY KEY, corporation_id INTEGER, division_id INTEGER, level INTEGER, location_id INTEGER, quality INTEGER)",
-        "CREATE TABLE IF NOT EXISTS region (region_id INTEGER PRIMARY KEY, region_name TEXT)",
+        REGION_TABLE_DDL,
         "CREATE TABLE IF NOT EXISTS constellation (constellation_id INTEGER PRIMARY KEY, constellation_name TEXT, region_id INTEGER)",
-        "CREATE TABLE IF NOT EXISTS solar_system (solar_system_id INTEGER PRIMARY KEY, solar_system_name TEXT, region_id INTEGER, constellation_id INTEGER, security REAL)",
-        "CREATE TABLE IF NOT EXISTS stargate (stargate_id INTEGER PRIMARY KEY, solar_system_id INTEGER, destination_system_id INTEGER)",
+        SOLAR_SYSTEM_TABLE_DDL,
+        STARGATE_TABLE_DDL,
     ]
     async with _ref_db() as db:
         for sql in sql_statements:
