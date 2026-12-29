@@ -79,11 +79,13 @@ describe("ipc-handlers runtime security & channel contract", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("registers all 20 IPC channels and cleans them up on unregister", () => {
+  it("registers all 22 IPC channels and cleans them up on unregister", () => {
     registerIpcHandlers(makeFakeManager(), vi.fn());
-    expect(handlers.size).toBe(20);
+    expect(handlers.size).toBe(22);
     expect(handlers.has("open_external_url")).toBe(true);
     expect(handlers.has("open_path_in_explorer")).toBe(true);
+    expect(handlers.has("set_appraisal_hotkey")).toBe(true);
+    expect(handlers.has("get_appraisal_hotkey_status")).toBe(true);
 
     unregisterIpcHandlers();
     expect(handlers.size).toBe(0);

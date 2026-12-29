@@ -29,6 +29,8 @@ const bridge = {
   open_path_in_explorer: (targetPath: string) => ipcRenderer.invoke("open_path_in_explorer", targetPath),
   read_clipboard: () => ipcRenderer.invoke("read_clipboard"),
   write_clipboard: (text: string) => ipcRenderer.invoke("write_clipboard", text),
+  set_appraisal_hotkey: (hotkey: string) => ipcRenderer.invoke("set_appraisal_hotkey", hotkey),
+  get_appraisal_hotkey_status: () => ipcRenderer.invoke("get_appraisal_hotkey_status"),
   emit_window_event: (channel: string, payload: unknown) => ipcRenderer.send("window_bus_emit", channel, payload),
   get_open_tool_windows: () => (ipcRenderer.sendSync("get_open_tool_windows") as string[]) ?? [],
   on_window_event: (cb: (ev: { channel: string; payload: unknown }) => void) => {

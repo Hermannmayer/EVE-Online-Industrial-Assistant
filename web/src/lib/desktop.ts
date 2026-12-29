@@ -31,6 +31,8 @@ export interface DesktopBridgeApi {
   open_path_in_explorer?: (path: string) => Promise<{ ok: boolean }>;
   read_clipboard?: () => Promise<{ ok: boolean; text: string }>;
   write_clipboard?: (text: string) => Promise<{ ok: boolean }>;
+  set_appraisal_hotkey?: (hotkey: string) => Promise<{ accelerator: string; registered: boolean; conflict: boolean }>;
+  get_appraisal_hotkey_status?: () => Promise<{ accelerator: string; registered: boolean; conflict: boolean }>;
   /** preload 注入的动态本地 API 基址（Electron 专用，可为空）。 */
   readonly apiBaseUrl?: string;
   /** preload 注入的 Sidecar 鉴权令牌（Electron 专用，可为空）。 */
@@ -308,6 +310,32 @@ export async function readFromClipboard(): Promise<string> {
     return await navigator.clipboard.readText();
   } catch {
     return "";
+  }
+}
+
+export interface HotkeyStatusResult {
+  accelerator: string;
+  registered: boolean;
+  conflict: boolean;
+}
+
+export async function setAppraisalHotkey(hotkey: string): Promise<HotkeyStatusResult | null> {
+  const api = getDesktopApi();
+  if (!api?.set_appraisal_hotkey) return null;
+  try {
+    return await api.set_appraisal_hotkey(hotkey);
+  } catch {
+    return null;
+  }
+}
+
+export async function getAppraisalHotkeyStatus(): Promise<HotkeyStatusResult | null> {
+  const api = getDesktopApi();
+  if (!api?.get_appraisal_hotkey_status) return null;
+  try {
+    return await api.get_appraisal_hotkey_status();
+  } catch {
+    return null;
   }
 }
 

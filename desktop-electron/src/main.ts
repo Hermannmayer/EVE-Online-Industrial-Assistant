@@ -1,8 +1,9 @@
-import { app, Menu, nativeImage, Tray } from "electron";
+import { app, clipboard, Menu, nativeImage, Tray } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { APP_URL, registerAppProtocol, registerAppScheme } from "./app-protocol";
 import { showCrashDialogAndRecover } from "./crash-recovery";
+import { HotkeyManager, readAppraisalHotkeySetting } from "./hotkeys";
 import { registerIpcHandlers, unregisterIpcHandlers } from "./ipc-handlers";
 import { Sidecar, type SidecarInfo } from "./sidecar";
 import { WindowManager } from "./window-manager";
@@ -22,6 +23,7 @@ if (!hasLock) {
   let manager: WindowManager | null = null;
   let sidecar: Sidecar | null = null;
   let tray: Tray | null = null;
+  const hotkeys = new HotkeyManager();
   let quitting = false;
   let gracefulDone = false;
 
@@ -86,9 +88,12 @@ if (!hasLock) {
       registerAppProtocol(path.join(appDir, "web", "dist"), app.getPath("userData"), () => manager?.getApiAuth().apiBaseUrl ?? "", appDir);
     }
     manager = buildManager();
-    registerIpcHandlers(manager, quit);
+    registerIpcHandlers(manager, quit, hotkeys);
     manager.createMain();
     createTray();
+    hotkeys.registerAppraisal(readAppraisalHotkeySetting(app.getPath("userData")), () => {
+      manager?.toggleAppraisalWindow(clipboard.readText());
+    });
     let info: SidecarInfo;
     try {
       info = await sidecarPromise;
@@ -113,6 +118,7 @@ if (!hasLock) {
   });
   app.on("will-quit", () => {
     quitting = true;
+    hotkeys.unregisterAll();
     unregisterIpcHandlers();
     sidecar?.stop();
     manager?.destroyAll();

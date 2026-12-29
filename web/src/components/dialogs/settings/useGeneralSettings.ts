@@ -9,7 +9,7 @@ import i18n, {
   type LanguagePreference,
 } from "../../../i18n";
 import { apiGet, apiSend } from "../../../lib/api";
-import { getDesktopApi } from "../../../lib/desktop";
+import { getAppraisalHotkeyStatus, getDesktopApi, setAppraisalHotkey, type HotkeyStatusResult } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
 
 export interface UpdateCheckResult {
@@ -58,6 +58,8 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
   const savedLanguagePref = resolveSavedLanguagePref(settingsRaw.language);
   const savedAutoUpdateCheck = settingsRaw.update_check_enabled !== false;
   const savedUpdateMirror = typeof settingsRaw.update_mirror_prefix === "string" ? settingsRaw.update_mirror_prefix : "";
+  const savedAppraisalHotkey =
+    typeof settingsRaw.appraisal_hotkey === "string" ? settingsRaw.appraisal_hotkey : "CommandOrControl+Shift+E";
 
   const [intervalDraft, setIntervalDraft] = useState(updateInterval);
   const [fontDraft, setFontDraft] = useState(fontSize);
@@ -65,6 +67,8 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
   const [languagePref, setLanguagePref] = useState<LanguagePreference>(savedLanguagePref);
   const [autoUpdateCheckDraft, setAutoUpdateCheckDraft] = useState(savedAutoUpdateCheck);
   const [updateMirrorDraft, setUpdateMirrorDraft] = useState(savedUpdateMirror);
+  const [appraisalHotkeyDraft, setAppraisalHotkeyDraft] = useState(savedAppraisalHotkey);
+  const [hotkeyStatus, setHotkeyStatus] = useState<HotkeyStatusResult | null>(null);
   const [aboutVisible, setAboutVisible] = useState(false);
 
   const [currentVersion, setCurrentVersion] = useState<string>(
@@ -94,7 +98,8 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     autoDraft !== autoUpdateEnabled ||
     languagePref !== savedLanguagePref ||
     autoUpdateCheckDraft !== savedAutoUpdateCheck ||
-    updateMirrorDraft.trim() !== savedUpdateMirror.trim();
+    updateMirrorDraft.trim() !== savedUpdateMirror.trim() ||
+    appraisalHotkeyDraft.trim() !== savedAppraisalHotkey.trim();
 
   useEffect(() => {
     if (!open) return;
@@ -106,6 +111,12 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     setLanguagePref(resolveSavedLanguagePref(raw.language));
     setAutoUpdateCheckDraft(raw.update_check_enabled !== false);
     setUpdateMirrorDraft(typeof raw.update_mirror_prefix === "string" ? raw.update_mirror_prefix : "");
+    setAppraisalHotkeyDraft(
+      typeof raw.appraisal_hotkey === "string" ? raw.appraisal_hotkey : "CommandOrControl+Shift+E"
+    );
+    void getAppraisalHotkeyStatus().then((st) => {
+      if (st) setHotkeyStatus(st);
+    });
     if (typeof raw.app_version === "string" && raw.app_version) {
       setCurrentVersion(raw.app_version);
     } else {
@@ -122,6 +133,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
 
   const applyGeneral = async () => {
     const mirror = updateMirrorDraft.trim();
+    const hotkey = appraisalHotkeyDraft.trim();
     setFontSize(fontDraft);
     applyAppLanguage(languagePref);
     await apiSend("PATCH", "/api/system/settings", {
@@ -131,7 +143,10 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
       language: languagePref,
       update_check_enabled: autoUpdateCheckDraft,
       update_mirror_prefix: mirror,
+      appraisal_hotkey: hotkey,
     });
+    const nextHotkeyStatus = await setAppraisalHotkey(hotkey);
+    if (nextHotkeyStatus) setHotkeyStatus(nextHotkeyStatus);
     useShellStore.setState((st) => ({
       autoUpdateEnabled: autoDraft,
       updateInterval: intervalDraft,
@@ -143,6 +158,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
         language: languagePref,
         update_check_enabled: autoUpdateCheckDraft,
         update_mirror_prefix: mirror,
+        appraisal_hotkey: hotkey,
       },
     }));
   };
@@ -290,6 +306,9 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     setAutoUpdateCheckDraft,
     updateMirrorDraft,
     setUpdateMirrorDraft,
+    appraisalHotkeyDraft,
+    setAppraisalHotkeyDraft,
+    hotkeyStatus,
     currentVersion,
     checkingUpdate,
     updateInfo,

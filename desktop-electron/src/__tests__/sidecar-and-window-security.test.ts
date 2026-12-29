@@ -30,6 +30,8 @@ const { mockState, openExternal, invokeMock, sendSyncMock, ipcListeners, FakeBro
     on = vi.fn();
     once = vi.fn();
     show = vi.fn();
+    showInactive = vi.fn();
+    isVisible = vi.fn(() => true);
     focus = vi.fn();
     hide = vi.fn();
     close = vi.fn();
@@ -131,7 +133,7 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(openExternal).toHaveBeenCalledWith("https://github.com/Hermannmayer");
   });
 
-  it("preload exposes apiBaseUrl, apiToken via get_api_auth sync IPC and maps all 20 methods 1:1 to ipcRenderer.invoke channels", async () => {
+  it("preload exposes apiBaseUrl, apiToken via get_api_auth sync IPC and maps all 22 methods 1:1 to ipcRenderer.invoke channels", async () => {
     vi.resetModules();
     await import("../preload");
 
@@ -141,7 +143,7 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(bridge.apiToken).toBe("tok-xyz");
     const nonInvokeKeys = new Set(["on_backend_ready", "emit_window_event", "get_open_tool_windows", "on_window_event"]);
     const fnKeys = Object.keys(bridge).filter((k) => typeof bridge[k] === "function" && !nonInvokeKeys.has(k));
-    expect(fnKeys.length).toBe(20);
+    expect(fnKeys.length).toBe(22);
     for (const k of nonInvokeKeys) expect(typeof bridge[k]).toBe("function");
 
     for (const key of fnKeys) {

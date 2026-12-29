@@ -14,11 +14,13 @@ const REUSABLE_TOOL_KEYS = new Set([
   "trade-cart",
   "manufacturable",
   "ai-assistant",
+  "appraisal",
 ]);
 
 export class WindowManager {
   private main: BrowserWindow | null = null;
   private readonly tools = new Map<string, ToolEntry>();
+  private lastAppraisalClip = "";
   private readonly store: WindowStateStore;
   private destroying = false;
   private bootBg = "#0d1015";
@@ -150,13 +152,33 @@ export class WindowManager {
     return { ok: true, on_top: win.isAlwaysOnTop() };
   }
 
-  openToolWindow(key: string, rawPath: string, title: string, width = 760, height = 620, onTop = false): object {
+  openToolWindow(
+    key: string,
+    rawPath: string,
+    title: string,
+    width = 760,
+    height = 620,
+    onTop = false,
+    options?: { showInactive?: boolean; useCursorDisplay?: boolean },
+  ): object {
     if (!key) return { ok: false, error: "窗口 key 不能为空" };
     const base = new URL(this.options.pageUrl);
     const safePath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
     const target = new URL(safePath, base);
     if (safeOrigin(target.toString()) !== safeOrigin(base.toString())) return { ok: false, error: "禁止打开站外工具地址" };
     const url = target.toString();
+    const applyOnTop = (win: BrowserWindow, top: boolean): void => {
+      if (top && key === "appraisal") win.setAlwaysOnTop(true, "screen-saver");
+      else win.setAlwaysOnTop(Boolean(top));
+    };
+    const showWin = (win: BrowserWindow): void => {
+      if (options?.showInactive) {
+        win.showInactive();
+      } else {
+        win.show();
+        win.focus();
+      }
+    };
     const existing = this.tools.get(key);
     if (existing && !existing.window.isDestroyed()) {
       if (existing.url !== url) {
@@ -165,18 +187,18 @@ export class WindowManager {
       }
       if (existing.window.isMinimized()) existing.window.restore();
       existing.window.setTitle(title);
-      existing.window.setAlwaysOnTop(Boolean(onTop));
+      applyOnTop(existing.window, Boolean(onTop));
       existing.onTop = Boolean(onTop);
-      existing.window.show();
-      existing.window.focus();
+      showWin(existing.window);
       return { ok: true, reused: true, key, on_top: existing.onTop };
     }
     const savedTool = this.store.getToolState(key);
-    const useSavedDisplay = Boolean(savedTool && Number.isFinite(savedTool.x) && Number.isFinite(savedTool.y));
+    const useCursor = Boolean(options?.useCursorDisplay);
+    const useSavedDisplay = !useCursor && Boolean(savedTool && Number.isFinite(savedTool.x) && Number.isFinite(savedTool.y));
     const display = useSavedDisplay
       ? screen.getDisplayNearestPoint({ x: savedTool!.x!, y: savedTool!.y! })
       : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const bounds = resolveToolBounds(savedTool, width, height, display.workArea);
+    const bounds = resolveToolBounds(savedTool, width, height, display.workArea, useCursor);
     const initOnTop = typeof savedTool?.onTop === "boolean" ? savedTool.onTop : Boolean(onTop);
     const win = new BrowserWindow({
       ...bounds, minWidth: 340, minHeight: 260, title, frame: false,
@@ -191,7 +213,7 @@ export class WindowManager {
       this.saveState();
     };
     const isReusable = REUSABLE_TOOL_KEYS.has(key);
-    win.once("ready-to-show", () => win.show());
+    win.once("ready-to-show", () => showWin(win));
     win.on("show", () => this.broadcastEvent("tool_window_state", { key, open: true }));
     win.on("hide", () => this.broadcastEvent("tool_window_state", { key, open: false }));
     win.on("resize", saveToolBounds);
@@ -210,8 +232,24 @@ export class WindowManager {
       return { action: "deny" };
     });
     void win.loadURL(url);
-    if (initOnTop) win.setAlwaysOnTop(true);
+    if (initOnTop) applyOnTop(win, true);
     return { ok: true, reused: false, key, on_top: initOnTop };
+  }
+
+  /** 热键呼出/切换无抢焦置顶估价窗；可见且剪贴板未变时自动隐藏。 */
+  toggleAppraisalWindow(clipboardText: string): void {
+    const existing = this.tools.get("appraisal");
+    const visible = Boolean(existing && !existing.window.isDestroyed() && existing.window.isVisible());
+    if (visible && clipboardText === this.lastAppraisalClip) {
+      existing!.window.hide();
+      return;
+    }
+    this.lastAppraisalClip = clipboardText;
+    this.openToolWindow("appraisal", "/window/appraisal", "快捷估价", 460, 520, true, {
+      showInactive: true,
+      useCursorDisplay: !visible,
+    });
+    this.broadcastEvent("appraisal_clipboard", { text: clipboardText, ts: Date.now() });
   }
 
   minimizeWindow(win: BrowserWindow | null): { ok: boolean } {

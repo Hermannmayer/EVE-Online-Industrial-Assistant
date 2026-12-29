@@ -27,6 +27,7 @@ import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 const SplashScreen = lazy(() => import("./components/shell/SplashScreen").then((m) => ({ default: m.SplashScreen })));
 const AiChatOverlay = lazy(() => import("./components/ai/AiChatOverlay").then((m) => ({ default: m.AiChatOverlay })));
 const AiAssistantWindow = lazy(() => import("./pages/windows/AiAssistantWindow").then((m) => ({ default: m.AiAssistantWindow })));
+const AppraisalPopoutWindow = lazy(() => import("./pages/windows/AppraisalPopoutWindow").then((m) => ({ default: m.AppraisalPopoutWindow })));
 const NAV_PAGE_LOADERS: Record<NavKey, () => Promise<unknown>> = {
   query: () => import("./pages/query/QueryPage"),
   estimate: () => import("./pages/estimate/EstimatePage"),
@@ -545,6 +546,14 @@ export default function App() {
           element={
             <ChildWindowFrame title="AI 助手">
               <AiAssistantWindow />
+            </ChildWindowFrame>
+          }
+        />
+        <Route
+          path="/window/appraisal"
+          element={
+            <ChildWindowFrame title={i18n.t("windows.appraisal.title")}>
+              <AppraisalPopoutWindow />
             </ChildWindowFrame>
           }
         />

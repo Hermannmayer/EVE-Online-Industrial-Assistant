@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { safeOrigin } from "./app-protocol";
+import type { HotkeyManager } from "./hotkeys";
 import type { WindowManager } from "./window-manager";
 
 function isTrustedSender(event: Electron.IpcMainEvent, manager: WindowManager): boolean {
@@ -15,7 +16,7 @@ function isTrustedSender(event: Electron.IpcMainEvent, manager: WindowManager): 
   return Boolean(isMainFrame && origin && ((pageOrigin && origin === pageOrigin) || (apiOrigin && origin === apiOrigin)));
 }
 
-export function registerIpcHandlers(manager: WindowManager, quit: () => void): void {
+export function registerIpcHandlers(manager: WindowManager, quit: () => void, hotkeys?: HotkeyManager): void {
   ipcMain.on("get_api_auth", (event) => {
     event.returnValue = isTrustedSender(event, manager) ? manager.getApiAuth() : { apiBaseUrl: "", apiToken: "" };
   });
@@ -105,6 +106,14 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
     clipboard.writeText(String(text ?? ""));
     return { ok: true };
   });
+  ipcMain.handle("set_appraisal_hotkey", (_event, hotkey: string) => {
+    if (!hotkeys) return { accelerator: String(hotkey ?? ""), registered: false, conflict: false };
+    return hotkeys.rebindAppraisal(String(hotkey ?? ""));
+  });
+  ipcMain.handle("get_appraisal_hotkey_status", () => {
+    if (!hotkeys) return { accelerator: "", registered: false, conflict: false };
+    return hotkeys.getStatus();
+  });
 }
 
 export function unregisterIpcHandlers(): void {
@@ -114,7 +123,7 @@ export function unregisterIpcHandlers(): void {
     "window_hide_to_tray", "window_close", "open_tool_window", "set_tool_on_top", "get_tool_on_top",
     "close_tool_window", "current_window_minimize", "current_window_toggle_maximize", "current_window_get_state",
     "current_window_set_on_top", "current_window_close", "open_external_url", "open_path_in_explorer",
-    "read_clipboard", "write_clipboard",
+    "read_clipboard", "write_clipboard", "set_appraisal_hotkey", "get_appraisal_hotkey_status",
   ]) ipcMain.removeHandler(name);
 }
 

@@ -37,6 +37,7 @@ _PATCHABLE_SETTINGS_KEYS: frozenset[str] = frozenset(
         "update_check_enabled",
         "update_manifest_url",
         "update_mirror_prefix",
+        "appraisal_hotkey",
         "price_settings",
         "mfg_score_params",
         "decompose_outsource_blacklist",
@@ -95,6 +96,7 @@ def get_settings() -> dict[str, Any]:
     data.setdefault("update_check_enabled", True)
     data.setdefault("update_manifest_url", "")
     data.setdefault("update_mirror_prefix", "")
+    data.setdefault("appraisal_hotkey", "CommandOrControl+Shift+E")
     data["language"] = user_settings.normalize_language_setting(data.get("language"))
     data["resolved_language"] = user_settings.normalize_language(data["language"])
     raw_keep = data.get("backup_keep")
@@ -153,6 +155,12 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
                 patch.pop("language", None)
         if "update_check_enabled" in patch:
             patch["update_check_enabled"] = bool(patch["update_check_enabled"])
+        if "appraisal_hotkey" in patch:
+            raw_hk = str(patch.get("appraisal_hotkey") or "").strip()
+            if len(raw_hk) <= 64 and all(ch.isalnum() or ch in "+-_" for ch in raw_hk):
+                patch["appraisal_hotkey"] = raw_hk
+            else:
+                patch.pop("appraisal_hotkey", None)
         for _url_key in ("update_manifest_url", "update_mirror_prefix"):
             if _url_key in patch:
                 _raw_url = str(patch.get(_url_key) or "").strip()
