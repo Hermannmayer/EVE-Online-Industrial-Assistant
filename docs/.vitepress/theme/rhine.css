@@ -1,0 +1,201 @@
+/* ==========================================================================
+ * 莱茵生命（Rhine Lab）文档站设计规范 — 与 web/src/styles/rhine.css 1:1 对齐
+ * 浅色：复古实验室档案纸 #f3f0e8 + 炭黑排版 + 工业安全橙 #e85a1c
+ * 暗色：深炭黑终端 #0d1015 + 工程线框 #2a3242 + 安全橙 #ff6b2b
+ * ========================================================================== */
+
+:root {
+  --vp-font-family-base: "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --vp-font-family-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  /* Rhine Lab Light (暖米白实验档案纸) */
+  --vp-c-bg: #f3f0e8;
+  --vp-c-bg-alt: #e7e2d6;
+  --vp-c-bg-elv: #fcfbf7;
+  --vp-c-bg-soft: #fcfbf7;
+
+  --vp-c-text-1: #0b0e14;
+  --vp-c-text-2: #1d222b;
+  --vp-c-text-3: #5f6878;
+
+  --vp-c-border: #d4cec0;
+  --vp-c-divider: #d4cec0;
+  --vp-c-gutter: #d4cec0;
+
+  --vp-c-brand-1: #e85a1c;
+  --vp-c-brand-2: #c2410c;
+  --vp-c-brand-3: #e85a1c;
+  --vp-c-brand-soft: rgba(232, 90, 28, 0.14);
+
+  --vp-button-brand-bg: #e85a1c;
+  --vp-button-brand-hover-bg: #c2410c;
+  --vp-button-brand-border: #e85a1c;
+  --vp-button-brand-text: #ffffff;
+
+  --vp-button-alt-bg: #fcfbf7;
+  --vp-button-alt-hover-bg: #e7e2d6;
+  --vp-button-alt-border: #d4cec0;
+  --vp-button-alt-text: #1d222b;
+
+  --vp-home-hero-name-color: #0b0e14;
+  --vp-home-hero-image-background-image: radial-gradient(
+    circle at 50% 50%,
+    rgba(232, 90, 28, 0.18),
+    transparent 65%
+  );
+  --rhine-grid-line: rgba(29, 34, 43, 0.055);
+  --rhine-radius: 2px;
+}
+
+.dark {
+  /* Rhine Lab Dark (深炭黑工业终端) */
+  --vp-c-bg: #0d1015;
+  --vp-c-bg-alt: #141820;
+  --vp-c-bg-elv: #141820;
+  --vp-c-bg-soft: #141820;
+
+  --vp-c-text-1: #f8fafc;
+  --vp-c-text-2: #e8ecf2;
+  --vp-c-text-3: #8b95a7;
+
+  --vp-c-border: #2a3242;
+  --vp-c-divider: #2a3242;
+  --vp-c-gutter: #1d2330;
+
+  --vp-c-brand-1: #ff6b2b;
+  --vp-c-brand-2: #fb923c;
+  --vp-c-brand-3: #ff6b2b;
+  --vp-c-brand-soft: rgba(255, 107, 43, 0.16);
+
+  --vp-button-brand-bg: #ff6b2b;
+  --vp-button-brand-hover-bg: #fb923c;
+  --vp-button-brand-border: #ff6b2b;
+  --vp-button-brand-text: #0d1015;
+
+  --vp-button-alt-bg: #141820;
+  --vp-button-alt-hover-bg: #1d2330;
+  --vp-button-alt-border: #2a3242;
+  --vp-button-alt-text: #e8ecf2;
+
+  --vp-home-hero-name-color: #f8fafc;
+  --vp-home-hero-image-background-image: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 107, 43, 0.22),
+    transparent 65%
+  );
+  --rhine-grid-line: rgba(232, 236, 242, 0.045);
+}
+
+/* 工程网格底纹（首页 Hero 区域） */
+.VPHome {
+  background-image:
+    linear-gradient(to right, var(--rhine-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--rhine-grid-line) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* 莱茵生命锐利几何边角（收紧至 2px + 1px 细线框） */
+.VPButton,
+.VPFeature,
+.custom-block,
+.vp-doc div[class*="language-"],
+.DocSearch-Button,
+.VPNavBarSearchButton {
+  border-radius: var(--rhine-radius) !important;
+}
+
+.VPFeature {
+  border: 1px solid var(--vp-c-border) !important;
+  background-color: var(--vp-c-bg-soft) !important;
+  transition: border-color 150ms ease, transform 150ms ease !important;
+  position: relative;
+}
+
+.VPFeature:hover {
+  border-color: var(--vp-c-brand-1) !important;
+}
+
+/* 顶栏与侧栏工业分割线 */
+.VPNavBar {
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.VPNavBarTitle .title {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* 玩家 / 开发者双轨分流卡片 */
+.rhine-track-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  margin: 24px 0 32px;
+}
+
+.rhine-track-card {
+  border: 1px solid var(--vp-c-border);
+  background: var(--vp-c-bg-soft);
+  padding: 20px 22px;
+  border-radius: var(--rhine-radius);
+  transition: border-color 150ms ease;
+}
+
+.rhine-track-card:hover {
+  border-color: var(--vp-c-brand-1);
+}
+
+.rhine-track-badge {
+  display: inline-block;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  margin-bottom: 10px;
+  border: 1px solid var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  border-radius: var(--rhine-radius);
+}
+
+.rhine-track-card h3 {
+  margin: 0 0 8px !important;
+  font-size: 18px !important;
+  border-top: none !important;
+  padding-top: 0 !important;
+}
+
+.rhine-track-card p {
+  margin: 0 0 12px !important;
+  color: var(--vp-c-text-3);
+  font-size: 14px;
+}
+
+.rhine-track-card ul {
+  margin: 0 !important;
+  padding-left: 18px !important;
+}
+
+.rhine-track-card li {
+  margin: 6px 0 !important;
+  font-size: 14px;
+}
+
+/* 等宽档案编号标签 */
+.rhine-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-3);
+  border-left: 3px solid var(--vp-c-brand-1);
+  padding: 6px 12px;
+  background: var(--vp-c-bg-soft);
+  border-top: 1px solid var(--vp-c-border);
+  border-right: 1px solid var(--vp-c-border);
+  border-bottom: 1px solid var(--vp-c-border);
+  margin: 16px 0 24px;
+}

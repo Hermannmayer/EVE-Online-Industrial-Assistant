@@ -1,13 +1,30 @@
 # 安装与启动
 
-## 环境要求
+## 普通玩家安装（推荐）
+
+1. 前往 [GitHub Releases 最新版本](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/latest) 下载：
+   - **Windows 安装版（推荐）**：`EVE-Industrial-Assistant-*-x64.exe`（基于 **Inno Setup 6**，免 UAC 每用户安装，支持自定义目录；覆盖升级自动关闭旧进程与残留 `python.exe`，并完整保留 `userData` 中的个人数据）。
+   - **免安装便携版**：`EVE-Industrial-Assistant-*-x64-portable.zip`（解压即可运行）。
+2. 双击启动：
+   - 内置完整 **SDE 静态种子库** 与 **图标种子包**（含国内镜像回退），冷启动按引导即可完成本地初始化。
+   - **无需登录 EVE 账号**，开箱即可离线体验全部公共市场查询、估值与制造利润计算。
+3. **按需绑定 ESI（可选）**：
+   - 需要自动同步角色蓝图、资产、钱包与订单时，在 **设置 → 角色配置** 中通过 EVE 官方 OAuth 完成授权即可。
+
+::: tip 关于 Windows SmartScreen 提示
+本项目完全开源，全部发行包均由 GitHub Actions 自动构建（可在 Release 页核对 `SHA256SUMS.txt`）。由于社区开源项目未购买商业 EV 代码签名证书，首次运行若弹出「Windows 已保护你的电脑」，点击 **「更多信息」→「仍要运行」** 即可。
+:::
+
+## 从源码运行（开发者）
+
+### 环境要求
 
 - **Python 3.12+**
 - **[uv](https://docs.astral.sh/uv/)**（Python 依赖管理）
 - **Node.js 22+ 与 npm**（前端、Electron 壳与文档站）
 - **Windows 10/11**（桌面发行目标；Python 后端、Web 前端和文档站可在 macOS/Linux 开发）
 
-## 1. 安装依赖
+### 1. 安装依赖
 
 ```bash
 git clone https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant.git
@@ -29,7 +46,7 @@ npm run build
 cd ..
 ```
 
-## 2. 启动应用
+### 2. 启动联调
 
 推荐使用联调脚本，它会启动 Vite Dev Server、Electron 主进程与本地 FastAPI Sidecar：
 
@@ -48,11 +65,7 @@ uv run python api/server.py --token dev-token
 uv run python api/server.py --port 8765
 ```
 
-::: info 数据初始化
-首次启动会创建或迁移本地 SQLite 数据库。公共 SDE、市场价格与可选 AI 配置均由用户在应用内主动触发更新或配置；未登录也可使用本地计算与公共数据。
-:::
-
-## 3. 打包 Windows 安装包（可选）
+### 3. 打包 Windows 安装包（Inno Setup 6）
 
 ```bash
 # 1. 构建前端
@@ -61,12 +74,12 @@ cd web && npm ci && npm run build && cd ..
 # 2. 准备嵌入式 Python + 生产依赖 + 后端源码 + web/dist
 uv run python scripts/bundle_python_sidecar.py
 
-# 3. 产出 NSIS 安装包、MSIX/APPX 与 latest.yml
+# 3. 解包 Electron 应用并编译 Inno Setup 6 安装包与便携版 .zip
 cd desktop-electron
-npx electron-builder --win --config electron-builder.yml --publish never
+npm run dist:win
 ```
 
-版本号以 `core/version.py` 为单一来源；可用 `uv run python scripts/sync_desktop_version.py` 同步桌面壳 `package.json` 与 `package-lock.json`。
+版本号以 `core/version.py` 为单一来源；可用 `uv run python scripts/sync_desktop_version.py` 同步桌面壳与前端 `package.json` / `package-lock.json`。
 
 ## 故障排除
 
@@ -77,7 +90,3 @@ npx electron-builder --win --config electron-builder.yml --publish never
 ### Python 依赖或类型检查失败
 
 执行 `uv sync --dev` 后重新运行命令。项目要求 Python 3.12+，不要在系统 Python 中混装依赖。
-
-### 数据未初始化
-
-在应用内打开数据同步中心或初始化向导，按提示拉取 SDE 与市场价格。`user.db` 保存用户数据，重置前请先备份。

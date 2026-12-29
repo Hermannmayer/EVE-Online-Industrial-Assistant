@@ -82,7 +82,7 @@ def check_file(path: Path) -> list[str]:
 def main() -> int:
     all_orphans: list[str] = []
     for f in sorted(DOCS.rglob("*.md")):
-        if ".vitepress" in f.parts:
+        if ".vitepress" in f.parts or "node_modules" in f.parts:
             continue
         all_orphans.extend(check_file(f))
 
