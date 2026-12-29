@@ -4,9 +4,11 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
+import { CourierChainStrip } from "./CourierChainStrip";
 import { CourierControlBar } from "./CourierControlBar";
 import { CourierSystemManagerModal, type ManagedSystem } from "./CourierSystemManagerModal";
 import { CourierTimelinePanel, type RoutePlanResp } from "./CourierTimelinePanel";
@@ -34,14 +36,19 @@ export interface CourierTabPaneProps {
   regionId: number;
   regionIds?: number[];
   charName?: string;
+  charOptions?: string[];
+  onChangeChar?: (v: string) => void;
 }
 
 export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
-  regionId,
-  regionIds,
+  regionId: _regionId,
+  regionIds: _regionIds,
   charName = "",
+  charOptions,
+  onChangeChar,
 }) => {
   const pushToast = useShellStore((s) => s.pushToast);
+  const { t } = useTranslation();
   const courierTick = useShellStore((s) => s.eventVersion.courier_contracts_updated || 0);
   const prevTick = useRef(courierTick);
 
@@ -56,6 +63,26 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
   );
   const [managerOpen, setManagerOpen] = useState(false);
   const [keyword, setKeyword] = useState("");
+  const [maxApproachJumps, setMaxApproachJumps] = useState<number>(() => {
+    const raw = window.localStorage.getItem("eve_courier_max_approach_v2");
+    const n = raw === null ? Number.NaN : Number(raw);
+    return Number.isFinite(n) ? n : -1;
+  });
+  const [minHoursLeft, setMinHoursLeft] = useState<number>(() => {
+    const n = Number(window.localStorage.getItem("eve_courier_min_hours_v1") ?? "0");
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  });
+  const [syncingCourier, setSyncingCourier] = useState(false);
+  const autoLocatedRef = useRef(false);
+  const hadSavedStartRef = useRef<boolean>(window.localStorage.getItem(STORAGE_START_KEY) !== null);
+  const startPickedRef = useRef(false);
+  const hasDispatchedRef = useRef(false);
+  const recomputeRef = useRef<() => void>(() => {});
+  const rowsReadyRef = useRef(false);
+  const dispatchReqRef = useRef(0);
+  const planReqRef = useRef(0);
+  const anchorReqRef = useRef(0);
+  const locateReqRef = useRef(0);
 
   const [rows, setRows] = useState<CourierContractRow[]>([]);
   const [corridor, setCorridor] = useState<CorridorInfo | null>(null);
@@ -78,6 +105,8 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
 
   const {
     destSystem,
+    returnToStart,
+    direction,
     npcOnly,
     routeMode,
     shortcutMaxKills,
@@ -111,6 +140,8 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
   useEffect(() => saveToStorage(STORAGE_WHITELIST_KEY, whitelistList), [whitelistList]);
   useEffect(() => saveToStorage(STORAGE_START_KEY, startSystem), [startSystem]);
   useEffect(() => saveToStorage(STORAGE_PREFS_KEY, prefs), [prefs]);
+  useEffect(() => saveToStorage("eve_courier_max_approach_v2", maxApproachJumps), [maxApproachJumps]);
+  useEffect(() => saveToStorage("eve_courier_min_hours_v1", minHoursLeft), [minHoursLeft]);
 
   const avoidIds = useMemo(() => avoidList.map((s) => s.system_id), [avoidList]);
   const whitelistIds = useMemo(() => whitelistList.map((s) => s.system_id), [whitelistList]);
@@ -137,22 +168,11 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     const reqId = ++scanReqIdRef.current;
     setLoading(true);
     const params = buildCourierScanParams({
-      npcOnly,
-      routeMode,
-      avoidGank,
-      shortcutMaxKills,
-      startSystemId: startSystem.system_id,
-      shipCap,
-      maxCol,
-      sortBy,
-      destSystemId: destSystem?.system_id ?? null,
-      maxDetourJumps,
-      corridorOnly,
-      regionId,
-      regionIds,
-      avoidIds,
-      whitelistIds,
-      keyword,
+      npcOnly, routeMode, avoidGank, shortcutMaxKills, startSystemId: startSystem.system_id,
+      shipCap, maxCol, sortBy, destSystemId: destSystem?.system_id ?? null, direction,
+      maxDetourJumps, maxApproachJumps: maxApproachJumps >= 0 ? maxApproachJumps : null,
+      minHoursLeft: minHoursLeft > 0 ? minHoursLeft : null, corridorOnly, regionId: 0,
+      regionIds: [], avoidIds, whitelistIds, keyword,
     });
     try {
       const res = await apiGet<{
@@ -173,23 +193,9 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
       if (!ctrl.signal.aborted && reqId === scanReqIdRef.current) setLoading(false);
     }
   }, [
-    regionId,
-    regionIds,
-    npcOnly,
-    routeMode,
-    avoidGank,
-    shortcutMaxKills,
-    startSystem.system_id,
-    destSystem,
-    maxDetourJumps,
-    corridorOnly,
-    shipCap,
-    maxCol,
-    avoidIds,
-    whitelistIds,
-    keyword,
-    sortBy,
-    pushToast,
+    npcOnly, routeMode, avoidGank, shortcutMaxKills, startSystem.system_id, destSystem,
+    direction, maxDetourJumps, maxApproachJumps, minHoursLeft, corridorOnly, shipCap,
+    maxCol, avoidIds, whitelistIds, keyword, sortBy, pushToast,
   ]);
 
   useEffect(() => {
@@ -210,6 +216,53 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     void loadScan();
   }, [courierTick, loadScan]);
 
+  useEffect(() => {
+    if (autoLocatedRef.current) return;
+    autoLocatedRef.current = true;
+    if (hadSavedStartRef.current) return;
+    const reqId = ++locateReqRef.current;
+    const params = new URLSearchParams();
+    if (charName.trim()) params.set("char_name", charName.trim());
+    void apiGet<{
+      ok: boolean;
+      solar_system_id?: number;
+      solar_system_name?: string;
+      security?: number;
+    }>(`/api/commerce/contracts/courier/character-location?${params.toString()}`)
+      .then((res) => {
+        if (startPickedRef.current || reqId !== locateReqRef.current) return;
+        if (res.ok && res.solar_system_id && res.solar_system_name) {
+          setStartSystem({
+            system_id: res.solar_system_id,
+            name: res.solar_system_name,
+            security: res.security ?? 0,
+          });
+        }
+      })
+      .catch(() => {
+        // 首次静默定位失败时保持当前默认星系
+      });
+  }, [charName]);
+
+  useEffect(() => {
+    if (!rowsReadyRef.current) {
+      rowsReadyRef.current = true;
+      return;
+    }
+    const alive = new Set(rows.map((r) => r.contract_id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => alive.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+    recomputeRef.current();
+  }, [rows]);
+
+  useEffect(() => {
+    if (!hasDispatchedRef.current) return;
+    const timer = window.setTimeout(() => recomputeRef.current(), 250);
+    return () => window.clearTimeout(timer);
+  }, [dispatchPrefs]);
+
   const swapStartDest = () => {
     if (!destSystem) return;
     const prevStart = startSystem;
@@ -218,6 +271,7 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
   };
 
   const readCharLocation = async () => {
+    const reqId = ++locateReqRef.current;
     setLocatingChar(true);
     try {
       const params = new URLSearchParams();
@@ -229,7 +283,9 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
         security?: number;
         message?: string;
       }>(`/api/commerce/contracts/courier/character-location?${params.toString()}`);
+      if (reqId !== locateReqRef.current) return;
       if (res.ok && res.solar_system_id && res.solar_system_name) {
+        startPickedRef.current = true;
         setStartSystem({
           system_id: res.solar_system_id,
           name: res.solar_system_name,
@@ -246,15 +302,15 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     } catch (err) {
       pushToast("读取角色位置失败", String(err), "error");
     } finally {
-      setLocatingChar(false);
+      if (reqId === locateReqRef.current) setLocatingChar(false);
     }
   };
 
   const toggleSelect = (cid: number) => {
     setSelectedIds((prev) => {
       if (prev.includes(cid)) return prev.filter((x) => x !== cid);
-      if (prev.length >= 10) {
-        pushToast("已达上限", "单次拼车最多选择 10 笔合同", "warning");
+      if (prev.length >= 20) {
+        pushToast("已达上限", "单次拼车最多选择 20 笔合同", "warning");
         return prev;
       }
       return [...prev, cid];
@@ -273,48 +329,62 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
     shortcutMaxKills,
   });
 
-  const planRoute = async (overrideIds?: number[]) => {
+  const planRoute = async (overrideIds?: number[], silent = false) => {
     const ids = overrideIds ?? selectedIds;
     const chosen = rows.filter((r) => ids.includes(r.contract_id));
+    const reqId = ++planReqRef.current;
     if (chosen.length === 0) {
-      pushToast("请选择合同", "请先勾选 1~10 笔快递合同", "info");
+      if (silent) setPlan(null);
+      else pushToast("请选择合同", "请先勾选 1~10 笔快递合同", "info");
       return;
     }
     setPlanning(true);
-    setActiveChainId(null);
+    if (!silent) setActiveChainId(null);
     try {
       const res = await apiSend<RoutePlanResp>("POST", "/api/commerce/contracts/courier/plan-route", {
         ...routeConstraintPayload,
         contracts: chosen,
       });
+      if (reqId !== planReqRef.current) return;
       setPlan(res);
-      if (res.unfeasible) {
+      if (res.unfeasible && !silent) {
         pushToast("路线不可行", res.reason || "超出船型容量或安全约束", "warning");
       }
     } catch (err) {
-      pushToast("规划失败", String(err), "error");
+      if (reqId !== planReqRef.current) return;
+      if (!silent) pushToast("规划失败", String(err), "error");
     } finally {
-      setPlanning(false);
+      if (reqId === planReqRef.current) setPlanning(false);
     }
   };
 
   const selectChain = (chain: CourierChain, elapsedOverride?: number) => {
     setActiveChainId(chain.chain_id);
-    setSelectedIds(chain.contract_ids.slice(0, 10));
+    setSelectedIds(chain.contract_ids.slice(0, 20));
     setPlan(chainToRoutePlan(chain, routeMode, elapsedOverride ?? chainsElapsedMs));
   };
 
-  const runSmartDispatch = async () => {
+  const runSmartDispatch = async (silent = false) => {
+    const reqId = ++dispatchReqRef.current;
+    hasDispatchedRef.current = true;
     setRecommending(true);
-    setAnchorContractId(null);
-    setNearbyAdditions([]);
+    if (!silent) {
+      setAnchorContractId(null);
+      setNearbyAdditions([]);
+    }
     try {
       const res = await apiSend<{ chains: CourierChain[]; elapsed_ms: number }>(
         "POST",
         "/api/commerce/contracts/courier/recommend-chains",
         {
           ...routeConstraintPayload,
-          candidates: rows,
+          use_full_pool: true,
+          npc_only: npcOnly,
+          min_hours_left: minHoursLeft > 0 ? minHoursLeft : null,
+          max_approach_jumps: maxApproachJumps >= 0 ? maxApproachJumps : null,
+          return_to_start: returnToStart && !destSystem,
+          corridor_only: corridorOnly,
+          q: keyword,
           max_chains: 5,
           strategy: dispatchPrefs.strategy,
           max_total_jumps: dispatchPrefs.maxTotalJumps,
@@ -323,28 +393,42 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
           max_contracts_per_chain: dispatchPrefs.maxContracts,
         }
       );
+      if (reqId !== dispatchReqRef.current) return;
       const list = res.chains || [];
+      const ms = res.elapsed_ms || 0;
       setChains(list);
-      setChainsElapsedMs(res.elapsed_ms || 0);
+      setChainsElapsedMs(ms);
       if (list.length === 0) {
-        pushToast("暂无推荐链", "当前筛选条件下未找到可行的智能派单方案", "info");
-      } else {
-        selectChain(list[0]!, res.elapsed_ms || 0);
-        pushToast("智能派单完成", `生成 ${list.length} 条推荐方案 (${res.elapsed_ms}ms)`, "success");
+        if (!silent) {
+          pushToast("暂无推荐链", "当前筛选条件下未找到可行的智能派单方案", "info");
+        } else if (activeChainId !== null) {
+          setActiveChainId(null);
+          setPlan(null);
+          setSelectedIds([]);
+        }
+      } else if (!silent) {
+        selectChain(list[0]!, ms);
+        pushToast("智能派单完成", `生成 ${list.length} 条推荐方案 (${ms}ms)`, "success");
+      } else if (activeChainId !== null) {
+        selectChain(list[0]!, ms);
       }
     } catch (err) {
-      pushToast("智能派单失败", String(err), "error");
+      if (reqId !== dispatchReqRef.current) return;
+      if (!silent) pushToast("智能派单失败", String(err), "error");
     } finally {
-      setRecommending(false);
+      if (reqId === dispatchReqRef.current) setRecommending(false);
     }
   };
 
-  const enterAnchorMode = async (contractId: number) => {
+  const enterAnchorMode = async (contractId: number, silent = false) => {
+    const reqId = ++anchorReqRef.current;
     setFindingNearby(true);
     setAnchorContractId(contractId);
-    setChains([]);
-    setActiveChainId(null);
-    setSelectedIds((prev) => (prev.includes(contractId) ? prev : [contractId]));
+    if (!silent) {
+      setChains([]);
+      setActiveChainId(null);
+      setSelectedIds((prev) => (prev.includes(contractId) ? prev : [contractId]));
+    }
     try {
       const res = await apiSend<{
         base_plan?: RoutePlanResp;
@@ -354,15 +438,54 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
         ...routeConstraintPayload,
         candidates: rows,
         anchor_contract_id: contractId,
+        strategy: dispatchPrefs.strategy,
+        max_total_jumps: dispatchPrefs.maxTotalJumps,
+        max_detour_jumps: maxDetourJumps,
+        min_reward_isk: Math.max(0, dispatchPrefs.minRewardM) * 1_000_000,
       });
+      if (reqId !== anchorReqRef.current) return;
       const additions = res.nearby_additions || [];
       setNearbyAdditions(additions);
       if (res.base_plan) setPlan(res.base_plan);
-      pushToast("已进入主单模式", `合同 #${contractId} 找到 ${additions.length} 笔顺路单`, "info");
+      if (!silent) {
+        pushToast("已进入主单模式", `合同 #${contractId} 找到 ${additions.length} 笔顺路单`, "info");
+      }
     } catch (err) {
-      pushToast("查找顺路单失败", String(err), "error");
+      if (reqId !== anchorReqRef.current) return;
+      if (!silent) pushToast("查找顺路单失败", String(err), "error");
     } finally {
-      setFindingNearby(false);
+      if (reqId === anchorReqRef.current) setFindingNearby(false);
+    }
+  };
+
+  recomputeRef.current = () => {
+    if (anchorContractId !== null) {
+      if (rows.some((r) => r.contract_id === anchorContractId)) {
+        void enterAnchorMode(anchorContractId, true);
+      } else {
+        setAnchorContractId(null);
+        setNearbyAdditions([]);
+      }
+      return;
+    }
+    if (hasDispatchedRef.current && (chains.length > 0 || activeChainId !== null)) {
+      void runSmartDispatch(true);
+      return;
+    }
+    if (plan && selectedIds.length > 0) {
+      void planRoute(undefined, true);
+    }
+  };
+
+  const handleSyncCourier = async () => {
+    setSyncingCourier(true);
+    try {
+      await apiSend("POST", "/api/commerce/contracts/courier/sync");
+      pushToast(t("contract.courierx.syncStarted"), "", "info");
+    } catch (err) {
+      pushToast(t("contract.courierx.syncFailed"), String(err), "error");
+    } finally {
+      setSyncingCourier(false);
     }
   };
 
@@ -373,8 +496,8 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
 
   const addNearbyToPlan = (contractId: number) => {
     if (selectedIds.includes(contractId)) return;
-    if (selectedIds.length >= 10) {
-      pushToast("已达上限", "单次拼车最多选择 10 笔合同", "warning");
+    if (selectedIds.length >= 20) {
+      pushToast("已达上限", "单次拼车最多选择 20 笔合同", "warning");
       return;
     }
     const next = [...selectedIds, contractId];
@@ -385,32 +508,21 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2 px-3 pb-2 text-[var(--text-primary)]">
       <CourierControlBar
-        startSystem={startSystem}
-        destSystem={destSystem}
-        locatingChar={locatingChar}
-        shipCap={shipCap}
-        maxCol={maxCol}
-        corridor={corridor}
-        maxDetourJumps={maxDetourJumps}
-        corridorOnly={corridorOnly}
-        routeMode={routeMode}
-        shortcutMaxKills={shortcutMaxKills}
-        avoidCount={avoidList.length}
-        whitelistCount={whitelistList.length}
-        npcOnly={npcOnly}
-        avoidGank={avoidGank}
-        sortBy={sortBy}
-        keyword={keyword}
-        dispatchPrefs={dispatchPrefs}
-        recommending={recommending}
-        planning={planning}
-        selectedCount={selectedIds.length}
-        onSelectStart={setStartSystem}
-        onSelectDest={(v) => updatePref("destSystem", v)}
-        onReadCharLocation={() => void readCharLocation()}
-        onSwapStartDest={swapStartDest}
-        onChangeShipCap={(v) => updatePref("shipCap", v)}
-        onChangeMaxCol={(v) => updatePref("maxCol", v)}
+        startSystem={startSystem} destSystem={destSystem} returnToStart={returnToStart}
+        direction={direction} locatingChar={locatingChar} shipCap={shipCap} maxCol={maxCol}
+        maxApproachJumps={maxApproachJumps} minHoursLeft={minHoursLeft} corridor={corridor}
+        maxDetourJumps={maxDetourJumps} corridorOnly={corridorOnly} routeMode={routeMode}
+        shortcutMaxKills={shortcutMaxKills} avoidCount={avoidList.length}
+        whitelistCount={whitelistList.length} npcOnly={npcOnly} avoidGank={avoidGank}
+        sortBy={sortBy} keyword={keyword} dispatchPrefs={dispatchPrefs}
+        recommending={recommending} planning={planning} selectedCount={selectedIds.length}
+        onSelectStart={(s) => { startPickedRef.current = true; setStartSystem(s); }}
+        onSelectDest={(v) => setPrefs((p) => ({ ...p, destSystem: v, returnToStart: v ? false : p.returnToStart }))}
+        onToggleReturnToStart={() => setPrefs((p) => ({ ...p, destSystem: null, returnToStart: !p.returnToStart }))}
+        onChangeDirection={(d) => updatePref("direction", d)}
+        onReadCharLocation={() => void readCharLocation()} onSwapStartDest={swapStartDest}
+        onChangeShipCap={(v) => updatePref("shipCap", v)} onChangeMaxCol={(v) => updatePref("maxCol", v)}
+        onChangeMaxApproachJumps={setMaxApproachJumps} onChangeMinHoursLeft={setMinHoursLeft}
         onChangeMaxDetourJumps={(v) => updatePref("maxDetourJumps", v)}
         onChangeCorridorOnly={(v) => updatePref("corridorOnly", v)}
         onChangeRouteMode={(v) => updatePref("routeMode", v)}
@@ -418,71 +530,18 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
         onOpenManager={() => setManagerOpen(true)}
         onChangeNpcOnly={(v) => updatePref("npcOnly", v)}
         onChangeAvoidGank={(v) => updatePref("avoidGank", v)}
-        onChangeSortBy={(v) => updatePref("sortBy", v)}
-        onChangeKeyword={setKeyword}
-        onSubmitSearch={() => void loadScan()}
-        onChangeDispatchPrefs={handleDispatchPrefsChange}
-        onRunSmartDispatch={() => void runSmartDispatch()}
-        onPlanSelected={() => void planRoute()}
+        onChangeSortBy={(v) => updatePref("sortBy", v)} onChangeKeyword={setKeyword}
+        onSubmitSearch={() => void loadScan()} onChangeDispatchPrefs={handleDispatchPrefsChange}
+        onRunSmartDispatch={() => void runSmartDispatch()} onPlanSelected={() => void planRoute()}
+        charName={charName} charOptions={charOptions} onChangeChar={onChangeChar}
+        onSyncCourier={() => void handleSyncCourier()} syncing={syncingCourier}
       />
 
-      {chains.length > 0 && (
-        <div className="flex items-stretch gap-2 overflow-x-auto pb-0.5 shrink-0">
-          {chains.map((chain) => {
-            const isActive = activeChainId === chain.chain_id;
-            const shortcutSaved = chain.shortcut_saved_jumps ?? 0;
-            return (
-              <button
-                key={chain.chain_id}
-                type="button"
-                onClick={() => selectChain(chain)}
-                className={`min-w-[240px] max-w-[300px] text-left p-2 rounded-[2px] border cursor-pointer transition-colors shrink-0 ${
-                  isActive
-                    ? "border-[var(--primary)] bg-[var(--primary)]/12 ring-1 ring-[var(--primary)]/40"
-                    : "border-[var(--border)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1 mb-1">
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <RhineBadge tone={chain.chain_type === "roundtrip" ? "green" : "cyan"}>
-                      {chain.chain_type === "roundtrip" ? "往返链" : "顺路链"}
-                    </RhineBadge>
-                    {chain.strategy_label && <RhineBadge tone="primary">{chain.strategy_label}</RhineBadge>}
-                    <span className="text-[11px] font-semibold">{chain.contract_ids.length} 单</span>
-                  </div>
-                  {isActive ? (
-                    <RhineBadge tone="green">已采用</RhineBadge>
-                  ) : shortcutSaved > 0 ? (
-                    <RhineBadge tone="green">省 {shortcutSaved} 跳</RhineBadge>
-                  ) : null}
-                </div>
-                <div className="flex items-center justify-between text-[11px] tabular-nums">
-                  <span className="text-[var(--accent-green)] font-semibold">
-                    {fmtNum(chain.total_reward / 1_000_000, 2)}M
-                  </span>
-                  <span className="text-[var(--text-secondary)]">{chain.total_jumps} 跳</span>
-                  <span className="text-[var(--accent-cyan)] font-semibold">
-                    {fmtNum(chain.isk_per_jump, 0)}/跳
-                  </span>
-                </div>
-                {chain.summary && (
-                  <div className="mt-1 text-[10px] text-[var(--text-secondary)] leading-snug line-clamp-2">
-                    {chain.summary}
-                  </div>
-                )}
-                {!isActive && (
-                  <div className="mt-1 text-[10px] text-[var(--primary)] font-medium">点击采用此方案</div>
-                )}
-                {chain.lowsec_systems && chain.lowsec_systems.length > 0 && (
-                  <div className="mt-1 text-[10px] text-[var(--accent-yellow)] truncate">
-                    ⚠ 含低安/00 ({chain.lowsec_systems.length})
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <CourierChainStrip
+        chains={chains}
+        activeChainId={activeChainId}
+        onSelectChain={(chain) => selectChain(chain)}
+      />
 
       <div className="flex-1 min-h-0 flex gap-2">
         <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-hidden">
@@ -631,13 +690,18 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
                       </div>
                       <div className="text-center">
                         {nearby ? (
-                          <button
-                            type="button"
-                            onClick={() => addNearbyToPlan(row.contract_id)}
-                            className="text-[10px] px-1.5 py-0.5 rounded-[2px] bg-[var(--accent-green)]/20 border border-[var(--accent-green)]/60 text-[var(--accent-green)] hover:bg-[var(--accent-green)]/30 cursor-pointer"
-                          >
-                            加入拼单
-                          </button>
+                          selectedIds.includes(row.contract_id) ? (
+                            <span className="text-[10px] text-[var(--accent-green)]">{t("contract.courierx.added")}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={privateBlocked}
+                              onClick={() => addNearbyToPlan(row.contract_id)}
+                              className="text-[10px] px-1.5 py-0.5 rounded-[2px] bg-[var(--accent-green)]/20 border border-[var(--accent-green)]/60 text-[var(--accent-green)] hover:bg-[var(--accent-green)]/30 cursor-pointer disabled:opacity-40"
+                            >
+                              加入拼单
+                            </button>
+                          )
                         ) : (
                           <button
                             type="button"
@@ -656,13 +720,8 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
             )}
           </div>
           <div className="px-2.5 py-1 border-t border-[var(--border)] text-[11px] text-[var(--text-secondary)] tabular-nums shrink-0 flex items-center justify-between">
-            <span>
-              匹配 {totalMatched} 笔 · 读取耗时 {elapsedMs}ms · 起点 {startSystem.name}
-              {destSystem ? ` → ${destSystem.name}` : ""}
-            </span>
-            {chainsElapsedMs > 0 && chains.length > 0 && (
-              <span>智能派单耗时 {chainsElapsedMs}ms</span>
-            )}
+            <span>匹配 {totalMatched} 笔 · 读取耗时 {elapsedMs}ms · 起点 {startSystem.name}{destSystem ? ` → ${destSystem.name}` : ""}</span>
+            {chainsElapsedMs > 0 && chains.length > 0 && <span>智能派单耗时 {chainsElapsedMs}ms</span>}
           </div>
         </div>
 
@@ -673,10 +732,7 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
             shipCap={shipCap}
             maxCol={maxCol}
             charName={charName}
-            onClose={() => {
-              setPlan(null);
-              setActiveChainId(null);
-            }}
+            onClose={() => { setPlan(null); setActiveChainId(null); }}
           />
         )}
       </div>

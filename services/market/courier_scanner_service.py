@@ -152,7 +152,10 @@ def scan_courier_contracts(
     start_system_id: int = 0,
     dest_system_id: int = 0,
     max_detour_jumps: int = 3,
+    max_approach_jumps: int | None = None,
+    min_hours_left: float | None = None,
     corridor_only: bool = False,
+    direction: str = "all",
     max_volume_m3: float = 0.0,
     max_collateral_isk: float = 0.0,
     min_reward_isk: float = 0.0,
@@ -180,6 +183,10 @@ def scan_courier_contracts(
 
     where = ["type = 'courier'", "(date_expired IS NULL OR date_expired = '' OR date_expired > ?)"]
     params: list[Any] = [now_iso]
+    if min_hours_left is not None and float(min_hours_left) > 0:
+        min_exp_iso = (datetime.now(UTC) + timedelta(hours=float(min_hours_left))).strftime("%Y-%m-%dT%H:%M:%SZ")
+        where.append("(date_expired IS NULL OR date_expired = '' OR date_expired >= ?)")
+        params.append(min_exp_iso)
     rids = [int(x) for x in (region_ids or []) if int(x) > 0]
     if rids:
         placeholders = ",".join("?" for _ in rids)
@@ -188,6 +195,40 @@ def scan_courier_contracts(
     elif region_id and int(region_id) > 0:
         where.append("region_id = ?")
         params.append(int(region_id))
+    elif start_sys > 0 and max_approach_jumps is not None and int(max_approach_jumps) >= 0:
+        try:
+            radius = min(30, int(max_approach_jumps))
+            near_sys: set[int] = {start_sys}
+            frontier: set[int] = {start_sys}
+            from services.market.logistics_routing import _load_gate_graph
+
+            graph, _sec = _load_gate_graph()
+            for _ in range(radius):
+                nxt: set[int] = set()
+                for u in frontier:
+                    for v in graph.get(u, ()):
+                        if v not in near_sys:
+                            near_sys.add(v)
+                            nxt.add(v)
+                if not nxt:
+                    break
+                frontier = nxt
+            if near_sys and len(near_sys) <= 1500:
+                nph = ",".join("?" for _ in near_sys)
+                near_regions = [
+                    int(row[0])
+                    for row in get_db().query_all(
+                        "ref",
+                        f"SELECT DISTINCT region_id FROM solar_system WHERE solar_system_id IN ({nph}) AND region_id IS NOT NULL",
+                        tuple(sorted(near_sys)),
+                    )
+                ]
+                if near_regions:
+                    rph = ",".join("?" for _ in near_regions)
+                    where.append(f"region_id IN ({rph})")
+                    params.extend(near_regions)
+        except Exception:
+            log.debug("跳数邻域预筛失败，回退全宇宙扫描", exc_info=True)
     if npc_only:
         where.append("start_location_id < 1000000000000 AND end_location_id < 1000000000000")
     if max_volume_m3 > 0:
@@ -347,6 +388,13 @@ def scan_courier_contracts(
         if kw:
             hay = f"{s_name} {e_name} {s_sys_name} {e_sys_name} {r['title'] or ''} {r['contract_id']}".lower()
             if kw not in hay:
+                continue
+
+        dir_norm = str(direction or "all").strip().lower()
+        if start_sys > 0:
+            if dir_norm == "outbound" and s_sys != start_sys:
+                continue
+            if dir_norm == "inbound" and e_sys != start_sys:
                 continue
 
         if (
@@ -515,6 +563,13 @@ def scan_courier_contracts(
 
         if start_sys > 0 and s_sys > 0:
             approach_jumps = _get_route_dist(start_sys, s_sys)
+        if (
+            max_approach_jumps is not None
+            and int(max_approach_jumps) >= 0
+            and start_sys > 0
+            and (approach_jumps is None or approach_jumps > int(max_approach_jumps))
+        ):
+            continue
 
         via_jumps: int | None = None
         detour_jumps: int | None = None

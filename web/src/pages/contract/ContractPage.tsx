@@ -43,26 +43,28 @@ export const ContractPage: React.FC<{ active?: boolean }> = ({ active = true }) 
 
   return (
     <div className="flex flex-col w-full h-full min-h-0 bg-[var(--page-bg)]">
-      <ContractToolbar
-        savedRegions={data.savedRegions}
-        selectedRegionIds={data.selectedRegionIds}
-        regionLabel={data.regionLabel}
-        regionQuery={data.regionQuery}
-        regionSuggests={data.regionSuggests}
-        regionBoxRef={data.regionBoxRef}
-        charName={data.charName}
-        charOptions={data.charOptions}
-        taxProfile={data.taxProfile}
-        setRegionQuery={data.setRegionQuery}
-        setRegionSuggests={data.setRegionSuggests}
-        addSavedRegion={data.addSavedRegion}
-        removeSavedRegion={data.removeSavedRegion}
-        toggleSelectRegion={data.toggleSelectRegion}
-        selectOnlyRegion={data.selectOnlyRegion}
-        selectAllSavedRegions={data.selectAllSavedRegions}
-        selectUniverseAll={data.selectUniverseAll}
-        setCharName={data.setCharName}
-      />
+      {section !== "public_courier" && (
+        <ContractToolbar
+          savedRegions={data.savedRegions}
+          selectedRegionIds={data.selectedRegionIds}
+          regionLabel={data.regionLabel}
+          regionQuery={data.regionQuery}
+          regionSuggests={data.regionSuggests}
+          regionBoxRef={data.regionBoxRef}
+          charName={data.charName}
+          charOptions={data.charOptions}
+          taxProfile={data.taxProfile}
+          setRegionQuery={data.setRegionQuery}
+          setRegionSuggests={data.setRegionSuggests}
+          addSavedRegion={data.addSavedRegion}
+          removeSavedRegion={data.removeSavedRegion}
+          toggleSelectRegion={data.toggleSelectRegion}
+          selectOnlyRegion={data.selectOnlyRegion}
+          selectAllSavedRegions={data.selectAllSavedRegions}
+          selectUniverseAll={data.selectUniverseAll}
+          setCharName={data.setCharName}
+        />
+      )}
       <ContractStatusBar
         statusText={data.statusText}
         busy={data.taskState.busy}
@@ -89,6 +91,8 @@ export const ContractPage: React.FC<{ active?: boolean }> = ({ active = true }) 
             regionId={data.regionId}
             regionIds={data.selectedRegionIds}
             charName={data.charName}
+            charOptions={data.charOptions}
+            onChangeChar={data.setCharName}
           />
         </div>
       )}

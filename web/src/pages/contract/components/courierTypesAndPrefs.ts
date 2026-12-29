@@ -7,6 +7,7 @@ import type { LowsecSystemInfo, RoutePlanResp, RouteStep } from "./CourierTimeli
 
 export type RouteMode = "highsec" | "safe_shortcut" | "shortest";
 export type DispatchStrategy = "balanced" | "corridor" | "roundtrip" | "quick";
+export type CourierDirection = "all" | "outbound" | "inbound";
 
 export interface DispatchPrefs {
   strategy: DispatchStrategy;
@@ -23,6 +24,8 @@ export interface CourierPrefs {
   npcOnly?: boolean;
   avoidGank?: boolean;
   destSystem?: ManagedSystem | null;
+  returnToStart?: boolean;
+  direction?: CourierDirection;
   maxDetourJumps?: number;
   corridorOnly?: boolean;
   sortBy?: string;
@@ -31,6 +34,8 @@ export interface CourierPrefs {
 
 export interface ResolvedCourierPrefs {
   destSystem: ManagedSystem | null;
+  returnToStart: boolean;
+  direction: CourierDirection;
   npcOnly: boolean;
   routeMode: RouteMode;
   shortcutMaxKills: number;
@@ -48,9 +53,11 @@ export interface CorridorInfo {
   start_system_name: string;
   dest_system_id: number;
   dest_system_name: string;
-  route_mode: RouteMode;
-  corridor_jumps: number | null;
-  highsec_jumps: number | null;
+  route_mode?: RouteMode;
+  base_jumps?: number | null;
+  highsec_base_jumps?: number | null;
+  corridor_jumps?: number | null;
+  highsec_jumps?: number | null;
   shortcut_saved_jumps?: number | null;
   max_detour_jumps?: number;
 }
@@ -95,12 +102,20 @@ export interface CourierChain {
   contracts: CourierContractRow[];
   approach_jumps: number;
   total_jumps: number;
+  naive_jumps?: number;
+  saved_jumps?: number;
   highsec_total_jumps?: number | null;
   shortcut_saved_jumps?: number | null;
   total_reward: number;
   isk_per_jump: number;
   peak_volume_m3: number;
   peak_collateral_isk: number;
+  volume_utilization?: number;
+  collateral_utilization?: number;
+  collateral_bottleneck?: boolean;
+  route_label?: string;
+  end_system_name?: string;
+  high_risk_systems?: { system_id: number; name: string; ship_kills: number }[];
   lowsec_systems: LowsecSystemInfo[];
   steps: RouteStep[];
   solver_mode: string;
@@ -137,15 +152,16 @@ export const DEFAULT_START_SYSTEM: ManagedSystem = { system_id: 30000142, name: 
 
 export const DEFAULT_DISPATCH_PREFS: DispatchPrefs = {
   strategy: "balanced",
-  maxContracts: 6,
+  maxContracts: 12,
   maxTotalJumps: 0,
   minRewardM: 0,
 };
 
-export const SHIP_PRESETS: { label: string; cap: number }[] = [
-  { label: "偷运 10k", cap: 10_000 },
-  { label: "深空 62.5k", cap: 62_500 },
-  { label: "货舰 350k", cap: 350_000 },
+export const SHIP_PRESETS: { labelKey: string; cap: number; col: number }[] = [
+  { labelKey: "contract.courierx.shipSmuggler", cap: 10_000, col: 1_000_000_000 },
+  { labelKey: "contract.courierx.shipDst", cap: 62_500, col: 1_500_000_000 },
+  { labelKey: "contract.courierx.shipFreighterTank", cap: 350_000, col: 2_500_000_000 },
+  { labelKey: "contract.courierx.shipFreighterExp", cap: 850_000, col: 3_000_000_000 },
 ];
 
 export const ROUTE_MODES: { value: RouteMode; label: string }[] = [
@@ -247,6 +263,11 @@ export function resolveCourierPrefs(rawPrefs: CourierPrefs = loadCourierPrefs())
       : DEFAULT_DISPATCH_PREFS.strategy;
   return {
     destSystem: isManagedSystem(rawPrefs.destSystem) ? rawPrefs.destSystem : null,
+    returnToStart: typeof rawPrefs.returnToStart === "boolean" ? rawPrefs.returnToStart : false,
+    direction:
+      rawPrefs.direction === "outbound" || rawPrefs.direction === "inbound"
+        ? rawPrefs.direction
+        : "all",
     npcOnly: typeof rawPrefs.npcOnly === "boolean" ? rawPrefs.npcOnly : true,
     routeMode:
       rawPrefs.routeMode === "safe_shortcut" || rawPrefs.routeMode === "shortest"
@@ -272,12 +293,12 @@ export function resolveCourierPrefs(rawPrefs: CourierPrefs = loadCourierPrefs())
     sortBy:
       typeof rawPrefs.sortBy === "string" && rawPrefs.sortBy
         ? rawPrefs.sortBy
-        : "isk_per_jump",
+        : "total_isk_per_jump",
     dispatchPrefs: {
       strategy,
       maxContracts:
         typeof p?.maxContracts === "number"
-          ? Math.min(10, Math.max(1, Math.round(p.maxContracts)))
+          ? Math.min(20, Math.max(1, Math.round(p.maxContracts)))
           : DEFAULT_DISPATCH_PREFS.maxContracts,
       maxTotalJumps:
         typeof p?.maxTotalJumps === "number"
@@ -324,7 +345,10 @@ export function buildCourierScanParams(opts: {
   maxCol: number;
   sortBy: string;
   destSystemId: number | null;
+  direction?: CourierDirection;
   maxDetourJumps: number;
+  maxApproachJumps?: number | null;
+  minHoursLeft?: number | null;
   corridorOnly: boolean;
   regionId: number;
   regionIds?: number[];
@@ -343,6 +367,15 @@ export function buildCourierScanParams(opts: {
     sort_by: opts.sortBy,
     limit: "500",
   });
+  if (opts.direction && opts.direction !== "all") {
+    params.set("direction", opts.direction);
+  }
+  if (opts.maxApproachJumps !== undefined && opts.maxApproachJumps !== null && opts.maxApproachJumps >= 0) {
+    params.set("max_approach_jumps", String(opts.maxApproachJumps));
+  }
+  if (opts.minHoursLeft !== undefined && opts.minHoursLeft !== null && opts.minHoursLeft > 0) {
+    params.set("min_hours_left", String(opts.minHoursLeft));
+  }
   if (opts.destSystemId !== null) {
     params.set("dest_system_id", String(opts.destSystemId));
     params.set("max_detour_jumps", String(opts.maxDetourJumps));
@@ -397,8 +430,8 @@ export function chainToRoutePlan(
   return {
     steps: chain.steps || [],
     total_jumps: chain.total_jumps,
-    naive_jumps: chain.total_jumps,
-    saved_jumps: 0,
+    naive_jumps: chain.naive_jumps ?? chain.total_jumps,
+    saved_jumps: chain.saved_jumps ?? 0,
     highsec_total_jumps: chain.highsec_total_jumps,
     shortcut_saved_jumps: chain.shortcut_saved_jumps,
     route_mode: routeMode,
@@ -406,7 +439,11 @@ export function chainToRoutePlan(
     isk_per_jump: chain.isk_per_jump,
     peak_volume_m3: chain.peak_volume_m3,
     peak_collateral_isk: chain.peak_collateral_isk,
-    high_risk_systems: [],
+    volume_utilization: chain.volume_utilization,
+    collateral_utilization: chain.collateral_utilization,
+    collateral_bottleneck: chain.collateral_bottleneck,
+    route_label: chain.route_label,
+    high_risk_systems: chain.high_risk_systems ?? [],
     lowsec_systems: chain.lowsec_systems || [],
     solver_mode: chain.solver_mode,
     elapsed_ms: elapsedMs,

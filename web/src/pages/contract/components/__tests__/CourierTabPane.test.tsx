@@ -1,5 +1,5 @@
 /**
- * CourierTabPane 回归测试：默认 npcOnly=true/isk_per_jump、403 私有建筑禁用交互与勾选超 10 条拦截。
+ * CourierTabPane 回归测试：默认 npcOnly=true/total_isk_per_jump、403 私有建筑禁用交互与勾选超 20 条拦截。
  */
 
 import React from "react";
@@ -22,8 +22,8 @@ describe("CourierTabPane", () => {
     vi.restoreAllMocks();
   });
 
-  it("默认带 npc_only=true 与 sort_by=isk_per_jump；403 私有建筑禁用勾选；超过 10 条拦截", async () => {
-    const items = Array.from({ length: 12 }, (_, idx) => ({
+  it("默认带 npc_only=true 与 sort_by=total_isk_per_jump；403 私有建筑禁用勾选；超过 20 条拦截", async () => {
+    const items = Array.from({ length: 22 }, (_, idx) => ({
       contract_id: 100 + idx,
       start_name: `Station ${idx}`,
       start_system_name: "Jita",
@@ -62,7 +62,7 @@ describe("CourierTabPane", () => {
 
     await waitFor(() => {
       expect(scanUrl).toContain("npc_only=true");
-      expect(scanUrl).toContain("sort_by=isk_per_jump");
+      expect(scanUrl).toContain("sort_by=total_isk_per_jump");
       expect(screen.getByText(/Station 0/)).toBeInTheDocument();
     });
 
@@ -71,10 +71,10 @@ describe("CourierTabPane", () => {
       const rowText = cb.parentElement?.parentElement?.textContent || "";
       return rowText.includes("Station ");
     });
-    expect(rowCheckboxes.length).toBeGreaterThanOrEqual(11);
+    expect(rowCheckboxes.length).toBeGreaterThanOrEqual(22);
     expect(rowCheckboxes[0]).toBeDisabled();
 
-    for (let i = 1; i <= 11; i++) {
+    for (let i = 1; i <= 21; i++) {
       fireEvent.click(rowCheckboxes[i]);
     }
 

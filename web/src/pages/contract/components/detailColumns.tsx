@@ -170,10 +170,10 @@ export function buildDetailColumns(
       },
     },
     {
-      header: "纯制造利润",
+      header: "不含合同价纯造利",
       id: "mfg_profit_sell",
       accessorFn: (r) => r.mfg_profit_sell ?? r.bpc_mfg_profit ?? null,
-      size: 100,
+      size: 120,
       meta: { numeric: true },
       cell: (c) => {
         const v = c.getValue();

@@ -61,6 +61,13 @@ function patchVerifiedBidRow(
   const eff = highest + ask;
   const ip = Number(row.instant_net_value ?? 0) - eff;
   const rp = Number(row.retail_net_value ?? 0) - eff;
+  const hasBp = Boolean(row.has_blueprint ?? row.has_bpo ?? row.has_bpc);
+  const hasBpc = Boolean(row.has_bpc);
+  const impliedInstant = eff - Number(row.non_bp_instant_net ?? 0);
+  const impliedRetail = eff - Number(row.non_bp_retail_net ?? 0);
+  const bpVerdictInstant = hasBp ? Number(row.bp_value_instant ?? 0) - impliedInstant : row.bp_verdict_profit_instant;
+  const bpVerdictRetail = hasBp ? Number(row.bp_value_retail ?? 0) - impliedRetail : row.bp_verdict_profit_retail;
+  const bpPlusMfgCost = eff + Number(row.total_mfg_material_cost ?? 0);
   return {
     ...row,
     current_bid: highest,
@@ -71,6 +78,12 @@ function patchVerifiedBidRow(
     retail_profit: rp,
     instant_roi_pct: eff > 0 ? (ip / eff) * 100 : null,
     retail_roi_pct: eff > 0 ? (rp / eff) * 100 : null,
+    implied_bp_cost_instant: impliedInstant,
+    implied_bp_cost_retail: impliedRetail,
+    bp_verdict_profit_instant: bpVerdictInstant,
+    bp_verdict_profit_retail: bpVerdictRetail,
+    bp_plus_mfg_cost: bpPlusMfgCost,
+    mfg_profit: hasBpc ? bpVerdictRetail : null,
     risk_flags: ((row.risk_flags as string[] | undefined) ?? []).filter(
       (f) => f !== "unverified_bid"
     ),
@@ -570,18 +583,25 @@ export function useContractData(active = true): ContractData {
           "success"
         );
         if (highest !== null && highest > 0) {
+          let updatedRow: Record<string, unknown> | null = null;
           setItems((prev) =>
-            prev.map((r) =>
-              Number(r.contract_id ?? 0) !== contractId
-                ? r
-                : patchVerifiedBidRow(r, highest, res.bid_count)
-            )
+            prev.map((r) => {
+              if (Number(r.contract_id ?? 0) !== contractId) return r;
+              const next = patchVerifiedBidRow(r, highest, res.bid_count);
+              updatedRow = next;
+              return next;
+            })
           );
-          setSelectedContract((prev) =>
-            !prev || Number(prev.contract_id ?? 0) !== contractId
-              ? prev
-              : patchVerifiedBidRow(prev, highest, res.bid_count)
-          );
+          setSelectedContract((prev) => {
+            if (!prev || Number(prev.contract_id ?? 0) !== contractId) return prev;
+            const next = patchVerifiedBidRow(prev, highest, res.bid_count);
+            updatedRow = next;
+            return next;
+          });
+          setDetailSummary((prev) => {
+            if (!prev || Number(prev.contract_id ?? 0) !== contractId) return prev;
+            return updatedRow ? { ...prev, ...updatedRow } : patchVerifiedBidRow(prev, highest, res.bid_count);
+          });
         }
       } catch (err) {
         pushToast("核验出价失败", String(err), "error");

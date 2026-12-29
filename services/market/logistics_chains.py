@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 
@@ -17,6 +18,25 @@ def _format_isk_short(amount: float) -> str:
     return f"{val:.0f}"
 
 
+def _build_route_label(start_name: str, steps: list[dict[str, Any]], *, dest_name: str = "") -> tuple[str, str]:
+    """根据步骤序列生成紧凑可读的起止路线标签与终点星系名。"""
+    seq: list[str] = []
+    if start_name:
+        seq.append(start_name)
+    for st in steps:
+        sname = str(st.get("system_name") or "").strip()
+        if sname and (not seq or seq[-1] != sname):
+            seq.append(sname)
+    if dest_name and (not seq or seq[-1] != dest_name):
+        seq.append(dest_name)
+    end_name = seq[-1] if seq else dest_name or start_name
+    if len(seq) <= 3:
+        return " → ".join(seq), end_name
+    mid = seq[len(seq) // 2]
+    compact = [seq[0], mid, seq[-1]]
+    return " → ".join(compact), end_name
+
+
 def recommend_courier_chains(
     start_system_id: int,
     candidates: list[dict[str, Any]],
@@ -26,22 +46,26 @@ def recommend_courier_chains(
     route_opts: dict[str, Any] | None = None,
     anchor_contract_id: int | None = None,
     max_chains: int = 5,
-    max_contracts_per_chain: int = 8,
+    max_contracts_per_chain: int = 12,
     dest_system_id: int = 0,
     strategy: str = "balanced",
     max_total_jumps: int = 0,
     max_detour_jumps: int = 5,
     min_reward_isk: float = 0.0,
     min_isk_per_jump: float = 0.0,
+    max_approach_jumps: int | None = None,
+    return_to_start: bool = False,
 ) -> dict[str, Any]:
     """智能派单与主单找顺路推荐器。
 
     - 若指定 `anchor_contract_id`：锁定主单并评估其他候选加入后的边际跳数与 `marginal_isk_per_jump`；
     - 若指定 `dest_system_id > 0`：沿 `start_system_id -> dest_system_id` 主干线筛选沿途合同并计入收尾跳数；
-    - 否则从 `start_system_id` 出发，取综合 `ISK/跳` 最高的种子并贪心扩展顺路/返程单。
+    - 若指定 `return_to_start=True`：执行往返闭环模式，在最终汇总中计入返回起点的收尾跳数；
+    - `max_approach_jumps` 仅约束首单取货距离 `start_system_id` 的跳数，不误杀回程单或沿途单。
     """
     from . import logistics as _mod
 
+    t0 = time.perf_counter()
     opts = dict(route_opts or {})
     start_sys = int(start_system_id)
     dest_sys = int(dest_system_id or 0)
@@ -57,6 +81,14 @@ def recommend_courier_chains(
     if strategy_norm not in ("balanced", "corridor", "roundtrip", "quick"):
         strategy_norm = "balanced"
     is_corridor = dest_sys > 0
+    is_roundtrip_mode = bool(return_to_start and not is_corridor)
+    if is_roundtrip_mode and strategy_norm == "balanced":
+        strategy_norm = "roundtrip"
+    first_pickup_limit = (
+        int(max_approach_jumps)
+        if max_approach_jumps is not None and int(max_approach_jumps) >= 0
+        else None
+    )
     max_jumps_limit = max(0, int(max_total_jumps or 0))
     detour_limit = max(0, int(max_detour_jumps if max_detour_jumps is not None else 5))
     min_reward = max(0.0, float(min_reward_isk or 0.0))
@@ -72,6 +104,8 @@ def recommend_courier_chains(
         col = float(c.get("collateral") or 0.0)
         reward = float(c.get("reward") or 0.0)
         if not s_sys or not e_sys:
+            continue
+        if "structure_private_403" in (c.get("risk_flags") or ()):
             continue
         if vol > cap + 1e-6 or col > col_cap + 1e-6:
             continue
@@ -186,6 +220,7 @@ def recommend_courier_chains(
             "anchor_contract_id": aid,
             "base_plan": base_plan,
             "nearby_additions": additions[:20],
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
 
     # 一键智能派单模式
@@ -226,17 +261,80 @@ def recommend_courier_chains(
             detour_by_cid[cid] = max(0, detour_j)
             if detour_j <= detour_limit:
                 core_pool.append(c)
-        if core_pool:
-            pool_source = core_pool
+        pool_source = core_pool
 
-    pool = sorted(
-        pool_source,
-        key=lambda x: (
-            (detour_by_cid.get(int(x.get("contract_id") or 0), 999) if is_corridor else 0),
-            -float(x.get("isk_per_jump") or (float(x.get("reward") or 0.0) / max(1, int(x.get("jumps") or 1)))),
-            -float(x.get("reward") or 0.0),
-        ),
-    )[:40]
+    def _pool_key(x: dict[str, Any]) -> tuple[float, ...]:
+        ipj = float(x.get("isk_per_jump") or (float(x.get("reward") or 0.0) / max(1, int(x.get("jumps") or 1))))
+        tot_ipj = float(x.get("total_isk_per_jump") or 0.0) or ipj
+        app = x.get("approach_jumps")
+        app_j = float(app) if app is not None else 999.0
+        detour = float(detour_by_cid.get(int(x.get("contract_id") or 0), 999)) if is_corridor else 0.0
+        reward = float(x.get("reward") or 0.0)
+        if strategy_norm == "quick":
+            return (detour, app_j, -tot_ipj, -reward)
+        if strategy_norm == "roundtrip":
+            return (detour, -tot_ipj, app_j, -reward)
+        if strategy_norm == "corridor" and is_corridor:
+            return (detour, -ipj, -reward)
+        return (detour, -tot_ipj, -reward)
+
+    top_single = sorted(pool_source, key=_pool_key)[:40]
+
+    # 大货仓同路线聚合：按 (start_system_id, end_system_id) 模拟装箱计算整组效率，避免单笔截断丢掉中小单拼车组
+    route_groups: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    for c in pool_source:
+        rk = (int(c["start_system_id"]), int(c["end_system_id"]))
+        route_groups.setdefault(rk, []).append(c)
+
+    bundle_ipj_by_route: dict[tuple[int, int], float] = {}
+    ranked_routes: list[tuple[float, tuple[int, int], list[dict[str, Any]]]] = []
+    for rk, items_in_route in route_groups.items():
+        if len(items_in_route) < 2 and len(pool_source) <= 40:
+            continue
+        sorted_items = sorted(
+            items_in_route,
+            key=lambda x: float(x.get("reward") or 0.0)
+            / max(
+                1e-6,
+                max(float(x.get("volume") or 0.0) / max(1.0, cap), float(x.get("collateral") or 0.0) / max(1.0, col_cap)),
+            ),
+            reverse=True,
+        )
+        b_vol = 0.0
+        b_col = 0.0
+        b_reward = 0.0
+        for item in sorted_items:
+            iv = float(item.get("volume") or 0.0)
+            ic = float(item.get("collateral") or 0.0)
+            if b_vol + iv <= cap + 1e-6 and b_col + ic <= col_cap + 1e-6:
+                b_vol += iv
+                b_col += ic
+                b_reward += float(item.get("reward") or 0.0)
+        sample_j = max(1, int(sorted_items[0].get("jumps") or 1))
+        sample_app = max(0, int(sorted_items[0].get("approach_jumps") or 0))
+        b_ipj = b_reward / max(1, sample_app + sample_j)
+        bundle_ipj_by_route[rk] = b_ipj
+        if len(items_in_route) >= 2:
+            ranked_routes.append((b_ipj, rk, sorted_items))
+
+    ranked_routes.sort(key=lambda x: x[0], reverse=True)
+    pool: list[dict[str, Any]] = []
+    pool_ids: set[int] = set()
+    for c in top_single:
+        cid = int(c.get("contract_id") or 0)
+        if cid not in pool_ids:
+            pool_ids.add(cid)
+            pool.append(c)
+    for _b_ipj, _rk, grp in ranked_routes[:15]:
+        for c in grp:
+            if len(pool) >= 140:
+                break
+            cid = int(c.get("contract_id") or 0)
+            if cid not in pool_ids:
+                pool_ids.add(cid)
+                pool.append(c)
+        if len(pool) >= 140:
+            break
 
     scored_seeds: list[tuple[float, int, dict[str, Any]]] = []
     for c in pool:
@@ -246,6 +344,8 @@ def recommend_courier_chains(
         del_j = _pair_jumps(s_sys, e_sys, jcache)
         if app_j is None or del_j is None:
             continue
+        if first_pickup_limit is not None and app_j > first_pickup_limit:
+            continue
         reward = float(c.get("reward") or 0.0)
         tail_j = 0
         if is_corridor:
@@ -253,19 +353,28 @@ def recommend_courier_chains(
             if t_j is None:
                 continue
             tail_j = int(t_j)
+        elif is_roundtrip_mode:
+            r_j = _pair_jumps(e_sys, start_sys, jcache)
+            if r_j is None:
+                continue
+            tail_j = int(r_j)
         total_j = app_j + del_j + tail_j
         if max_jumps_limit > 0 and total_j > max_jumps_limit:
             continue
-        score_ipj = reward / max(1, total_j)
+        base_ipj = reward / max(1, total_j)
+        grp_ipj = bundle_ipj_by_route.get((s_sys, e_sys), base_ipj)
+        score_ipj = max(base_ipj, grp_ipj * 0.9) if not is_corridor else base_ipj
         if is_corridor and corridor_base_jumps is not None:
             detour_j = max(0, total_j - corridor_base_jumps)
             score_ipj = reward / max(1, detour_j + 1)
         elif strategy_norm == "roundtrip":
             ret_d = _pair_jumps(e_sys, start_sys, jcache)
             if ret_d is not None and ret_d <= 5:
-                score_ipj *= 1.5
+                score_ipj *= 1.35
         elif strategy_norm == "quick" and total_j <= 15:
             score_ipj *= 1.25
+        if not is_corridor and app_j == 0:
+            score_ipj *= 1.15
         scored_seeds.append((score_ipj, app_j, c))
 
     scored_seeds.sort(key=lambda x: x[0], reverse=True)
@@ -273,7 +382,7 @@ def recommend_courier_chains(
 
     seen_sets: set[frozenset[int]] = set()
     chains: list[dict[str, Any]] = []
-    max_per_chain = max(1, min(int(max_contracts_per_chain), 10))
+    max_per_chain = max(1, min(int(max_contracts_per_chain), 20))
 
     start_name = _mod.get_system_name(start_sys)
     dest_name = _mod.get_system_name(dest_sys) if is_corridor else ""
@@ -299,17 +408,30 @@ def recommend_courier_chains(
                 continue
             cur_eff_total = int(cur_plan["total_jumps"]) + int(cur_tail)
             cur_ipj = float(cur_plan["total_reward"]) / max(1, cur_eff_total)
+        elif is_roundtrip_mode:
+            cur_steps = cur_plan.get("steps") or []
+            cur_last = int(cur_steps[-1]["system_id"]) if cur_steps else int(chosen[-1]["end_system_id"])
+            cur_tail = _pair_jumps(cur_last, start_sys, jcache)
+            if cur_tail is None:
+                continue
+            cur_eff_total = int(cur_plan["total_jumps"]) + int(cur_tail)
+            cur_ipj = float(cur_plan["total_reward"]) / max(1, cur_eff_total)
         else:
+            cur_eff_total = int(cur_plan["total_jumps"])
             cur_ipj = float(cur_plan["isk_per_jump"])
 
         while len(chosen) < max_per_chain:
-            end_systems = {int(x["end_system_id"]) for x in chosen} | {int(x["start_system_id"]) for x in chosen}
+            start_systems = {int(x["start_system_id"]) for x in chosen}
+            end_systems = {int(x["end_system_id"]) for x in chosen} | start_systems
             rem = [c for c in pool if int(c.get("contract_id") or 0) not in chosen_ids]
             if not rem:
                 break
             rem.sort(
                 key=lambda x: (
                     (detour_by_cid.get(int(x.get("contract_id") or 0), 999) if is_corridor else 0),
+                    0 if (int(x["start_system_id"]) in start_systems and int(x["end_system_id"]) in {int(z["end_system_id"]) for z in chosen}) else (
+                        1 if int(x["start_system_id"]) in end_systems else 2
+                    ),
                     min(
                         j if (j := _pair_jumps(es, int(x["start_system_id"]), jcache)) is not None else 999
                         for es in end_systems
@@ -319,9 +441,10 @@ def recommend_courier_chains(
             )
             best_next: dict[str, Any] | None = None
             best_plan: dict[str, Any] | None = None
+            best_eff_total = cur_eff_total
             best_eff_ipj = 0.0
             best_score = -1.0
-            for cand in rem[:12]:
+            for cand in rem[:24]:
                 trial_plan = _mod.plan_multi_courier_route(
                     start_sys,
                     [*chosen, cand],
@@ -345,6 +468,19 @@ def recommend_courier_chains(
                         continue
                     trial_ipj = float(trial_plan["total_reward"]) / max(1, t_total)
                     score = trial_ipj
+                elif is_roundtrip_mode:
+                    t_steps = trial_plan.get("steps") or []
+                    t_last = int(t_steps[-1]["system_id"]) if t_steps else int(cand["end_system_id"])
+                    t_tail = _pair_jumps(t_last, start_sys, jcache)
+                    if t_tail is None:
+                        continue
+                    t_total = int(trial_plan["total_jumps"]) + int(t_tail)
+                    if max_jumps_limit > 0 and t_total > max_jumps_limit:
+                        continue
+                    trial_ipj = float(trial_plan["total_reward"]) / max(1, t_total)
+                    ret_dist = _pair_jumps(int(cand["end_system_id"]), start_sys, jcache)
+                    bonus = 1.4 if (ret_dist is not None and ret_dist <= 5) else 1.0
+                    score = trial_ipj * bonus
                 else:
                     t_total = int(trial_plan["total_jumps"])
                     if max_jumps_limit > 0 and t_total > max_jumps_limit:
@@ -358,9 +494,15 @@ def recommend_courier_chains(
                     score = trial_ipj * bonus
                     if strategy_norm == "quick" and t_total > 15:
                         score *= 0.75
-                # 至少维持 85% 原效率才吸收顺路单，防止被低效单拖垮
-                if trial_ipj >= cur_ipj * 0.85 and score > best_score:
+
+                extra_jumps = max(0, t_total - cur_eff_total)
+                cand_reward = float(cand.get("reward") or 0.0)
+                marginal_ipj = cand_reward / max(1, extra_jumps)
+                zero_detour_accept = extra_jumps == 0 and cand_reward > 0
+                marginal_accept = extra_jumps > 0 and marginal_ipj >= cur_ipj * 0.65 and float(trial_plan.get("volume_utilization") or 0.0) > float(cur_plan.get("volume_utilization") or 0.0)
+                if (zero_detour_accept or trial_ipj >= cur_ipj * 0.85 or marginal_accept) and score > best_score:
                     best_score = score
+                    best_eff_total = t_total
                     best_eff_ipj = trial_ipj
                     best_next = cand
                     best_plan = trial_plan
@@ -369,6 +511,7 @@ def recommend_courier_chains(
             chosen.append(best_next)
             chosen_ids.add(int(best_next.get("contract_id") or 0))
             cur_plan = best_plan
+            cur_eff_total = best_eff_total
             cur_ipj = best_eff_ipj
 
         key_set = frozenset(chosen_ids)
@@ -398,6 +541,7 @@ def recommend_courier_chains(
         shortcut_saved_jumps = final_plan.get("shortcut_saved_jumps")
         out_corridor_base: int | None = None
         out_corridor_detour: int | None = None
+        final_steps = list(steps)
 
         if is_corridor:
             tail_j_opt = _pair_jumps(last_delivery_sys, dest_sys, jcache)
@@ -407,6 +551,8 @@ def recommend_courier_chains(
             total_jumps += tail_jumps
             out_corridor_base = corridor_base_jumps
             out_corridor_detour = max(0, total_jumps - corridor_base_jumps) if corridor_base_jumps is not None else None
+            if out_corridor_detour is not None and out_corridor_detour > detour_limit:
+                continue
             if highsec_total_jumps is not None:
                 if effective_mode == "highsec":
                     highsec_total_jumps = int(highsec_total_jumps) + tail_jumps
@@ -420,22 +566,50 @@ def recommend_courier_chains(
                         shortcut_saved_jumps = None
             elif effective_mode == "safe_shortcut" and corridor_hs_base_jumps is not None:
                 shortcut_saved_jumps = None
+        elif is_roundtrip_mode and last_delivery_sys != start_sys:
+            ret_j_opt = _pair_jumps(last_delivery_sys, start_sys, jcache)
+            if ret_j_opt is None:
+                continue
+            ret_tail = int(ret_j_opt)
+            total_jumps += ret_tail
+            chain_type = "roundtrip"
+            final_steps.append(
+                {
+                    "step": len(final_steps) + 1,
+                    "action": "destination",
+                    "contract_id": None,
+                    "system_id": start_sys,
+                    "system_name": start_name,
+                    "location_id": start_sys,
+                    "location_name": start_name,
+                    "segment_jumps": ret_tail,
+                    "cargo_volume_m3": 0.0,
+                    "cargo_collateral_isk": 0.0,
+                    "reward": 0.0,
+                    "high_risk_systems": [],
+                    "lowsec_systems": [],
+                }
+            )
 
         if max_jumps_limit > 0 and total_jumps > max_jumps_limit:
             continue
 
         total_reward = float(final_plan["total_reward"])
         isk_per_jump = round(total_reward / max(1, total_jumps), 0)
+        vol_util = float(final_plan.get("volume_utilization") or 0.0)
+        col_util = float(final_plan.get("collateral_utilization") or 0.0)
+        col_bottleneck = bool(final_plan.get("collateral_bottleneck"))
 
         if is_corridor:
             strategy_label = "沿途带货"
-        elif chain_type == "roundtrip":
+        elif is_roundtrip_mode or chain_type == "roundtrip":
             strategy_label = "往返闭环"
         elif strategy_norm == "quick":
             strategy_label = "短途快跑"
         else:
             strategy_label = "顺路拼单"
 
+        route_label, end_sys_name = _build_route_label(start_name, final_steps, dest_name=dest_name)
         reward_str = _mod._format_isk_short(total_reward)
         detail_parts: list[str] = []
         if is_corridor and out_corridor_detour is not None:
@@ -443,16 +617,16 @@ def recommend_courier_chains(
         if shortcut_saved_jumps is not None and int(shortcut_saved_jumps) > 0:
             detail_parts.append(f"省 {int(shortcut_saved_jumps)} 跳")
         detail_suffix = f"（{'，'.join(detail_parts)}）" if detail_parts else ""
-        if is_corridor:
-            summary = f"{start_name} → {dest_name} · {strategy_label} {len(chosen)} 单 · 赚 {reward_str} · 走 {total_jumps} 跳{detail_suffix}"
-        else:
-            summary = f"{start_name} · {strategy_label} {len(chosen)} 单 · 赚 {reward_str} · 走 {total_jumps} 跳{detail_suffix}"
+        load_pct = round(vol_util * 100)
+        summary = f"{route_label} · {strategy_label} {len(chosen)} 单 · 满载 {load_pct}% · 赚 {reward_str} · 走 {total_jumps} 跳{detail_suffix}"
 
         chains.append(
             {
                 "chain_id": f"chain-{seed_idx}",
                 "chain_type": chain_type,
                 "strategy_label": strategy_label,
+                "route_label": route_label,
+                "end_system_name": end_sys_name,
                 "corridor_base_jumps": out_corridor_base,
                 "corridor_detour_jumps": out_corridor_detour,
                 "summary": summary,
@@ -462,12 +636,18 @@ def recommend_courier_chains(
                 "total_jumps": total_jumps,
                 "highsec_total_jumps": highsec_total_jumps,
                 "shortcut_saved_jumps": shortcut_saved_jumps,
+                "saved_jumps": final_plan.get("saved_jumps"),
+                "naive_jumps": final_plan.get("naive_jumps"),
+                "high_risk_systems": final_plan.get("high_risk_systems") or [],
                 "total_reward": total_reward,
                 "isk_per_jump": isk_per_jump,
                 "peak_volume_m3": final_plan["peak_volume_m3"],
                 "peak_collateral_isk": final_plan["peak_collateral_isk"],
+                "volume_utilization": vol_util,
+                "collateral_utilization": col_util,
+                "collateral_bottleneck": col_bottleneck,
                 "lowsec_systems": final_plan.get("lowsec_systems") or [],
-                "steps": steps,
+                "steps": final_steps,
                 "solver_mode": final_plan["solver_mode"],
             }
         )
@@ -504,4 +684,5 @@ def recommend_courier_chains(
         "dest_system_id": dest_sys or None,
         "strategy": strategy_norm,
         "chains": chains[: max(1, int(max_chains))],
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
     }

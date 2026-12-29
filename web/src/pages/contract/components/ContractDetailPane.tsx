@@ -188,14 +188,32 @@ export const ContractDetailPane: React.FC<ContractDetailPaneProps> = ({
               <span className="text-[var(--text-secondary)]">|</span>
               <span>
                 成品挂卖总价：<b>{fmtCompactIskUnsigned(s.total_mfg_product_sell)}</b>
+                {Number(s.sell_tax_fee ?? 0) > 0 && (
+                  <>
+                    {" "}- {t("contract.audit.taxFee")}: <b>{fmtCompactIskUnsigned(s.sell_tax_fee)}</b>
+                    {" "}= {t("contract.audit.afterTax")}: <b>{fmtCompactIskUnsigned(Number(s.total_mfg_product_sell ?? 0) - Number(s.sell_tax_fee ?? 0))}</b>
+                  </>
+                )}
               </span>
               <span className="text-[var(--text-secondary)]">|</span>
-              <span>
-                综合净利：{renderSigned(s.mfg_profit)}
-              </span>
-              {Boolean(s.has_bpo) && (
+              {Boolean(s.has_bpc) ? (
+                <span>
+                  {t("contract.audit.netAfterContract")}{renderSigned(s.mfg_profit)}
+                  {s.mfg_profit_excl_bp !== undefined && s.mfg_profit_excl_bp !== null && (
+                    <span className="text-[var(--text-secondary)] ml-1">
+                      {t("contract.audit.exclContractMfg", { val: fmtCompactIsk(s.mfg_profit_excl_bp) })}
+                    </span>
+                  )}
+                </span>
+              ) : (
                 <span className="text-[var(--text-secondary)]">
-                  (BPO市价 {fmtCompactIskUnsigned(s.bpo_market_value)})
+                  {t("contract.audit.bpoSingleRef")}{renderSigned(s.bpo_single_run_ref ?? s.bpo_mfg_ref_profit)}
+                  {" "}{t("contract.audit.bpoMarket", { val: fmtCompactIskUnsigned(s.bpo_market_value) })}
+                </span>
+              )}
+              {Boolean(s.buy_inverted) && (
+                <span className="text-[var(--accent-red)] font-semibold">
+                  {t("contract.audit.buyInvertedNote")}
                 </span>
               )}
             </>

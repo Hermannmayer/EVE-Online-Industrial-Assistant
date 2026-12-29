@@ -229,20 +229,25 @@ def _enrich_arbitrage_fields(
     broker_fee_rate: float,
     min_daily_isk: float,
     max_price_deviation_pct: float,
+    preloaded_items: dict[int, list[dict[str, Any]]] | None = None,
+    preloaded_bp_ids: frozenset[int] | set[int] | None = None,
+    preloaded_recipes: dict[int, dict[str, Any]] | None = None,
+    preloaded_price_map: dict[int, float] | None = None,
+    preloaded_price_type: str | None = None,
 ) -> None:
     """为 `item_exchange` / `auction` 合同行附加双口径套利估值、蓝图区间与风险标记。"""
     if not rows or contract_type not in ("item_exchange", "auction"):
         return
 
     cids = [int(r["contract_id"]) for r in rows if r.get("contract_id")]
-    items_map = _items_by_contract(cids)
+    items_map = preloaded_items if preloaded_items is not None else _items_by_contract(cids)
     all_tids = {int(it["type_id"]) for its in items_map.values() for it in its if it.get("type_id")}
     if not all_tids:
         return
 
-    blueprint_ids = _blueprint_type_ids(all_tids)
-    recipes = _recipes_for(blueprint_ids) if blueprint_ids else {}
-    abyssal_ids = _abyssal_type_ids(all_tids)
+    blueprint_ids = frozenset(preloaded_bp_ids) if preloaded_bp_ids is not None else frozenset(_blueprint_type_ids(all_tids))
+    recipes = preloaded_recipes if preloaded_recipes is not None else (_recipes_for(blueprint_ids) if blueprint_ids else {})
+    abyssal_ids = frozenset(_abyssal_type_ids(all_tids))
 
     by_region_needed: dict[int, set[int]] = {}
     for row in rows:
@@ -258,11 +263,17 @@ def _enrich_arbitrage_fields(
                 bucket.add(int(recipe["product_type_id"]))
                 bucket.update(int(mid) for mid, _ in recipe["materials"])
 
+    reuse_buy = preloaded_price_map if (preloaded_price_type == "buy" and preloaded_price_map is not None) else None
+    reuse_sell = preloaded_price_map if (preloaded_price_type == "sell" and preloaded_price_map is not None) else None
     buy_maps: dict[int, dict[int, float]] = {
-        rid: contract_service.price_map_for(tids, rid, "buy") for rid, tids in by_region_needed.items() if tids
+        rid: (reuse_buy if (reuse_buy is not None and region_id is not None and rid == int(region_id)) else contract_service.price_map_for(tids, rid, "buy"))
+        for rid, tids in by_region_needed.items()
+        if tids
     }
     sell_maps: dict[int, dict[int, float]] = {
-        rid: contract_service.price_map_for(tids, rid, "sell") for rid, tids in by_region_needed.items() if tids
+        rid: (reuse_sell if (reuse_sell is not None and region_id is not None and rid == int(region_id)) else contract_service.price_map_for(tids, rid, "sell"))
+        for rid, tids in by_region_needed.items()
+        if tids
     }
     stats_maps: dict[int, dict[int, dict[str, float]]] = {
         rid: _history_stats_for(tids, rid) for rid, tids in by_region_needed.items() if tids

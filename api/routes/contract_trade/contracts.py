@@ -417,6 +417,7 @@ def list_contracts(
     }
 
     query_limit = min(max(int(limit) * 2, 500), 5000) if norm_type in ("item_exchange", "auction") else int(limit)
+    preloaded_ctx: dict[str, Any] = {}
     if single_rid is not None and not kw:
         rid = single_rid
         if norm_type == "courier":
@@ -424,9 +425,13 @@ def list_contracts(
                 rid, norm_jump_mode, min_security, base_filters, limit=query_limit
             )
         elif norm_type == "auction":
-            rows = contract_service.load_auction_contracts(rid, norm_price_type, base_filters, limit=query_limit)
+            rows, preloaded_ctx = contract_service.load_auction_contracts(
+                rid, norm_price_type, base_filters, limit=query_limit, return_context=True
+            )
         else:
-            rows = contract_service.load_exchange_contracts(rid, norm_price_type, base_filters, limit=query_limit)
+            rows, preloaded_ctx = contract_service.load_exchange_contracts(
+                rid, norm_price_type, base_filters, limit=query_limit, return_context=True
+            )
         _attach_icon_fields(rows)
 
         counts: dict[str, int] = {}
@@ -485,6 +490,11 @@ def list_contracts(
             broker_fee_rate=float(tax_profile["broker_fee_rate"]),
             min_daily_isk=float(min_daily_isk),
             max_price_deviation_pct=float(max_deviation_pct),
+            preloaded_items=preloaded_ctx.get("items"),
+            preloaded_bp_ids=preloaded_ctx.get("blueprint_ids"),
+            preloaded_recipes=preloaded_ctx.get("recipes"),
+            preloaded_price_map=preloaded_ctx.get("price_map"),
+            preloaded_price_type=preloaded_ctx.get("price_type"),
         )
         filtered: list[dict[str, Any]] = []
         blocking = {"buyer_gives_items", "low_liquidity_inflated", "has_abyssal"}

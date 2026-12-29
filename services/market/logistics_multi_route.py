@@ -46,7 +46,7 @@ def plan_multi_courier_route(
         if isinstance(c, dict)
         and _valid_sys_id(c.get("start_system_id")) > 0
         and _valid_sys_id(c.get("end_system_id")) > 0
-    ][:10]
+    ][:20]
     n = len(items)
     if n == 0:
         return {
@@ -58,6 +58,9 @@ def plan_multi_courier_route(
             "isk_per_jump": 0.0,
             "peak_volume_m3": 0.0,
             "peak_collateral_isk": 0.0,
+            "volume_utilization": 0.0,
+            "collateral_utilization": 0.0,
+            "collateral_bottleneck": False,
             "high_risk_systems": [],
             "lowsec_systems": [],
             "route_mode": effective_mode,
@@ -152,6 +155,9 @@ def plan_multi_courier_route(
                 "isk_per_jump": 0.0,
                 "peak_volume_m3": 0.0,
                 "peak_collateral_isk": 0.0,
+                "volume_utilization": 0.0,
+                "collateral_utilization": 0.0,
+                "collateral_bottleneck": False,
                 "high_risk_systems": [],
                 "lowsec_systems": [],
                 "route_mode": effective_mode,
@@ -252,6 +258,9 @@ def plan_multi_courier_route(
             "isk_per_jump": 0.0,
             "peak_volume_m3": 0.0,
             "peak_collateral_isk": 0.0,
+            "volume_utilization": 0.0,
+            "collateral_utilization": 0.0,
+            "collateral_bottleneck": False,
             "high_risk_systems": [],
             "lowsec_systems": [],
             "route_mode": effective_mode,
@@ -402,6 +411,7 @@ def plan_multi_courier_route(
                 "system_id": target_sys,
                 "system_name": gate_names.get(target_sys, str(target_sys)),
                 "location_id": c.get("start_location_id" if is_p else "end_location_id"),
+                "location_name": str(c.get("start_name" if is_p else "end_name") or ""),
                 "segment_jumps": seg_jumps,
                 "cargo_volume_m3": round(vol, 2),
                 "cargo_collateral_isk": round(col, 0),
@@ -440,6 +450,9 @@ def plan_multi_courier_route(
             shortcut_saved_jumps = max(0, hs_sum - best_cost)
 
     total_reward = sum(float(x.get("reward") or 0.0) for x in items)
+    volume_utilization = round(peak_vol / ship_capacity_m3, 4) if ship_capacity_m3 > 0 else 0.0
+    collateral_utilization = round(peak_col / max_collateral_isk, 4) if max_collateral_isk > 0 else 0.0
+    collateral_bottleneck = bool(volume_utilization < 0.6 and collateral_utilization >= 0.85)
     return {
         "steps": steps,
         "total_jumps": best_cost,
@@ -449,6 +462,9 @@ def plan_multi_courier_route(
         "isk_per_jump": round(total_reward / max(1, best_cost), 0),
         "peak_volume_m3": round(peak_vol, 2),
         "peak_collateral_isk": round(peak_col, 0),
+        "volume_utilization": volume_utilization,
+        "collateral_utilization": collateral_utilization,
+        "collateral_bottleneck": collateral_bottleneck,
         "high_risk_systems": list(risk_seen.values()),
         "lowsec_systems": list(lowsec_seen.values()),
         "route_mode": effective_mode,

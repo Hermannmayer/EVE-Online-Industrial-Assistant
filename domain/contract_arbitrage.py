@@ -15,7 +15,6 @@ from .contract_analysis import (
     Item,
     PriceMap,
     _included,
-    _mfg_profit_dual,
     _value_status,
     blueprint_item_mfg_breakdown,
     buyer_ask_value,
@@ -48,10 +47,10 @@ def evaluate_contract_arbitrage(
     - 蓝图 BPO 原图估值与 BPC `runs × 成品制造净利` 套利区间
     - 风险标签（`buyer_gives_items` / `low_liquidity_inflated` / `has_abyssal` / `unverified_bid` 等）
     """
-    bp_set = set(blueprint_type_ids)
+    bp_set = blueprint_type_ids if isinstance(blueprint_type_ids, (set, frozenset)) else set(blueprint_type_ids)
     recipe_map = recipes or {}
     stats_map = history_stats_map or {}
-    abyssal_set = set(abyssal_type_ids)
+    abyssal_set = abyssal_type_ids if isinstance(abyssal_type_ids, (set, frozenset)) else set(abyssal_type_ids)
     ctype = str(contract.get("type") or "")
 
     buyout = float(contract.get("buyout") or 0.0)
@@ -80,12 +79,15 @@ def evaluate_contract_arbitrage(
     bpc_instant_mfg_value = 0.0
     bpc_mfg_material_cost = 0.0
     bpc_mfg_product_sell = 0.0
+    bpc_sell_tax_fee = 0.0
     bpo_mfg_material_cost = 0.0
     bpo_mfg_product_sell = 0.0
+    bpo_sell_tax_fee = 0.0
     has_bpo = False
     has_bpc = False
     has_non_bp_items = False
     has_abyssal = False
+    buy_inverted = False
     priced = 0
     missing = 0
     non_bp_retail_by_type: dict[int, float] = {}
@@ -120,58 +122,30 @@ def evaluate_contract_arbitrage(
                 missing += 1
                 continue
             priced += 1
-            bpc_mfg_value += (
-                _mfg_profit_dual(
-                    it,
-                    recipe,
-                    buy_price_map,
-                    sell_price_map,
-                    sales_tax_rate=sales_tax_rate,
-                    broker_fee_rate=broker_fee_rate,
-                    product_side="sell",
-                )
-                * qty
-            )
-            bpc_instant_mfg_value += (
-                _mfg_profit_dual(
-                    it,
-                    recipe,
-                    buy_price_map,
-                    sell_price_map,
-                    sales_tax_rate=sales_tax_rate,
-                    broker_fee_rate=broker_fee_rate,
-                    product_side="buy",
-                )
-                * qty
-            )
+            if bd.get("buy_inverted"):
+                buy_inverted = True
+            bpc_mfg_value += float(bd["mfg_profit_sell"]) * qty
+            bpc_instant_mfg_value += float(bd["mfg_profit_buy"]) * qty
             bpc_mfg_material_cost += float(bd["material_cost"]) * qty
             bpc_mfg_product_sell += float(bd["product_sell_total"]) * qty
+            bpc_sell_tax_fee += float(bd.get("sell_tax_fee") or 0.0) * qty
             continue
 
         if is_bp:
             has_bpo = True
-            p_buy = float(buy_price_map.get(tid) or 0.0)
+            raw_p_buy = float(buy_price_map.get(tid) or 0.0)
             p_sell = float(sell_price_map.get(tid) or 0.0)
-            if p_buy <= 0 and p_sell <= 0:
+            if raw_p_buy <= 0 and p_sell <= 0:
                 missing += 1
                 continue
+            if p_sell > 0 and raw_p_buy > p_sell * 1.05:
+                buy_inverted = True
+            p_buy = min(raw_p_buy, p_sell) if (p_sell > 0 and raw_p_buy > 0) else raw_p_buy
             priced += 1
             bpo_buy_value += (p_buy if p_buy > 0 else p_sell) * qty
             bpo_sell_value += (p_sell if p_sell > 0 else p_buy) * qty
             recipe = recipe_map.get(tid)
             if recipe is not None:
-                bpo_mfg_ref_sum += (
-                    _mfg_profit_dual(
-                        it,
-                        recipe,
-                        buy_price_map,
-                        sell_price_map,
-                        sales_tax_rate=sales_tax_rate,
-                        broker_fee_rate=broker_fee_rate,
-                        product_side="sell",
-                    )
-                    * qty
-                )
                 bd = blueprint_item_mfg_breakdown(
                     it,
                     recipe,
@@ -181,16 +155,23 @@ def evaluate_contract_arbitrage(
                     broker_fee_rate=broker_fee_rate,
                 )
                 if bd["has_complete_price"]:
+                    if bd.get("buy_inverted"):
+                        buy_inverted = True
+                    bpo_mfg_ref_sum += float(bd["mfg_profit_sell"]) * qty
                     bpo_mfg_material_cost += float(bd["material_cost"]) * qty
                     bpo_mfg_product_sell += float(bd["product_sell_total"]) * qty
+                    bpo_sell_tax_fee += float(bd.get("sell_tax_fee") or 0.0) * qty
             continue
 
         has_non_bp_items = True
-        p_buy = float(buy_price_map.get(tid) or 0.0)
+        raw_p_buy = float(buy_price_map.get(tid) or 0.0)
         p_sell = float(sell_price_map.get(tid) or 0.0)
-        if p_buy <= 0 and p_sell <= 0:
+        if raw_p_buy <= 0 and p_sell <= 0:
             missing += 1
             continue
+        if p_sell > 0 and raw_p_buy > p_sell * 1.05:
+            buy_inverted = True
+        p_buy = min(raw_p_buy, p_sell) if (p_sell > 0 and raw_p_buy > 0) else raw_p_buy
         priced += 1
         if p_buy > 0:
             instant_item_value += p_buy * qty
@@ -260,6 +241,8 @@ def evaluate_contract_arbitrage(
         risk_flags.append("no_history_data")
     if has_abyssal:
         risk_flags.append("has_abyssal")
+    if buy_inverted:
+        risk_flags.append("buy_inverted")
     if status in (STATUS_PARTIAL_PRICE, STATUS_NO_PRICE, STATUS_NO_ITEMS):
         risk_flags.append(status)
     if is_auction and buyout <= 0 and not bid_verified:
@@ -284,10 +267,22 @@ def evaluate_contract_arbitrage(
     bp_verdict_profit_instant: float | None = (bp_value_instant - implied_bp_cost_instant) if has_bp else None
     total_mfg_material_cost = bpc_mfg_material_cost + bpo_mfg_material_cost
     total_mfg_product_sell = bpc_mfg_product_sell + bpo_mfg_product_sell
+    sell_tax_fee = (
+        (retail_item_value + bpo_sell_value) * (tax_sale + tax_broker)
+        + bpc_sell_tax_fee
+        + (bpo_sell_tax_fee if (has_bpo and not has_bpc) else 0.0)
+    )
     bp_plus_mfg_cost = effective_cost + total_mfg_material_cost
-    mfg_profit: float | None = bp_verdict_profit_retail if has_bpc else (bpo_mfg_ref_sum if has_bpo else None)
+    mfg_profit_excl_bp: float | None = bpc_mfg_value if has_bpc else (bpo_mfg_ref_sum if has_bpo else None)
+    bpo_single_run_ref: float | None = bpo_mfg_ref_sum if (has_bpo and not has_bpc) else None
+    mfg_profit: float | None = bp_verdict_profit_retail if has_bpc else None
 
     return {
+        "status": status,
+        "buy_inverted": buy_inverted,
+        "sell_tax_fee": sell_tax_fee,
+        "mfg_profit_excl_bp": mfg_profit_excl_bp,
+        "bpo_single_run_ref": bpo_single_run_ref,
         "raw_cost": raw_cost,
         "effective_cost": effective_cost,
         "entry_kind": entry_kind,

@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import i18n from "../../../i18n";
 import {
   RhineBadge,
@@ -20,6 +21,7 @@ import {
   SORT_OPTIONS,
   STRATEGY_OPTIONS,
   type CorridorInfo,
+  type CourierDirection,
   type DispatchPrefs,
   type DispatchStrategy,
   type RouteMode,
@@ -28,9 +30,13 @@ import {
 export interface CourierControlBarProps {
   startSystem: ManagedSystem;
   destSystem: ManagedSystem | null;
+  returnToStart?: boolean;
+  direction?: CourierDirection;
   locatingChar: boolean;
   shipCap: number;
   maxCol: number;
+  maxApproachJumps?: number;
+  minHoursLeft?: number;
   corridor: CorridorInfo | null;
   maxDetourJumps: number;
   corridorOnly: boolean;
@@ -46,12 +52,21 @@ export interface CourierControlBarProps {
   recommending: boolean;
   planning: boolean;
   selectedCount: number;
+  charName?: string;
+  charOptions?: string[];
+  onChangeChar?: (v: string) => void;
+  onSyncCourier?: () => void;
+  syncing?: boolean;
   onSelectStart: (sys: ManagedSystem) => void;
   onSelectDest: (sys: ManagedSystem | null) => void;
+  onToggleReturnToStart?: () => void;
+  onChangeDirection?: (dir: CourierDirection) => void;
   onReadCharLocation: () => void;
   onSwapStartDest: () => void;
   onChangeShipCap: (cap: number) => void;
   onChangeMaxCol: (col: number) => void;
+  onChangeMaxApproachJumps?: (jumps: number) => void;
+  onChangeMinHoursLeft?: (hours: number) => void;
   onChangeMaxDetourJumps: (jumps: number) => void;
   onChangeCorridorOnly: (val: boolean) => void;
   onChangeRouteMode: (mode: RouteMode) => void;
@@ -70,9 +85,13 @@ export interface CourierControlBarProps {
 export const CourierControlBar: React.FC<CourierControlBarProps> = ({
   startSystem,
   destSystem,
+  returnToStart = false,
+  direction = "all",
   locatingChar,
   shipCap,
   maxCol,
+  maxApproachJumps = -1,
+  minHoursLeft = 0,
   corridor,
   maxDetourJumps,
   corridorOnly,
@@ -88,12 +107,21 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
   recommending,
   planning,
   selectedCount,
+  charName = "",
+  charOptions,
+  onChangeChar,
+  onSyncCourier,
+  syncing = false,
   onSelectStart,
   onSelectDest,
+  onToggleReturnToStart,
+  onChangeDirection,
   onReadCharLocation,
   onSwapStartDest,
   onChangeShipCap,
   onChangeMaxCol,
+  onChangeMaxApproachJumps,
+  onChangeMinHoursLeft,
   onChangeMaxDetourJumps,
   onChangeCorridorOnly,
   onChangeRouteMode,
@@ -108,6 +136,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
   onRunSmartDispatch,
   onPlanSelected,
 }) => {
+  const { t } = useTranslation();
   const [dispatchMenuOpen, setDispatchMenuOpen] = useState(false);
   const dispatchMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -148,6 +177,21 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
           <RhineButton size="compact" onClick={onReadCharLocation} disabled={locatingChar}>
             {locatingChar ? "读取中…" : "读角色位置"}
           </RhineButton>
+          {charOptions && charOptions.length > 0 && onChangeChar && (
+            <RhineSelect
+              size="compact"
+              ariaLabel={t("contract.courierx.selectChar")}
+              value={charName}
+              onChange={onChangeChar}
+              options={charOptions.map((c) => ({ value: c, label: c }))}
+              className="min-w-[120px]"
+            />
+          )}
+          {onSyncCourier && (
+            <RhineButton size="compact" onClick={onSyncCourier} disabled={syncing}>
+              {syncing ? t("contract.courierx.syncing") : t("contract.courierx.syncCourier")}
+            </RhineButton>
+          )}
 
           <button
             type="button"
@@ -168,22 +212,38 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
             onSelect={onSelectDest}
             onClear={() => onSelectDest(null)}
           />
+          {onToggleReturnToStart && (
+            <button
+              type="button"
+              onClick={onToggleReturnToStart}
+              className={`px-2 py-0.5 rounded-[2px] border text-[10px] cursor-pointer ${
+                returnToStart && !destSystem
+                  ? "border-[var(--accent-green)] bg-[var(--accent-green)]/15 text-[var(--accent-green)] font-semibold"
+                  : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {t("contract.courierx.returnToStart")}
+            </button>
+          )}
 
           <div className="flex items-center gap-1">
             {SHIP_PRESETS.map((preset) => {
               const active = shipCap === preset.cap;
               return (
                 <button
-                  key={preset.label}
+                  key={preset.labelKey}
                   type="button"
-                  onClick={() => onChangeShipCap(preset.cap)}
+                  onClick={() => {
+                    onChangeShipCap(preset.cap);
+                    onChangeMaxCol(preset.col);
+                  }}
                   className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] cursor-pointer ${
                     active
                       ? "border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/15 text-[var(--accent-cyan)] font-semibold"
                       : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  {preset.label}
+                  {t(preset.labelKey)}
                 </button>
               );
             })}
@@ -209,6 +269,40 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
               className="w-16 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
             />
           </label>
+          {onChangeMaxApproachJumps && (
+            <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" title={t("contract.courierx.maxApproachHint")}>
+              <span>{t("contract.audit.maxApproachLabel")}</span>
+              <input
+                type="number"
+                min={-1}
+                max={30}
+                value={maxApproachJumps}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === "" || raw === "-") {
+                    onChangeMaxApproachJumps(-1);
+                    return;
+                  }
+                  const n = parseInt(raw, 10);
+                  onChangeMaxApproachJumps(Number.isFinite(n) ? Math.max(-1, Math.min(30, n)) : -1);
+                }}
+                className="w-12 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+              />
+            </label>
+          )}
+          {onChangeMinHoursLeft && (
+            <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" title={t("contract.audit.minHoursTitle")}>
+              <span>{t("contract.audit.minHoursLabel")}</span>
+              <input
+                type="number"
+                min={0}
+                max={720}
+                value={minHoursLeft}
+                onChange={(e) => onChangeMinHoursLeft(Math.max(0, Math.min(720, parseInt(e.target.value, 10) || 0)))}
+                className="w-12 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+              />
+            </label>
+          )}
         </div>
       </div>
 
@@ -221,10 +315,10 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
               主干线 <b>{corridor?.start_system_name ?? startSystem.name}</b> →{" "}
               <b>{corridor?.dest_system_name ?? destSystem.name}</b>：
               {ROUTE_MODE_LABEL[corridor?.route_mode ?? routeMode]}{" "}
-              <b className="tabular-nums">{corridor?.corridor_jumps ?? "—"}</b> 跳
-              {typeof corridor?.highsec_jumps === "number" && (
+              <b className="tabular-nums">{corridor?.base_jumps ?? corridor?.corridor_jumps ?? "—"}</b> 跳
+              {typeof (corridor?.highsec_base_jumps ?? corridor?.highsec_jumps) === "number" && (
                 <span className="text-[var(--text-secondary)]">
-                  （纯高安 <span className="tabular-nums">{corridor.highsec_jumps}</span> 跳）
+                  （纯高安 <span className="tabular-nums">{corridor?.highsec_base_jumps ?? corridor?.highsec_jumps}</span> 跳）
                 </span>
               )}
               {" · "}以下列出允许绕路 ≤ <b className="tabular-nums">{maxDetourJumps}</b> 跳的顺路快递
@@ -321,6 +415,33 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          {onChangeDirection && (
+            <div className="inline-flex rounded-[2px] border border-[var(--border)] overflow-hidden">
+              {(["all", "outbound", "inbound"] as CourierDirection[]).map((d) => {
+                const active = direction === d;
+                const labelKey =
+                  d === "outbound"
+                    ? "contract.courierx.directionOutbound"
+                    : d === "inbound"
+                      ? "contract.courierx.directionInbound"
+                      : "contract.courierx.directionAll";
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => onChangeDirection(d)}
+                    className={`px-2 py-0.5 text-[10px] cursor-pointer transition-colors ${
+                      active
+                        ? "bg-[var(--accent-cyan)]/20 text-[var(--accent-cyan)] font-semibold"
+                        : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {t(labelKey)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <RhineSelect
             size="compact"
             ariaLabel="排序方式"
@@ -393,12 +514,12 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                   <input
                     type="number"
                     min={1}
-                    max={10}
+                    max={20}
                     value={dispatchPrefs.maxContracts}
                     onChange={(e) =>
                       onChangeDispatchPrefs((prev) => ({
                         ...prev,
-                        maxContracts: Math.min(10, Math.max(1, Number(e.target.value) || 1)),
+                        maxContracts: Math.min(20, Math.max(1, Number(e.target.value) || 1)),
                       }))
                     }
                     className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
@@ -475,7 +596,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
             onClick={onPlanSelected}
             disabled={planning || selectedCount === 0}
           >
-            规划所选 ({selectedCount}/10)
+            规划所选 ({selectedCount}/20)
           </RhineButton>
         </div>
       </div>

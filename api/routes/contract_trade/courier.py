@@ -83,6 +83,7 @@ def _resolve_authorized_char(char_name: str = "") -> dict[str, Any] | None:
                         return target
         except Exception:
             log.debug("解析角色配置映射失败 char_name=%s", name, exc_info=True)
+        return None
     return tokens[0]
 
 
@@ -140,7 +141,10 @@ def api_scan_courier_contracts(
     start_system_id: int = Query(default=0, ge=0),
     dest_system_id: int = Query(default=0, ge=0),
     max_detour_jumps: int = Query(default=3, ge=0),
+    max_approach_jumps: int | None = Query(default=None, ge=0),
+    min_hours_left: float | None = Query(default=None, ge=0.0),
     corridor_only: bool = False,
+    direction: str = "all",
     max_volume_m3: float = Query(default=0.0, ge=0.0),
     max_collateral_isk: float = Query(default=0.0, ge=0.0),
     min_reward_isk: float = Query(default=0.0, ge=0.0),
@@ -163,7 +167,10 @@ def api_scan_courier_contracts(
         start_system_id=start_system_id,
         dest_system_id=dest_system_id,
         max_detour_jumps=max_detour_jumps,
+        max_approach_jumps=max_approach_jumps,
+        min_hours_left=min_hours_left,
         corridor_only=corridor_only,
+        direction=direction,
         max_volume_m3=max_volume_m3,
         max_collateral_isk=max_collateral_isk,
         min_reward_isk=min_reward_isk,
@@ -178,7 +185,7 @@ def api_scan_courier_contracts(
 def api_plan_courier_route(payload: dict[str, Any]) -> dict[str, Any]:
     """对勾选的 1–10 笔快递合同求解最优避险拼单装卸序列。"""
     start_sys = int(payload.get("start_system_id") or TRADE_HUB_SYSTEM_IDS["Jita"])
-    contracts = [c for c in (payload.get("contracts") or []) if isinstance(c, dict)][:10]
+    contracts = [c for c in (payload.get("contracts") or []) if isinstance(c, dict)][:20]
     ship_cap = max(1.0, float(payload.get("ship_capacity_m3") or 62500.0))
     max_col = max(1.0, float(payload.get("max_collateral_isk") or 1_500_000_000.0))
     highsec_only = bool(payload.get("highsec_only", True))
@@ -187,9 +194,10 @@ def api_plan_courier_route(payload: dict[str, Any]) -> dict[str, Any]:
     avoid_set = _parse_int_set(payload.get("avoid_systems"))
     whitelist = _parse_int_set(payload.get("safe_whitelist"))
     shortcut_max_kills = max(0, int(payload.get("shortcut_max_kills", 1)))
-    kill_map = get_system_kill_map() if (avoid_gank or route_mode in ("highsec", "safe_shortcut")) else {}
+    kill_map = get_system_kill_map()
+    dest_sys = int(payload.get("dest_system_id") or 0)
 
-    return logistics.plan_multi_courier_route(
+    plan = logistics.plan_multi_courier_route(
         start_sys,
         contracts,
         ship_capacity_m3=ship_cap,
@@ -205,6 +213,41 @@ def api_plan_courier_route(payload: dict[str, Any]) -> dict[str, Any]:
         },
         timeout_ms=50.0,
     )
+    if dest_sys > 0 and not plan.get("unfeasible") and plan.get("steps"):
+        last_sys = int(plan["steps"][-1].get("system_id") or 0)
+        if last_sys > 0 and last_sys != dest_sys:
+            tail_r = logistics.compute_safe_route(
+                last_sys,
+                dest_sys,
+                route_mode=route_mode or ("highsec" if highsec_only else "shortest"),
+                avoid_systems=avoid_set,
+                gank_kill_threshold=5 if avoid_gank else 0,
+                kill_map=kill_map,
+                safe_whitelist=whitelist,
+                shortcut_max_kills=shortcut_max_kills,
+            )
+            if tail_r.get("jumps") is not None:
+                tj = int(tail_r["jumps"])
+                plan["total_jumps"] = int(plan.get("total_jumps") or 0) + tj
+                plan["isk_per_jump"] = round(float(plan.get("total_reward") or 0.0) / max(1, plan["total_jumps"]), 0)
+                plan["steps"].append(
+                    {
+                        "step": len(plan["steps"]) + 1,
+                        "action": "destination",
+                        "contract_id": None,
+                        "system_id": dest_sys,
+                        "system_name": logistics.get_system_name(dest_sys),
+                        "location_id": dest_sys,
+                        "location_name": logistics.get_system_name(dest_sys),
+                        "segment_jumps": tj,
+                        "cargo_volume_m3": 0.0,
+                        "cargo_collateral_isk": 0.0,
+                        "reward": 0.0,
+                        "high_risk_systems": tail_r.get("high_risk_systems") or [],
+                        "lowsec_systems": tail_r.get("lowsec_systems") or [],
+                    }
+                )
+    return plan
 
 
 @router.post("/contracts/courier/recommend-chains")
@@ -222,20 +265,31 @@ def api_recommend_courier_chains(payload: dict[str, Any]) -> dict[str, Any]:
     anchor_raw = payload.get("anchor_contract_id")
     anchor_id = int(anchor_raw) if anchor_raw is not None and str(anchor_raw).strip().isdigit() else None
     max_chains = max(1, min(int(payload.get("max_chains") or 5), 20))
-    max_per_chain = max(1, min(int(payload.get("max_contracts_per_chain") or 8), 10))
+    max_per_chain = max(1, min(int(payload.get("max_contracts_per_chain") or 12), 20))
     dest_sys = int(payload.get("dest_system_id") or 0)
+    return_to_start = bool(payload.get("return_to_start", False))
     strategy = str(payload.get("strategy") or "balanced")
     max_total_jumps = int(payload.get("max_total_jumps") or 0)
     raw_detour = payload.get("max_detour_jumps")
     max_detour_jumps = int(raw_detour) if raw_detour is not None else 5
+    raw_max_app = payload.get("max_approach_jumps")
+    max_app = (
+        int(raw_max_app)
+        if raw_max_app is not None and str(raw_max_app).strip() != "" and int(raw_max_app) >= 0
+        else None
+    )
     min_reward_isk = float(payload.get("min_reward_isk") or 0.0)
     min_isk_per_jump = float(payload.get("min_isk_per_jump") or 0.0)
-    kill_map = get_system_kill_map() if (avoid_gank or route_mode in ("highsec", "safe_shortcut")) else {}
+    kill_map = get_system_kill_map()
 
+    use_full_pool = bool(payload.get("use_full_pool", False))
+    has_explicit_candidates = "candidates" in payload and isinstance(payload.get("candidates"), list)
     candidates = [c for c in (payload.get("candidates") or []) if isinstance(c, dict)]
-    if not candidates:
+    if use_full_pool or not has_explicit_candidates:
         rids = _parse_int_list(payload.get("region_ids")) or None
         rid = int(payload["region_id"]) if payload.get("region_id") else None
+        raw_min_h = payload.get("min_hours_left")
+        min_h = float(raw_min_h) if raw_min_h is not None and float(raw_min_h) > 0 else None
         scan = courier_scanner_service.scan_courier_contracts(
             region_id=rid,
             region_ids=rids,
@@ -248,11 +302,25 @@ def api_recommend_courier_chains(payload: dict[str, Any]) -> dict[str, Any]:
             shortcut_max_kills=shortcut_max_kills,
             start_system_id=start_sys,
             dest_system_id=dest_sys,
+            max_detour_jumps=max_detour_jumps,
+            min_hours_left=min_h,
+            corridor_only=bool(payload.get("corridor_only", False)),
             max_volume_m3=ship_cap,
             max_collateral_isk=max_col,
-            limit=500,
+            q=str(payload.get("q") or ""),
+            limit=800,
         )
         candidates = list(scan.get("items") or [])
+    elif not candidates:
+        return {
+            "mode": "anchor" if anchor_id is not None else "smart",
+            "start_system_id": start_sys,
+            "dest_system_id": dest_sys or None,
+            "strategy": strategy,
+            "chains": [],
+            "nearby_additions": [],
+            "elapsed_ms": 0.0,
+        }
 
     return logistics.recommend_courier_chains(
         start_sys,
@@ -277,6 +345,8 @@ def api_recommend_courier_chains(payload: dict[str, Any]) -> dict[str, Any]:
         max_detour_jumps=max_detour_jumps,
         min_reward_isk=min_reward_isk,
         min_isk_per_jump=min_isk_per_jump,
+        max_approach_jumps=max_app,
+        return_to_start=return_to_start,
     )
 
 
@@ -373,9 +443,14 @@ def api_set_courier_waypoint(payload: dict[str, Any]) -> dict[str, Any]:
     dst_raw = payload.get("destination_id")
     if dst_raw is None or not str(dst_raw).strip().isdigit():
         return {"ok": False, "code": "invalid_destination", "message": "缺少有效的 destination_id"}
-    target = _resolve_authorized_char(str(payload.get("char_name") or ""))
+    char_name = str(payload.get("char_name") or "").strip()
+    target = _resolve_authorized_char(char_name)
     if target is None:
-        return {"ok": False, "code": "not_authorized", "message": "尚未绑定任何 ESI 角色，请先在人物设置中完成授权"}
+        return {
+            "ok": False,
+            "code": "character_not_found" if char_name else "not_authorized",
+            "message": f"未找到已授权角色「{char_name}」" if char_name else "尚未绑定任何 ESI 角色，请先在人物设置中完成授权",
+        }
     return esi_oauth_service.set_autopilot_waypoint(
         int(target["character_id"]),
         int(dst_raw),
@@ -384,10 +459,59 @@ def api_set_courier_waypoint(payload: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+@router.post("/contracts/courier/waypoints-batch")
+def api_set_courier_waypoints_batch(payload: dict[str, Any]) -> dict[str, Any]:
+    """按顺序批量写入整条拼单链航点（连续同点去重，首点清空旧航点）。"""
+    raw_ids = payload.get("destination_ids") or []
+    deduped: list[int] = []
+    for raw in raw_ids:
+        if raw is None or not str(raw).strip().isdigit():
+            continue
+        did = int(raw)
+        if did <= 0:
+            continue
+        if not deduped or deduped[-1] != did:
+            deduped.append(did)
+    if not deduped:
+        return {"ok": False, "code": "invalid_destination", "message": "缺少有效的 destination_ids"}
+    char_name = str(payload.get("char_name") or "").strip()
+    target = _resolve_authorized_char(char_name)
+    if target is None:
+        return {
+            "ok": False,
+            "code": "character_not_found" if char_name else "not_authorized",
+            "message": f"未找到已授权角色「{char_name}」" if char_name else "尚未绑定任何 ESI 角色，请先在人物设置中完成授权",
+        }
+    cid = int(target["character_id"])
+    written = 0
+    for idx, did in enumerate(deduped[:20]):
+        res = esi_oauth_service.set_autopilot_waypoint(
+            cid,
+            did,
+            add_to_beginning=False,
+            clear_other_waypoints=(idx == 0),
+        )
+        if not res.get("ok"):
+            return {
+                "ok": False,
+                "written": written,
+                "total": len(deduped[:20]),
+                "error": res.get("message") or res.get("error") or "写入航点失败",
+                "code": res.get("code"),
+            }
+        written += 1
+    return {"ok": True, "written": written, "total": written, "destination_ids": deduped[:20]}
+
+
 @router.get("/contracts/courier/character-location")
 def api_get_courier_character_location(char_name: str = "") -> dict[str, Any]:
     """返回当前授权角色所在星系 ID、名称与安等。"""
-    target = _resolve_authorized_char(char_name)
+    cname = char_name.strip()
+    target = _resolve_authorized_char(cname)
     if target is None:
-        return {"ok": False, "code": "not_authorized", "message": "尚未绑定任何 ESI 角色，请先在人物设置中完成授权"}
+        return {
+            "ok": False,
+            "code": "character_not_found" if cname else "not_authorized",
+            "message": f"未找到已授权角色「{cname}」" if cname else "尚未绑定任何 ESI 角色，请先在人物设置中完成授权",
+        }
     return esi_oauth_service.get_character_location(int(target["character_id"]))

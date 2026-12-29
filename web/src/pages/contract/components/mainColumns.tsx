@@ -33,7 +33,7 @@ function renderSignedCompact(val: unknown) {
   );
 }
 
-function renderRiskBadges(row: Record<string, unknown>) {
+function renderRiskBadges(row: Record<string, unknown>, t?: TFunction) {
   const flags = (row.risk_flags as string[] | undefined) ?? [];
   if (!flags.length) return <RhineBadge tone="green">正常</RhineBadge>;
   const top = flags.filter((f) => f !== "no_items").slice(0, 2);
@@ -41,6 +41,13 @@ function renderRiskBadges(row: Record<string, unknown>) {
   return (
     <div className="flex items-center gap-1 flex-wrap">
       {top.map((flag) => {
+        if (flag === "buy_inverted" && t) {
+          return (
+            <RhineBadge key={flag} tone="red">
+              {t("contract.audit.buyInvertedBadge")}
+            </RhineBadge>
+          );
+        }
         const meta = RISK_FLAG_LABELS[flag];
         return (
           <RhineBadge key={flag} tone={meta?.tone ?? "neutral"}>
@@ -52,7 +59,7 @@ function renderRiskBadges(row: Record<string, unknown>) {
   );
 }
 
-function renderCompositionAndBp(row: Record<string, unknown>) {
+function renderCompositionAndBp(row: Record<string, unknown>, t?: TFunction) {
   const composition = String(row.composition ?? "");
   const hasBpo = Boolean(row.has_bpo);
   const hasBpc = Boolean(row.has_bpc);
@@ -78,6 +85,8 @@ function renderCompositionAndBp(row: Record<string, unknown>) {
   if (composition === "blueprints_only" || hasBp) {
     const mfg = row.mfg_profit;
     const mfgNum = mfg !== null && mfg !== undefined && mfg !== "" ? Number(mfg) : null;
+    const bpoRef = row.bpo_single_run_ref ?? row.bpo_mfg_ref_profit;
+    const bpoRefNum = bpoRef !== null && bpoRef !== undefined && bpoRef !== "" ? Number(bpoRef) : null;
     const fallbackVal = hasBpo
       ? `BPO ${fmtCompactIskUnsigned(row.bpo_market_value)}`
       : hasBpc
@@ -86,9 +95,13 @@ function renderCompositionAndBp(row: Record<string, unknown>) {
     return (
       <div className="flex items-center gap-1 min-w-0 text-[11px] tabular-nums">
         <RhineBadge tone="cyan">{COMPOSITION_LABELS.blueprints_only.zh}</RhineBadge>
-        {mfgNum !== null && !Number.isNaN(mfgNum) ? (
+        {hasBpc && mfgNum !== null && !Number.isNaN(mfgNum) ? (
           <span className={mfgNum >= 0 ? "text-[var(--accent-green)] font-semibold" : "text-[var(--accent-red)] font-semibold"}>
-            造利{fmtCompactIsk(mfgNum)}
+            {t ? t("contract.audit.netShort") : "Net "}{fmtCompactIsk(mfgNum)}
+          </span>
+        ) : hasBpo && !hasBpc && bpoRefNum !== null && !Number.isNaN(bpoRefNum) ? (
+          <span className="text-[var(--text-secondary)]">
+            {t ? t("contract.audit.singleRefShort") : "1-run"}{fmtCompactIsk(bpoRefNum)}
           </span>
         ) : (
           <span>{fallbackVal}</span>
@@ -129,9 +142,20 @@ const buildItemExchangeColumns = (t: TFunction): ColumnDef<Record<string, unknow
   {
     header: "即卖净利(买单)",
     accessorKey: "instant_profit",
-    size: 108,
+    size: 112,
     meta: { numeric: true },
-    cell: (c) => renderSignedCompact(c.getValue()),
+    cell: (c) => {
+      const r = c.row.original;
+      const ek = String(r.entry_kind || "");
+      if (ek !== "buyout" && ek !== "bid") return renderSignedCompact(c.getValue());
+      const basis = ek === "buyout" ? t("contract.audit.byBuyout") : t("contract.audit.byBid");
+      return (
+        <div className="flex flex-col items-end leading-tight tabular-nums">
+          {renderSignedCompact(c.getValue())}
+          <span className="text-[9px] text-[var(--text-secondary)]">{basis}</span>
+        </div>
+      );
+    },
   },
   {
     header: "挂卖净利(卖单)",
@@ -160,14 +184,14 @@ const buildItemExchangeColumns = (t: TFunction): ColumnDef<Record<string, unknow
         ? Number(r.bp_verdict_profit_retail ?? 0)
         : Number(r.mfg_profit ?? r.bpc_mfg_value ?? r.bpo_market_value ?? 0),
     size: 152,
-    cell: (c) => renderCompositionAndBp(c.row.original),
+    cell: (c) => renderCompositionAndBp(c.row.original, t),
   },
   {
     header: "风险状态",
     id: "risk_flags",
     accessorFn: (r) => ((r.risk_flags as string[] | undefined) ?? []).join(","),
     size: 146,
-    cell: (c) => renderRiskBadges(c.row.original),
+    cell: (c) => renderRiskBadges(c.row.original, t),
   },
   { header: t("contract.columns.remaining"), accessorKey: "remaining_seconds", size: 84, cell: (c) => fmtRemaining(c.getValue(), t) },
   { header: t("contract.columns.issuer"), accessorKey: "issuer_name", size: 120, cell: (c) => String(c.getValue() || DASH) },
@@ -222,9 +246,20 @@ const buildAuctionColumns = (t: TFunction): ColumnDef<Record<string, unknown>, u
   {
     header: "即卖净利(买单)",
     accessorKey: "instant_profit",
-    size: 108,
+    size: 112,
     meta: { numeric: true },
-    cell: (c) => renderSignedCompact(c.getValue()),
+    cell: (c) => {
+      const r = c.row.original;
+      const ek = String(r.entry_kind || "");
+      if (ek !== "buyout" && ek !== "bid") return renderSignedCompact(c.getValue());
+      const basis = ek === "buyout" ? t("contract.audit.byBuyout") : t("contract.audit.byBid");
+      return (
+        <div className="flex flex-col items-end leading-tight tabular-nums">
+          {renderSignedCompact(c.getValue())}
+          <span className="text-[9px] text-[var(--text-secondary)]">{basis}</span>
+        </div>
+      );
+    },
   },
   {
     header: "挂卖净利(卖单)",
@@ -253,14 +288,14 @@ const buildAuctionColumns = (t: TFunction): ColumnDef<Record<string, unknown>, u
         ? Number(r.bp_verdict_profit_retail ?? 0)
         : Number(r.mfg_profit ?? r.bpc_mfg_value ?? r.bpo_market_value ?? 0),
     size: 152,
-    cell: (c) => renderCompositionAndBp(c.row.original),
+    cell: (c) => renderCompositionAndBp(c.row.original, t),
   },
   {
     header: "风险状态",
     id: "risk_flags",
     accessorFn: (r) => ((r.risk_flags as string[] | undefined) ?? []).join(","),
     size: 146,
-    cell: (c) => renderRiskBadges(c.row.original),
+    cell: (c) => renderRiskBadges(c.row.original, t),
   },
   { header: t("contract.columns.remaining"), accessorKey: "remaining_seconds", size: 84, cell: (c) => fmtRemaining(c.getValue(), t) },
   { header: t("contract.columns.issuer"), accessorKey: "issuer_name", size: 120, cell: (c) => String(c.getValue() || DASH) },

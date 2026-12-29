@@ -198,6 +198,7 @@ export const TAB_DEFS: { key: ContractTabKey; labelKey: string; label?: string }
 export const RISK_FLAG_LABELS: Record<string, { zh: string; tone: "red" | "yellow" | "cyan" }> = {
   buyer_gives_items: { zh: "买方需交付物品", tone: "red" },
   low_liquidity_inflated: { zh: "疑似操纵/冷门", tone: "red" },
+  buy_inverted: { zh: "buy_inverted", tone: "red" },
   has_abyssal: { zh: "含深渊装", tone: "yellow" },
   partial_price: { zh: "部分缺价", tone: "yellow" },
   no_price: { zh: "无市价", tone: "yellow" },
