@@ -1,6 +1,6 @@
 [project]
 name = "eve-industrial-assistant"
-version = "1.0.5"
+version = "1.0.6"
 description = "EVE Online 工业制造与市场决策桌面工作台"
 requires-python = ">=3.12"
 dependencies = [
