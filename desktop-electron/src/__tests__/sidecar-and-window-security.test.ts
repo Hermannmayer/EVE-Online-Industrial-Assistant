@@ -183,6 +183,14 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(reopened.reused).toBe(true);
     expect(toolWin.show).toHaveBeenCalledTimes(1);
 
+    wm.prepareQuit();
+    const closePrevent = vi.fn();
+    const closeCb = toolWin.on.mock.calls.find(([ev]: [string]) => ev === "close")?.[1] as
+      | ((e: { preventDefault: () => void }) => void)
+      | undefined;
+    closeCb?.({ preventDefault: closePrevent });
+    expect(closePrevent).not.toHaveBeenCalled();
+
     wm.destroyAll();
     expect(toolWin.destroy).toHaveBeenCalledTimes(1);
   });

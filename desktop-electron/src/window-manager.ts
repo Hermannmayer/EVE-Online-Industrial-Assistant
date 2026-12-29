@@ -326,6 +326,10 @@ export class WindowManager {
     return { ok: true, key };
   }
 
+  prepareQuit(): void {
+    this.destroying = true;
+  }
+
   destroyAll(): void {
     this.destroying = true;
     const snap = this.main && !this.main.isDestroyed()

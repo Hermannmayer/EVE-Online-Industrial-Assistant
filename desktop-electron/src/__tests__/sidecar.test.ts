@@ -24,6 +24,11 @@ vi.mock("electron", () => ({
   dialog: { showErrorBox: showErrorBoxMock },
 }));
 
+vi.mock("../crash-recovery", () => ({
+  showCrashDialogAndRecover: vi.fn().mockResolvedValue(undefined),
+  writeSidecarErrorLog: vi.fn(() => "/tmp/mock-sidecar-error.log"),
+}));
+
 import { Sidecar } from "../sidecar";
 
 function makeFakeChild() {

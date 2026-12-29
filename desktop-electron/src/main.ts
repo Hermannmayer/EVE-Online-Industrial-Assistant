@@ -8,11 +8,21 @@ import { registerIpcHandlers, unregisterIpcHandlers } from "./ipc-handlers";
 import { Sidecar, type SidecarInfo } from "./sidecar";
 import { WindowManager } from "./window-manager";
 
-const hasLock = app.requestSingleInstanceLock();
 const isDev = process.argv.includes("--dev");
 const DEV_WEB_URL = "http://127.0.0.1:5173";
 
+if (!app.isPackaged) {
+  const isolatedRoot = process.env.EVE_ASSISTANT_APP_ROOT?.trim();
+  const devUserData = isolatedRoot
+    ? path.join(path.resolve(isolatedRoot), ".electron-userData")
+    : path.join(app.getPath("appData"), "eve-industrial-assistant-desktop-dev");
+  app.setPath("userData", devUserData);
+}
+
+const hasLock = app.requestSingleInstanceLock();
+
 if (!hasLock) {
+  console.warn("[desktop] 检测到已有实例运行，正在唤起既有窗口并退出当前进程");
   app.quit();
 } else {
   registerAppScheme();
@@ -28,9 +38,22 @@ if (!hasLock) {
   let quitting = false;
   let gracefulDone = false;
 
+  const destroyTray = (): void => {
+    if (tray) {
+      try {
+        tray.destroy();
+      } catch {
+        // ignore tray destroy errors during shutdown
+      }
+      tray = null;
+    }
+  };
+
   const quit = (): void => {
     if (quitting) return;
     quitting = true;
+    manager?.prepareQuit();
+    destroyTray();
     app.quit();
   };
 
@@ -57,6 +80,7 @@ if (!hasLock) {
   };
 
   const createTray = (): void => {
+    if (tray) return;
     const iconPath = appIconPath();
     if (!iconPath) return;
     const image = nativeImage.createFromPath(iconPath);
@@ -108,7 +132,6 @@ if (!hasLock) {
     manager = buildManager();
     registerIpcHandlers(manager, quit, hotkeys, notifyHiddenToTray);
     manager.createMain();
-    createTray();
     hotkeys.registerAppraisal(readAppraisalHotkeySetting(app.getPath("userData")), () => {
       manager?.toggleAppraisalWindow(clipboard.readText());
     });
@@ -116,11 +139,14 @@ if (!hasLock) {
     try {
       info = await sidecarPromise;
     } catch (error) {
+      destroyTray();
       manager.destroyAll();
       await showCrashDialogAndRecover("启动失败", error instanceof Error ? error.message : String(error));
       quit();
       return;
     }
+    if (quitting) return;
+    createTray();
     manager.updateBackend({ apiBaseUrl: info.url, token: info.token });
   };
 
@@ -129,10 +155,17 @@ if (!hasLock) {
     if (process.platform !== "darwin") quit();
   });
   app.on("before-quit", (event) => {
+    quitting = true;
+    manager?.prepareQuit();
+    destroyTray();
     if (sidecar?.running && !gracefulDone) {
-      event.preventDefault(); gracefulDone = true; quitting = true;
+      event.preventDefault();
+      gracefulDone = true;
       manager?.hideMain();
-      void sidecar.stopGraceful().finally(() => app.quit());
+      void sidecar.stopGraceful().finally(() => {
+        manager?.destroyAll();
+        app.quit();
+      });
     }
   });
   app.on("will-quit", () => {
@@ -141,8 +174,7 @@ if (!hasLock) {
     unregisterIpcHandlers();
     sidecar?.stop();
     manager?.destroyAll();
-    tray?.destroy();
-    tray = null;
+    destroyTray();
   });
   void boot().catch(async (error: unknown) => {
     await showCrashDialogAndRecover("Electron 桌面壳启动失败", error instanceof Error ? error.message : String(error));
