@@ -217,7 +217,8 @@ export function buildAlertColumns(t: TFunction): ColumnDef<AffectedAlertRow, unk
       ),
     },
     {
-      accessorKey: "chg_7d",
+      id: "chg_7d",
+      accessorFn: (r) => r.chg_7d ?? r.chg_pct ?? null,
       header: t("monitor.pulse.chg7dFull"),
       size: 74,
       meta: { numeric: true },

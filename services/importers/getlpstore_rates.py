@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from core.logger import log
+from domain.formulas import calc_job_cost_fees
 from domain.market_depth import sell_price_reliable
 from services.industry.bom_cost_engine import (
     _calc_effective_qty,
@@ -129,6 +130,10 @@ def get_lp_exchange_rates(
     sales_tax_pct: float | None = None,
     broker_fee_pct: float | None = None,
     solar_system_id: int | None = None,
+    facility_tax_rate: float = 0.01,
+    structure_cost_mult: float = 1.0,
+    structure_mat_mult: float = 1.0,
+    default_system_cost_idx: float = 0.05,
     _db=None,
 ) -> dict[str, Any]:
     """只读计算 LP 兑换率榜（ISK/LP 降序），支持阵营/军团/成交额/关键词/买卖价模式/报价类型/税率筛选。
@@ -172,6 +177,10 @@ def get_lp_exchange_rates(
             round(tax_rate, 6),
             round(broker_rate, 6),
             int(solar_system_id) if solar_system_id else 0,
+            round(float(facility_tax_rate), 5),
+            round(float(structure_cost_mult), 4),
+            round(float(structure_mat_mult), 4),
+            round(float(default_system_cost_idx), 5),
             updated_at,
             cache_gen,
             language(),
@@ -230,7 +239,14 @@ def get_lp_exchange_rates(
             except Exception:
                 log.debug("getlpstore_rates: 读取 ref.item 蓝图分类失败", exc_info=True)
 
-        system_cost_idx = _resolve_system_cost_index(conn, solar_system_id, activity="manufacturing", schema="ref")
+        system_cost_idx = (
+            _resolve_system_cost_index(conn, solar_system_id, activity="manufacturing", schema="ref")
+            if solar_system_id
+            else max(0.0, float(default_system_cost_idx))
+        )
+        eff_fac_tax = max(0.0, float(facility_tax_rate))
+        eff_cost_mult = max(0.0, float(structure_cost_mult))
+        eff_mat_mult = max(0.5, min(1.0, float(structure_mat_mult)))
 
         bp_product_map: dict[int, tuple[int, int]] = {}
         bp_materials_map: dict[int, list[tuple[int, float]]] = {}
@@ -293,12 +309,19 @@ def get_lp_exchange_rates(
                         mat_missing = True
                         break
                     eff_qty = _calc_effective_qty(mat_qty, runs=qty, me=0.0)
+                    if eff_mat_mult < 1.0:
+                        eff_qty = max(1, math.ceil(eff_qty * eff_mat_mult))
                     unit_mp = float(mp_mat["sell_price"])
                     build_cost += unit_mp * eff_qty
                     eiv += (float(mp_mat.get("adjusted_price") or 0.0) or unit_mp) * mat_qty * qty
                 if mat_missing:
                     continue
-                install_fee = eiv * max(0.0, system_cost_idx) * 1.01
+                install_fee = calc_job_cost_fees(
+                    eiv,
+                    max(0.0, system_cost_idx),
+                    structure_mult=eff_cost_mult,
+                    facility_tax=eff_fac_tax,
+                )["total_fee"]
                 build_cost += install_fee
                 target_tid = product_type_id
             else:
@@ -337,17 +360,24 @@ def get_lp_exchange_rates(
 
             total_cost = float(isk_cost or 0.0) + req_cost + build_cost
             out_units = product_qty * qty if is_bpc else qty
-            gross_rev = ref_price * out_units
-            net_rev = gross_rev * (1.0 - tax_rate)
-            net_profit = net_rev - total_cost
-            isk_per_lp = net_profit / lp
-
+            order_fee_rate = tax_rate + broker_rate
             instant_net = (buy_price * out_units * (1.0 - tax_rate)) - total_cost if buy_price > 0 else 0.0
             instant_isk_per_lp = (instant_net / lp) if buy_price > 0 else 0.0
-            order_fee_rate = tax_rate + broker_rate
             order_net = (sell_price * out_units * (1.0 - order_fee_rate)) - total_cost if sell_price > 0 else 0.0
             order_isk_per_lp = (order_net / lp) if sell_price > 0 else 0.0
-            liquidity_score = max(0.0, order_isk_per_lp) * math.log10(max(1.0, daily_isk)) if daily_isk > 0 else 0.0
+
+            # 统一口径：sell 模式对齐挂单出货（扣税+中介费），buy 模式对齐即时出货（仅扣销售税）
+            if mode == "buy":
+                net_profit = instant_net
+                isk_per_lp = instant_isk_per_lp
+            else:
+                net_profit = order_net
+                isk_per_lp = order_isk_per_lp
+
+            capped_lp_val = min(max(0.0, isk_per_lp), 5000.0)
+            liquidity_score = (
+                capped_lp_val * ((daily_isk / 1e8) ** 0.35) if daily_isk > 0 else 0.0
+            )
 
             reliable = sell_price_reliable(price_row)
             fac = gl._faction_label(cid)

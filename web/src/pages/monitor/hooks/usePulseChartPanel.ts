@@ -1,6 +1,6 @@
 /** 市场脉搏趋势/K 线面板的状态、目录请求与图表交互行为。 */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import type * as echarts from "echarts";
@@ -9,7 +9,7 @@ import { copyToClipboard } from "../../../lib/desktop";
 import type { ChartRangeSelection } from "../../../components/chart/RhineEChart";
 import type { TableContextItem } from "../../../components/table/RhineDataTable";
 import { useShellStore } from "../../../stores/useShellStore";
-import type { CatalogRow, ItemDetailPayload, PulseChartPanelProps, PulseOverviewData } from "../types/pulse";
+import type { CatalogRow, ItemDetailPayload, PulseChartPanelProps } from "../types/pulse";
 import {
   buildPulseKlineOption,
   buildPulseTrendOption,
@@ -48,6 +48,8 @@ export const usePulseChartPanel = ({
   const [klineLoading, setKlineLoading] = useState(false);
 
   const [selectionRange, setSelectionRange] = useState<ChartRangeSelection | null>(null);
+  const catalogReqRef = useRef(0);
+  const klineReqRef = useRef(0);
 
   const activeChain = useMemo<Record<string, unknown> | null>(() => {
     if (!overview) return null;
@@ -80,21 +82,25 @@ export const usePulseChartPanel = ({
   const fetchCatalogForRole = useCallback(
     async (role: "product" | "material", q: string) => {
       if (!activeChainKey) return;
+      const reqId = ++catalogReqRef.current;
       setCatalogLoading(true);
       try {
         const params = new URLSearchParams({
           region_id: String(regionId),
           days: String(days),
-          chain_key: activeChainKey,
           catalog_role: role,
           catalog_query: q.trim(),
         });
-        const res = await apiGet<PulseOverviewData>(`/api/pulse/overview?${params.toString()}`);
+        const res = await apiGet<{ catalog?: Array<Record<string, unknown>> }>(
+          `/api/pulse/chain/${encodeURIComponent(activeChainKey)}?${params.toString()}`
+        );
+        if (reqId !== catalogReqRef.current) return;
         setLocalCatalog((res.catalog || []) as unknown as CatalogRow[]);
       } catch {
+        if (reqId !== catalogReqRef.current) return;
         setLocalCatalog([]);
       } finally {
-        setCatalogLoading(false);
+        if (reqId === catalogReqRef.current) setCatalogLoading(false);
       }
     },
     [activeChainKey, regionId, days]
@@ -107,9 +113,10 @@ export const usePulseChartPanel = ({
 
   const handleDebouncedSearch = useCallback(
     (q: string) => {
-      onSearchCatalog(q);
       if (roleFilter === "material") {
         void fetchCatalogForRole("material", q);
+      } else {
+        onSearchCatalog(q);
       }
     },
     [onSearchCatalog, roleFilter, fetchCatalogForRole]
@@ -117,6 +124,7 @@ export const usePulseChartPanel = ({
 
   const loadKlineForItem = useCallback(
     async (typeId: number, name: string) => {
+      const reqId = ++klineReqRef.current;
       setFocusItem({ type_id: typeId, name });
       setChartMode("kline");
       setSelectionRange(null);
@@ -125,13 +133,15 @@ export const usePulseChartPanel = ({
         const res = await apiGet<ItemDetailPayload>(
           `/api/pulse/item/${typeId}/detail?region_id=${regionId}&days=${days}`
         );
+        if (reqId !== klineReqRef.current) return;
         setKlinePayload(res);
         if (res.name) setFocusItem({ type_id: typeId, name: res.name });
       } catch (err) {
+        if (reqId !== klineReqRef.current) return;
         pushToast(t("monitor.pulse.loadKlineFailed"), String(err), "error");
         setKlinePayload(null);
       } finally {
-        setKlineLoading(false);
+        if (reqId === klineReqRef.current) setKlineLoading(false);
       }
     },
     [regionId, days, pushToast, t]
@@ -222,20 +232,22 @@ export const usePulseChartPanel = ({
   const prod7 = numOrNull(activeChain?.product_chg_7d);
   const cost7 = numOrNull(activeChain?.cost_chg_7d);
   const spread7 = numOrNull(activeChain?.spread_7d);
-  const spreadSummary =
-    spread7 === null
-      ? t("monitor.pulse.spreadSummaryEmpty")
-      : t("monitor.pulse.spreadSummary", {
-          product: fmtPct(prod7),
-          material: fmtPct(cost7),
-          spread: fmtPct(spread7),
-          trend:
-            spread7 > 0
-              ? t("monitor.pulse.trendExpanding")
-              : spread7 < 0
-              ? t("monitor.pulse.trendContracting")
-              : t("monitor.pulse.trendFlat"),
-        });
+  const isPriceOnly = Boolean(activeChain?.price_only);
+  const spreadSummary = isPriceOnly
+    ? t("monitor.pulse.priceOnlySummary", { product: fmtPct(prod7) })
+    : spread7 === null
+    ? t("monitor.pulse.spreadSummaryEmpty")
+    : t("monitor.pulse.spreadSummary", {
+        product: fmtPct(prod7),
+        material: fmtPct(cost7),
+        spread: fmtPct(spread7),
+        trend:
+          spread7 > 0
+            ? t("monitor.pulse.trendExpanding")
+            : spread7 < 0
+            ? t("monitor.pulse.trendContracting")
+            : t("monitor.pulse.trendFlat"),
+      });
 
   const handleCatalogRowClick = (row: CatalogRow) => {
     void loadKlineForItem(row.type_id, row.name);

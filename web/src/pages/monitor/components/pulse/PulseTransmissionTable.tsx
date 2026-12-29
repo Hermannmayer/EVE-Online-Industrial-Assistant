@@ -31,7 +31,8 @@ export const PulseTransmissionTable: React.FC<{
         <tbody>
           {(data?.transmission_chain || []).map((row, idx) => {
             const indentPx = Math.max(0, (row.level || 1) - 1) * 12;
-            const lagging = row.not_caught_up !== null && row.not_caught_up !== undefined && Math.abs(row.not_caught_up) >= 5;
+            const dev = row.item_deviation;
+            const lagging = dev !== null && dev !== undefined ? Math.abs(dev) >= 3 : false;
             return (
               <tr
                 key={`${row.typeId}-${row.level}-${idx}`}
@@ -48,14 +49,25 @@ export const PulseTransmissionTable: React.FC<{
               >
                 <td className="px-2.5 py-1.5">
                   <span style={{ paddingLeft: `${indentPx}px` }} className="inline-flex items-center gap-1">
-                    {lagging && <span className="text-[var(--accent-yellow)]">⚠</span>}
+                    {lagging && (
+                      <span className="text-[var(--accent-yellow)]" title={t("monitor.pulse.deviationHint")}>
+                        ⚠
+                      </span>
+                    )}
                     {row.level > 1 && <span className="text-[var(--text-secondary)]">└</span>}
                     <span className={lagging ? "text-[var(--accent-yellow)] font-semibold" : "text-[var(--text-primary)]"}>
                       {row.name}
                     </span>
                   </span>
                 </td>
-                <td className="px-2 py-1.5 text-right">{row.qty !== null ? fmtNum(row.qty, 2) : "—"}</td>
+                <td className="px-2 py-1.5 text-right">
+                  {row.qty !== null ? fmtNum(row.qty, 2) : "—"}
+                  {row.parent_output_qty && row.parent_output_qty > 1 && (
+                    <span className="text-[var(--text-secondary)] ml-0.5" style={{ fontSize: "var(--fs-xs)" }}>
+                      /{row.parent_output_qty}
+                    </span>
+                  )}
+                </td>
                 <td className="px-2 py-1.5 text-right">
                   {row.cost_share !== null ? `${(row.cost_share * 100).toFixed(1)}%` : "—"}
                 </td>

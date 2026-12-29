@@ -101,11 +101,16 @@ export function buildLpColumns({
               onClick={(e) => {
                 e.stopPropagation();
                 if (isBpc) onOpenBpcPanel(row);
-                else onSelectItem?.(row.type_id, row.name);
+                else onSelectItem?.(row.product_type_id && row.product_type_id > 0 ? row.product_type_id : row.type_id, row.product_name || row.name);
               }}
             >
               {row.name}
             </button>
+            {row.ak_cost != null && row.ak_cost > 0 && (
+              <RhineBadge tone="cyan" className="shrink-0 py-0 text-[10px]">
+                AK {fmtNum(row.ak_cost, 0)}
+              </RhineBadge>
+            )}
             {row.quantity > 1 && (
               <span className="shrink-0 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
                 ×{row.quantity}
@@ -185,8 +190,8 @@ export function buildLpColumns({
     },
     {
       id: "isk_per_lp",
-      header: t("monitor.lp.colOrderIskPerLp"),
-      accessorFn: (row) => row.order_isk_per_lp ?? row.isk_per_lp,
+      header: priceBasis === "buy" ? t("monitor.lp.colInstantIskPerLp") : t("monitor.lp.colOrderIskPerLp"),
+      accessorKey: "isk_per_lp",
       size: 96,
       meta: {
         numeric: true,
@@ -225,6 +230,14 @@ export function buildLpColumns({
         const v = Number(c.getValue() ?? 0);
         return <span className={valueToneClass(v)}>{fmtSignedIsk(v)}</span>;
       },
+    },
+    {
+      id: "daily_vol_30d",
+      header: t("monitor.lp.colDailyVol30d"),
+      accessorFn: (row) => row.daily_vol_30d ?? 0,
+      size: 74,
+      meta: { numeric: true, align: "right" },
+      cell: (c) => <span className="text-[var(--text-secondary)]">{fmtNum(c.getValue() as number, 1)}</span>,
     },
     {
       id: "daily_isk_30d",
@@ -286,7 +299,10 @@ export function buildLpColumns({
               size="compact"
               onClick={(e) => {
                 e.stopPropagation();
-                onSelectItem?.(row.type_id, row.name);
+                const isBpcItem = String(row.offer_type || "").toLowerCase() === "bpc";
+                const tid = isBpcItem && row.product_type_id && row.product_type_id > 0 ? row.product_type_id : row.type_id;
+                const nm = isBpcItem && row.product_name ? row.product_name : row.name;
+                onSelectItem?.(tid, nm);
               }}
             >
               {t("monitor.common.kline")}

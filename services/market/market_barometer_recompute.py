@@ -18,6 +18,8 @@ def recompute_economic_barometer_in_memory(
     biology_level: int = 5,
     sp_tier: str = "50m_80m",
     sales_tax_pct: float | None = None,
+    broker_fee_pct: float = 0.0,
+    trade_mode: str = "sell_order",
     monthly_plex: float = 500.0,
 ) -> dict[str, Any] | None:
     """纯内存重算经济晴雨表画像（零 SQLite 查询，<1ms）。
@@ -40,12 +42,20 @@ def recompute_economic_barometer_in_memory(
     from core.eve_formulas import SALES_TAX_BASE
 
     tax_pct = float(SALES_TAX_BASE) if sales_tax_pct is None else max(0.0, float(sales_tax_pct))
+    broker_pct = max(0.0, float(broker_fee_pct))
     tax_rate = tax_pct / 100.0
+    broker_rate = broker_pct / 100.0
+    mode_key = "dual_order" if str(trade_mode or "").strip().lower() == "dual_order" else "sell_order"
     m_plex = max(50.0, min(1000.0, float(monthly_plex)))
+    from services.market.market_chain_core.constants import HUB_REGION_NAMES
+
+    rid_b = int(base.get("region_id") or 10000002)
+    hub_zh, hub_en = HUB_REGION_NAMES.get(rid_b, (f"区域 {rid_b}", f"Region {rid_b}"))
+    mode_zh = "挂买收抽+挂卖出浆" if mode_key == "dual_order" else "吃卖买抽+挂卖出浆"
+    mode_en = "bid extractor + ask injector" if mode_key == "dual_order" else "take extractor + ask injector"
     price_basis_text = t(
-        f"脑抽/脑浆按吉他历史均价（无历史时回退实时卖价）· 销售税 {tax_pct:.2f}% · 基准 {int(m_plex)} PLEX/月",
-        f"Extractors/injectors use Jita historical averages (falling back to live sell prices) · "
-        f"sales tax {tax_pct:.2f}% · baseline {int(m_plex)} PLEX/month",
+        f"现价优先 {hub_zh} 实时盘口卖价（无盘口回退历史均价）· {mode_zh}（销售税 {tax_pct:.2f}% / 中介费 {broker_pct:.2f}%）· 基准 {int(m_plex)} PLEX/月",
+        f"Spot prefers {hub_en} live sell quote (fallback history avg) · {mode_en} (tax {tax_pct:.2f}% / broker {broker_pct:.2f}%) · {int(m_plex)} PLEX/mo",
     )
 
     remap_raw = str(remap_mode or "").strip().lower()
@@ -54,9 +64,16 @@ def recompute_economic_barometer_in_memory(
     imp = max(0, min(5, int(implant_bonus)))
     bio = max(0, min(5, int(biology_level)))
     tier_key = str(sp_tier or "50m_80m").strip().lower()
-    tier_key = {"lt5m": "under_5m", "lt_5m": "under_5m", "gt80m": "over_80m", "gt_80m": "over_80m"}.get(
-        tier_key, tier_key
-    )
+    tier_key = {
+        "lt5m": "under_5m",
+        "lt_5m": "under_5m",
+        "5to50m": "5m_50m",
+        "5_50m": "5m_50m",
+        "50to80m": "50m_80m",
+        "50_80m": "50m_80m",
+        "gt80m": "over_80m",
+        "gt_80m": "over_80m",
+    }.get(tier_key, tier_key)
     if tier_key not in ("under_5m", "5m_50m", "50m_80m", "over_80m"):
         tier_key = "50m_80m"
 
@@ -82,8 +99,10 @@ def recompute_economic_barometer_in_memory(
     brain_profit: float | None = None
     brain_margin: float | None = None
     if ext_p is not None and inj_p is not None and float(ext_p) > 0:
-        brain_profit = round(float(inj_p) * (1.0 - tax_rate) - float(ext_p), 2)
-        brain_margin = round(brain_profit / float(ext_p) * 100.0, 2)
+        buy_cost = float(ext_p) * (1.0 + broker_rate) if mode_key == "dual_order" else float(ext_p)
+        sell_net = float(inj_p) * (1.0 - tax_rate - broker_rate)
+        brain_profit = round(sell_net - buy_cost, 2)
+        brain_margin = round(brain_profit / buy_cost * 100.0, 2) if buy_cost > 0 else None
 
     omega_monthly_isk = round(m_plex * float(plex_p), 2) if plex_p is not None else None
     single_slot_monthly_gross = round(monthly_extractions * brain_profit, 2) if brain_profit is not None else None
@@ -275,10 +294,11 @@ def recompute_economic_barometer_in_memory(
     for pv, ep, ip in zip(plex_vals, ext_vals, inj_vals, strict=False):
         plex_series.append(round(float(pv), 2) if pv is not None else None)
         if ep is not None and ip is not None and float(ep) > 0:
-            spread = round(float(ip) * (1.0 - tax_rate) - float(ep), 2)
+            ep_cost = float(ep) * (1.0 + broker_rate) if mode_key == "dual_order" else float(ep)
+            spread = round(float(ip) * (1.0 - tax_rate - broker_rate) - ep_cost, 2)
             brain_spread_series.append(spread)
             brain_profit_bars.append(spread)
-            brain_margin_series.append(round(spread / float(ep) * 100.0, 2))
+            brain_margin_series.append(round(spread / ep_cost * 100.0, 2) if ep_cost > 0 else 0.0)
         else:
             brain_spread_series.append(None)
             brain_profit_bars.append(0.0)

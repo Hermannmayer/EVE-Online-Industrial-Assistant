@@ -62,6 +62,7 @@ export interface AffectedAlertRow {
   source?: string;
   source_label?: string;
   chg_7d?: number | null;
+  chg_pct?: number | null;
   impact_isk?: number | null;
 }
 
@@ -87,6 +88,9 @@ export interface AnchorLine {
 
 export interface AdviceData {
   verdict?: string;
+  buySideVerdict?: string;
+  sellSideVerdict?: string;
+  marketMakingAdvice?: string;
   title?: string;
   buyPrice?: number | null;
   sellPrice?: number | null;
@@ -109,6 +113,7 @@ export interface AdviceData {
 export interface TransmissionRow {
   level: number;
   parent_type_id: number;
+  parent_output_qty?: number;
   typeId: number;
   name: string;
   qty: number | null;
@@ -118,6 +123,7 @@ export interface TransmissionRow {
   chg90: number | null;
   chg180: number | null;
   not_caught_up: number | null;
+  item_deviation?: number | null;
   source: string | null;
 }
 
@@ -159,6 +165,7 @@ export interface PulseChartPanelProps {
 export interface PulseMoverTablesProps {
   regionId: number;
   refreshToken?: number;
+  isActive?: boolean;
   onSelectItem: (typeId: number, name: string) => void;
 }
 
@@ -167,6 +174,7 @@ export interface PulseDetailDrawerProps {
   typeId: number | null;
   name?: string;
   regionId: number;
+  initialDays?: number;
   onClose: () => void;
   onSelectItem?: (typeId: number, name: string) => void;
   onAskAi?: (prompt: string, pills?: Array<{ id: string; label: string; type: string }>) => void;

@@ -23,6 +23,7 @@ from .schemas import (
     _HUB_MIN_DAYS,
     _MER_MEMBER_CAP,
     _MOVER_CAP,
+    _PULSE_ALERTS_CACHE,
     _PULSE_MER_CACHE,
     _SERIES_COLORS,
     _compute_ma,
@@ -130,10 +131,11 @@ def pulse_mer(
     days: int = Query(default=180, ge=7, le=365),
     key: str = Query(default="cpi"),
     show_ma7: bool = Query(default=False),
+    light: bool = Query(default=False),
 ) -> dict[str, Any]:
-    """经典 MER 5 指数视图：指数卡、归一化曲线含区间统计、市场宽度/背离、3 张异动/篮子表、5 枢纽状态。"""
+    """经典 MER 5 指数视图：支持 `light=true` 跳过异动榜与枢纽状态供 Macro 顶条快读。"""
     rid = int(region_id)
-    mer_key = f"{rid}|{int(days)}|{(key or 'cpi').strip()}|{bool(show_ma7)}|{_pulse_cache_gen()}|{language()}"
+    mer_key = f"{rid}|{int(days)}|{(key or 'cpi').strip()}|{bool(show_ma7)}|{bool(light)}|{_pulse_cache_gen()}|{language()}"
     cached_mer = _PULSE_MER_CACHE.get(mer_key)
     if isinstance(cached_mer, dict):
         return cached_mer
@@ -159,13 +161,14 @@ def pulse_mer(
 
     turnover_series: list[dict[str, Any]] = []
     hub_status: list[dict[str, Any]] = []
-    try:
-        from services.market.market_pulse_service import get_hub_snapshot_rows, get_turnover_series
+    if not light:
+        try:
+            from services.market.market_pulse_service import get_hub_snapshot_rows, get_turnover_series
 
-        turnover_series = list(get_turnover_series(rid, days=30) or [])
-        hub_status = list(get_hub_snapshot_rows(hub_min_days=_HUB_MIN_DAYS) or [])
-    except Exception:
-        log.debug("调用 market_pulse_service 失败", exc_info=True)
+            turnover_series = list(get_turnover_series(rid, days=30) or [])
+            hub_status = list(get_hub_snapshot_rows(hub_min_days=_HUB_MIN_DAYS) or [])
+        except Exception:
+            log.debug("调用 market_pulse_service 失败", exc_info=True)
 
     cards = list(dashboard.get("cards") or [])
     raw_series = list(dashboard.get("series") or [])
@@ -223,13 +226,14 @@ def pulse_mer(
 
     qualified_movers: list[dict[str, Any]] = []
     market_movers: list[dict[str, Any]] = []
-    try:
-        from services.market.market_movers_service import get_movers
+    if not light:
+        try:
+            from services.market.market_movers_service import get_movers
 
-        qualified_movers = list(get_movers(days=3, limit=_MOVER_CAP, region_id=rid, qualified_only=True) or [])
-        market_movers = list(get_movers(days=3, limit=_MOVER_CAP, region_id=rid, qualified_only=False) or [])
-    except Exception:
-        log.debug("调用 get_movers 失败", exc_info=True)
+            qualified_movers = list(get_movers(days=3, limit=_MOVER_CAP, region_id=rid, qualified_only=True) or [])
+            market_movers = list(get_movers(days=3, limit=_MOVER_CAP, region_id=rid, qualified_only=False) or [])
+        except Exception:
+            log.debug("调用 get_movers 失败", exc_info=True)
 
     mer_payload = {
         "region_id": rid,
@@ -262,12 +266,18 @@ def ai_brief_alerts(
     region_id: int = Query(default=_DEFAULT_REGION_ID),
     hangar_id: int | None = Query(default=None),
 ) -> dict[str, Any]:
-    """0-token 事件驱动告警检测（复用 `market_chain_service.compute_ai_alert_triggers`）。"""
+    """0-token 事件驱动告警检测（复用 `market_chain_service.compute_ai_alert_triggers` 并做 60s 缓存）。"""
+    rid = int(region_id)
+    cache_key = f"{rid}|{hangar_id if hangar_id is not None else ''}|{language()}|{_pulse_cache_gen()}"
+    cached = _PULSE_ALERTS_CACHE.get(cache_key)
+    if isinstance(cached, dict):
+        return cached
     try:
         from services.market.market_chain_service import compute_ai_alert_triggers
 
-        res = compute_ai_alert_triggers(region_id=int(region_id), hangar_id=hangar_id)
+        res = compute_ai_alert_triggers(region_id=rid, hangar_id=hangar_id)
         if isinstance(res, dict):
+            _PULSE_ALERTS_CACHE.set(cache_key, res)
             return res
     except Exception:
         log.debug("调用 compute_ai_alert_triggers 失败", exc_info=True)

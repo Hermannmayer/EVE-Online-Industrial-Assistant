@@ -270,7 +270,8 @@ def watchlist_item_detail(
                     "chg_30d_pct": chg_30,
                     "caliber": text("挂单卖价", "Listed sell price"),
                 }
-                bom_rows.append(row_data)
+                if int(n["level"]) > 0:
+                    bom_rows.append(row_data)
                 if pts:
                     picked.append({"node": n, "pts": pts, "price": latest_p or 0.0})
 
@@ -356,21 +357,38 @@ def add_watchlist_item(payload: dict[str, Any]) -> dict[str, Any]:
         if existing:
             row_id = int(existing["id"])
             added_price = existing["added_price"]
+            ex_row = db.query_one("user", "SELECT * FROM watchlist_items WHERE id = ? LIMIT 1", (row_id,))
+            ex = dict(ex_row) if ex_row else {}
+            next_note = note if (("note" in payload or "notes" in payload) and note.strip() != "") else str(ex.get("note") or "")
+            next_buy = buy_th if ("price_threshold_buy" in payload or "buy_threshold" in payload) else ex.get("price_threshold_buy")
+            next_sell = sell_th if ("price_threshold_sell" in payload or "sell_threshold" in payload) else ex.get("price_threshold_sell")
+            next_vol = vol_ratio if "volume_ratio_threshold" in payload else ex.get("volume_ratio_threshold")
+            next_spread = min_spread if "min_net_spread_pct" in payload else ex.get("min_net_spread_pct")
+            next_mode = (
+                str(payload.get("buy_trigger_mode") or "sell").strip().lower()
+                if "buy_trigger_mode" in payload
+                else str(ex.get("buy_trigger_mode") or "sell")
+            )
+            if next_mode not in ("sell", "buy"):
+                next_mode = "sell"
             db.execute_write(
                 "user",
                 "UPDATE watchlist_items SET note = ?, price_threshold_buy = ?, price_threshold_sell = ?, "
-                "volume_ratio_threshold = ?, min_net_spread_pct = ?, "
+                "volume_ratio_threshold = ?, min_net_spread_pct = ?, buy_trigger_mode = ?, "
                 "updated_at = datetime('now') WHERE id = ?",
-                (note, buy_th, sell_th, vol_ratio, min_spread, row_id),
+                (next_note, next_buy, next_sell, next_vol, next_spread, next_mode, row_id),
             )
         else:
             added_price = _resolve_added_price(tid, rid)
+            init_mode = str(payload.get("buy_trigger_mode") or "sell").strip().lower()
+            if init_mode not in ("sell", "buy"):
+                init_mode = "sell"
             db.execute_write(
                 "user",
                 "INSERT INTO watchlist_items (type_id, region_id, note, price_threshold_buy, price_threshold_sell, "
-                "volume_ratio_threshold, min_net_spread_pct, added_price) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (tid, rid, note, buy_th, sell_th, vol_ratio, min_spread, added_price),
+                "volume_ratio_threshold, min_net_spread_pct, buy_trigger_mode, added_price) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (tid, rid, note, buy_th, sell_th, vol_ratio, min_spread, init_mode, added_price),
             )
             created = db.query_one(
                 "user",
@@ -430,11 +448,18 @@ def update_watchlist_item(item_id: int, payload: dict[str, Any]) -> dict[str, An
             if "min_net_spread_pct" in payload
             else cur.get("min_net_spread_pct")
         )
+        buy_trigger_mode = (
+            str(payload.get("buy_trigger_mode") or "sell").strip().lower()
+            if "buy_trigger_mode" in payload
+            else str(cur.get("buy_trigger_mode") or "sell")
+        )
+        if buy_trigger_mode not in ("sell", "buy"):
+            buy_trigger_mode = "sell"
         db.execute_write(
             "user",
             "UPDATE watchlist_items SET note = ?, price_threshold_buy = ?, price_threshold_sell = ?, "
-            "volume_ratio_threshold = ?, min_net_spread_pct = ?, updated_at = datetime('now') WHERE id = ?",
-            (note, buy_th, sell_th, vol_ratio, min_spread, row_id),
+            "volume_ratio_threshold = ?, min_net_spread_pct = ?, buy_trigger_mode = ?, updated_at = datetime('now') WHERE id = ?",
+            (note, buy_th, sell_th, vol_ratio, min_spread, buy_trigger_mode, row_id),
         )
         updated = db.query_one("user", "SELECT * FROM watchlist_items WHERE id = ? LIMIT 1", (row_id,))
         get_event_bus().publish(

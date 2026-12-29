@@ -4,8 +4,8 @@ import { usePlexSpCharts } from "./usePlexSpCharts";
 import { usePlexSpColumns } from "./usePlexSpColumns";
 import { usePlexSpData } from "./usePlexSpData";
 
-export function usePlexSp(regionId: number, refreshToken: number) {
-  const dataState = usePlexSpData(regionId, refreshToken);
+export function usePlexSp(regionId: number, refreshToken: number, isActive = true) {
+  const dataState = usePlexSpData(regionId, refreshToken, isActive);
   const chartState = usePlexSpCharts(dataState.data);
   const spCostColumns = usePlexSpColumns();
 

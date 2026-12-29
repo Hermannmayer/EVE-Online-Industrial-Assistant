@@ -98,7 +98,10 @@ def get_transmission_chain(
     """
     levels = max(1, int(depth))
     root_id = int(type_id)
-    tree = expand_bom(root_id, quantity=1, bp_me=0, max_depth=levels)["tree"]
+    from services.market.market_chain_core.constants import HUB_REGION_NAMES
+
+    hub_name = HUB_REGION_NAMES.get(int(region_id), ("Jita", "Jita"))[1]
+    tree = expand_bom(root_id, quantity=1, bp_me=0, max_depth=levels, price_hub=hub_name)["tree"]
     if tree is None:
         return []
 
@@ -115,21 +118,20 @@ def get_transmission_chain(
     if not visible:
         return []
 
-    today = date.today()
-    lookback_start = (today - timedelta(days=2 * max(CHG_WINDOWS) - 1)).isoformat()
     involved = sorted({root_id} | {child for _, child, _ in edges} | {parent for parent, _, _ in edges})
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("ref", "mkt", "bp") as conn:
+        from services.market.market_chain_core.data_access import _latest_history_date
+
+        today = _latest_history_date(conn, region_id, schema="mkt") or date.today()
+        lookback_start = (today - timedelta(days=2 * max(CHG_WINDOWS) - 1)).isoformat()
         # 1) 原始用量：manufacturing 优先，取不到（没有该活动的材料行）退回 reaction。
-        #    蓝图查找必须走 `blueprint_reader.get_blueprint_products`（`bom_expander` 那条
-        #    展开链也走它）：同一个产物可能挂多张蓝图（实测制造 4 个、反应 1 个），
-        #    两边查不同的蓝图就会拿到与展开树不一致的用量；而且 SDE 里有两张 CCP **测试蓝图**
-        #    （碳化钨 16672 同时挂 45732「Test Reaction Blueprint」20/轮 与 46207 真实配方
-        #    10000/轮），手写 `... LIMIT 1` 无排序会命中测试蓝图。
+        #    蓝图查找必须走 `blueprint_reader.get_blueprint_products`
         from services.storage.blueprint_reader import get_blueprint_products
 
         qty: dict[tuple[int, int], float] = {}
+        parent_out_qty: dict[int, int] = {}
         for parent_id in {parent for parent, _, _ in edges}:
             for activity in ("manufacturing", "reaction"):
                 bp_row = get_blueprint_products(conn, parent_id, activity)
@@ -141,6 +143,7 @@ def get_transmission_chain(
                     (int(bp_row[0]), activity),
                 ).fetchall()
                 if materials:
+                    parent_out_qty[parent_id] = max(1, int(bp_row[1] or 1))
                     for mat_id, quantity in materials:
                         qty[(parent_id, int(mat_id))] = float(quantity)
                     break
@@ -202,18 +205,26 @@ def get_transmission_chain(
             if previous is not None and (previous["level"], previous["parent_type_id"]) <= (level, parent_id):
                 continue  # 已有更浅/更靠前的出现，保留它
             shares = shares_of.get(parent_id)
+            p_chg30 = change.get(parent_id, {}).get(30)
+            c_chg30 = change.get(child_id, {}).get(30)
+            c_share = shares[child_id] if shares else None
+            item_dev: float | None = None
+            if c_share is not None and c_chg30 is not None and p_chg30 is not None:
+                item_dev = round(c_share * (c_chg30 - p_chg30), 2)
             rows[child_id] = {
                 "level": level,
                 "parent_type_id": parent_id,
+                "parent_output_qty": parent_out_qty.get(parent_id, 1),
                 "typeId": child_id,
                 "name": "",
                 "qty": qty.get((parent_id, child_id)),
                 "price": price.get(child_id),
-                "cost_share": round(shares[child_id], 4) if shares else None,
-                "chg30": change.get(child_id, {}).get(30),
+                "cost_share": round(c_share, 4) if c_share is not None else None,
+                "chg30": c_chg30,
                 "chg90": change.get(child_id, {}).get(90),
                 "chg180": change.get(child_id, {}).get(180),
                 "not_caught_up": residual_of.get(parent_id),
+                "item_deviation": item_dev,
                 "source": source.get(child_id),
             }
 

@@ -1,6 +1,6 @@
 /** 市场脉搏单品详情抽屉展示组件。 */
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import type { PulseDetailDrawerProps } from "../../types/pulse";
 import { usePulseDetailDrawer } from "../../hooks/usePulseDetailDrawer";
 import { PulseDetailHeader } from "./PulseDetailHeader";
@@ -13,11 +13,32 @@ export const PulseDetailDrawer: React.FC<PulseDetailDrawerProps> = ({
   typeId,
   name,
   regionId,
+  initialDays = 90,
   onClose,
   onSelectItem,
   onAskAi,
 }) => {
-  const panel = usePulseDetailDrawer({ open, typeId, name, regionId, onClose, onAskAi });
+  const [history, setHistory] = useState<Array<{ typeId: number; name: string }>>([]);
+  useEffect(() => {
+    if (!open) setHistory([]);
+  }, [open]);
+
+  const panel = usePulseDetailDrawer({ open, typeId, name, regionId, initialDays, onClose, onAskAi });
+
+  const handleDrillItem = (nextId: number, nextName: string) => {
+    if (!onSelectItem || nextId === typeId) return;
+    if (typeId) {
+      setHistory((prev) => [...prev.slice(-10), { typeId, name: panel.displayName }]);
+    }
+    onSelectItem(nextId, nextName);
+  };
+
+  const handleGoBack = () => {
+    if (!onSelectItem || history.length === 0) return;
+    const prevItem = history[history.length - 1]!;
+    setHistory((prev) => prev.slice(0, -1));
+    onSelectItem(prevItem.typeId, prevItem.name);
+  };
 
   if (!open || !typeId) return null;
 
@@ -40,6 +61,8 @@ export const PulseDetailDrawer: React.FC<PulseDetailDrawerProps> = ({
           displayName={panel.displayName}
           data={panel.data}
           fullscreen={panel.fullscreen}
+          canGoBack={history.length > 0}
+          onGoBack={handleGoBack}
           onCopyMultibuy={panel.handleCopyMultibuy}
           onAskAi={panel.handleAskAi}
           onToggleFullscreen={panel.toggleFullscreen}
@@ -63,7 +86,11 @@ export const PulseDetailDrawer: React.FC<PulseDetailDrawerProps> = ({
             <PulseAdviceCard advice={panel.advice} vMeta={panel.vMeta} />
           )}
 
-          <PulseTransmissionTable data={panel.data} loading={panel.loading} onSelectItem={onSelectItem} />
+          <PulseTransmissionTable
+            data={panel.data}
+            loading={panel.loading}
+            onSelectItem={onSelectItem ? handleDrillItem : undefined}
+          />
         </div>
       </div>
     </div>

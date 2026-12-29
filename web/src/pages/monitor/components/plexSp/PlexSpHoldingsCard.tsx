@@ -5,7 +5,7 @@ import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { fmtIsk } from "../../../../lib/api";
 import { RhineButton, RhineCard, RhineInput } from "../../../../components/ui/RhineControls";
-import type { HoldingRow, HoldingsDraft } from "../../types/plexSp";
+import type { HoldingRow, HoldingsDraft, PlexSpChartMode } from "../../types/plexSp";
 import { fmtSignedIsk, fmtSignedPct, valueToneClass } from "./plexSpFormat";
 
 interface PlexSpHoldingsCardProps {
@@ -15,8 +15,10 @@ interface PlexSpHoldingsCardProps {
   updateDraftField: (field: keyof HoldingsDraft, value: string) => void;
   handleHoldingKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
   savingHoldings: boolean;
-  commitHoldings: () => Promise<void>;
+  commitHoldings: (override?: HoldingsDraft, onlyIfDirty?: boolean) => Promise<void>;
   syncFromAssets: () => Promise<void>;
+  chartMode?: PlexSpChartMode;
+  onSelectChartMode?: (mode: PlexSpChartMode) => void;
 }
 
 export const PlexSpHoldingsCard: React.FC<PlexSpHoldingsCardProps> = ({
@@ -28,6 +30,8 @@ export const PlexSpHoldingsCard: React.FC<PlexSpHoldingsCardProps> = ({
   savingHoldings,
   commitHoldings,
   syncFromAssets,
+  chartMode,
+  onSelectChartMode,
 }) => {
   const { t } = useTranslation();
   return (
@@ -54,19 +58,34 @@ export const PlexSpHoldingsCard: React.FC<PlexSpHoldingsCardProps> = ({
       <div className="p-2 grid grid-cols-1 lg:grid-cols-3 gap-2">
         {(
           [
-            { key: "plex", title: "PLEX", qtyField: "plexQty", costField: "plexCost", row: holdingsRows[0] },
-            { key: "ext", title: t("monitor.plex.skillExtractor"), qtyField: "extQty", costField: "extCost", row: holdingsRows[1] },
-            { key: "inj", title: t("monitor.plex.largeSkillInjector"), qtyField: "injQty", costField: "injCost", row: holdingsRows[2] },
+            { key: "plex", mode: "plex" as PlexSpChartMode, title: "PLEX", qtyField: "plexQty", costField: "plexCost", row: holdingsRows[0] },
+            { key: "ext", mode: "extractor" as PlexSpChartMode, title: t("monitor.plex.skillExtractor"), qtyField: "extQty", costField: "extCost", row: holdingsRows[1] },
+            { key: "inj", mode: "injector" as PlexSpChartMode, title: t("monitor.plex.largeSkillInjector"), qtyField: "injQty", costField: "injCost", row: holdingsRows[2] },
           ] as const
         ).map((item) => {
           const r = item.row;
+          const active = chartMode === item.mode;
           return (
             <div
               key={item.key}
-              className="bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] p-2 flex flex-col gap-1.5 min-w-0"
+              className={`bg-[var(--bg-dark)] border rounded-[2px] p-2 flex flex-col gap-1.5 min-w-0 ${
+                active ? "border-[var(--primary)]" : "border-[var(--border)]"
+              }`}
             >
               <div className="flex items-center justify-between gap-2" style={{ fontSize: "var(--fs-sm)" }}>
-                <span className="text-[var(--text-bright)] font-semibold truncate">{item.title}</span>
+                {onSelectChartMode ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectChartMode(item.mode)}
+                    className={`font-semibold truncate text-left cursor-pointer hover:text-[var(--primary)] ${
+                      active ? "text-[var(--primary)]" : "text-[var(--text-bright)]"
+                    }`}
+                  >
+                    {item.title}
+                  </button>
+                ) : (
+                  <span className="text-[var(--text-bright)] font-semibold truncate">{item.title}</span>
+                )}
                 <span className={`tabular-nums font-semibold shrink-0 ${valueToneClass(r?.pnl_total)}`}>
                   {fmtSignedIsk(r?.pnl_total, 0)} ({fmtSignedPct(r?.pnl_pct, 1)})
                 </span>
@@ -82,7 +101,7 @@ export const PlexSpHoldingsCard: React.FC<PlexSpHoldingsCardProps> = ({
                   min={0}
                   value={draft[item.qtyField]}
                   onChange={(e) => updateDraftField(item.qtyField, e.target.value)}
-                  onBlur={() => void commitHoldings()}
+                  onBlur={() => void commitHoldings(undefined, true)}
                   onKeyDown={handleHoldingKeyDown}
                   className="w-20 py-0.5 tabular-nums"
                 />
@@ -93,7 +112,7 @@ export const PlexSpHoldingsCard: React.FC<PlexSpHoldingsCardProps> = ({
                   placeholder="ISK"
                   value={draft[item.costField]}
                   onChange={(e) => updateDraftField(item.costField, e.target.value)}
-                  onBlur={() => void commitHoldings()}
+                  onBlur={() => void commitHoldings(undefined, true)}
                   onKeyDown={handleHoldingKeyDown}
                   className="flex-1 min-w-0 w-full py-0.5 tabular-nums"
                 />

@@ -14,12 +14,14 @@ import { WatchlistToolbar } from "./components/watchlist/WatchlistToolbar";
 import { useWatchlist } from "./hooks/useWatchlist";
 
 export interface WatchlistPaneProps {
+  active?: boolean;
   onOpenItemDetail?: (typeId: number, name: string, regionId?: number) => void;
   onAskAi?: (prompt: string, pills?: Array<{ id: string; label: string; type: string }>) => void;
   sseVersion?: number;
 }
 
 export const WatchlistPane: React.FC<WatchlistPaneProps> = ({
+  active = true,
   onOpenItemDetail,
   onAskAi,
   sseVersion = 0,
@@ -27,6 +29,7 @@ export const WatchlistPane: React.FC<WatchlistPaneProps> = ({
   const { data, edit, search, klineOption, bomChartOption, bomColumns } = useWatchlist({
     onAskAi,
     sseVersion,
+    active,
   });
 
   return (
@@ -81,7 +84,9 @@ export const WatchlistPane: React.FC<WatchlistPaneProps> = ({
               onOpenThreshold={edit.openThreshold}
               onItemContextMenu={edit.openContextMenu}
               onListKeyDown={edit.handleListKeyDown}
-              onRefresh={() => void data.loadList(true)}
+              onRefresh={() => void data.loadList(true, true)}
+              onCheckAlerts={() => void data.checkAlerts(true)}
+              checkingAlerts={data.checkingAlerts}
               onDeleteActive={edit.requestDeleteActive}
             />
           }
@@ -135,6 +140,7 @@ export const WatchlistPane: React.FC<WatchlistPaneProps> = ({
         deleting={edit.deleting}
         onThresholdOpenChange={edit.handleThresholdOpenChange}
         onThresholdValueChange={edit.handleThresholdValueChange}
+        onThresholdBuyModeChange={edit.handleThresholdBuyModeChange}
         onThresholdCancel={edit.handleThresholdCancel}
         onSubmitThreshold={edit.submitThreshold}
         onDeleteOpenChange={edit.handleDeleteOpenChange}

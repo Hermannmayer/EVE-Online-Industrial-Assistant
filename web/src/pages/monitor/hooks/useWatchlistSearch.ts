@@ -7,12 +7,20 @@ import { apiGet, apiSend } from "../../../lib/api";
 import type { PickedItem, PushToast, SuggestItem } from "../types/watchlist";
 
 export interface UseWatchlistSearchArgs {
-  loadList: (keepSelection?: boolean) => Promise<void>;
+  loadList: (keepSelection?: boolean, forceFresh?: boolean) => Promise<void>;
   setSelectedId: Dispatch<SetStateAction<number | null>>;
+  filterRegion?: string;
+  setFilterRegion?: (region: string) => void;
   pushToast: PushToast;
 }
 
-export function useWatchlistSearch({ loadList, setSelectedId, pushToast }: UseWatchlistSearchArgs) {
+export function useWatchlistSearch({
+  loadList,
+  setSelectedId,
+  filterRegion = "all",
+  setFilterRegion,
+  pushToast,
+}: UseWatchlistSearchArgs) {
   const { t } = useTranslation();
   const [searchText, setSearchText] = useState("");
   const [suggests, setSuggests] = useState<SuggestItem[]>([]);
@@ -89,7 +97,10 @@ export function useWatchlistSearch({ loadList, setSelectedId, pushToast }: UseWa
       setPickedItem(null);
       setAddNote("");
       setSuggestOpen(false);
-      await loadList(false);
+      if (filterRegion !== "all" && filterRegion !== addRegion && setFilterRegion) {
+        setFilterRegion("all");
+      }
+      await loadList(false, true);
       if (res.id) setSelectedId(res.id);
       pushToast(
         t("monitor.common.watchlist"),

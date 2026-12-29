@@ -15,18 +15,20 @@ from services.infra.database_manager import get_db
 from services.infra.name_resolver import resolve_item_name
 from services.infra.ui_text import text as t
 
-#: 吉他（The Forge）—— 与 `services.market.price_history.REGION_ID` 同值
+#: 吉他（The Forge）与全服 PLEX 市场
 JITA_RID = 10000002
+PLEX_TYPE_ID = 44992
+PLEX_REGION_ID = 19000001
 
 #: 成交量窗口（**日历**天）：近 7 天 = [今天 - 6, 今天]
 HISTORY_DAYS = 7
 
-#: 两侧挂单的报价偏移：买单贴最高买价 +1%、卖单压最低卖价 -1%
-BUY_ORDER_MULT = 1.01
-SELL_ORDER_MULT = 0.99
-
 #: 双向挂单门槛倍数：价差 > 来回费用 × 该倍数才值得两侧都挂（v1 口径）
 SPREAD_FEE_MULT = 2.0
+
+#: 薄市场成交额门槛（ISK/天）：高价大船日成交 5 艘（15B/天）不算薄市场
+MIN_DAILY_ISK = 5_000_000.0
+MIN_TRADING_DAYS_30 = 3
 
 #: 大盘方向阈值（CPI 近 30 天涨跌 %）：≤ -3 尽快出手，≥ +3 可以慢慢卖
 TREND_DOWN_PCT = -3.0
@@ -126,20 +128,70 @@ def _load_quotes(conn: sqlite3.Connection, type_id: int, region_id: int) -> tupl
     return _price(row["buy_price"]), _price(row["sell_price"])
 
 
-def _load_day_volume(conn: sqlite3.Connection, type_id: int, region_id: int, days: int) -> float | None:
+def _latest_history_anchor(conn: sqlite3.Connection, type_id: int, region_id: int) -> date:
+    """读取该物品（或该区域）最新历史成交日，避免行情滞后时误低估日均量。"""
+    if not _table_exists(conn, "price_history"):
+        return date.today()
+    row = conn.execute(
+        "SELECT MAX(date) FROM price_history WHERE type_id = ? AND region_id = ?",
+        (type_id, region_id),
+    ).fetchone()
+    if row and row[0]:
+        try:
+            return date.fromisoformat(str(row[0])[:10])
+        except ValueError:
+            pass
+    row_r = conn.execute(
+        "SELECT MAX(date) FROM price_history WHERE region_id = ?",
+        (region_id,),
+    ).fetchone()
+    if row_r and row_r[0]:
+        try:
+            return date.fromisoformat(str(row_r[0])[:10])
+        except ValueError:
+            pass
+    return date.today()
+
+
+def _load_day_volume(
+    conn: sqlite3.Connection,
+    type_id: int,
+    region_id: int,
+    days: int,
+    anchor: date | None = None,
+) -> float | None:
     """近 `days` 个日历天的日均成交量（成交量之和 ÷ days）；窗口内一条记录都没有 → `None`。"""
     if not _table_exists(conn, "price_history"):
         return None
-    today = date.today()
-    start = (today - timedelta(days=days - 1)).isoformat()
+    end_d = anchor or _latest_history_anchor(conn, type_id, region_id)
+    start = (end_d - timedelta(days=days - 1)).isoformat()
     row = conn.execute(
         "SELECT COUNT(*) AS n, SUM(volume) AS vol FROM price_history "
         "WHERE type_id = ? AND region_id = ? AND date BETWEEN ? AND ?",
-        (type_id, region_id, start, today.isoformat()),
+        (type_id, region_id, start, end_d.isoformat()),
     ).fetchone()
     if row is None or int(row["n"] or 0) == 0:
         return None
     return float(row["vol"] or 0) / days
+
+
+def _load_trading_days_30(
+    conn: sqlite3.Connection,
+    type_id: int,
+    region_id: int,
+    anchor: date | None = None,
+) -> int:
+    """近 30 个日历天有正成交量的天数。"""
+    if not _table_exists(conn, "price_history"):
+        return 0
+    end_d = anchor or _latest_history_anchor(conn, type_id, region_id)
+    start = (end_d - timedelta(days=29)).isoformat()
+    row = conn.execute(
+        "SELECT COUNT(DISTINCT date) FROM price_history "
+        "WHERE type_id = ? AND region_id = ? AND date BETWEEN ? AND ? AND volume > 0",
+        (type_id, region_id, start, end_d.isoformat()),
+    ).fetchone()
+    return int(row[0] or 0) if row else 0
 
 
 def _load_order_volume(conn: sqlite3.Connection, type_id: int, region_id: int) -> float | None:
@@ -161,16 +213,17 @@ def _load_percentile_90d(
     type_id: int,
     region_id: int,
     reference_price: float | None,
+    anchor: date | None = None,
 ) -> float | None:
     """计算 `reference_price` 在近 90 天日成交均价里的分位（0~100）；无历史或无参考价 → `None`。"""
     if reference_price is None or reference_price <= 0 or not _table_exists(conn, "price_history"):
         return None
-    today = date.today()
-    start = (today - timedelta(days=89)).isoformat()
+    end_d = anchor or _latest_history_anchor(conn, type_id, region_id)
+    start = (end_d - timedelta(days=89)).isoformat()
     rows = conn.execute(
         "SELECT average FROM price_history "
         "WHERE type_id = ? AND region_id = ? AND date BETWEEN ? AND ? AND average > 0",
-        (type_id, region_id, start, today.isoformat()),
+        (type_id, region_id, start, end_d.isoformat()),
     ).fetchall()
     if not rows:
         return None
@@ -220,13 +273,29 @@ def get_trade_advice(
     tax = float(SALES_TAX_BASE if sales_tax_pct is None else sales_tax_pct)
     fee_pct = _round_trip_fee_pct(broker, tax)
 
+    eff_region_id = (
+        PLEX_REGION_ID if (int(type_id) == PLEX_TYPE_ID and int(region_id) != PLEX_REGION_ID) else int(region_id)
+    )
+
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt", "ref") as conn:
         name = _resolve_name(conn, type_id)
-        buy, sell = _load_quotes(conn, type_id, region_id)
-        day_volume = _load_day_volume(conn, type_id, region_id, HISTORY_DAYS)
-        order_volume = _load_order_volume(conn, type_id, region_id)
-        percentile_90d = _load_percentile_90d(conn, type_id, region_id, sell if sell is not None else buy)
+        buy, sell = _load_quotes(conn, type_id, eff_region_id)
+        if buy is None and sell is None and eff_region_id != int(region_id):
+            buy, sell = _load_quotes(conn, type_id, int(region_id))
+        anchor = _latest_history_anchor(conn, type_id, eff_region_id)
+        day_volume = _load_day_volume(conn, type_id, eff_region_id, HISTORY_DAYS, anchor=anchor)
+        trading_days_30 = _load_trading_days_30(conn, type_id, eff_region_id, anchor=anchor)
+        if day_volume is None and eff_region_id != int(region_id):
+            anchor = _latest_history_anchor(conn, type_id, int(region_id))
+            day_volume = _load_day_volume(conn, type_id, int(region_id), HISTORY_DAYS, anchor=anchor)
+            trading_days_30 = _load_trading_days_30(conn, type_id, int(region_id), anchor=anchor)
+        order_volume = _load_order_volume(conn, type_id, eff_region_id)
+        if order_volume is None and eff_region_id != int(region_id):
+            order_volume = _load_order_volume(conn, type_id, int(region_id))
+        percentile_90d = _load_percentile_90d(
+            conn, type_id, eff_region_id, sell if sell is not None else buy, anchor=anchor
+        )
 
     spread = _spread_pct(buy, sell) if buy is not None and sell is not None else None
     turn = _turn_days(order_volume, day_volume)
@@ -234,6 +303,14 @@ def get_trade_advice(
     suggested_sell = next_undercut_price(sell, "sell") if sell is not None else None
     net_spread_pct = round(spread - fee_pct, 4) if spread is not None else None
     safe_daily_volume = round(day_volume * 0.1, 1) if day_volume is not None else None
+    ref_mid = ((buy + sell) / 2.0) if (buy is not None and sell is not None) else (sell or buy or 0.0)
+    daily_isk = (day_volume * ref_mid) if (day_volume is not None and ref_mid > 0) else 0.0
+    is_thin_market = (day_volume is None) or (
+        day_volume < min_daily_volume and not (daily_isk >= MIN_DAILY_ISK and trading_days_30 >= MIN_TRADING_DAYS_30)
+    )
+    buy_side_verdict = "no_data"
+    sell_side_verdict = "no_data"
+    market_making_advice = ""
     #: 成交量的一句话（缺数据时如实说「没有记录」，不说「0 件」）
     vol_phrase = (
         t(
@@ -287,22 +364,22 @@ def get_trade_advice(
             )
         )
         buy_advice = sell_advice = t(NO_DATA_ADVICE, NO_DATA_ADVICE_EN)
-    elif day_volume is None or day_volume < min_daily_volume:
-        # ── 规则 2：薄市场 → 别挂大单 / 别重仓
+    elif is_thin_market:
+        # ── 规则 2：薄市场（按日均成交量 + 成交额 + 成交天数联合判定，不误杀高价大船）
         verdict = "avoid_thin"
+        buy_side_verdict = "avoid_thin"
+        sell_side_verdict = "avoid_thin"
         reasons.append(
             t(
-                f"{vol_phrase}，低于薄市场门槛 {min_daily_volume:g} 件/天",
-                f"{vol_phrase}, below the thin-market threshold of {min_daily_volume:g} units/day",
+                f"{vol_phrase}，低于薄市场门槛（{min_daily_volume:g} 件/天或日均额 {MIN_DAILY_ISK / 1e6:g}M ISK）",
+                f"{vol_phrase}, below thin-market threshold ({min_daily_volume:g} units/day or {MIN_DAILY_ISK / 1e6:g}M ISK/day)",
             )
             if day_volume is not None
             else t(
-                f"{vol_phrase}（不按 0 成交算），达不到薄市场门槛 {min_daily_volume:g} 件/天",
-                f"{vol_phrase} (not counted as zero trades), below the thin-market threshold of "
-                f"{min_daily_volume:g} units/day",
+                f"{vol_phrase}（不按 0 成交算），达不到流动性门槛",
+                f"{vol_phrase} (not counted as zero trades), below liquidity threshold",
             )
         )
-        # 这里只说数字，不评价价差够不够 —— 价差宽也可能因为没人接单而不该挂（薄市场另有理由）
         reasons.append(
             t(
                 f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK，价差 {_pct(spread)}，{fee_phrase}",
@@ -336,94 +413,84 @@ def get_trade_advice(
                 "Thin market, do not take a big position: sell queue unknown, do not hold a big position",
             )
         )
-    elif spread is not None and spread > fee_pct * SPREAD_FEE_MULT:
-        # ── 规则 3 前半：价差盖得住来回费用两倍 → 两侧挂单
-        buy_order = buy * BUY_ORDER_MULT
-        sell_order = sell * SELL_ORDER_MULT
-        reasons.append(
-            t(
-                f"价差 {_pct(spread)} > {fee_phrase}的 {SPREAD_FEE_MULT:g} 倍（{_pct(fee_pct * SPREAD_FEE_MULT)}），"
-                "两侧都挂才划算",
-                f"Spread {_pct(spread)} > {fee_phrase} × {SPREAD_FEE_MULT:g} ({_pct(fee_pct * SPREAD_FEE_MULT)}); "
-                "quoting both sides is worthwhile",
-            )
-        )
-        reasons.append(
-            t(
-                f"{vol_phrase}，达到门槛 {min_daily_volume:g} 件/天，卖得动",
-                f"{vol_phrase}, meets the threshold of {min_daily_volume:g} units/day and it sells",
-            )
-        )
-        if buy_order >= sell_order:
-            # 两侧挂单价撞在一起（买价 × 1.01 ≥ 卖价 × 0.99）→ 没有价差空间，退回吃单
-            verdict = "take_orders"
-            reasons.append(
-                t(
-                    f"但买价 × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK 已 ≥ 卖价 × {SELL_ORDER_MULT} = "
-                    f"{_isk(sell_order)} ISK：两侧挂单撞在一起，没有价差空间",
-                    f"But buy × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK is already ≥ sell × {SELL_ORDER_MULT} = "
-                    f"{_isk(sell_order)} ISK: the two quote sides collide, leaving no spread room",
-                )
-            )
+        market_making_advice = t("不建议双边做市（流动性不足）", "Avoid two-sided market making (thin liquidity)")
+    else:
+        # ── 规则 3：三轨判定（单边买料 / 单边出货 / 双边做市），统一使用 4 位有效数字 1-Tick 报价
+        q_buy = suggested_buy if suggested_buy is not None else buy
+        q_sell = suggested_sell if suggested_sell is not None else sell
+        can_two_sided = spread is not None and spread > fee_pct * SPREAD_FEE_MULT and q_buy < q_sell
+        can_single_order = spread is not None and spread > broker and q_buy < q_sell
+
+        if can_single_order and spread is not None:
+            buy_side_verdict = "limit_order"
             buy_advice = t(
-                f"价差太窄，改用吃单：直接吃卖单（{_isk(sell)}）",
-                f"Spread too narrow, take orders instead: buy from the sell order directly ({_isk(sell)})",
+                f"挂买单 1-Tick：{_isk(q_buy)} ISK（价差 {_pct(spread)} > 买侧经纪费 {broker:,.2f}%）",
+                f"1-Tick buy order: {_isk(q_buy)} ISK (spread {_pct(spread)} > broker fee {broker:,.2f}%)",
+            )
+            if turn is not None and turn > TURN_DAYS_WARN:
+                sell_side_verdict = "limit_order_queue"
+                sell_advice = t(
+                    f"挂卖单 1-Tick：{_isk(q_sell)} ISK（比砸买单净多约 {spread - broker:.2f}%，但卖单排队约 {turn:.1f} 天）",
+                    f"1-Tick sell order: {_isk(q_sell)} ISK (saves ~{spread - broker:.2f}% vs dumping to buy, ~{turn:.1f}d queue)",
+                )
+            else:
+                sell_side_verdict = "limit_order"
+                sell_advice = t(
+                    f"挂卖单 1-Tick：{_isk(q_sell)} ISK（价差 {_pct(spread)} > 卖侧经纪费 {broker:,.2f}%，明显优于直接砸买单）",
+                    f"1-Tick sell order: {_isk(q_sell)} ISK (spread {_pct(spread)} > broker fee {broker:,.2f}%, beats instant sell)",
+                )
+        else:
+            buy_side_verdict = "take_orders"
+            sell_side_verdict = "take_orders"
+            buy_advice = t(
+                f"价差太窄，直接吃卖单（{_isk(sell)} ISK）",
+                f"Spread too narrow, buy from best sell order ({_isk(sell)} ISK)",
             )
             sell_advice = t(
-                f"价差太窄，改用吃单：直接卖给最高买单（{_isk(buy)}）",
-                f"Spread too narrow, take orders instead: sell to the best buy order directly ({_isk(buy)})",
+                f"价差太窄，直接卖给最高买单（{_isk(buy)} ISK）",
+                f"Spread too narrow, sell to best buy order ({_isk(buy)} ISK)",
+            )
+
+        if can_two_sided:
+            verdict = "two_sided"
+            market_making_advice = t(
+                f"适合双边做市：1-Tick 买 {_isk(q_buy)} / 卖 {_isk(q_sell)}（净价差 {_pct(net_spread_pct)}）",
+                f"Good for two-sided quotes: 1-Tick buy {_isk(q_buy)} / sell {_isk(q_sell)} (net spread {_pct(net_spread_pct)})",
+            )
+            reasons.append(
+                t(
+                    f"价差 {_pct(spread)} > {fee_phrase}的 {SPREAD_FEE_MULT:g} 倍（{_pct(fee_pct * SPREAD_FEE_MULT)}），"
+                    "双边做市与单边挂单均划算",
+                    f"Spread {_pct(spread)} > {fee_phrase} × {SPREAD_FEE_MULT:g} ({_pct(fee_pct * SPREAD_FEE_MULT)}); "
+                    "both market making and one-sided orders are worthwhile",
+                )
             )
         else:
-            verdict = "two_sided"
+            verdict = "take_orders"
+            market_making_advice = t(
+                f"不适合双边倒卖（价差 {_pct(spread)} 不足来回费用 {_pct(fee_pct)} 的 {SPREAD_FEE_MULT:g} 倍）",
+                f"Avoid two-sided flipping (spread {_pct(spread)} below {SPREAD_FEE_MULT:g}× round-trip fee {_pct(fee_pct)})",
+            )
             reasons.append(
                 t(
-                    f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK，挂单比吃单各让 1 个点"
-                    f"（{_isk(buy_order)} / {_isk(sell_order)}）",
-                    f"Best buy {_isk(buy)} / lowest sell {_isk(sell)} ISK; quoting improves on taking by 1% "
-                    f"on each side ({_isk(buy_order)} / {_isk(sell_order)})",
+                    f"价差 {_pct(spread)} 覆盖不了双边来回费用 {_pct(fee_pct)} 的 {SPREAD_FEE_MULT:g} 倍"
+                    f"（{_pct(fee_pct * SPREAD_FEE_MULT)}），但单边只要价差 > 经纪费 {broker:,.2f}% 仍宜挂单",
+                    f"Spread {_pct(spread)} cannot cover {SPREAD_FEE_MULT:g}× round-trip fee {_pct(fee_pct)}, "
+                    f"but one-sided orders still pay off when spread > broker fee {broker:,.2f}%",
                 )
             )
-            buy_advice = t(
-                f"挂买单：买价 × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK（贴着现有最高买价往上 1 个点，别直接吃卖单）",
-                f"Place buy order: buy price × {BUY_ORDER_MULT} = {_isk(buy_order)} ISK "
-                "(1% above the current best buy; do not take the sell order directly)",
-            )
-            sell_advice = t(
-                f"挂卖单：卖价 × {SELL_ORDER_MULT} = {_isk(sell_order)} ISK（压过现有最低卖价）",
-                f"Place sell order: sell price × {SELL_ORDER_MULT} = {_isk(sell_order)} ISK "
-                "(undercut the current lowest sell)",
-            )
-    else:
-        # ── 规则 3 后半：价差盖不住来回费用的两倍门槛 → 直接吃单
-        # （不写「覆盖不了来回费用 Y%」：Y% < 价差 ≤ 2Y% 时那句话是错的）
-        verdict = "take_orders"
+
         reasons.append(
             t(
-                f"价差 {_pct(spread)} 覆盖不了来回费用 {_pct(fee_pct)} 的 {SPREAD_FEE_MULT:g} 倍"
-                f"（{_pct(fee_pct * SPREAD_FEE_MULT)}），挂单不划算",
-                f"Spread {_pct(spread)} cannot cover {SPREAD_FEE_MULT:g}× the round-trip fees {_pct(fee_pct)} "
-                f"({_pct(fee_pct * SPREAD_FEE_MULT)}); quoting is not worthwhile",
+                f"{vol_phrase}，流动性充足（日均额约 {daily_isk / 1e6:,.1f}M ISK）",
+                f"{vol_phrase}, sufficient liquidity (~{daily_isk / 1e6:,.1f}M ISK/day)",
             )
         )
         reasons.append(
             t(
-                f"{vol_phrase}，达到门槛 {min_daily_volume:g} 件/天",
-                f"{vol_phrase}, meets the threshold of {min_daily_volume:g} units/day",
+                f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK → 4 位有效数字 1-Tick 报价 {_isk(q_buy)} / {_isk(q_sell)}",
+                f"Best buy {_isk(buy)} / lowest sell {_isk(sell)} ISK → 4-sig-fig 1-Tick quotes {_isk(q_buy)} / {_isk(q_sell)}",
             )
-        )
-        reasons.append(
-            t(
-                f"最高买价 {_isk(buy)} / 最低卖价 {_isk(sell)} ISK：吃单立刻成交，挂单要等",
-                f"Best buy {_isk(buy)} / lowest sell {_isk(sell)} ISK: taking fills immediately, quoting has to wait",
-            )
-        )
-        buy_advice = t(
-            f"直接吃卖单（{_isk(sell)}）更划算",
-            f"Taking the sell order directly ({_isk(sell)}) is more worthwhile",
-        )
-        sell_advice = t(
-            f"直接卖给最高买单（{_isk(buy)}）",
-            f"Sell directly to the best buy order ({_isk(buy)})",
         )
 
     # ── 规则 4：大盘修正（no_data 的固定文案不接大盘话术，见模块 docstring 收口 2）
@@ -476,6 +543,9 @@ def get_trade_advice(
         "turnDays": round(turn, 2) if turn is not None else None,
         "caliber": t(CALIBER, CALIBER_EN),
         "verdict": verdict,
+        "buySideVerdict": buy_side_verdict,
+        "sellSideVerdict": sell_side_verdict,
+        "marketMakingAdvice": market_making_advice,
         "buyAdvice": buy_advice,
         "sellAdvice": sell_advice,
         "reasons": reasons,

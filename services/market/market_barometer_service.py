@@ -74,7 +74,7 @@ def _get_cached_accelerator_types(conn) -> list[tuple[int, str, str]]:
         if _table_exists_in(conn, "ref", "item"):
             for tid, zh, en in conn.execute(
                 "SELECT type_id, COALESCE(NULLIF(zh_name, ''), NULLIF(en_name, ''), CAST(type_id AS TEXT)), COALESCE(en_name, '') "
-                "FROM ref.item WHERE zh_name LIKE '%脑部加速器%' OR en_name LIKE '%Cerebral Accelerator%' LIMIT 20"
+                "FROM ref.item WHERE zh_name LIKE '%脑部加速器%' OR en_name LIKE '%Cerebral Accelerator%'"
             ).fetchall():
                 rows.append((int(tid), str(zh), str(en)))
     except Exception:
@@ -92,20 +92,28 @@ def get_economic_barometer(
     biology_level: int = 5,
     sp_tier: str = "50m_80m",
     sales_tax_pct: float | None = None,
+    broker_fee_pct: float = 0.0,
+    trade_mode: str = "sell_order",
     monthly_plex: float = 500.0,
     _db=None,
 ) -> dict[str, Any]:
     """宏观晴雨表：PLEX、技能提取器、技能注入器、Omega 月卡与真实 EVE 技能点经济学模型。"""
     from core.eve_formulas import SALES_TAX_BASE
     from services.infra.ui_text import text as t
+    from services.market.market_chain_core.constants import HUB_REGION_NAMES
 
     tax_pct = float(SALES_TAX_BASE) if sales_tax_pct is None else max(0.0, float(sales_tax_pct))
+    broker_pct = max(0.0, float(broker_fee_pct))
     tax_rate = tax_pct / 100.0
+    broker_rate = broker_pct / 100.0
+    mode_key = "dual_order" if str(trade_mode or "").strip().lower() == "dual_order" else "sell_order"
     m_plex = max(50.0, min(1000.0, float(monthly_plex)))
+    hub_zh, hub_en = HUB_REGION_NAMES.get(int(region_id), (f"区域 {region_id}", f"Region {region_id}"))
+    mode_zh = "挂买收抽+挂卖出浆" if mode_key == "dual_order" else "吃卖买抽+挂卖出浆"
+    mode_en = "bid extractor + ask injector" if mode_key == "dual_order" else "take extractor + ask injector"
     price_basis_text = t(
-        f"脑抽/脑浆按吉他历史均价（无历史时回退实时卖价）· 销售税 {tax_pct:.2f}% · 基准 {int(m_plex)} PLEX/月",
-        f"Extractors/injectors use Jita historical averages (falling back to live sell prices) · "
-        f"sales tax {tax_pct:.2f}% · baseline {int(m_plex)} PLEX/month",
+        f"现价优先 {hub_zh} 实时盘口卖价（无盘口回退历史均价）· {mode_zh}（销售税 {tax_pct:.2f}% / 中介费 {broker_pct:.2f}%）· 基准 {int(m_plex)} PLEX/月",
+        f"Spot prefers {hub_en} live sell quote (fallback history avg) · {mode_en} (tax {tax_pct:.2f}% / broker {broker_pct:.2f}%) · {int(m_plex)} PLEX/mo",
     )
     conn_mgr = _db or get_db()
 
@@ -115,7 +123,16 @@ def get_economic_barometer(
     imp = max(0, min(5, int(implant_bonus)))
     bio = max(0, min(5, int(biology_level)))
     tier_key = str(sp_tier or "50m_80m").strip().lower()
-    tier_alias = {"lt5m": "under_5m", "lt_5m": "under_5m", "gt80m": "over_80m", "gt_80m": "over_80m"}
+    tier_alias = {
+        "lt5m": "under_5m",
+        "lt_5m": "under_5m",
+        "5to50m": "5m_50m",
+        "5_50m": "5m_50m",
+        "50to80m": "50m_80m",
+        "50_80m": "50m_80m",
+        "gt80m": "over_80m",
+        "gt_80m": "over_80m",
+    }
     tier_key = tier_alias.get(tier_key, tier_key)
     if tier_key not in ("under_5m", "5m_50m", "50m_80m", "over_80m"):
         tier_key = "50m_80m"
@@ -252,13 +269,16 @@ def get_economic_barometer(
         plex_candles = _build_candles(plex_rows)
 
         def _latest(tid: int) -> float | None:
+            rids = (
+                (PLEX_REGION_ID, region_id) if (tid == PLEX_TYPE_ID and region_id != PLEX_REGION_ID) else (region_id,)
+            )
+            live = _mp_fallback_price(conn, tid, rids)
+            if live is not None and live > 0:
+                return round(live, 2)
             s = series_map.get(tid, {})
             if s:
                 return round(s[max(s.keys())], 2)
-            rids = (
-                (region_id, PLEX_REGION_ID) if (tid == PLEX_TYPE_ID and region_id != PLEX_REGION_ID) else (region_id,)
-            )
-            return _mp_fallback_price(conn, tid, rids)
+            return None
 
         plex_p = _latest(PLEX_TYPE_ID)
         ext_p = _latest(SKILL_EXTRACTOR_TYPE_ID)
@@ -268,8 +288,10 @@ def get_economic_barometer(
         brain_profit: float | None = None
         brain_margin: float | None = None
         if ext_p is not None and inj_p is not None and ext_p > 0:
-            brain_profit = round(inj_p * (1.0 - tax_rate) - ext_p, 2)
-            brain_margin = round(brain_profit / ext_p * 100.0, 2)
+            buy_cost = ext_p * (1.0 + broker_rate) if mode_key == "dual_order" else ext_p
+            sell_net = inj_p * (1.0 - tax_rate - broker_rate)
+            brain_profit = round(sell_net - buy_cost, 2)
+            brain_margin = round(brain_profit / buy_cost * 100.0, 2) if buy_cost > 0 else None
 
         omega_monthly_isk: float | None = round(m_plex * plex_p, 2) if plex_p is not None else None
         single_slot_monthly_gross: float | None = (
@@ -373,14 +395,25 @@ def get_economic_barometer(
                 if cached_acc:
                     acc_map = {t[0]: (t[1], t[2]) for t in cached_acc}
                     aph = ",".join("?" * len(acc_map))
+                    active_acc_ids: set[int] = set()
+                    if has_history:
+                        cutoff_30 = (anchor - timedelta(days=30)).isoformat()
+                        for (htid,) in conn.execute(
+                            f"""SELECT DISTINCT type_id FROM price_history
+                                WHERE region_id = ? AND type_id IN ({aph}) AND date >= ? AND volume > 0""",
+                            (region_id, *acc_map.keys(), cutoff_30),
+                        ).fetchall():
+                            active_acc_ids.add(int(htid))
                     for atid, asell in conn.execute(
                         f"""SELECT type_id, sell_price FROM market_prices
-                            WHERE region_id = ? AND type_id IN ({aph}) AND sell_price > 0
-                            LIMIT 25""",
+                            WHERE region_id = ? AND type_id IN ({aph}) AND sell_price > 0""",
                         (region_id, *acc_map.keys()),
                     ).fetchall():
-                        nm, en = acc_map[int(atid)]
-                        accel_rows.append((int(atid), nm, en, float(asell)))
+                        atid_i = int(atid)
+                        if has_history and active_acc_ids and atid_i not in active_acc_ids:
+                            continue
+                        nm, en = acc_map[atid_i]
+                        accel_rows.append((atid_i, nm, en, float(asell)))
                 scored_accel: list[tuple[int, float, dict[str, Any], dict[str, Any]]] = []
                 for _atid, aname, aen, asell in accel_rows:
                     specs = _estimate_accelerator_specs(str(aname)) or _estimate_accelerator_specs(str(aen))

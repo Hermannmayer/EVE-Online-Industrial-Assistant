@@ -11,11 +11,12 @@ import { ALERT_POLL_MS, DEFAULT_HUBS } from "../components/watchlist/watchlistFo
 export interface UseWatchlistDataArgs {
   pushToast: PushToast;
   sseVersion: number;
+  active?: boolean;
 }
 
-export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs) {
+export function useWatchlistData({ pushToast, sseVersion, active = true }: UseWatchlistDataArgs) {
   const { i18n } = useTranslation();
-  const isActive = useShellStore((s) => s.activeNav === "watchlist");
+  const isActive = useShellStore((s) => s.activeNav === "watchlist") && active;
   const [items, setItems] = useState<WatchItem[]>([]);
   const [hubs, setHubs] = useState<HubOption[]>(DEFAULT_HUBS);
   const [loading, setLoading] = useState(false);
@@ -79,19 +80,19 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
       try {
         const res = await fetchCached(
           ["pulse", "watchlist", "alerts"],
-          () => apiGet<AlertPayload>("/api/pulse/watchlist/alerts?cooldown_minutes=0"),
+          () => apiGet<AlertPayload>(`/api/pulse/watchlist/alerts?cooldown_minutes=${manual ? 0 : 60}`),
           STALE_TIME.PLANS,
           manual
         );
         setAlertState(res);
         if (manual) {
-          const hit = res.threshold_count > 0 || res.count > 0;
+          const hit = res.threshold_count > 0;
           pushToast(
             i18n.t("monitor.watchlist.alerts.done"),
             hit
               ? res.summary ||
                   i18n.t("monitor.watchlist.alerts.triggered", {
-                    count: res.threshold_count || res.count,
+                    count: res.threshold_count,
                   })
               : i18n.t("monitor.watchlist.alerts.none"),
             hit ? "warning" : "info"
@@ -151,8 +152,8 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
   }, [loadList, sseVersion]);
 
   useEffect(() => {
-    void checkAlerts(false);
     if (!isActive) return;
+    void checkAlerts(false);
     const timer = window.setInterval(() => {
       if (!document.hidden) void checkAlerts(false);
     }, ALERT_POLL_MS);
@@ -168,7 +169,7 @@ export function useWatchlistData({ pushToast, sseVersion }: UseWatchlistDataArgs
     [items, selectedId, detail]
   );
 
-  const triggeredCount = alertState.threshold_count > 0 ? alertState.threshold_count : alertState.count;
+  const triggeredCount = alertState.threshold_count;
 
   return {
     items,

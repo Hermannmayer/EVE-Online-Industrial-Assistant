@@ -13,9 +13,10 @@ import { useWatchlistSearch } from "./useWatchlistSearch";
 export interface UseWatchlistArgs {
   onAskAi?: (prompt: string, pills?: Array<{ id: string; label: string; type: string }>) => void;
   sseVersion: number;
+  active?: boolean;
 }
 
-export function useWatchlist({ onAskAi, sseVersion }: UseWatchlistArgs) {
+export function useWatchlist({ onAskAi, sseVersion, active = true }: UseWatchlistArgs) {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const storeAskAi = useShellStore((s) => s.askAi);
@@ -35,7 +36,7 @@ export function useWatchlist({ onAskAi, sseVersion }: UseWatchlistArgs) {
     [onAskAi, addAiContextPill, storeAskAi]
   );
 
-  const data = useWatchlistData({ pushToast, sseVersion });
+  const data = useWatchlistData({ pushToast, sseVersion, active });
   const edit = useWatchlistEdit({
     activeItem: data.activeItem,
     items: data.items,
@@ -55,6 +56,8 @@ export function useWatchlist({ onAskAi, sseVersion }: UseWatchlistArgs) {
   const search = useWatchlistSearch({
     loadList: data.loadList,
     setSelectedId: data.setSelectedId,
+    filterRegion: data.filterRegion,
+    setFilterRegion: data.setFilterRegion,
     pushToast,
   });
   useWatchlistDocumentEvents({

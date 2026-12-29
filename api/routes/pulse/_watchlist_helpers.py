@@ -58,15 +58,22 @@ def _enrich_watchlist_row(
     if added_price and added_price > 0 and last_sell and last_sell > 0:
         added_chg_pct = round((last_sell - added_price) / added_price * 100.0, 2)
 
+    buy_trigger_mode = str(r.get("buy_trigger_mode") or "sell").strip().lower()
+    if buy_trigger_mode not in ("sell", "buy"):
+        buy_trigger_mode = "sell"
+    buy_ref_price = last_sell if buy_trigger_mode == "sell" else last_buy
+
     buy_dist_pct: float | None = None
-    if buy_th and buy_th > 0 and last_buy and last_buy > 0:
-        buy_dist_pct = round((last_buy - buy_th) / buy_th * 100.0, 2)
+    if buy_th and buy_th > 0 and buy_ref_price and buy_ref_price > 0:
+        buy_dist_pct = round((buy_ref_price - buy_th) / buy_th * 100.0, 2)
 
     sell_dist_pct: float | None = None
     if sell_th and sell_th > 0 and last_sell and last_sell > 0:
         sell_dist_pct = round((sell_th - last_sell) / sell_th * 100.0, 2)
 
-    buy_hit = bool(buy_th is not None and buy_th > 0 and last_buy is not None and last_buy > 0 and last_buy <= buy_th)
+    buy_hit = bool(
+        buy_th is not None and buy_th > 0 and buy_ref_price is not None and buy_ref_price > 0 and buy_ref_price <= buy_th
+    )
     sell_hit = bool(
         sell_th is not None and sell_th > 0 and last_sell is not None and last_sell > 0 and last_sell >= sell_th
     )
@@ -91,6 +98,7 @@ def _enrich_watchlist_row(
         "notes": note_val,
         "price_threshold_buy": buy_th,
         "price_threshold_sell": sell_th,
+        "buy_trigger_mode": buy_trigger_mode,
         "buy_threshold": buy_th,
         "sell_threshold": sell_th,
         "added_price": added_price,

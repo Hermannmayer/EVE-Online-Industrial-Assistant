@@ -223,6 +223,7 @@ def _python_reference_matrix(db: _PairDb, region_id: int) -> dict:
                 {
                     "key": skey,
                     "name": str(sec["name"]),
+                    "is_global_plex": skey == "plex_sp",
                     "item_count": len(item_stats),
                     "daily_isk_30d": round(total_daily_isk, 2),
                     "chg_1d": round(w_num[1] / w_den[1], 2) if w_den[1] > 0 else None,

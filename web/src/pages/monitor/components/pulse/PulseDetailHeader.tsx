@@ -12,14 +12,32 @@ export const PulseDetailHeader: React.FC<{
   displayName: string;
   data: ItemDetailPayload | null;
   fullscreen: boolean;
+  canGoBack?: boolean;
+  onGoBack?: () => void;
   onCopyMultibuy: () => Promise<void>;
   onAskAi: () => void;
   onToggleFullscreen: () => void;
   onClose: () => void;
-}> = ({ typeId, displayName, data, fullscreen, onCopyMultibuy, onAskAi, onToggleFullscreen, onClose }) => {
+}> = ({
+  typeId,
+  displayName,
+  data,
+  fullscreen,
+  canGoBack,
+  onGoBack,
+  onCopyMultibuy,
+  onAskAi,
+  onToggleFullscreen,
+  onClose,
+}) => {
   const { t } = useTranslation();
   return (
   <div className="shrink-0 flex items-center gap-2 px-3 py-2 bg-[var(--bg-surface)] border-b border-[var(--border)]">
+    {canGoBack && onGoBack && (
+      <RhineButton size="compact" onClick={onGoBack}>
+        ←
+      </RhineButton>
+    )}
     <img
       src={data?.icon_url || `/api/icons/${typeId}.png`}
       alt=""

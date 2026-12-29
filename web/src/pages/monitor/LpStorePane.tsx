@@ -11,7 +11,13 @@ import { LpFilterBar } from "./components/lpStore/LpFilterBar";
 import { LpRankingCard } from "./components/lpStore/LpRankingCard";
 import { LpBpcPanel } from "./components/lpStore/LpBpcPanel";
 
-export const LpStorePane: React.FC<LpStorePaneProps> = ({ regionId, refreshToken = 0, onSelectItem, onAskAi }) => {
+export const LpStorePane: React.FC<LpStorePaneProps> = ({
+  regionId,
+  refreshToken = 0,
+  isActive = true,
+  onSelectItem,
+  onAskAi,
+}) => {
   const { t } = useTranslation();
   const {
     faction,
@@ -46,8 +52,6 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({ regionId, refreshToken
     setBpcHangarId,
     bpcRuns,
     setBpcRuns,
-    bpcMe,
-    setBpcMe,
     bpcGaps,
     bpcLoading,
     filteredCorps,
@@ -60,7 +64,7 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({ regionId, refreshToken
     copyBpcMultibuy,
     closeBpcPanel,
     getContextMenu,
-  } = useLpStore({ regionId, refreshToken, onSelectItem, onAskAi });
+  } = useLpStore({ regionId, refreshToken, isActive, onSelectItem, onAskAi });
 
   const columns = useMemo<ColumnDef<LpRow, unknown>[]>(
     () =>
@@ -126,7 +130,12 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({ regionId, refreshToken
             openBpcPanel(row);
           }
         }}
-        onRowDoubleClick={(row) => onSelectItem?.(row.type_id, row.name)}
+        onRowDoubleClick={(row) => {
+          const isBpc = String(row.offer_type || "").toLowerCase() === "bpc";
+          const tid = isBpc && row.product_type_id && row.product_type_id > 0 ? row.product_type_id : row.type_id;
+          const nm = isBpc && row.product_name ? row.product_name : row.name;
+          onSelectItem?.(tid, nm);
+        }}
         getContextMenu={getContextMenu}
       />
       {selectedOffer && (
@@ -137,8 +146,6 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({ regionId, refreshToken
           onBpcHangarIdChange={setBpcHangarId}
           bpcRuns={bpcRuns}
           onBpcRunsChange={setBpcRuns}
-          bpcMe={bpcMe}
-          onBpcMeChange={setBpcMe}
           bpcGaps={bpcGaps}
           bpcLoading={bpcLoading}
           cleanMultibuy={cleanMultibuy}

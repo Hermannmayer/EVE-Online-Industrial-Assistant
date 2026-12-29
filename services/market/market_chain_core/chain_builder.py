@@ -11,6 +11,7 @@ from services.market.market_chain_core.analytics import (
     _daily_chg_series,
     _pct_change_from_series,
 )
+from services.market.market_chain_core.constants import HUB_REGION_NAMES
 from services.market.market_chain_core.data_access import (
     _chunks,
     _item_columns,
@@ -18,6 +19,36 @@ from services.market.market_chain_core.data_access import (
     _table_exists_in,
 )
 from services.market.market_chain_core.eligibility import _select_basket
+
+
+def _default_chain_me(chain_key: str, activity: str) -> int:
+    """按 EVE 行业基准返回各产业链材料效率 ME（T1 制造=10，T2 制造=2，其余与反应=0）。"""
+    if str(activity).lower() == "reaction":
+        return 0
+    if chain_key == "t1_ships":
+        return 10
+    if chain_key == "t2_ships_gear":
+        return 2
+    return 0
+
+
+def _chain_caliber_text(region_id: int, chain_key: str) -> str:
+    """按区域与产业链生成准确的动态口径说明（不硬编码 Jita）。"""
+    from services.infra.ui_text import text as t
+
+    zh_hub, en_hub = HUB_REGION_NAMES.get(int(region_id), (f"区域 {region_id}", f"Region {region_id}"))
+    if chain_key == "special_ships":
+        return t(
+            f"{zh_hub} 30日真实日均吞吐量固定篮子（25%权重上限，纯价格走势，不含伪 BOM 成本）",
+            f"{en_hub} 30-day real daily throughput fixed basket (25% cap, price-only, no synthetic BOM cost)",
+        )
+    me_label_zh = "T1 ME10" if chain_key == "t1_ships" else ("T2 ME2" if chain_key == "t2_ships_gear" else "ME0")
+    extra_zh = "，不含 BPC/LP 成本" if chain_key == "faction_ships_gear" else ""
+    extra_en = ", excl. BPC/LP cost" if chain_key == "faction_ships_gear" else ""
+    return t(
+        f"{zh_hub} 30日真实日均吞吐量固定篮子（25%权重上限，一层直接材料 {me_label_zh}{extra_zh}，单位 ISK）",
+        f"{en_hub} 30-day real daily throughput fixed basket (25% cap, Tier-1 direct {me_label_zh}{extra_en}, ISK)",
+    )
 
 
 def _compute_chain_data(
@@ -34,6 +65,8 @@ def _compute_chain_data(
     from services.infra.ui_text import text as t
 
     chain_key = chain_def["key"]
+    price_only = chain_key == "special_ships"
+    caliber_text = _chain_caliber_text(region_id, chain_key)
     basket = _select_basket(
         conn,
         chain_key,
@@ -53,6 +86,7 @@ def _compute_chain_data(
             "spread_30d": None,
             "daily_isk_turnover": 0.0,
             "member_count": 0,
+            "price_only": price_only,
             "dates": [],
             "product_series": [],
             "cost_series": [],
@@ -60,34 +94,46 @@ def _compute_chain_data(
             "daily_chg_series": [],
             "top_movers": [],
             "components": [],
-            "caliber": t(
-                "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
-                "Jita 30-day turnover dynamic basket (25% weight cap, base = 100)",
-            ),
+            "caliber": caliber_text,
         }
         return empty, []
 
     prod_ids = [tid for tid, _ in basket]
-    prod_weights = _cap_weights(dict(basket))
 
-    # 收集蓝图直接材料（manufacturing 优先，否则 reaction —— 批量预加载消除 N+1）
-    mat_weights_raw: dict[int, float] = {}
-    if _table_exists_in(conn, "bp", "blueprint_products") and _table_exists_in(conn, "bp", "blueprint_materials"):
-        from services.industry.bom_cost_engine import batch_load_product_materials
+    # 收集蓝图直接材料（special_ships 为纯价格走势不建伪 BOM；其他链按 EVE 行业基准 ME + max(1, ceil)）
+    prod_bom_map: dict[int, tuple[int, list[tuple[int, float]]]] = {}
+    cap_comp_ids: set[int] = set()
+    if (
+        not price_only
+        and _table_exists_in(conn, "bp", "blueprint_products")
+        and _table_exists_in(conn, "bp", "blueprint_materials")
+    ):
+        from services.industry.bom_cost_engine import _calc_effective_qty, batch_load_product_materials
 
         pm_map = batch_load_product_materials(
             conn, prod_ids, activities=("manufacturing", "reaction"), bp_schema="bp", ref_schema="ref"
         )
+        all_mat_ids: set[int] = set()
         for pid in prod_ids:
-            pw = prod_weights.get(pid, 0.0)
             entry = pm_map.get(pid)
             if not entry:
                 continue
-            _bp_tid, _out_qty, _act, mats = entry
-            for mat_id, qty in mats:
-                mat_weights_raw[int(mat_id)] = mat_weights_raw.get(int(mat_id), 0.0) + float(qty or 0.0) * pw
+            _bp_tid, out_qty, act_name, mats = entry
+            chain_me = _default_chain_me(chain_key, str(act_name or "manufacturing"))
+            clean_mats: list[tuple[int, float]] = []
+            for mid, qty in mats:
+                raw_q = float(qty or 0.0)
+                if raw_q <= 0:
+                    continue
+                eff_q = float(_calc_effective_qty(max(1, int(round(raw_q))), me=chain_me, runs=1))
+                clean_mats.append((int(mid), eff_q))
+            if not clean_mats:
+                continue
+            prod_bom_map[pid] = (max(1, int(out_qty or 1)), clean_mats)
+            for mid, _ in clean_mats:
+                all_mat_ids.add(mid)
 
-        if chain_key == "t1_ships" and mat_weights_raw and _table_exists_in(conn, "ref", "item"):
+        if chain_key == "t1_ships" and all_mat_ids and _table_exists_in(conn, "ref", "item"):
             cols = _item_columns(conn)
             sel_cols = [
                 "type_id",
@@ -95,8 +141,7 @@ def _compute_chain_data(
                 "zh_name" if "zh_name" in cols else "''",
                 "en_name" if "en_name" in cols else "''",
             ]
-            cap_comp_ids: set[int] = set()
-            for chunk in _chunks(list(mat_weights_raw.keys())):
+            for chunk in _chunks(list(all_mat_ids)):
                 ph = ",".join("?" * len(chunk))
                 for tid_raw, grp_raw, zh_raw, en_raw in conn.execute(
                     f"SELECT {', '.join(sel_cols)} FROM ref.item WHERE type_id IN ({ph})",
@@ -107,10 +152,24 @@ def _compute_chain_data(
                     en_s = str(en_raw or "")
                     if grp_i == 873 or zh_s.startswith("旗舰级") or en_s.startswith("Capital "):
                         cap_comp_ids.add(int(tid_raw))
-            for cid in cap_comp_ids:
-                mat_weights_raw.pop(cid, None)
+            if cap_comp_ids:
+                filtered_bom: dict[int, tuple[int, list[tuple[int, float]]]] = {}
+                for pid, (out_qty, clean_mats) in prod_bom_map.items():
+                    kept = [(mid, qty) for mid, qty in clean_mats if mid not in cap_comp_ids]
+                    if kept:
+                        filtered_bom[pid] = (out_qty, kept)
+                prod_bom_map = filtered_bom
 
-    all_ids = sorted(set(prod_ids) | set(mat_weights_raw.keys()))
+    # 成对对齐：仅对有有效蓝图材料的成品计算绝对 ISK 篮子（无任何蓝图时回退原篮子，cost_series 为 None）
+    paired_basket = [(pid, turn) for pid, turn in basket if pid in prod_bom_map]
+    effective_basket = paired_basket if paired_basket else basket
+    prod_weights = _cap_weights(dict(effective_basket))
+    paired_mat_ids: set[int] = {
+        mid for pid, _ in effective_basket if pid in prod_bom_map for mid, _ in prod_bom_map[pid][1]
+    }
+    basket_prod_ids = [pid for pid, _ in basket]
+
+    all_ids = sorted(set(basket_prod_ids) | paired_mat_ids)
     start_date = (anchor_date - timedelta(days=max(1, int(days)) - 1)).isoformat()
     end_date = anchor_date.isoformat()
 
@@ -133,64 +192,93 @@ def _compute_chain_data(
             price_by_tid.setdefault(tid_i, {})[day_s] = avg_f
             turn_by_tid.setdefault(tid_i, {})[day_s] = avg_f * vol_f
 
-    # 以每个材料最新均价折算材料权重
+    # 真实日均吞吐量固定篮子（25% 单品权重上限）：fixed_qty[i] = (weight[i] * total_daily_turnover) / latest_price[i]
+    total_daily_turnover = sum(turn for _, turn in effective_basket) / 30.0
+    fixed_qty: dict[int, float] = {}
+    for pid, _ in effective_basket:
+        w = prod_weights.get(pid, 0.0)
+        s = price_by_tid.get(pid)
+        if w > 0 and s and total_daily_turnover > 0:
+            latest_p = s[max(s.keys())]
+            if latest_p > 0:
+                fixed_qty[pid] = (w * total_daily_turnover) / latest_p
+
+    # 以 fixed_qty 与最新材料均价折算原料价值权重（用于 top_movers 加性分解）
     mat_isk_weights: dict[int, float] = {}
-    for mid, w_qty in mat_weights_raw.items():
-        series = price_by_tid.get(mid)
-        if not series:
+    for pid, fq in fixed_qty.items():
+        bom_entry = prod_bom_map.get(pid)
+        if not bom_entry:
             continue
-        last_price = series[max(series.keys())]
-        if last_price > 0 and w_qty > 0:
-            mat_isk_weights[mid] = w_qty * last_price
+        out_qty, clean_mats = bom_entry
+        for mid, qty in clean_mats:
+            series = price_by_tid.get(mid)
+            if not series:
+                continue
+            last_price = series[max(series.keys())]
+            if last_price > 0 and qty > 0:
+                mat_isk_weights[mid] = mat_isk_weights.get(mid, 0.0) + fq * (qty / out_qty) * last_price
     mat_weights = _cap_weights(mat_isk_weights)
 
-    dates = sorted({d for pid in prod_ids for d in price_by_tid.get(pid, {})})
-    if not dates:
-        dates = []
+    dates = sorted({d for pid in basket_prod_ids for d in price_by_tid.get(pid, {})})
+    active_pids = [pid for pid in fixed_qty if pid in price_by_tid]
 
-    prod_base: dict[int, float] = {}
-    for pid in prod_ids:
-        s = price_by_tid.get(pid)
-        if s:
-            prod_base[pid] = s[min(s.keys())]
+    # 初始化前值填充（用各物品最早可见均价避免首日缺数跳崖）
+    last_prod_val: dict[int, float] = {}
+    for pid in active_pids:
+        s = price_by_tid[pid]
+        last_prod_val[pid] = s[min(s.keys())]
 
-    mat_base: dict[int, float] = {}
-    for mid in mat_weights:
+    last_mat_val: dict[int, float] = {}
+    for mid in paired_mat_ids:
         s = price_by_tid.get(mid)
         if s:
-            mat_base[mid] = s[min(s.keys())]
+            last_mat_val[mid] = s[min(s.keys())]
 
     product_series: list[float | None] = []
     cost_series: list[float | None] = []
     turnover_series: list[float] = []
-    last_prod_val: dict[int, float] = dict(prod_base)
-    last_mat_val: dict[int, float] = dict(mat_base)
 
     for d in dates:
-        p_num = 0.0
-        p_den = 0.0
+        p_sum = 0.0
+        c_sum = 0.0
+        has_prod = False
+        has_cost = False
         turn_sum = 0.0
-        for pid in prod_ids:
-            w = prod_weights.get(pid, 0.0)
-            p = price_by_tid.get(pid, {}).get(d)
-            if p is not None:
-                last_prod_val[pid] = p
-            turn_sum += turn_by_tid.get(pid, {}).get(d, 0.0)
-            if w > 0 and pid in prod_base and prod_base[pid] > 0 and pid in last_prod_val:
-                p_num += w * (last_prod_val[pid] / prod_base[pid] * 100.0)
-                p_den += w
-        product_series.append(round(p_num / p_den, 2) if p_den > 0 else None)
 
-        c_num = 0.0
-        c_den = 0.0
-        for mid, w in mat_weights.items():
-            p = price_by_tid.get(mid, {}).get(d)
-            if p is not None:
-                last_mat_val[mid] = p
-            if w > 0 and mid in mat_base and mat_base[mid] > 0 and mid in last_mat_val:
-                c_num += w * (last_mat_val[mid] / mat_base[mid] * 100.0)
-                c_den += w
-        cost_series.append(round(c_num / c_den, 2) if c_den > 0 else None)
+        for pid in basket_prod_ids:
+            turn_sum += turn_by_tid.get(pid, {}).get(d, 0.0)
+
+        for mid in paired_mat_ids:
+            mp = price_by_tid.get(mid, {}).get(d)
+            if mp is not None:
+                last_mat_val[mid] = mp
+
+        for pid in active_pids:
+            fq = fixed_qty[pid]
+            pp = price_by_tid.get(pid, {}).get(d)
+            if pp is not None:
+                last_prod_val[pid] = pp
+            pv = last_prod_val.get(pid)
+            if pv is not None and pv > 0:
+                p_sum += fq * pv
+                has_prod = True
+
+            bom_entry = prod_bom_map.get(pid)
+            if bom_entry:
+                out_qty, clean_mats = bom_entry
+                unit_cost = 0.0
+                mat_hit = False
+                for mid, qty in clean_mats:
+                    mv = last_mat_val.get(mid)
+                    if mv is not None and mv > 0:
+                        unit_cost += qty * mv
+                        mat_hit = True
+                if mat_hit:
+                    c_sum += fq * (unit_cost / out_qty)
+                    has_cost = True
+
+        product_series.append(round(p_sum, 2) if has_prod else None)
+        cost_series.append(round(c_sum, 2) if has_cost else None)
         turnover_series.append(round(turn_sum, 2))
 
     # 计算 7d/30d 指数变化
@@ -230,12 +318,12 @@ def _compute_chain_data(
         if valid_p_wsum > 0
         else {}
     )
-    p_terms: list[float] = []
-    for pid, w in norm_p_weights.items():
-        c_val = prod_chg_map[pid]
-        if c_val is not None:
-            p_terms.append(w * c_val)
-    prod_chg_7: float | None = round(sum(p_terms), 2) if p_terms else _idx_chg(product_series, 7)
+    # 卡片 7d/30d 指标与主图曲线 100% 同源，杜绝正负号打架
+    prod_chg_7: float | None = _idx_chg(product_series, 7)
+    cost_chg_7: float | None = None if price_only else _idx_chg(cost_series, 7)
+    spread_7 = (
+        round(prod_chg_7 - cost_chg_7, 2) if (prod_chg_7 is not None and cost_chg_7 is not None) else None
+    )
 
     for pid, turn in basket:
         chg_7 = prod_chg_map.get(pid)
@@ -254,8 +342,8 @@ def _compute_chain_data(
             }
         )
 
-    # 精确加性分解（原料侧）：活跃加权原料 Top 20，在有效 7d 成员上重新归一化权重
-    top_mats = sorted(mat_weights.items(), key=lambda kv: -kv[1])[:20]
+    # 原料贡献拆解（pure price 链无原料贡献）
+    top_mats = [] if price_only else sorted(mat_weights.items(), key=lambda kv: -kv[1])[:20]
     mat_chg_map: dict[int, float | None] = {
         mid: _pct_change_from_series(price_by_tid.get(mid, {}), anchor_date, 7) for mid, _ in top_mats
     }
@@ -272,13 +360,6 @@ def _compute_chain_data(
         if valid_m_wsum > 0
         else {}
     )
-    m_terms: list[float] = []
-    for mid, w in norm_m_weights.items():
-        c_val = mat_chg_map[mid]
-        if c_val is not None:
-            m_terms.append(w * c_val)
-    cost_chg_7: float | None = round(sum(m_terms), 2) if m_terms else _idx_chg(cost_series, 7)
-    spread_7 = round(prod_chg_7 - cost_chg_7, 2) if (prod_chg_7 is not None and cost_chg_7 is not None) else None
 
     for mid, _w in top_mats:
         chg_7 = mat_chg_map.get(mid)
@@ -320,6 +401,7 @@ def _compute_chain_data(
         "spread_30d": spread_30,
         "daily_isk_turnover": daily_isk_turnover,
         "member_count": len(prod_ids),
+        "price_only": price_only,
         "dates": dates,
         "product_series": product_series,
         "cost_series": cost_series,
@@ -327,9 +409,6 @@ def _compute_chain_data(
         "daily_chg_series": _daily_chg_series(product_series),
         "top_movers": top_movers,
         "components": components,
-        "caliber": t(
-            "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
-            "Jita 30-day turnover dynamic basket (25% weight cap, base = 100)",
-        ),
+        "caliber": caliber_text,
     }
     return payload, member_rows

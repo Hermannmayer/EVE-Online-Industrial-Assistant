@@ -69,6 +69,13 @@ export interface HoldingsView {
   sales_tax_pct?: number;
 }
 
+export interface PricePercentiles {
+  pct_90d?: number | null;
+  pct_365d?: number | null;
+  low_365d?: number | null;
+  high_365d?: number | null;
+}
+
 export interface PlexResponse {
   days?: number;
   use_accounting_tax: boolean;
@@ -90,16 +97,15 @@ export interface PlexResponse {
   breakeven_plex_isk: number | null;
   breakeven_plex_500: number | null;
   price_basis_text?: string | null;
-  percentiles?: {
-    pct_90d?: number | null;
-    pct_365d?: number | null;
-    low_365d?: number | null;
-    high_365d?: number | null;
-  };
+  percentiles?: PricePercentiles;
+  extractor_percentiles?: PricePercentiles;
+  injector_percentiles?: PricePercentiles;
   training_profile?: TrainingProfile | null;
   sp_cost_table?: SpCostRow[];
   dates?: string[];
   plex_candles?: PlexCandle[];
+  extractor_candles?: PlexCandle[];
+  injector_candles?: PlexCandle[];
   plex_series?: Array<number | null>;
   brain_tube_series?: Array<number | null>;
   account_curves?: Record<string, AccountCurveItem>;
@@ -115,6 +121,6 @@ export interface HoldingsDraft {
   injCost: string;
 }
 
-export type PlexSpChartMode = "plex" | "brain";
+export type PlexSpChartMode = "plex" | "extractor" | "injector" | "brain";
 
 export type PlexSpBrainMode = "tube" | "monthly_gross" | "monthly_net";

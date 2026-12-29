@@ -16,15 +16,16 @@ export const usePulseDetailDrawer = ({
   typeId,
   name,
   regionId,
+  initialDays = 90,
   onClose,
   onAskAi,
-}: Pick<PulseDetailDrawerProps, "open" | "typeId" | "name" | "regionId" | "onClose" | "onAskAi">) => {
+}: Pick<PulseDetailDrawerProps, "open" | "typeId" | "name" | "regionId" | "initialDays" | "onClose" | "onAskAi">) => {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const storeAskAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
 
-  const [days, setDays] = useState(90);
+  const [days, setDays] = useState(initialDays);
   const [chartType, setChartType] = useState<"band" | "candle">("band");
   const [fullscreen, setFullscreen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -32,8 +33,13 @@ export const usePulseDetailDrawer = ({
   const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (open) setDays(initialDays);
+  }, [open, initialDays]);
+
+  useEffect(() => {
     if (!open || !typeId) return;
     let cancelled = false;
+    setData(null);
     setLoading(true);
     void apiGet<ItemDetailPayload>(
       `/api/pulse/item/${typeId}/detail?region_id=${regionId}&days=${days}`

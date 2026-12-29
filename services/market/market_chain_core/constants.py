@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS market_chain_members (
 """
 
 
-#: 5 条动态产业链定义
+#: 6 条动态产业链定义
 _CHAIN_DEFS: tuple[dict[str, str], ...] = (
     {
         "key": "t1_ships",
@@ -69,11 +69,18 @@ _CHAIN_DEFS: tuple[dict[str, str], ...] = (
         "subtitle_en": "T2 ships and core equipment (excluding special/T3) · top 15 by 30-day turnover",
     },
     {
+        "key": "t3_ships",
+        "name": "T3 舰船与子系统链",
+        "name_en": "T3 ship and subsystem chain",
+        "subtitle": "T3 战略巡洋/战术驱逐/子系统 · 30日成交额 Top 15",
+        "subtitle_en": "T3 strategic cruisers, tactical destroyers and subsystems · top 15 by 30-day turnover",
+    },
+    {
         "key": "faction_ships_gear",
-        "name": "势力舰船与装备链",
-        "name_en": "Faction ship and equipment chain",
-        "subtitle": "海军/海盗/三神裔/EDENCOM/死亡无畏 · 30日成交额 Top 15",
-        "subtitle_en": "Navy/pirate/Triglavian/EDENCOM/deathless dreadnoughts · top 15 by 30-day turnover",
+        "name": "势力舰船链",
+        "name_en": "Faction ship chain",
+        "subtitle": "海军/海盗/三神裔/EDENCOM/死亡无畏船体（不含 BPC/LP 费用）· 30日成交额 Top 15",
+        "subtitle_en": "Navy/pirate/Triglavian/EDENCOM/deathless hulls (excl. BPC/LP cost) · top 15 by 30-day turnover",
     },
     {
         "key": "capital_ships",
@@ -86,10 +93,23 @@ _CHAIN_DEFS: tuple[dict[str, str], ...] = (
         "key": "special_ships",
         "name": "特殊舰船链",
         "name_en": "Special ship chain",
-        "subtitle": "实践/元帅/SoCT/AT 等特殊限定舰船 · 30日成交额 Top 15",
-        "subtitle_en": "Practice/Marshal/SoCT/AT and other limited-edition ships · top 15 by 30-day turnover",
+        "subtitle": "实践/旭日/元帅/SoCT/AT 等限定舰船（纯价格走势）· 30日成交额 Top 15",
+        "subtitle_en": "Praxis/Sunesis/Marshal/SoCT/AT limited ships (price only) · top 15 by 30-day turnover",
     },
 )
+
+#: 枢纽星域显示名称（用于动态口径说明）
+HUB_REGION_NAMES: dict[int, tuple[str, str]] = {
+    10000002: ("吉他", "Jita"),
+    10000043: ("艾玛", "Amarr"),
+    10000032: ("多迪谢", "Dodixie"),
+    10000030: ("伦斯", "Rens"),
+    10000042: ("赫克", "Hek"),
+    19000001: ("全服 PLEX", "Global PLEX"),
+}
+
+#: 特殊舰船显式 type_id 兜底（42685 旭日级 Sunesis 等）
+_SPECIAL_SHIP_TYPE_IDS: tuple[int, ...] = (42685,)
 
 
 #: 旗舰级舰船 group_id（含工业指挥舰 941：逆戟鲸/海豚/弓头鲸，货舰/跳货 513/902）
@@ -140,6 +160,7 @@ _SPECIAL_SHIP_MARKET_GROUP_IDS: tuple[int, ...] = (
     1837,
     1838,
     1932,
+    2350,
     2702,
 )
 
@@ -204,6 +225,10 @@ _FACTION_NAME_MARKERS: tuple[str, ...] = (
     "涅斯托级",
     "Navy Issue",
     "Fleet Issue",
+    "Imperial Navy",
+    "Caldari Navy",
+    "Federation Navy",
+    "Republic Fleet",
     "Sisters",
     "Dread Guristas",
     "Shadow Serpentis",

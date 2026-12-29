@@ -11,6 +11,7 @@ from services.market.market_chain_core.constants import (
     _FACTION_NAME_MARKERS,
     _FACTION_SHIP_MARKET_GROUP_IDS,
     _SPECIAL_SHIP_MARKET_GROUP_IDS,
+    _SPECIAL_SHIP_TYPE_IDS,
     _T1_REGULAR_SHIP_GROUP_IDS,
     _T2_SHIP_GROUP_IDS,
 )
@@ -72,13 +73,19 @@ def _classify_chain_eligible(conn) -> dict[str, set[int]] | None:
     invention_products: set[int] = set()
     if _table_exists_in(conn, "bp", "blueprint_products"):
         try:
+            # 两跳映射：invention 产出 T2 蓝图，再关联 manufacturing 得到最终 T2 成品 type_id
             for (pid,) in conn.execute(
-                "SELECT product_type_id FROM bp.blueprint_products WHERE activity = 'invention'"
+                """SELECT DISTINCT m.product_type_id
+                   FROM bp.blueprint_products inv
+                   JOIN bp.blueprint_products m
+                     ON m.blueprint_type_id = inv.product_type_id
+                    AND m.activity = 'manufacturing'
+                   WHERE inv.activity = 'invention'"""
             ).fetchall():
                 if pid is not None:
                     invention_products.add(int(pid))
         except Exception:
-            log.debug("读取 invention 产物集合失败", exc_info=True)
+            log.debug("读取 invention 两跳成品集合失败", exc_info=True)
             invention_products = set()
 
     select_cols = [
@@ -90,18 +97,20 @@ def _classify_chain_eligible(conn) -> dict[str, set[int]] | None:
         "en_name" if has_en else "''",
         "zh_name" if has_zh else "''",
     ]
-    rows = conn.execute(f"SELECT {', '.join(select_cols)} FROM ref.item WHERE category_id IN (6, 7)").fetchall()
+    rows = conn.execute(f"SELECT {', '.join(select_cols)} FROM ref.item WHERE category_id IN (6, 7, 32)").fetchall()
 
     cap_groups = set(_CAPITAL_SHIP_GROUP_IDS)
     t1_groups = set(_T1_REGULAR_SHIP_GROUP_IDS)
     t2_groups = set(_T2_SHIP_GROUP_IDS)
     special_mgroups = set(_SPECIAL_SHIP_MARKET_GROUP_IDS)
+    special_tids = set(_SPECIAL_SHIP_TYPE_IDS)
     faction_mgroups = set(_FACTION_SHIP_MARKET_GROUP_IDS)
     faction_markers_lower = tuple(m.lower() for m in _FACTION_NAME_MARKERS)
 
     buckets: dict[str, set[int]] = {
         "t1_ships": set(),
         "t2_ships_gear": set(),
+        "t3_ships": set(),
         "faction_ships_gear": set(),
         "capital_ships": set(),
         "special_ships": set(),
@@ -116,12 +125,20 @@ def _classify_chain_eligible(conn) -> dict[str, set[int]] | None:
         en_s = str(en_raw or "")
         zh_s = str(zh_raw or "")
 
-        if cat_i == 6 and mgrp_i in special_mgroups:
+        if cat_i == 6 and (mgrp_i in special_mgroups or tid_i in special_tids):
             buckets["special_ships"].add(tid_i)
             continue
 
         if cat_i == 6 and grp_i in cap_groups:
             buckets["capital_ships"].add(tid_i)
+            continue
+
+        if cat_i == 6 and grp_i in (963, 1305):
+            buckets["t3_ships"].add(tid_i)
+            continue
+
+        if cat_i == 32:
+            buckets["t3_ships"].add(tid_i)
             continue
 
         if cat_i == 6 and mgrp_i in faction_mgroups:
@@ -133,11 +150,10 @@ def _classify_chain_eligible(conn) -> dict[str, set[int]] | None:
             (m in zh_s) or (m_low in en_lower)
             for m, m_low in zip(_FACTION_NAME_MARKERS, faction_markers_lower, strict=True)
         )
+        # 势力链剥离 LP 直兑装备（cat_i == 7），仅保留真实制造的势力舰船（cat_i == 6）
         if is_faction_marker:
-            buckets["faction_ships_gear"].add(tid_i)
-            continue
-
-        if cat_i == 6 and grp_i in (963, 1305):
+            if cat_i == 6:
+                buckets["faction_ships_gear"].add(tid_i)
             continue
 
         is_t2 = (

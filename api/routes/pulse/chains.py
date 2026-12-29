@@ -29,7 +29,6 @@ from .schemas import (
     _read_item_history,
     _resolve_type_names,
     _strip_multibuy_text,
-    _table_exists,
 )
 
 router = APIRouter()
@@ -64,12 +63,6 @@ def pulse_overview(
     latest = history_parquet_store.query_latest_history_date() if pq_ready else None
 
     index_cards: list[dict[str, Any]] = []
-    try:
-        from services.market.market_index_service import get_index_cards
-
-        index_cards = list(get_index_cards(region_id=rid) or [])
-    except Exception:
-        log.debug("获取 index_cards 失败", exc_info=True)
 
     chains: list[dict[str, Any]] = []
     try:
@@ -105,18 +98,6 @@ def pulse_overview(
                 catalog = list(active_chain.get("components") or [])
 
     raw_indices: list[dict[str, Any]] = []
-    if _table_exists("mkt", "market_index_daily"):
-        try:
-            raw_indices = [
-                dict(r)
-                for r in get_db().query_all(
-                    "mkt",
-                    "SELECT * FROM market_index_daily WHERE region_id = ? ORDER BY date DESC LIMIT 60",
-                    (rid,),
-                )
-            ]
-        except Exception:
-            log.debug("读取 market_index_daily 失败", exc_info=True)
 
     result: dict[str, Any] = {
         "region_id": rid,
@@ -340,6 +321,14 @@ def pulse_item_detail(
     except Exception:
         log.debug("调用 get_item_industrial_anchors 失败 type_id=%s", tid, exc_info=True)
 
+    trend_30d: float | None = None
+    if len(candles) >= 2:
+        ref_idx = max(0, len(candles) - 31)
+        base_c = float(candles[ref_idx].get("average") or candles[ref_idx].get("close") or 0.0)
+        last_c = float(candles[-1].get("average") or candles[-1].get("close") or 0.0)
+        if base_c > 0 and last_c > 0:
+            trend_30d = round((last_c / base_c - 1.0) * 100.0, 2)
+
     advice: dict[str, Any] = {}
     try:
         from services.market.market_advice_service import get_trade_advice
@@ -350,6 +339,7 @@ def pulse_item_detail(
                 region_id=rid,
                 broker_pct=broker_fee_pct,
                 sales_tax_pct=sales_tax_pct,
+                trend_30d=trend_30d,
             )
             or {}
         )

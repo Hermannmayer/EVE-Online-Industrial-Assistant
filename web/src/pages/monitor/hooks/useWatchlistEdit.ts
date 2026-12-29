@@ -31,8 +31,8 @@ export interface UseWatchlistEditArgs {
   setItems: Dispatch<SetStateAction<WatchItem[]>>;
   setDetail: Dispatch<SetStateAction<WatchDetailPayload | null>>;
   setSelectedId: Dispatch<SetStateAction<number | null>>;
-  loadList: (keepSelection?: boolean) => Promise<void>;
-  loadDetail: (itemId: number | null, days: number, includeMaterials: boolean) => Promise<void>;
+  loadList: (keepSelection?: boolean, forceFresh?: boolean) => Promise<void>;
+  loadDetail: (itemId: number | null, days: number, includeMaterials: boolean, forceFresh?: boolean) => Promise<void>;
   checkAlerts: (manual?: boolean) => Promise<void>;
   pushToast: PushToast;
   dispatchAi: DispatchAi;
@@ -63,6 +63,7 @@ export function useWatchlistEdit({
     open: false,
     item: null,
     kind: "buy",
+    buyTriggerMode: "sell",
     value: "",
     saving: false,
     error: "",
@@ -105,10 +106,15 @@ export function useWatchlistEdit({
       open: true,
       item,
       kind,
+      buyTriggerMode: item.buy_trigger_mode === "buy" ? "buy" : "sell",
       value: currentVal !== null && currentVal !== undefined ? String(currentVal) : "",
       saving: false,
       error: "",
     });
+  };
+
+  const handleThresholdBuyModeChange = (buyTriggerMode: "sell" | "buy") => {
+    setThresholdDlg((d) => ({ ...d, buyTriggerMode }));
   };
 
   const handleThresholdOpenChange = (open: boolean) => {
@@ -140,13 +146,13 @@ export function useWatchlistEdit({
     try {
       const payload =
         thresholdDlg.kind === "buy"
-          ? { price_threshold_buy: parsed }
+          ? { price_threshold_buy: parsed, buy_trigger_mode: thresholdDlg.buyTriggerMode }
           : { price_threshold_sell: parsed };
       await apiSend("PATCH", `/api/pulse/watchlist/${target.id}`, payload);
       setThresholdDlg((d) => ({ ...d, open: false, saving: false }));
-      await loadList(true);
+      await loadList(true, true);
       if (selectedId === target.id) {
-        await loadDetail(target.id, klineDays, showMaterials);
+        await loadDetail(target.id, klineDays, showMaterials, true);
       }
       void checkAlerts(false);
       pushToast(
@@ -188,7 +194,7 @@ export function useWatchlistEdit({
       await apiSend("DELETE", `/api/pulse/watchlist/${deleteTarget.id}`);
       const removedId = deleteTarget.id;
       setDeleteTarget(null);
-      await loadList(true);
+      await loadList(true, true);
       if (selectedId === removedId) setDetail(null);
       pushToast(t("monitor.watchlist.unfollowed"), deleteTarget.name, "info");
     } catch (err) {
@@ -278,6 +284,7 @@ export function useWatchlistEdit({
     openThreshold,
     handleThresholdOpenChange,
     handleThresholdValueChange,
+    handleThresholdBuyModeChange,
     handleThresholdCancel,
     submitThreshold,
     requestDelete,

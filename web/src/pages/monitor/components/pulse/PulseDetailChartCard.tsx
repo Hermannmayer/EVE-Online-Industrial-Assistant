@@ -49,7 +49,7 @@ export const PulseDetailChartCard: React.FC<{
         >
           {t("monitor.common.kline")}
         </RhineButton>
-        {([30, 90, 180] as const).map((d) => (
+        {([30, 90, 180, 365] as const).map((d) => (
           <RhineButton
             key={d}
             size="compact"

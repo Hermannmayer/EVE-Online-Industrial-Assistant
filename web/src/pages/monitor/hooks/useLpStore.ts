@@ -1,6 +1,6 @@
 /** LP 商店兑换率面板的状态、数据加载与事件回调。 */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TableContextItem } from "../../../components/table/RhineDataTable";
 import { apiGet } from "../../../lib/api";
@@ -37,7 +37,13 @@ function saveFavCorps(corps: string[]): void {
   } catch {}
 }
 
-export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }: LpStorePaneProps) {
+export function useLpStore({
+  regionId,
+  refreshToken = 0,
+  isActive = true,
+  onSelectItem,
+  onAskAi,
+}: LpStorePaneProps) {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
@@ -47,8 +53,9 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
   const [favoriteCorps, setFavoriteCorps] = useState<string[]>(() => loadFavCorps());
   const [offerType, setOfferType] = useState<LpOfferType>("all");
   const [priceBasis, setPriceBasis] = useState<LpPriceBasis>("sell");
-  const [minDailyIsk, setMinDailyIsk] = useState<number>(0);
+  const [minDailyIsk, setMinDailyIsk] = useState<number>(100_000_000);
   const [minLiquidity, setMinLiquidity] = useState<string>("0");
+  const [reliableOnly, setReliableOnly] = useState<boolean>(true);
   const [sortBy, setSortBy] = useState<string>("isk_per_lp");
   const [accountingLevel, setAccountingLevel] = useState<number>(5);
   const [brokerLevel, setBrokerLevel] = useState<number>(5);
@@ -65,6 +72,8 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
   const [bpcMe, setBpcMe] = useState<number>(0);
   const [bpcGaps, setBpcGaps] = useState<BpcGapsResponse | null>(null);
   const [bpcLoading, setBpcLoading] = useState<boolean>(false);
+  const lpReqRef = useRef(0);
+  const bpcReqRef = useRef(0);
 
   useEffect(() => {
     void apiGet<{ hangars?: HangarOption[]; items?: HangarOption[] }>("/api/system/hangars")
@@ -104,6 +113,7 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
   );
 
   const loadLp = useCallback(async () => {
+    const reqId = ++lpReqRef.current;
     setLoading(true);
     try {
       const minLiqNum = Math.max(0, Number(minLiquidity) || 0);
@@ -120,13 +130,17 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
         min_profit: "-1e18",
         sort_by: sortBy,
         fav_only: String(favOnly),
+        reliable_only: String(reliableOnly),
         favorite_corps: favoriteCorps.join(","),
         accounting_level: String(accountingLevel),
         broker_level: String(brokerLevel),
       });
+      if (bpcHangarId.trim()) params.set("hangar_id", bpcHangarId.trim());
       const res = await apiGet<LpResponse>(`/api/pulse/lp?${params.toString()}`);
+      if (reqId !== lpReqRef.current) return;
       setData(res);
     } catch (err) {
+      if (reqId !== lpReqRef.current) return;
       setData((prev) =>
         prev && prev.items.length > 0
           ? prev
@@ -141,7 +155,7 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
             }
       );
     } finally {
-      setLoading(false);
+      if (reqId === lpReqRef.current) setLoading(false);
     }
   }, [
     regionId,
@@ -154,58 +168,67 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
     minLiquidity,
     sortBy,
     favOnly,
+    reliableOnly,
     favoriteCorps,
     accountingLevel,
     brokerLevel,
+    bpcHangarId,
     t,
   ]);
 
   useEffect(() => {
+    if (!isActive) return;
     void loadLp();
-  }, [loadLp, refreshToken]);
+  }, [loadLp, refreshToken, isActive]);
 
   const loadBpcGaps = useCallback(
-    async (offer: LpRow, hangarVal = bpcHangarId, runsVal = bpcRuns, meVal = bpcMe) => {
+    async (offer: LpRow, hangarVal = bpcHangarId, runsVal = bpcRuns) => {
+      const reqId = ++bpcReqRef.current;
       setBpcLoading(true);
       try {
         const params = new URLSearchParams({
           region_id: String(regionId || 10000002),
           runs: String(Math.max(1, runsVal)),
-          me: String(Math.max(0, Math.min(10, meVal))),
+          me: "0",
         });
+        if (offer.corp_id > 0) params.set("corp_id", String(offer.corp_id));
         if (hangarVal.trim()) params.set("hangar_id", hangarVal.trim());
         const res = await apiGet<BpcGapsResponse>(`/api/pulse/lp/${offer.offer_id}/bpc-gaps?${params.toString()}`);
+        if (reqId !== bpcReqRef.current) return;
         setBpcGaps({
           ...res,
           multibuy_text: stripMultibuyAsterisk(res.multibuy_text || ""),
         });
       } catch (err) {
+        if (reqId !== bpcReqRef.current) return;
         setBpcGaps(null);
         pushToast(t("monitor.lp.bpcGapsToastTitle"), t("monitor.common.loadFailed", { error: String(err) }), "error");
       } finally {
-        setBpcLoading(false);
+        if (reqId === bpcReqRef.current) setBpcLoading(false);
       }
     },
-    [regionId, bpcHangarId, bpcRuns, bpcMe, pushToast, t]
+    [regionId, bpcHangarId, bpcRuns, pushToast, t]
   );
 
   const openBpcPanel = useCallback(
     (row: LpRow) => {
-      if (selectedOffer?.offer_id === row.offer_id) {
+      if (selectedOffer?.offer_id === row.offer_id && selectedOffer?.corp_id === row.corp_id) {
         setSelectedOffer(null);
         setBpcGaps(null);
         return;
       }
+      const nextRuns = Math.max(1, row.quantity || 1);
+      setBpcRuns(nextRuns);
       setSelectedOffer(row);
-      void loadBpcGaps(row, bpcHangarId, bpcRuns, bpcMe);
+      void loadBpcGaps(row, bpcHangarId, nextRuns);
     },
-    [selectedOffer?.offer_id, loadBpcGaps, bpcHangarId, bpcRuns, bpcMe]
+    [selectedOffer?.offer_id, selectedOffer?.corp_id, loadBpcGaps, bpcHangarId]
   );
 
   useEffect(() => {
     if (!selectedOffer) return;
-    void loadBpcGaps(selectedOffer, bpcHangarId, bpcRuns, bpcMe);
-  }, [bpcHangarId, bpcRuns, bpcMe]);
+    void loadBpcGaps(selectedOffer, bpcHangarId, bpcRuns);
+  }, [bpcHangarId, bpcRuns, regionId]);
 
   const filteredCorps = useMemo(() => {
     const all = data?.corps ?? [];
@@ -232,7 +255,9 @@ export function useLpStore({ regionId, refreshToken = 0, onSelectItem, onAskAi }
 
   const copyMultibuy = useCallback(
     (row: LpRow) => {
-      const cleanName = row.name.replace(/\*+$/, "").trim();
+      const isBpc = String(row.offer_type || "").toLowerCase() === "bpc";
+      const targetName = isBpc && row.product_name ? row.product_name : row.name;
+      const cleanName = targetName.replace(/\*+$/, "").trim();
       const txt = `${cleanName} ${Math.max(1, row.quantity || 1)}`;
       void copyToClipboard(txt);
       pushToast(t("monitor.common.copiedMultibuy"), txt, "success");

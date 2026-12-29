@@ -9,6 +9,7 @@ from services.market.market_chain_core.constants import _MEMBER_WEIGHT_CAP
 from services.market.market_chain_core.data_access import (
     _batch_blueprint_products,
     _chunks,
+    _item_columns,
     _resolve_names_ref,
     _table_exists,
     _table_exists_in,
@@ -110,16 +111,53 @@ def _pct_change_from_series(date_price: dict[str, float], anchor: date, window_d
     return None
 
 
+def _default_item_me(conn, product_ids: list[int]) -> dict[int, int]:
+    """按 EVE 行业基准推导各成品默认 ME（T1 常规=10，T2=2，势力/旗舰/T3/特殊=0）。"""
+    out: dict[int, int] = {}
+    if not product_ids or not _table_exists_in(conn, "ref", "item"):
+        return out
+    from services.market.market_chain_core.constants import _CAPITAL_SHIP_GROUP_IDS, _T2_SHIP_GROUP_IDS
+
+    cols = _item_columns(conn)
+    sel_cols = [
+        "type_id",
+        "meta_group_id" if "meta_group_id" in cols else "NULL",
+        "group_id" if "group_id" in cols else "NULL",
+        "en_name" if "en_name" in cols else "''",
+        "zh_name" if "zh_name" in cols else "''",
+    ]
+    cap_groups = set(_CAPITAL_SHIP_GROUP_IDS)
+    t2_groups = set(_T2_SHIP_GROUP_IDS)
+    for chunk in _chunks(product_ids):
+        ph = ",".join("?" * len(chunk))
+        for tid_raw, meta_raw, grp_raw, en_raw, zh_raw in conn.execute(
+            f"SELECT {', '.join(sel_cols)} FROM ref.item WHERE type_id IN ({ph})",
+            chunk,
+        ).fetchall():
+            tid_i = int(tid_raw)
+            meta_i = int(meta_raw) if meta_raw is not None else None
+            grp_i = int(grp_raw) if grp_raw is not None else None
+            en_s = str(en_raw or "")
+            zh_s = str(zh_raw or "")
+            if grp_i in cap_groups or grp_i in (963, 1305) or meta_i == 4:
+                out[tid_i] = 0
+            elif meta_i == 2 or grp_i in t2_groups or en_s.endswith(" II") or zh_s.endswith(" II"):
+                out[tid_i] = 2
+            else:
+                out[tid_i] = 10
+    return out
+
+
 def _batch_manufacturing_margins(
     conn,
     product_ids: list[int],
     region_id: int,
     sell_prices: dict[int, float | None],
     *,
-    me_factor: float = 0.9,
+    me_factor: float | None = None,
     tax_rate: float | None = None,
 ) -> dict[int, tuple[float | None, float | None]]:
-    """批量估算产品制造单件成本（ME 10 = 0.9）与销售毛利率（%）。
+    """批量估算产品制造单件成本（EVE 行业基准 ME + `max(1, ceil)` 铁律）与销售毛利率（%）。
 
     缺少蓝图、材料或任一材料卖价时，对应项返回 `(None, None)`。
     """
@@ -134,8 +172,10 @@ def _batch_manufacturing_margins(
         return {}
 
     from core.eve_formulas import SALES_TAX_BASE
+    from services.industry.bom_cost_engine import _calc_effective_qty
 
     eff_tax = (float(SALES_TAX_BASE) / 100.0) if tax_rate is None else max(0.0, float(tax_rate))
+    item_me_map = _default_item_me(conn, unique_pids) if me_factor is None else {}
 
     pid_to_bp = _batch_blueprint_products(conn, unique_pids, "manufacturing")
 
@@ -183,12 +223,18 @@ def _batch_manufacturing_margins(
             continue
         total_cost = 0.0
         missing = False
+        eff_me = (
+            int(round(max(0.0, min(10.0, (1.0 - me_factor) * 100.0))))
+            if me_factor is not None
+            else item_me_map.get(pid, 10)
+        )
         for mid, qty_f in mats:
             mp = mat_sell.get(mid)
             if mp is None or mp <= 0:
                 missing = True
                 break
-            total_cost += qty_f * me_factor * mp
+            eff_qty = _calc_effective_qty(max(1, int(round(qty_f))), me=eff_me, runs=1)
+            total_cost += float(eff_qty) * mp
         if missing or total_cost <= 0:
             out[pid] = (None, None)
             continue

@@ -21,9 +21,11 @@ export function buildLpContextMenu(
 ): TableContextItem<LpRow>[] {
   const { favoriteCorps, onSelectItem, onOpenBpcPanel, onToggleFavCorp, onAskAi, onCopyMultibuy } = actions;
   const isBpc = String(row.offer_type || "").toLowerCase() === "bpc";
+  const targetTid = isBpc && row.product_type_id && row.product_type_id > 0 ? row.product_type_id : row.type_id;
+  const targetName = isBpc && row.product_name ? row.product_name : row.name;
   const isFav = favoriteCorps.includes(row.corp_name);
   const items: TableContextItem<LpRow>[] = [
-    { label: t("monitor.lp.viewKline"), onClick: () => onSelectItem?.(row.type_id, row.name) },
+    { label: t("monitor.lp.viewKline"), onClick: () => onSelectItem?.(targetTid, targetName) },
     { label: t("monitor.common.copyMultibuy"), onClick: () => onCopyMultibuy(row) },
   ];
   if (isBpc) {

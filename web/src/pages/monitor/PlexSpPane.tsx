@@ -13,8 +13,9 @@ import { usePlexSp } from "./hooks/usePlexSp";
 export const PlexSpPane: React.FC<{
   regionId: number;
   refreshToken?: number;
+  isActive?: boolean;
   onAskAi?: (prompt: string, pills?: Array<{ id: string; label: string; type: string }>) => void;
-}> = ({ regionId, refreshToken = 0, onAskAi }) => {
+}> = ({ regionId, refreshToken = 0, isActive = true, onAskAi }) => {
   const {
     days,
     setDays,
@@ -33,8 +34,8 @@ export const PlexSpPane: React.FC<{
     monthlyPlex,
     setMonthlyPlex,
     updateMonthlyPlex,
-    useAccountingTax,
-    setUseAccountingTax,
+    tradeMode,
+    setTradeMode,
     data,
     loading,
     savingHoldings,
@@ -53,18 +54,20 @@ export const PlexSpPane: React.FC<{
     selectedAccounts,
     toggleAccountSeries,
     plexChartOption,
+    extractorChartOption,
+    injectorChartOption,
     brainChartOption,
     spCostColumns,
-  } = usePlexSp(regionId, refreshToken);
+  } = usePlexSp(regionId, refreshToken, isActive);
 
   return (
     <div className="flex flex-col gap-2.5 h-full min-h-0 overflow-y-auto pr-0.5">
       <PlexSpIntroBar data={data} loading={loading} onRefresh={() => void loadPlex()} onAskAi={onAskAi} />
-      <PlexSpMetricCards data={data} />
+      <PlexSpMetricCards data={data} chartMode={chartMode} onSelectChartMode={setChartMode} />
       <PlexSpTaxBar
         data={data}
-        useAccountingTax={useAccountingTax}
-        setUseAccountingTax={setUseAccountingTax}
+        tradeMode={tradeMode}
+        setTradeMode={setTradeMode}
         accountingLevel={accountingLevel}
         setAccountingLevel={setAccountingLevel}
         brokerLevel={brokerLevel}
@@ -79,6 +82,8 @@ export const PlexSpPane: React.FC<{
         savingHoldings={savingHoldings}
         commitHoldings={commitHoldings}
         syncFromAssets={syncFromAssets}
+        chartMode={chartMode}
+        onSelectChartMode={setChartMode}
       />
       <PlexSpChartPanel
         chartMode={chartMode}
@@ -91,6 +96,8 @@ export const PlexSpPane: React.FC<{
         setDays={setDays}
         note={data?.price_basis_text ?? ""}
         plexChartOption={plexChartOption}
+        extractorChartOption={extractorChartOption}
+        injectorChartOption={injectorChartOption}
         brainChartOption={brainChartOption}
       />
       <PlexSpTrainingCard

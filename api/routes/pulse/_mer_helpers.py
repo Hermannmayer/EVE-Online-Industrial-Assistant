@@ -50,7 +50,8 @@ def _mer_diagnosis(cards: list[dict[str, Any]], breadth: dict[str, Any]) -> list
     by_key = {str(c.get("key") or ""): c for c in cards}
     cpi = by_key.get("cpi")
     mpi = by_key.get("mpi")
-    pri = by_key.get("pri")
+    sppi = by_key.get("sppi")
+    pppi = by_key.get("pppi")
     if cpi and cpi.get("chg30") is not None:
         v = float(cpi["chg30"])
         if v >= 3.0:
@@ -109,16 +110,26 @@ def _mer_diagnosis(cards: list[dict[str, Any]], breadth: dict[str, Any]) -> list
                     "tone": "positive",
                 }
             )
-    if pri and pri.get("chg30") is not None:
-        pv = float(pri["chg30"])
+    if sppi and sppi.get("chg30") is not None:
+        sv = float(sppi["chg30"])
         out.append(
             {
                 "text": text(
-                    f"产成品指数（PRI）近 30 日 {pv:+.2f}%：反映主要工业制成品景气度。",
-                    f"Finished-goods index (PRI) over 30 days {pv:+.2f}%: reflects the health of major industrial "
-                    "finished goods.",
+                    f"二手商品指数（SPPI）近 30 日 {sv:+.2f}%：反映舰船、装备与成品交易景气度。",
+                    f"Secondary producer price index (SPPI) over 30 days {sv:+.2f}%: reflects ship, module, and finished-goods market strength.",
                 ),
-                "tone": "positive" if pv > 0 else ("negative" if pv < 0 else "neutral"),
+                "tone": "positive" if sv > 0 else ("negative" if sv < 0 else "neutral"),
+            }
+        )
+    if pppi and pppi.get("chg30") is not None:
+        pv = float(pppi["chg30"])
+        out.append(
+            {
+                "text": text(
+                    f"初级产品指数（PPPI）近 30 日 {pv:+.2f}%：反映月矿、反应材与行星产物成本波动。",
+                    f"Primary producer price index (PPPI) over 30 days {pv:+.2f}%: reflects moon ore, reaction, and planetary input cost trends.",
+                ),
+                "tone": "warning" if pv >= 3.0 else ("positive" if pv <= -3.0 else "neutral"),
             }
         )
     adv = breadth.get("advancers")

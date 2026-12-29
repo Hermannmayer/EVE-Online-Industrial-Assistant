@@ -86,6 +86,8 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [drawerTypeId, setDrawerTypeId] = useState<number | null>(null);
   const [drawerName, setDrawerName] = useState<string>("");
+  const [drawerRegionId, setDrawerRegionId] = useState<number | null>(null);
+  const [radarState, setRadarState] = useState<{ count: number; summary: string }>({ count: 0, summary: "" });
   const [refreshTick, setRefreshTick] = useState<number>(0);
   const chainKeyRef = useRef<string>("");
   const chainReqSeqRef = useRef<number>(0);
@@ -105,6 +107,22 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
   useEffect(() => {
     setAiAlertBadge(0);
   }, [setAiAlertBadge]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiGet<{ count?: number; summary?: string }>(`/api/pulse/ai-brief/alerts?region_id=${regionId}`)
+      .then((res) => {
+        if (!cancelled) {
+          setRadarState({ count: Number(res.count || 0), summary: String(res.summary || "") });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRadarState({ count: 0, summary: "" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [regionId, refreshTick, sseVersion]);
 
   const loadOverview = useCallback(
     async (opts?: { chain?: string; query?: string }) => {
@@ -128,7 +146,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
             catalog: Array.isArray(data.catalog) ? data.catalog : [],
           });
         }
-        if (!chainKeyRef.current && data.selected_chain_key) {
+        if (data.selected_chain_key && data.selected_chain_key !== chainKeyRef.current) {
           chainKeyRef.current = data.selected_chain_key;
           setChainKey(data.selected_chain_key);
         }
@@ -227,18 +245,12 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
     }
   }, [activeTab, regionId, days, refreshTick, sseVersion, loadOverview]);
 
-  const handleSearchCatalog = useCallback(
-    (q: string) => {
-      setCatalogQuery(q);
-      void loadOverview({ query: q });
-    },
-    [loadOverview],
-  );
+  const handleSearchCatalog = useCallback((q: string) => {
+    setCatalogQuery(q);
+  }, []);
 
   const handleOpenDetail = useCallback((typeId: number, name: string, targetRegionId?: number) => {
-    if (targetRegionId && targetRegionId > 0) {
-      setRegionId(targetRegionId);
-    }
+    setDrawerRegionId(targetRegionId && targetRegionId > 0 ? targetRegionId : null);
     setDrawerTypeId(typeId);
     setDrawerName(name);
     setDrawerOpen(true);
@@ -330,6 +342,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
         {mountedTabs.has("watchlist") && (
           <div className={activeTab === "watchlist" ? "w-full h-full min-h-0" : "hidden"}>
             <WatchlistPane
+              active={activeTab === "watchlist"}
               onOpenItemDetail={handleOpenDetail}
               onAskAi={handleAskAi}
               sseVersion={sseVersion}
@@ -381,11 +394,21 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
                     fontSize: "var(--fs-sm)",
                   }}
                 >
-                  <span style={{ color: "var(--accent-green)", fontWeight: 600 }}>
-                    {t("monitor.page.moversRadarCalm")}
+                  <span
+                    style={{
+                      color: radarState.count > 0 ? "var(--accent-yellow)" : "var(--accent-green)",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {radarState.count > 0
+                      ? t("monitor.page.moversRadarCount", { count: radarState.count })
+                      : t("monitor.page.moversRadarCalm")}
                   </span>
-                  <span style={{ color: "var(--text-secondary)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {t("monitor.page.radarHint")}
+                  <span
+                    style={{ color: "var(--text-secondary)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    title={radarState.summary || t("monitor.page.radarHint")}
+                  >
+                    {radarState.summary || t("monitor.page.radarHint")}
                   </span>
                   <RhineButton
                     size="compact"
@@ -434,6 +457,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
             <PulseMoverTables
               regionId={regionId}
               refreshToken={refreshTick + sseVersion}
+              isActive={activeTab === "chains"}
               onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
             />
           </div>
@@ -443,6 +467,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
             <PlexSpPane
               regionId={regionId}
               refreshToken={refreshTick + sseVersion}
+              isActive={activeTab === "plex"}
               onAskAi={handleAskAi}
             />
           </div>
@@ -452,6 +477,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
             <LpStorePane
               regionId={regionId}
               refreshToken={refreshTick + sseVersion}
+              isActive={activeTab === "lp"}
               onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
               onAskAi={handleAskAi}
             />
@@ -465,8 +491,13 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
             <MacroMatrixPane
               regionId={regionId}
               refreshToken={refreshTick + sseVersion}
+              isActive={activeTab === "macro"}
               onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
               onJumpToChain={(ck) => {
+                if (ck === "plex_sp") {
+                  setActiveTab("plex");
+                  return;
+                }
                 setActiveTab("chains");
                 handleSelectChain(ck);
               }}
@@ -480,9 +511,10 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
         open={drawerOpen}
         typeId={drawerTypeId}
         name={drawerName}
-        regionId={regionId}
+        regionId={drawerRegionId ?? regionId}
+        initialDays={days}
         onClose={() => setDrawerOpen(false)}
-        onSelectItem={(tid, name) => handleOpenDetail(tid, name)}
+        onSelectItem={(tid, name) => handleOpenDetail(tid, name, drawerRegionId ?? undefined)}
         onAskAi={handleAskAi}
       />
     </div>

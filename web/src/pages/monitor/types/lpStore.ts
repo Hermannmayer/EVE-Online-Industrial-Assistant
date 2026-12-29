@@ -69,6 +69,7 @@ export interface BpcMaterialRow {
   missing_qty: number;
   unit_price: number;
   missing_cost: number;
+  is_lp_required?: boolean;
 }
 
 export interface BpcGapsResponse {
@@ -77,6 +78,9 @@ export interface BpcGapsResponse {
   product_type_id: number;
   product_name: string;
   output_qty: number;
+  facility_type?: string;
+  structure_mat_mult?: number;
+  required_items?: BpcMaterialRow[];
   materials: BpcMaterialRow[];
   total_missing_cost: number;
   multibuy_text: string;
@@ -94,6 +98,7 @@ export type LpPriceBasis = "sell" | "buy";
 export interface LpStorePaneProps {
   regionId: number;
   refreshToken?: number;
+  isActive?: boolean;
   onSelectItem?: (typeId: number, name: string) => void;
   onAskAi?: (prompt: string, pills?: Array<{ id: string; label: string; type: string }>) => void;
 }

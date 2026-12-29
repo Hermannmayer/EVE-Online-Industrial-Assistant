@@ -25,8 +25,9 @@ export function buildPulseTrendOption(
     ? (activeChain.turnover_series as Array<number | null>)
     : [];
 
+  const isPriceOnly = Boolean(activeChain?.price_only) || (cost.length > 0 && cost.every((v) => v === null || v === undefined));
   const series: echarts.SeriesOption[] = [];
-  if (showScissors && (prod.length > 0 || cost.length > 0)) {
+  if (showScissors && !isPriceOnly && (prod.length > 0 || cost.length > 0)) {
     series.push(
       {
         name: t("monitor.pulse.seriesProductIndex"),
@@ -47,6 +48,16 @@ export function buildPulseTrendOption(
         itemStyle: { color: "#22d3ee" },
       }
     );
+  } else if (showScissors && isPriceOnly && prod.length > 0) {
+    series.push({
+      name: t("monitor.pulse.seriesProductIndex"),
+      type: "line",
+      showSymbol: false,
+      smooth: true,
+      data: prod,
+      lineStyle: { width: 2, color: "#ff6b2b" },
+      itemStyle: { color: "#ff6b2b" },
+    });
   } else {
     series.push({
       name: t("monitor.pulse.seriesDailyChangePct"),
@@ -69,14 +80,69 @@ export function buildPulseTrendOption(
     });
   }
 
+  const scissorsTooltipFormatter = (params: unknown): string => {
+    const items = Array.isArray(params) ? (params as Array<Record<string, unknown>>) : [];
+    if (!items.length) return "";
+    const dateLabel = String(items[0]?.axisValue ?? "");
+    const idx = typeof items[0]?.dataIndex === "number" ? items[0].dataIndex : -1;
+    const pVal = idx >= 0 && idx < prod.length ? prod[idx] : null;
+    const cVal = idx >= 0 && idx < cost.length ? cost[idx] : null;
+    const tVal = idx >= 0 && idx < turnover.length ? turnover[idx] : null;
+    const lines: string[] = [`<div style="font-weight:600;margin-bottom:4px">${dateLabel}</div>`];
+    const row = (color: string, label: string, val: string) =>
+      `<div style="display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px"></span>${label}</span><span style="font-weight:600">${val}</span></div>`;
+    if (pVal !== null && pVal !== undefined && Number.isFinite(pVal)) {
+      lines.push(row("#ff6b2b", t("monitor.pulse.seriesProductIndex"), `${fmtIsk(pVal, 2)} ISK`));
+    }
+    if (cVal !== null && cVal !== undefined && Number.isFinite(cVal)) {
+      lines.push(row("#22d3ee", t("monitor.pulse.seriesMaterialCostIndex"), `${fmtIsk(cVal, 2)} ISK`));
+    }
+    if (
+      pVal !== null &&
+      pVal !== undefined &&
+      cVal !== null &&
+      cVal !== undefined &&
+      Number.isFinite(pVal) &&
+      Number.isFinite(cVal)
+    ) {
+      const margin = pVal - cVal;
+      const marginPct = pVal > 0 ? (margin / pVal) * 100 : null;
+      const marginColor = margin >= 0 ? "#34d399" : "#ff4d5a";
+      const marginSign = margin >= 0 ? "+" : "";
+      lines.push(
+        row(
+          marginColor,
+          t("monitor.pulse.tooltipImpliedMargin"),
+          `${marginSign}${fmtIsk(margin, 2)} ISK`
+        )
+      );
+      if (marginPct !== null && Number.isFinite(marginPct)) {
+        const pctSign = marginPct >= 0 ? "+" : "";
+        lines.push(
+          row(
+            marginColor,
+            t("monitor.pulse.tooltipMarginPct"),
+            `${pctSign}${marginPct.toFixed(2)}%`
+          )
+        );
+      }
+    }
+    if (tVal !== null && tVal !== undefined && Number.isFinite(tVal)) {
+      lines.push(row("rgba(139,149,167,0.75)", t("monitor.pulse.turnover"), `${fmtIsk(tVal, 2)} ISK`));
+    }
+    return lines.join("");
+  };
+
   return {
     animation: false,
     legend: { top: 2, left: 8, textStyle: { fontSize: 10 } },
-    tooltip: { trigger: "axis" },
+    tooltip: showScissors
+      ? { trigger: "axis", formatter: scissorsTooltipFormatter }
+      : { trigger: "axis" },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     grid: [
-      { left: 52, right: 18, top: 28, height: "58%" },
-      { left: 52, right: 18, top: "74%", height: "16%" },
+      { left: showScissors ? 66 : 52, right: 18, top: 28, height: "58%" },
+      { left: showScissors ? 66 : 52, right: 18, top: "74%", height: "16%" },
     ],
     xAxis: [
       { type: "category", data: dates, axisLabel: { show: false } },
@@ -86,7 +152,7 @@ export function buildPulseTrendOption(
       {
         scale: true,
         axisLabel: {
-          formatter: (v: number) => (showScissors ? v.toFixed(1) : `${v.toFixed(1)}%`),
+          formatter: (v: number) => (showScissors ? fmtIsk(v, 1) : `${v.toFixed(1)}%`),
         },
       },
       { gridIndex: 1, splitNumber: 2, axisLabel: { formatter: (v: number) => fmtIsk(v) } },
@@ -272,6 +338,28 @@ export function buildPulseDetailOption(
     itemStyle: { color: "rgba(139,149,167,0.42)" },
   });
 
+  const bandTooltipFormatter = (params: unknown): string => {
+    const items = Array.isArray(params) ? (params as Array<Record<string, unknown>>) : [];
+    if (!items.length) return "";
+    const dateLabel = String(items[0]?.axisValue ?? "");
+    const idx = typeof items[0]?.dataIndex === "number" ? items[0].dataIndex : -1;
+    const b = idx >= 0 && idx < band.length ? band[idx] : null;
+    const v = idx >= 0 && idx < vols.length ? vols[idx] : null;
+    const lines = [`<div style="font-weight:600;margin-bottom:4px">${dateLabel}</div>`];
+    const row = (color: string, label: string, val: string) =>
+      `<div style="display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px"></span>${label}</span><span style="font-weight:600">${val}</span></div>`;
+    if (b) {
+      lines.push(row("#22d3ee", t("monitor.pulse.tooltipHigh"), `${fmtIsk(b.high, 2)} ISK`));
+      lines.push(row("#ff6b2b", t("monitor.pulse.seriesAveragePrice"), `${fmtIsk(b.average, 2)} ISK`));
+      lines.push(row("#34d399", t("monitor.pulse.seriesLowestPrice"), `${fmtIsk(b.low, 2)} ISK`));
+      lines.push(row("rgba(139,149,167,0.75)", t("monitor.pulse.tooltipRange"), `${fmtIsk(Math.max(0, b.high - b.low), 2)} ISK`));
+    }
+    if (v !== null && v !== undefined && Number.isFinite(v)) {
+      lines.push(row("rgba(139,149,167,0.5)", volumeLabel, String(Math.round(v).toLocaleString())));
+    }
+    return lines.join("");
+  };
+
   return {
     animation: false,
     legend: {
@@ -283,7 +371,10 @@ export function buildPulseDetailOption(
           ? [klineLabel, "MA5", "MA20"]
           : [t("monitor.pulse.seriesAveragePrice")],
     },
-    tooltip: { trigger: "axis", axisPointer: { type: "cross" } },
+    tooltip:
+      chartType === "band"
+        ? { trigger: "axis", axisPointer: { type: "cross" }, formatter: bandTooltipFormatter }
+        : { trigger: "axis", axisPointer: { type: "cross" } },
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     grid: [
       { left: 60, right: 18, top: 26, height: "58%" },

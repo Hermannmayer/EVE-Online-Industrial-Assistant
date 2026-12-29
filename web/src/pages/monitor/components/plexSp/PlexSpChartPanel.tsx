@@ -27,6 +27,8 @@ interface PlexSpChartPanelProps {
   setDays: Dispatch<SetStateAction<number>>;
   note: string;
   plexChartOption: echarts.EChartsOption;
+  extractorChartOption: echarts.EChartsOption;
+  injectorChartOption: echarts.EChartsOption;
   brainChartOption: echarts.EChartsOption;
 }
 
@@ -41,12 +43,26 @@ export const PlexSpChartPanel: React.FC<PlexSpChartPanelProps> = ({
   setDays,
   note,
   plexChartOption,
+  extractorChartOption,
+  injectorChartOption,
   brainChartOption,
 }) => {
   const { t } = useTranslation();
+  const titleByMode: Record<PlexSpChartMode, string> = {
+    plex: t("monitor.plex.plexChartTitle"),
+    extractor: t("monitor.plex.extractorChartTitle"),
+    injector: t("monitor.plex.injectorChartTitle"),
+    brain: t("monitor.plex.brainChartTitle"),
+  };
+  const optionByMode: Record<PlexSpChartMode, echarts.EChartsOption> = {
+    plex: plexChartOption,
+    extractor: extractorChartOption,
+    injector: injectorChartOption,
+    brain: brainChartOption,
+  };
   return (
     <RhineChartStage
-      title={chartMode === "plex" ? t("monitor.plex.plexChartTitle") : t("monitor.plex.brainChartTitle")}
+      title={titleByMode[chartMode]}
       note={note}
       initialHeight={360}
       minHeight={280}
@@ -61,6 +77,20 @@ export const PlexSpChartPanel: React.FC<PlexSpChartPanelProps> = ({
             onClick={() => setChartMode("plex")}
           >
             {t("monitor.plex.plexDailyKline")}
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            variant={chartMode === "extractor" ? "primary" : "default"}
+            onClick={() => setChartMode("extractor")}
+          >
+            {t("monitor.plex.extractorDailyKline")}
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            variant={chartMode === "injector" ? "primary" : "default"}
+            onClick={() => setChartMode("injector")}
+          >
+            {t("monitor.plex.injectorDailyKline")}
           </RhineButton>
           <RhineButton
             size="compact"
@@ -122,7 +152,7 @@ export const PlexSpChartPanel: React.FC<PlexSpChartPanelProps> = ({
         </div>
 
         <div className="flex-1 min-h-0">
-          <RhineEChart option={chartMode === "plex" ? plexChartOption : brainChartOption} height="100%" />
+          <RhineEChart option={optionByMode[chartMode]} height="100%" />
         </div>
       </div>
     </RhineChartStage>

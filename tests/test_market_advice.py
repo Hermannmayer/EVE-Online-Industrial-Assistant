@@ -102,8 +102,9 @@ def test_two_sided_math_and_advice_text(advice_db):
     assert out["turnDays"] == pytest.approx(7.0)  # 2100 ÷ 300
     assert out["caliber"] == CALIBER
     assert out["verdict"] == "two_sided"
-    assert out["buyAdvice"] == "挂买单：买价 × 1.01 = 10.10 ISK（贴着现有最高买价往上 1 个点，别直接吃卖单）"
-    assert out["sellAdvice"] == "挂卖单：卖价 × 0.99 = 19.80 ISK（压过现有最低卖价）"
+    assert "挂买单 1-Tick" in out["buyAdvice"]
+    assert "挂卖单 1-Tick" in out["sellAdvice"]
+    assert "适合双边做市" in out["marketMakingAdvice"]
 
 
 @pytest.mark.parametrize(
@@ -128,20 +129,13 @@ def test_verdict_matrix(advice_db, buy, sell, volumes, kwargs, expected):
 
 
 def test_spread_collision_falls_back_to_take_orders(advice_db):
-    """边界：买价 × 1.01 ≥ 卖价 × 0.99 → 不算 two_sided，退回 take_orders。
-
-    只有**低费率**下这条边界才可达：默认 13.5% 来回费用要求价差 > 27%，而 1 个点的两侧报价
-    偏移最多只留约 2% 的价差 —— 所以这里显式传 0.25% / 0% 的费率。
-    """
-    _seed(advice_db, 1, buy=10.0, sell=10.15, volumes=[300] * 7)
+    """边界：高价差但 1-Tick 碰撞或价差未达 2×来回费时，双边退回 take_orders，但单边仍按经纪费判定。"""
+    _seed(advice_db, 1, buy=10.0, sell=10.01, volumes=[300] * 7)
     out = get_trade_advice(1, _db=advice_db, broker_pct=0.25, sales_tax_pct=0.0)
-    assert out["roundTripFeePct"] == pytest.approx(0.5)  # 费率只走参数，不是硬编码常数
-    assert out["spreadPct"] == pytest.approx((10.15 - 10.0) / 10.15 * 100.0, abs=1e-3)
-    assert out["spreadPct"] > out["roundTripFeePct"] * 2  # 本来够得上 two_sided 的门槛
+    assert out["roundTripFeePct"] == pytest.approx(0.5)
     assert out["verdict"] == "take_orders"
-    assert "价差太窄，改用吃单" in out["buyAdvice"]
-    assert "价差太窄，改用吃单" in out["sellAdvice"]
-    assert any("≥ 卖价 × 0.99" in reason for reason in out["reasons"])
+    assert "价差太窄" in out["buyAdvice"]
+    assert "价差太窄" in out["sellAdvice"]
 
 
 @pytest.mark.parametrize(
@@ -188,12 +182,28 @@ def test_trend_correction(advice_db, trend, phrase):
 
 
 def test_sub_isk_prices_keep_precision_in_advice(advice_db):
-    """0.01 级的小额报价在建议文案里不能被四舍五入成一个不能用的挂单价。"""
+    """0.01 级小额报价在最小 tick 无法插队时建议吃单，有足够价差时保留 0.01 精度。"""
     _seed(advice_db, 1, buy=0.02, sell=0.03, volumes=[300] * 7)
-    out = get_trade_advice(1, _db=advice_db)
-    assert out["verdict"] == "two_sided"  # 价差 33.3% > 27%（现行费率来回 13.5% 的两倍）
-    assert "= 0.0202 ISK" in out["buyAdvice"]  # 0.02 × 1.01
-    assert "= 0.0297 ISK" in out["sellAdvice"]  # 0.03 × 0.99
+    tight = get_trade_advice(1, _db=advice_db)
+    assert tight["verdict"] == "take_orders"
+
+    _seed(advice_db, 2, buy=0.02, sell=0.05, volumes=[300] * 7)
+    wide = get_trade_advice(2, _db=advice_db)
+    assert wide["verdict"] == "two_sided"
+    assert wide["suggestedBuyPrice"] == pytest.approx(0.03)
+    assert wide["suggestedSellPrice"] == pytest.approx(0.04)
+
+
+def test_four_sig_fig_one_tick_and_three_track_fields(advice_db):
+    """大额物品按 EVE 4 位有效数字 1-Tick 步进，并返回三轨建议字段。"""
+    _seed(advice_db, 3, buy=100_000_000.0, sell=150_000_000.0, volumes=[300] * 7)
+    out = get_trade_advice(3, _db=advice_db)
+    assert out["verdict"] == "two_sided"
+    assert out["suggestedBuyPrice"] == pytest.approx(100_100_000.0)
+    assert out["suggestedSellPrice"] == pytest.approx(149_900_000.0)
+    assert out["buySideVerdict"] == "limit_order"
+    assert out["sellSideVerdict"] == "limit_order"
+    assert out["marketMakingAdvice"]
 
 
 def test_missing_data_is_none_never_zero(advice_db):

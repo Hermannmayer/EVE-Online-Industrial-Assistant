@@ -9,8 +9,8 @@ import type { PlexResponse } from "../../types/plexSp";
 
 interface PlexSpTaxBarProps {
   data: PlexResponse | null;
-  useAccountingTax: boolean;
-  setUseAccountingTax: Dispatch<SetStateAction<boolean>>;
+  tradeMode: "sell_order" | "dual_order";
+  setTradeMode: Dispatch<SetStateAction<"sell_order" | "dual_order">>;
   accountingLevel: number;
   setAccountingLevel: Dispatch<SetStateAction<number>>;
   brokerLevel: number;
@@ -19,8 +19,8 @@ interface PlexSpTaxBarProps {
 
 export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
   data,
-  useAccountingTax,
-  setUseAccountingTax,
+  tradeMode,
+  setTradeMode,
   accountingLevel,
   setAccountingLevel,
   brokerLevel,
@@ -32,15 +32,22 @@ export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
       className="shrink-0 flex items-center flex-wrap gap-2 px-2.5 py-1.5 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
       style={{ fontSize: "var(--fs-sm)" }}
     >
-      <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-[var(--text-primary)]">
-        <input
-          type="checkbox"
-          checked={useAccountingTax}
-          onChange={(e) => setUseAccountingTax(e.target.checked)}
-          className="accent-[var(--primary)]"
-        />
-        <span>{t("monitor.plex.applyAccountingTax")}</span>
-      </label>
+      <div className="flex items-center gap-1">
+        <RhineButton
+          size="compact"
+          variant={tradeMode === "sell_order" ? "primary" : "default"}
+          onClick={() => setTradeMode("sell_order")}
+        >
+          {t("monitor.plex.modeSellOrder")}
+        </RhineButton>
+        <RhineButton
+          size="compact"
+          variant={tradeMode === "dual_order" ? "primary" : "default"}
+          onClick={() => setTradeMode("dual_order")}
+        >
+          {t("monitor.plex.modeDualOrder")}
+        </RhineButton>
+      </div>
 
       <div className="flex items-center gap-1">
         <span className="text-[var(--text-secondary)]">{t("monitor.plex.accountingLabel")}</span>
@@ -48,8 +55,7 @@ export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
           <RhineButton
             key={lv}
             size="compact"
-            disabled={!useAccountingTax}
-            variant={useAccountingTax && accountingLevel === lv ? "primary" : "default"}
+            variant={accountingLevel === lv ? "primary" : "default"}
             onClick={() => setAccountingLevel(lv)}
           >
             Lv{lv}
@@ -58,7 +64,6 @@ export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
         <RhineSelect
           size="compact"
           value={String(accountingLevel)}
-          disabled={!useAccountingTax}
           onChange={(val) => setAccountingLevel(Number(val))}
           options={[0, 1, 2, 3, 4, 5].map((lv) => ({ value: String(lv), label: `Lv${lv}` }))}
           className="w-[62px]"
@@ -76,7 +81,7 @@ export const PlexSpTaxBar: React.FC<PlexSpTaxBarProps> = ({
         />
       </div>
 
-      <RhineBadge tone={useAccountingTax ? "green" : "yellow"}>
+      <RhineBadge tone="green">
         {t("monitor.common.salesTax")} {data ? `${data.sales_tax_pct.toFixed(2)}%` : "—"}{" "}
         {t("monitor.common.brokerFeeDot")} {data ? `${data.broker_fee_pct.toFixed(2)}%` : "—"}
       </RhineBadge>

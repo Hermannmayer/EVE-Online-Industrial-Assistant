@@ -4,23 +4,58 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { fmtIsk } from "../../../../lib/api";
 import { RhineBadge } from "../../../../components/ui/RhineControls";
-import type { PlexResponse } from "../../types/plexSp";
+import type { PlexResponse, PlexSpChartMode } from "../../types/plexSp";
 import { fmtSignedIsk, fmtSignedPct, pctToneBadge, valueToneClass } from "./plexSpFormat";
 
 interface PlexSpMetricCardsProps {
   data: PlexResponse | null;
+  chartMode?: PlexSpChartMode;
+  onSelectChartMode?: (mode: PlexSpChartMode) => void;
 }
 
-export const PlexSpMetricCards: React.FC<PlexSpMetricCardsProps> = ({ data }) => {
+export const PlexSpMetricCards: React.FC<PlexSpMetricCardsProps> = ({
+  data,
+  chartMode = "plex",
+  onSelectChartMode,
+}) => {
   const { t } = useTranslation();
   const pct90 = data?.percentiles?.pct_90d;
   const pct365 = data?.percentiles?.pct_365d;
   const low365 = data?.percentiles?.low_365d;
   const high365 = data?.percentiles?.high_365d;
+  const extPct90 = data?.extractor_percentiles?.pct_90d;
+  const extPct365 = data?.extractor_percentiles?.pct_365d;
+  const injPct90 = data?.injector_percentiles?.pct_90d;
+  const injPct365 = data?.injector_percentiles?.pct_365d;
+
+  const cardClass = (mode: PlexSpChartMode) =>
+    `rounded-[2px] p-2.5 flex flex-col gap-1 min-w-0 text-left border transition-colors ${
+      onSelectChartMode ? "cursor-pointer hover:border-[var(--primary)]" : ""
+    } ${
+      chartMode === mode
+        ? "bg-[var(--bg-surface-light)] border-[var(--primary)]"
+        : "bg-[var(--bg-surface)] border-[var(--border)]"
+    }`;
+
+  const bindCardInteraction = (mode: PlexSpChartMode) =>
+    onSelectChartMode
+      ? {
+          role: "button" as const,
+          tabIndex: 0,
+          "aria-pressed": chartMode === mode,
+          onClick: () => onSelectChartMode(mode),
+          onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onSelectChartMode(mode);
+            }
+          },
+        }
+      : {};
 
   return (
     <div className="shrink-0 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
-      <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-2.5 flex flex-col gap-1 min-w-0">
+      <div className={cardClass("plex")} {...bindCardInteraction("plex")}>
         <div className="flex items-center justify-between gap-1" style={{ fontSize: "var(--fs-sm)" }}>
           <span className="text-[var(--text-secondary)] truncate">{t("monitor.plex.plexMetricTitle")}</span>
           <div className="flex items-center gap-1 shrink-0">
@@ -38,7 +73,10 @@ export const PlexSpMetricCards: React.FC<PlexSpMetricCardsProps> = ({ data }) =>
           {fmtIsk(data?.plex_price, 2)} <span className="text-[var(--text-secondary)] font-normal text-[11px]">ISK</span>
         </div>
         <div className="text-[var(--text-primary)] tabular-nums truncate" style={{ fontSize: "var(--fs-sm)" }}>
-          {t("monitor.plex.omegaMonthlyLine", { price: fmtIsk(data?.omega_monthly_isk, 0) })}
+          {t("monitor.plex.omegaMonthlyLine", {
+            plex: Math.round(data?.training_profile?.monthly_plex ?? 500),
+            price: fmtIsk(data?.omega_monthly_isk, 0),
+          })}
         </div>
         <div className={`tabular-nums truncate ${valueToneClass(data?.plex_chg_7d)}`} style={{ fontSize: "var(--fs-xs)" }}>
           {t("monitor.plex.sevenDayLine", { pct: fmtSignedPct(data?.plex_chg_7d, 2) })}
@@ -48,10 +86,17 @@ export const PlexSpMetricCards: React.FC<PlexSpMetricCardsProps> = ({ data }) =>
         </div>
       </div>
 
-      <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-2.5 flex flex-col gap-1 min-w-0">
-        <span className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-sm)" }}>
-          {t("monitor.plex.extractorCardTitle")}
-        </span>
+      <div className={cardClass("extractor")} {...bindCardInteraction("extractor")}>
+        <div className="flex items-center justify-between gap-1" style={{ fontSize: "var(--fs-sm)" }}>
+          <span className="text-[var(--text-secondary)] truncate">{t("monitor.plex.extractorCardTitle")}</span>
+          {(extPct90 != null || extPct365 != null) && (
+            <div className="flex items-center gap-1 shrink-0">
+              <RhineBadge tone={pctToneBadge(extPct90)} className="py-0 text-[10px]">
+                90d {extPct90 != null ? `${extPct90.toFixed(0)}%` : "—"}
+              </RhineBadge>
+            </div>
+          )}
+        </div>
         <div className="text-[var(--text-primary)] font-bold tabular-nums truncate" style={{ fontSize: "var(--fs-xl)" }}>
           {fmtIsk(data?.extractor_price, 0)} <span className="text-[var(--text-secondary)] font-normal text-[11px]">ISK</span>
         </div>
@@ -63,10 +108,17 @@ export const PlexSpMetricCards: React.FC<PlexSpMetricCardsProps> = ({ data }) =>
         </div>
       </div>
 
-      <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-2.5 flex flex-col gap-1 min-w-0">
-        <span className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-sm)" }}>
-          {t("monitor.plex.injectorCardTitle")}
-        </span>
+      <div className={cardClass("injector")} {...bindCardInteraction("injector")}>
+        <div className="flex items-center justify-between gap-1" style={{ fontSize: "var(--fs-sm)" }}>
+          <span className="text-[var(--text-secondary)] truncate">{t("monitor.plex.injectorCardTitle")}</span>
+          {(injPct90 != null || injPct365 != null) && (
+            <div className="flex items-center gap-1 shrink-0">
+              <RhineBadge tone={pctToneBadge(injPct90)} className="py-0 text-[10px]">
+                90d {injPct90 != null ? `${injPct90.toFixed(0)}%` : "—"}
+              </RhineBadge>
+            </div>
+          )}
+        </div>
         <div className="text-[var(--text-primary)] font-bold tabular-nums truncate" style={{ fontSize: "var(--fs-xl)" }}>
           {fmtIsk(data?.injector_price, 0)} <span className="text-[var(--text-secondary)] font-normal text-[11px]">ISK</span>
         </div>
@@ -78,7 +130,7 @@ export const PlexSpMetricCards: React.FC<PlexSpMetricCardsProps> = ({ data }) =>
         </div>
       </div>
 
-      <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] p-2.5 flex flex-col gap-1 min-w-0">
+      <div className={cardClass("brain")} {...bindCardInteraction("brain")}>
         <span className="text-[var(--text-secondary)] truncate" style={{ fontSize: "var(--fs-sm)" }}>
           {t("monitor.plex.brainProfitTitle")}
         </span>

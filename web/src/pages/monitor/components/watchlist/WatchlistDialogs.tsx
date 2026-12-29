@@ -4,6 +4,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { RhineButton } from "../../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../../components/ui/RhineDialog";
+import { fmtIsk } from "../../../../lib/api";
 import type { ThresholdDialogState, WatchItem } from "../../types/watchlist";
 
 export interface WatchlistDialogsProps {
@@ -12,6 +13,7 @@ export interface WatchlistDialogsProps {
   deleting: boolean;
   onThresholdOpenChange: (open: boolean) => void;
   onThresholdValueChange: (value: string) => void;
+  onThresholdBuyModeChange?: (mode: "sell" | "buy") => void;
   onThresholdCancel: () => void;
   onSubmitThreshold: () => Promise<void>;
   onDeleteOpenChange: (open: boolean) => void;
@@ -25,6 +27,7 @@ export const WatchlistDialogs: React.FC<WatchlistDialogsProps> = ({
   deleting,
   onThresholdOpenChange,
   onThresholdValueChange,
+  onThresholdBuyModeChange,
   onThresholdCancel,
   onSubmitThreshold,
   onDeleteOpenChange,
@@ -66,6 +69,30 @@ export const WatchlistDialogs: React.FC<WatchlistDialogsProps> = ({
             ? t("monitor.watchlist.threshold.buyHelp")
             : t("monitor.watchlist.threshold.sellHelp")}
         </p>
+        {thresholdDlg.item && (
+          <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-[2px] bg-[var(--bg-dark)] border border-[var(--border)]/60 text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
+            <span>{t("monitor.watchlist.threshold.refSell", { price: fmtIsk(thresholdDlg.item.last_sell_price, 2) })}</span>
+            <span>{t("monitor.watchlist.threshold.refBuy", { price: fmtIsk(thresholdDlg.item.last_buy_price, 2) })}</span>
+          </div>
+        )}
+        {thresholdDlg.kind === "buy" && onThresholdBuyModeChange && (
+          <div className="flex items-center gap-1.5">
+            <RhineButton
+              size="compact"
+              variant={thresholdDlg.buyTriggerMode === "sell" ? "primary" : "default"}
+              onClick={() => onThresholdBuyModeChange("sell")}
+            >
+              {t("monitor.watchlist.threshold.modeSell")}
+            </RhineButton>
+            <RhineButton
+              size="compact"
+              variant={thresholdDlg.buyTriggerMode === "buy" ? "primary" : "default"}
+              onClick={() => onThresholdBuyModeChange("buy")}
+            >
+              {t("monitor.watchlist.threshold.modeBuy")}
+            </RhineButton>
+          </div>
+        )}
         <input
           type="number"
           min={0}

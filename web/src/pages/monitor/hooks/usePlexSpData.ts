@@ -7,7 +7,7 @@ import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { HoldingsDraft, HoldingsView, PlexResponse } from "../types/plexSp";
 
-export function usePlexSpData(regionId: number, refreshToken: number) {
+export function usePlexSpData(regionId: number, refreshToken: number, isActive = true) {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
@@ -19,7 +19,7 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
   const [accountingLevel, setAccountingLevel] = useState<number>(5);
   const [brokerLevel, setBrokerLevel] = useState<number>(5);
   const [monthlyPlex, setMonthlyPlex] = useState<number>(500);
-  const [useAccountingTax, setUseAccountingTax] = useState<boolean>(true);
+  const [tradeMode, setTradeMode] = useState<"sell_order" | "dual_order">("sell_order");
 
   const [data, setData] = useState<PlexResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -62,7 +62,7 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
         accounting_level: String(accountingLevel),
         broker_level: String(brokerLevel),
         monthly_plex: String(monthlyPlex),
-        use_accounting_tax: String(useAccountingTax),
+        trade_mode: tradeMode,
       });
       const res = await apiGet<PlexResponse>(`/api/pulse/plex?${params.toString()}`);
       if (reqId !== plexReqRef.current) return;
@@ -88,21 +88,23 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
     accountingLevel,
     brokerLevel,
     monthlyPlex,
-    useAccountingTax,
+    tradeMode,
     syncDraftFromHoldings,
     pushToast,
     t,
   ]);
 
   useEffect(() => {
+    if (!isActive) return;
     void loadPlex();
     return () => {
       plexReqRef.current += 1;
     };
-  }, [loadPlex, refreshToken]);
+  }, [loadPlex, refreshToken, isActive]);
 
   const commitHoldings = useCallback(
-    async (override?: HoldingsDraft) => {
+    async (override?: HoldingsDraft, onlyIfDirty = false) => {
+      if (onlyIfDirty && !draftDirtyRef.current) return;
       const d = override ?? draft;
       setSavingHoldings(true);
       try {
@@ -148,7 +150,6 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
   const handleHoldingKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.currentTarget.blur();
-      void commitHoldings();
     }
   };
 
@@ -178,8 +179,8 @@ export function usePlexSpData(regionId: number, refreshToken: number) {
     monthlyPlex,
     setMonthlyPlex,
     updateMonthlyPlex,
-    useAccountingTax,
-    setUseAccountingTax,
+    tradeMode,
+    setTradeMode,
     data,
     loading,
     savingHoldings,

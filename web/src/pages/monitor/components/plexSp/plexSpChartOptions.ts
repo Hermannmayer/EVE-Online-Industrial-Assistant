@@ -3,7 +3,7 @@
 import type * as echarts from "echarts";
 import type { TFunction } from "i18next";
 import { fmtIsk } from "../../../../lib/api";
-import type { PlexResponse, PlexSpBrainMode } from "../../types/plexSp";
+import type { PlexCandle, PlexResponse, PlexSpBrainMode, PricePercentiles } from "../../types/plexSp";
 import { fmtSignedIsk } from "./plexSpFormat";
 
 function computeMa(closes: number[], win: number): Array<number | null> {
@@ -17,21 +17,39 @@ function computeMa(closes: number[], win: number): Array<number | null> {
   return out;
 }
 
-export function buildPlexChartOption(data: PlexResponse | null, t: TFunction): echarts.EChartsOption {
-  const candles = data?.plex_candles ?? [];
-  const dates = candles.length ? candles.map((c) => c.date) : data?.dates ?? [];
+interface ItemKlineChartOptions {
+  candles: PlexCandle[];
+  fallbackSeries?: Array<number | null>;
+  fallbackDates?: string[];
+  currentPrice?: number | null;
+  percentiles?: PricePercentiles;
+  klineLabel: string;
+  avgLabel: string;
+  t: TFunction;
+}
+
+function buildItemKlineChartOption({
+  candles,
+  fallbackSeries = [],
+  fallbackDates = [],
+  currentPrice,
+  percentiles,
+  klineLabel,
+  avgLabel,
+  t,
+}: ItemKlineChartOptions): echarts.EChartsOption {
+  const dates = candles.length ? candles.map((c) => c.date) : fallbackDates;
   const closes = candles.length
     ? candles.map((c) => Number(c.close || 0))
-    : (data?.plex_series ?? []).map((v) => Number(v || 0));
+    : fallbackSeries.map((v) => Number(v || 0));
   const ma5 = candles.length && candles[0]?.ma5 !== undefined ? candles.map((c) => c.ma5 ?? null) : computeMa(closes, 5);
   const ma10 = candles.length && candles[0]?.ma10 !== undefined ? candles.map((c) => c.ma10 ?? null) : computeMa(closes, 10);
   const ma20 = candles.length && candles[0]?.ma20 !== undefined ? candles.map((c) => c.ma20 ?? null) : computeMa(closes, 20);
   const volumes = candles.map((c) => Number(c.volume || 0));
 
   const refPrices: Array<{ name: string; yAxis: number; lineStyle: { color: string; type: "dashed" | "dotted"; width: number } }> = [];
-  const low365 = data?.percentiles?.low_365d;
-  const high365 = data?.percentiles?.high_365d;
-  const curPlex = data?.plex_price;
+  const low365 = percentiles?.low_365d;
+  const high365 = percentiles?.high_365d;
   if (low365 && low365 > 0) {
     refPrices.push({
       name: t("monitor.plex.chartYearLow", { price: fmtIsk(low365, 2) }),
@@ -46,15 +64,15 @@ export function buildPlexChartOption(data: PlexResponse | null, t: TFunction): e
       lineStyle: { color: "#ff4d5a", type: "dashed", width: 1 },
     });
   }
-  if (curPlex && curPlex > 0) {
-    const p90 = data?.percentiles?.pct_90d;
-    const p365 = data?.percentiles?.pct_365d;
-    const labelParts = [`${t("monitor.common.priceNow")} ${fmtIsk(curPlex, 2)}`];
+  if (currentPrice && currentPrice > 0) {
+    const p90 = percentiles?.pct_90d;
+    const p365 = percentiles?.pct_365d;
+    const labelParts = [`${t("monitor.common.priceNow")} ${fmtIsk(currentPrice, 2)}`];
     if (p90 !== null && p90 !== undefined) labelParts.push(`90d:${p90.toFixed(0)}%`);
     if (p365 !== null && p365 !== undefined) labelParts.push(t("monitor.plex.chartYearPct", { pct: p365.toFixed(0) }));
     refPrices.push({
       name: labelParts.join(" · "),
-      yAxis: curPlex,
+      yAxis: currentPrice,
       lineStyle: { color: "#ff6b2b", type: "dotted", width: 1.5 },
     });
   }
@@ -77,9 +95,9 @@ export function buildPlexChartOption(data: PlexResponse | null, t: TFunction): e
       yAxis: { type: "value", scale: true },
       series: [
         {
-          name: t("monitor.plex.plexAvg"),
+          name: avgLabel,
           type: "line",
-          data: data?.plex_series ?? [],
+          data: fallbackSeries,
           smooth: true,
           showSymbol: false,
           lineStyle: { color: "#ff6b2b", width: 2 },
@@ -123,7 +141,7 @@ export function buildPlexChartOption(data: PlexResponse | null, t: TFunction): e
     ],
     series: [
       {
-        name: t("monitor.plex.plexDailyKline"),
+        name: klineLabel,
         type: "candlestick",
         data: candles.map((c) => [c.open, c.close, c.low, c.high]),
         itemStyle: {
@@ -176,6 +194,43 @@ export function buildPlexChartOption(data: PlexResponse | null, t: TFunction): e
       },
     ],
   };
+}
+
+export function buildPlexChartOption(data: PlexResponse | null, t: TFunction): echarts.EChartsOption {
+  return buildItemKlineChartOption({
+    candles: data?.plex_candles ?? [],
+    fallbackSeries: data?.plex_series ?? [],
+    fallbackDates: data?.dates ?? [],
+    currentPrice: data?.plex_price,
+    percentiles: data?.percentiles,
+    klineLabel: t("monitor.plex.plexDailyKline"),
+    avgLabel: t("monitor.plex.plexAvg"),
+    t,
+  });
+}
+
+export function buildExtractorChartOption(data: PlexResponse | null, t: TFunction): echarts.EChartsOption {
+  return buildItemKlineChartOption({
+    candles: data?.extractor_candles ?? [],
+    fallbackDates: data?.dates ?? [],
+    currentPrice: data?.extractor_price,
+    percentiles: data?.extractor_percentiles,
+    klineLabel: t("monitor.plex.extractorDailyKline"),
+    avgLabel: t("monitor.plex.extractorAvg"),
+    t,
+  });
+}
+
+export function buildInjectorChartOption(data: PlexResponse | null, t: TFunction): echarts.EChartsOption {
+  return buildItemKlineChartOption({
+    candles: data?.injector_candles ?? [],
+    fallbackDates: data?.dates ?? [],
+    currentPrice: data?.injector_price,
+    percentiles: data?.injector_percentiles,
+    klineLabel: t("monitor.plex.injectorDailyKline"),
+    avgLabel: t("monitor.plex.injectorAvg"),
+    t,
+  });
 }
 
 export function buildBrainChartOption(

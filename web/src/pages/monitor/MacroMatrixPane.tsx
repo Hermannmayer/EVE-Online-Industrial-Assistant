@@ -9,11 +9,13 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../lib/api";
+import { fetchCached, invalidateQueriesForPath, STALE_TIME } from "../../lib/queryClient";
 import { copyToClipboard } from "../../lib/desktop";
 import { RhineDataTable, type TableContextItem } from "../../components/table/RhineDataTable";
 import { RhineBadge, RhineButton, RhineCard } from "../../components/ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
 
+import { MacroMerStrip, type MerCardItem, type MerSeriesItem, type MerSummaryState } from "./components/macro/MacroMerStrip";
 import { MacroSectorTable } from "./MacroSectorTable";
 import {
   type MacroBenchmarkItem,
@@ -28,12 +30,22 @@ import {
 
 export type { MacroBenchmarkItem, MacroSectorRow };
 
+const JITA_REGION_ID = 10000002;
+const SECTOR_JUMP_TARGET: Record<string, string> = {
+  plex_sp: "plex_sp",
+  minerals: "t1_ships",
+  moon_reactions: "t2_ships_gear",
+  pi: "t2_ships_gear",
+  ice_fuel: "t2_ships_gear",
+};
+
 export const MacroMatrixPane: React.FC<{
   regionId: number;
   refreshToken?: number;
+  isActive?: boolean;
   onSelectItem?: (typeId: number, name: string) => void;
   onJumpToChain?: (chainKey: string) => void;
-}> = ({ regionId, refreshToken = 0, onSelectItem, onJumpToChain }) => {
+}> = ({ regionId, refreshToken = 0, isActive = true, onSelectItem, onJumpToChain }) => {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const askAi = useShellStore((s) => s.askAi);
@@ -65,17 +77,17 @@ export const MacroMatrixPane: React.FC<{
       : 0;
   const [selectedSectorKey, setSelectedSectorKey] = useState<string>("");
   const [watchedIds, setWatchedIds] = useState<Set<number>>(new Set());
-  const [merSummary, setMerSummary] = useState<{
-    cards: Array<{ key?: string; label?: string; value?: number | null; chg_7d?: number | null; chg_30d?: number | null }>;
-    advancers?: number | null;
-    decliners?: number | null;
-    verdictTitle?: string;
-    verdictText?: string;
-  } | null>(null);
+  const [merTick, setMerTick] = useState(0);
+  const [merSummary, setMerSummary] = useState<MerSummaryState | null>(null);
 
-  const loadWatchlist = useCallback(async () => {
+  const loadWatchlist = useCallback(async (forceFresh = false) => {
     try {
-      const res = await apiGet<{ items?: Array<{ type_id?: number }> }>("/api/pulse/watchlist");
+      const res = await fetchCached(
+        ["pulse", "watchlist", "all"],
+        () => apiGet<{ items?: Array<{ type_id?: number }> }>("/api/pulse/watchlist"),
+        STALE_TIME.PLANS,
+        forceFresh
+      );
       const ids = new Set<number>();
       for (const it of res.items ?? []) {
         const tid = Number(it.type_id ?? 0);
@@ -116,29 +128,36 @@ export const MacroMatrixPane: React.FC<{
   }, [regionId, includeComponents, sortBy, sortDesc, pushToast, t]);
 
   useEffect(() => {
+    if (!isActive) return;
     void loadMacro();
-  }, [loadMacro, refreshToken]);
+  }, [loadMacro, refreshToken, isActive]);
 
   useEffect(() => {
+    if (!isActive) return;
     void loadWatchlist();
-  }, [loadWatchlist, refreshToken]);
+  }, [loadWatchlist, refreshToken, isActive]);
 
   useEffect(() => {
+    if (!isActive) return;
     let cancelled = false;
     void apiGet<{
-      cards?: Array<{ key?: string; label?: string; value?: number | null; chg_7d?: number | null; chg_30d?: number | null }>;
+      cards?: MerCardItem[];
+      series?: MerSeriesItem[];
       breadth?: { advancers?: number | null; decliners?: number | null };
       diagnosis?: Array<{ title?: string; text?: string }>;
-    }>(`/api/pulse/mer?region_id=${regionId || 10000002}&days=90`)
+    }>(`/api/pulse/mer?region_id=${regionId || JITA_REGION_ID}&days=90&light=true`)
       .then((res) => {
         if (cancelled) return;
         const diagnosis = Array.isArray(res.diagnosis) && res.diagnosis[0] ? res.diagnosis[0] : null;
+        const verdictText = diagnosis
+          ? `${diagnosis.title ?? ""}${diagnosis.title ? t("monitor.macro.diagnosisSeparator") : ""}${diagnosis.text ?? ""}`
+          : "";
         setMerSummary({
           cards: Array.isArray(res.cards) ? res.cards : [],
+          series: Array.isArray(res.series) ? res.series : [],
           advancers: res.breadth?.advancers ?? null,
           decliners: res.breadth?.decliners ?? null,
-          verdictTitle: diagnosis?.title ?? "",
-          verdictText: diagnosis?.text ?? "",
+          verdictText,
         });
       })
       .catch(() => {
@@ -147,7 +166,7 @@ export const MacroMatrixPane: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [regionId, refreshToken]);
+  }, [regionId, refreshToken, merTick, t, isActive]);
 
   const toggleSort = (key: SectorSortKey) => {
     if (sortBy === key) {
@@ -173,10 +192,17 @@ export const MacroMatrixPane: React.FC<{
     return activeSector.benchmarks ?? [];
   }, [activeSector, includeComponents]);
 
-  const totalTurnover = useMemo(
-    () => sectors.reduce((acc, s) => acc + Number(s.daily_isk_30d || 0), 0),
-    [sectors]
+  const isNonJita = (regionId || JITA_REGION_ID) !== JITA_REGION_ID;
+  const localSectors = useMemo(
+    () => (isNonJita ? sectors.filter((s) => s.key !== "plex_sp") : sectors),
+    [sectors, isNonJita]
   );
+  const totalTurnover = useMemo(
+    () => localSectors.reduce((acc, s) => acc + Number(s.daily_isk_30d || 0), 0),
+    [localSectors]
+  );
+  const localHasNoData = isNonJita && localSectors.length > 0 && totalTurnover <= 0;
+  const jumpTarget = activeSector ? SECTOR_JUMP_TARGET[activeSector.key] : undefined;
 
   const toggleWatch = useCallback(
     async (tid: number, name: string) => {
@@ -199,6 +225,7 @@ export const MacroMatrixPane: React.FC<{
           setWatchedIds((prev) => new Set(prev).add(tid));
           pushToast(t("monitor.common.watchlist"), t("monitor.common.followed", { name }), "success");
         }
+        invalidateQueriesForPath("/api/pulse/watchlist");
       } catch (err) {
         pushToast(t("monitor.common.watchlist"), t("monitor.common.actionFailed", { error: String(err) }), "error");
       }
@@ -411,68 +438,9 @@ export const MacroMatrixPane: React.FC<{
     [watchedIds, onSelectItem, toggleWatch, addToPlan, askAiForItem, copyMultibuy, t]
   );
 
-  const verdict = merSummary
-    ? `${merSummary.verdictTitle ?? ""}${
-        merSummary.verdictTitle ? t("monitor.macro.diagnosisSeparator") : ""
-      }${merSummary.verdictText ?? ""}`
-    : "";
-
   return (
     <div className="flex flex-col gap-2.5 h-full min-h-0 overflow-hidden">
-      {/* 4 张大白话风向卡（合并自原经典 MER 指数） */}
-      {merSummary && merSummary.cards.length > 0 && (
-        <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2">
-          {([
-            ["mpi", "monitor.macro.cardMpiLabel", "monitor.macro.cardMpiDesc"],
-            ["sppi", "monitor.macro.cardSppiLabel", "monitor.macro.cardSppiDesc"],
-            ["plex", "monitor.macro.cardPlexLabel", "monitor.macro.cardPlexDesc"],
-          ] as const).map(([key, labelKey, descKey]) => {
-            const c = merSummary.cards.find((x) => String(x.key || "").toLowerCase() === key);
-            const chg7 = c?.chg_7d;
-            const chg30 = c?.chg_30d;
-            const label = t(labelKey);
-            const desc = t(descKey);
-            return (
-              <div
-                key={key}
-                className="p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]"
-                title={desc}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-semibold text-[var(--text-bright)]">{label}</span>
-                  <span className="text-[10px] text-[var(--text-secondary)]">{t("monitor.common.chg7d")}</span>
-                </div>
-                <div className="mt-1 flex items-baseline gap-2 font-mono">
-                  <span
-                    className={`text-[15px] font-semibold ${
-                      chg7 == null ? "text-[var(--text-secondary)]" : chg7 >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
-                    }`}
-                  >
-                    {chg7 == null ? "—" : `${chg7 >= 0 ? "+" : ""}${chg7.toFixed(1)}%`}
-                  </span>
-                  {chg30 != null && (
-                    <span className="text-[10px] text-[var(--text-secondary)]">
-                      {t("monitor.common.chg30d")} {chg30 >= 0 ? "+" : ""}{chg30.toFixed(1)}%
-                    </span>
-                  )}
-                </div>
-                <div className="text-[10px] text-[var(--text-secondary)] mt-0.5 truncate">{desc}</div>
-              </div>
-            );
-          })}
-          <div className="p-2.5 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px]">
-            <div className="text-[11px] font-semibold text-[var(--text-bright)]">{t("monitor.macro.marketBreadth")}</div>
-            <div className="mt-1 flex items-baseline gap-2 font-mono text-[15px] font-semibold">
-              <span className="text-[var(--accent-green)]">{merSummary.advancers ?? "—"}</span>
-              <span className="text-[var(--text-secondary)] text-[11px]">/</span>
-              <span className="text-[var(--accent-red)]">{merSummary.decliners ?? "—"}</span>
-            </div>
-            <div className="text-[10px] text-[var(--text-secondary)] mt-0.5 truncate" title={verdict}>
-              {verdict || t("monitor.macro.breadthHint")}
-            </div>
-          </div>
-        </div>
-      )}
+      {merSummary && merSummary.cards.length > 0 && <MacroMerStrip merSummary={merSummary} />}
 
       {/* 顶部引导与统计栏 */}
       <div
@@ -488,6 +456,12 @@ export const MacroMatrixPane: React.FC<{
           {totalTurnover > 0 && (
             <RhineBadge tone="primary">{t("monitor.macro.totalTurnover", { value: fmtIsk(totalTurnover, 1) })}</RhineBadge>
           )}
+          {isNonJita && (
+            <RhineBadge tone="neutral">{t("monitor.macro.plexExcludedNote")}</RhineBadge>
+          )}
+          {localHasNoData && (
+            <RhineBadge tone="yellow">{t("monitor.macro.regionNoLocalHistory")}</RhineBadge>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -500,7 +474,15 @@ export const MacroMatrixPane: React.FC<{
             />
             <span>{t("monitor.macro.showAllComponents")}</span>
           </label>
-          <RhineButton size="compact" disabled={loading} onClick={() => void loadMacro()}>
+          <RhineButton
+            size="compact"
+            disabled={loading}
+            onClick={() => {
+              setMerTick((n) => n + 1);
+              void loadMacro();
+              void loadWatchlist(true);
+            }}
+          >
             {loading ? t("monitor.common.loading") : t("monitor.common.refresh")}
           </RhineButton>
         </div>
@@ -544,8 +526,8 @@ export const MacroMatrixPane: React.FC<{
             </RhineButton>
             {activeSector && (
               <>
-                {onJumpToChain && (
-                  <RhineButton size="compact" onClick={() => onJumpToChain(activeSector.key)}>
+                {onJumpToChain && jumpTarget && (
+                  <RhineButton size="compact" onClick={() => onJumpToChain(jumpTarget)}>
                     {t("monitor.macro.viewChain")}
                   </RhineButton>
                 )}

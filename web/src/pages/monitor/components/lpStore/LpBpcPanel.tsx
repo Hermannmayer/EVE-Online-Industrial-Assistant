@@ -15,8 +15,6 @@ export interface LpBpcPanelProps {
   onBpcHangarIdChange: (value: string) => void;
   bpcRuns: number;
   onBpcRunsChange: (value: number) => void;
-  bpcMe: number;
-  onBpcMeChange: (value: number) => void;
   bpcGaps: BpcGapsResponse | null;
   bpcLoading: boolean;
   cleanMultibuy: string;
@@ -32,8 +30,6 @@ export const LpBpcPanel: React.FC<LpBpcPanelProps> = ({
   onBpcHangarIdChange,
   bpcRuns,
   onBpcRunsChange,
-  bpcMe,
-  onBpcMeChange,
   bpcGaps,
   bpcLoading,
   cleanMultibuy,
@@ -75,15 +71,9 @@ export const LpBpcPanel: React.FC<LpBpcPanelProps> = ({
             className="w-16 py-0.5 tabular-nums"
           />
 
-          <RhineInput
-            label="ME"
-            type="number"
-            min={0}
-            max={10}
-            value={bpcMe}
-            onChange={(e) => onBpcMeChange(Math.max(0, Math.min(10, parseInt(e.target.value, 10) || 0)))}
-            className="w-14 py-0.5 tabular-nums"
-          />
+          <RhineBadge tone="neutral" className="py-0">
+            {t("monitor.lp.bpcFixedMe0")}
+          </RhineBadge>
 
           <span className="text-[var(--accent-orange)] font-semibold tabular-nums">
             {t("monitor.lp.missingValue", { value: fmtIsk(bpcGaps?.total_missing_cost ?? 0) })}
@@ -111,14 +101,14 @@ export const LpBpcPanel: React.FC<LpBpcPanelProps> = ({
       }
     >
       <RhineDataTable
-        data={bpcGaps?.materials ?? []}
+        data={[...(bpcGaps?.required_items ?? []), ...(bpcGaps?.materials ?? [])]}
         columns={bpcColumns}
         persistKey="pulse_lp_bpc_gaps_table"
         initialSorting={[{ id: "missing_cost", desc: true }]}
         emptyText={
           bpcLoading ? t("monitor.lp.bpcCalculating") : t("monitor.lp.bpcEmpty")
         }
-        getRowId={(row) => String(row.type_id)}
+        getRowId={(row) => `${row.is_lp_required ? "req" : "mat"}-${row.type_id}`}
       />
     </RhineCard>
   );

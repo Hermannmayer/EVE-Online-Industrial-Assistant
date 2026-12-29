@@ -15,6 +15,7 @@ export interface WatchItem {
   note: string;
   price_threshold_buy: number | null;
   price_threshold_sell: number | null;
+  buy_trigger_mode?: "sell" | "buy";
   added_price: number | null;
   added_chg_pct: number | null;
   last_buy_price: number | null;
@@ -111,6 +112,7 @@ export interface ThresholdDialogState {
   open: boolean;
   item: WatchItem | null;
   kind: "buy" | "sell";
+  buyTriggerMode: "sell" | "buy";
   value: string;
   saving: boolean;
   error: string;

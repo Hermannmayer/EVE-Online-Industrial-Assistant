@@ -3,12 +3,17 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type * as echarts from "echarts";
-import type { PlexResponse } from "../types/plexSp";
-import { buildBrainChartOption, buildPlexChartOption } from "../components/plexSp/plexSpChartOptions";
+import type { PlexResponse, PlexSpChartMode } from "../types/plexSp";
+import {
+  buildBrainChartOption,
+  buildExtractorChartOption,
+  buildInjectorChartOption,
+  buildPlexChartOption,
+} from "../components/plexSp/plexSpChartOptions";
 
 export function usePlexSpCharts(data: PlexResponse | null) {
   const { t } = useTranslation();
-  const [chartMode, setChartMode] = useState<"plex" | "brain">("plex");
+  const [chartMode, setChartMode] = useState<PlexSpChartMode>("plex");
   const [brainMode, setBrainMode] = useState<"tube" | "monthly_gross" | "monthly_net">("monthly_net");
   const [selectedAccounts, setSelectedAccounts] = useState<number[]>([1, 3, 5, 10]);
 
@@ -26,6 +31,16 @@ export function usePlexSpCharts(data: PlexResponse | null) {
     [data, t]
   );
 
+  const extractorChartOption = useMemo<echarts.EChartsOption>(
+    () => buildExtractorChartOption(data, t),
+    [data, t]
+  );
+
+  const injectorChartOption = useMemo<echarts.EChartsOption>(
+    () => buildInjectorChartOption(data, t),
+    [data, t]
+  );
+
   const brainChartOption = useMemo<echarts.EChartsOption>(
     () => buildBrainChartOption(data, brainMode, selectedAccounts, t),
     [data, brainMode, selectedAccounts, t]
@@ -39,6 +54,8 @@ export function usePlexSpCharts(data: PlexResponse | null) {
     selectedAccounts,
     toggleAccountSeries,
     plexChartOption,
+    extractorChartOption,
+    injectorChartOption,
     brainChartOption,
   };
 }

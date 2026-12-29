@@ -6,8 +6,13 @@ import { usePulseMoverTables } from "../../hooks/usePulseMoverTables";
 import { PulseSignalCard } from "./PulseSignalCard";
 import { PulsePlanImpactCard } from "./PulsePlanImpactCard";
 
-export const PulseMoverTables: React.FC<PulseMoverTablesProps> = ({ regionId, refreshToken = 0, onSelectItem }) => {
-  const panel = usePulseMoverTables({ regionId, refreshToken, onSelectItem });
+export const PulseMoverTables: React.FC<PulseMoverTablesProps> = ({
+  regionId,
+  refreshToken = 0,
+  isActive = true,
+  onSelectItem,
+}) => {
+  const panel = usePulseMoverTables({ regionId, refreshToken, isActive, onSelectItem });
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-5 gap-2 flex-1 min-h-[330px]">

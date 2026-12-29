@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from core.logger import log
 from services.infra.database_manager import get_db
 from services.market.market_chain_core.analytics import _build_components, _daily_chg_series
-from services.market.market_chain_core.chain_builder import _compute_chain_data
+from services.market.market_chain_core.chain_builder import _chain_caliber_text, _compute_chain_data
 from services.market.market_chain_core.constants import (
     _CHAIN_DEFS,
     JITA_RID,
@@ -166,7 +167,14 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                     return round((valid[-1] / base_val - 1.0) * 100.0, 2)
 
                 out: list[dict[str, Any]] = []
+                stale_legacy_index = False
+                latest_hist_iso = anchor_date.isoformat()
+                expected_keys = {cd["key"] for cd in _CHAIN_DEFS}
+                if not expected_keys.issubset(set(daily_by_chain.keys())):
+                    stale_legacy_index = True
                 for chain_def in _CHAIN_DEFS:
+                    if stale_legacy_index:
+                        break
                     ck = chain_def["key"]
                     rows = daily_by_chain.get(ck, [])
                     dates = [str(r[0]) for r in rows]
@@ -175,21 +183,23 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                     t_series = [float(r[3] or 0.0) for r in rows]
                     member_count = int(rows[-1][4] or 0) if rows else 0
 
+                    # 自愈检测：旧版 100 基准物化缓存或落后于最新 price_history 日期
+                    valid_p = [v for v in p_series if v is not None]
+                    max_t = max(t_series) if t_series else 0.0
+                    if (
+                        (valid_p and max(valid_p) < 10_000.0 and max_t > 1_000_000.0)
+                        or (dates and dates[-1] < latest_hist_iso)
+                    ):
+                        stale_legacy_index = True
+                        break
+
+                    price_only = ck == "special_ships"
                     m_rows = members_by_chain.get(ck, [])
-                    prod_contribs = [
-                        float(contrib or 0.0)
-                        for _t, role, c7_m, _d, contrib in m_rows
-                        if str(role) == "product" and c7_m is not None
-                    ]
-                    mat_contribs = [
-                        float(contrib or 0.0)
-                        for _t, role, c7_m, _d, contrib in m_rows
-                        if str(role) == "material" and c7_m is not None
-                    ]
-                    p7 = round(sum(prod_contribs), 2) if prod_contribs else _idx_chg(p_series, 7)
-                    c7 = round(sum(mat_contribs), 2) if mat_contribs else _idx_chg(c_series, 7)
+                    # 卡片 7d/30d 指标与主图曲线 100% 同源
+                    p7 = _idx_chg(p_series, 7)
+                    c7 = None if price_only else _idx_chg(c_series, 7)
                     p30 = _idx_chg(p_series, 30)
-                    c30 = _idx_chg(c_series, 30)
+                    c30 = None if price_only else _idx_chg(c_series, 30)
                     s7 = round(p7 - c7, 2) if (p7 is not None and c7 is not None) else None
                     s30 = round(p30 - c30, 2) if (p30 is not None and c30 is not None) else None
                     daily_isk = round(sum(t_series[-30:]) / len(t_series[-30:]), 2) if t_series else 0.0
@@ -220,6 +230,7 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                             "spread_30d": s30,
                             "daily_isk_turnover": daily_isk,
                             "member_count": member_count,
+                            "price_only": price_only,
                             "dates": dates,
                             "product_series": p_series,
                             "cost_series": c_series,
@@ -227,20 +238,18 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                             "daily_chg_series": _daily_chg_series(p_series),
                             "top_movers": top_movers,
                             "components": components,
-                            "caliber": t(
-                                "Jita 30日成交额动态篮子（25%权重上限，基准=100）",
-                                "Jita 30-day turnover dynamic basket (25% weight cap, base = 100)",
-                            ),
+                            "caliber": _chain_caliber_text(region_id, ck),
                         }
                     )
-                return out
+                if not stale_legacy_index:
+                    return out
 
         if not _table_exists(conn, "price_history"):
             return []
         anchor_date = _latest_history_date(conn, region_id) or date.today()
         turnover_rows = _load_turnover_rows(conn, region_id, anchor_date)
         eligible_buckets = _classify_chain_eligible(conn)
-        return [
+        computed = [
             _compute_chain_data(
                 conn,
                 cd,
@@ -250,6 +259,45 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                 conn_mgr=conn_mgr,
                 turnover_rows=turnover_rows,
                 eligible_ids=eligible_buckets.get(cd["key"], set()) if eligible_buckets is not None else None,
-            )[0]
+            )
             for cd in _CHAIN_DEFS
         ]
+        try:
+            from datetime import UTC, datetime
+
+            now_iso = datetime.now(UTC).isoformat()
+            conn.execute(MARKET_CHAIN_DAILY_DDL)
+            conn.execute(MARKET_CHAIN_MEMBERS_DDL)
+            for cd, (payload, member_rows) in zip(_CHAIN_DEFS, computed, strict=True):
+                ck = cd["key"]
+                conn.execute("DELETE FROM market_chain_daily WHERE chain_key = ? AND region_id = ?", (ck, region_id))
+                conn.execute("DELETE FROM market_chain_members WHERE chain_key = ? AND region_id = ?", (ck, region_id))
+                d_batch = [
+                    (ck, region_id, day, p_idx, c_idx, turn, int(payload["member_count"]))
+                    for day, p_idx, c_idx, turn in zip(
+                        payload["dates"],
+                        payload["product_series"],
+                        payload["cost_series"],
+                        payload["turnover_series"],
+                        strict=True,
+                    )
+                ]
+                if d_batch:
+                    conn.executemany(
+                        """INSERT OR REPLACE INTO market_chain_daily
+                           (chain_key, region_id, date, product_idx, cost_idx, turnover_isk, member_count)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        d_batch,
+                    )
+                m_batch = [(*mr, now_iso) for mr in member_rows]
+                if m_batch:
+                    conn.executemany(
+                        """INSERT OR REPLACE INTO market_chain_members
+                           (chain_key, region_id, type_id, role, chg_7d, daily_isk, contribution, updated_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        m_batch,
+                    )
+            conn.commit()
+        except Exception:
+            log.debug("回写 market_chain_daily 失败（可能为只读库）region_id=%s", region_id, exc_info=True)
+        return [item[0] for item in computed]

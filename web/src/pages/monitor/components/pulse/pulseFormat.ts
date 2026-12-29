@@ -41,6 +41,7 @@ export function verdictMeta(
       return { label: t("monitor.pulse.verdictTwoSided"), tone: "text-[var(--accent-green)]" };
     case "take_orders":
       return { label: t("monitor.pulse.verdictTakeOrders"), tone: "text-[var(--accent-cyan)]" };
+    case "avoid_thin":
     case "thin_market":
       return { label: t("monitor.pulse.verdictThinMarket"), tone: "text-[var(--accent-yellow)]" };
     case "no_data":

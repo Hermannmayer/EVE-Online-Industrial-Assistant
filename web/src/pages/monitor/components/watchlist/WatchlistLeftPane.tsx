@@ -28,6 +28,8 @@ export interface WatchlistLeftPaneProps {
   onItemContextMenu: (ev: ReactMouseEvent<HTMLDivElement>, item: WatchItem) => void;
   onListKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => void;
   onRefresh: () => void;
+  onCheckAlerts?: () => void;
+  checkingAlerts?: boolean;
   onDeleteActive: () => void;
 }
 
@@ -47,6 +49,8 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
   onItemContextMenu,
   onListKeyDown,
   onRefresh,
+  onCheckAlerts,
+  checkingAlerts = false,
   onDeleteActive,
 }) => {
   const { t } = useTranslation();
@@ -141,6 +145,14 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
                   <span className="truncate font-medium" style={{ fontSize: "var(--fs-base)" }}>
                     {it.name}
                   </span>
+                  {it.region && (
+                    <span
+                      className="shrink-0 px-1 rounded-[2px] border border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-dark)]"
+                      style={{ fontSize: "10px" }}
+                    >
+                      {it.region}
+                    </span>
+                  )}
                   {buyBadge && (
                     <span
                       className="shrink-0 px-1 rounded-[2px] border border-[var(--accent-green)]/70 text-[var(--accent-green)] bg-[var(--bg-surface-light)] font-semibold"
@@ -185,6 +197,16 @@ export const WatchlistLeftPane: React.FC<WatchlistLeftPaneProps> = ({
     >
       <span>{t("monitor.watchlist.totalItems", { count: items.length })}</span>
       <div className="flex items-center gap-1">
+        {onCheckAlerts && (
+          <RhineButton
+            size="compact"
+            disabled={checkingAlerts}
+            onClick={onCheckAlerts}
+            title={t("monitor.watchlist.alertBanner.checkNow")}
+          >
+            {checkingAlerts ? t("monitor.watchlist.alertBanner.checking") : t("monitor.watchlist.alerts.title")}
+          </RhineButton>
+        )}
         <RhineButton size="compact" onClick={onRefresh} title={t("monitor.watchlist.refreshList")}>
           {t("monitor.common.refresh")}
         </RhineButton>

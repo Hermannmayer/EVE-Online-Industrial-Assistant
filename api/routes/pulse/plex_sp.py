@@ -84,6 +84,39 @@ def _save_sp_holdings_disk(holdings: dict[str, Any]) -> None:
         raise
 
 
+def _calc_price_percentiles(rows: list[dict[str, Any]], current_price: float | None = None) -> dict[str, float | None]:
+    """根据日历史记录计算 90d/365d 分位与 365d 高低区间。"""
+    vals: list[float] = []
+    for r in rows:
+        raw = r.get("average")
+        if raw is None or raw == "":
+            raw = r.get("close")
+        try:
+            fv = float(raw or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if fv > 0:
+            vals.append(fv)
+    if not vals:
+        return {"pct_90d": None, "pct_365d": None, "low_365d": None, "high_365d": None}
+    cur = float(current_price) if (current_price is not None and current_price > 0) else vals[-1]
+    vals_365 = vals[-365:]
+    vals_90 = vals[-90:]
+
+    def _pct_rank(arr: list[float], target: float) -> float | None:
+        if not arr:
+            return None
+        below_or_eq = sum(1 for v in arr if v <= target)
+        return round(below_or_eq / len(arr) * 100.0, 1)
+
+    return {
+        "pct_90d": _pct_rank(vals_90, cur),
+        "pct_365d": _pct_rank(vals_365, cur),
+        "low_365d": round(min(vals_365), 2),
+        "high_365d": round(max(vals_365), 2),
+    }
+
+
 def _build_sp_holdings_view(
     holdings: dict[str, Any],
     plex_price: float,
@@ -150,14 +183,16 @@ def pulse_plex(
     broker_level: int = Query(default=5, ge=0, le=5),
     monthly_plex: float = Query(default=500.0, ge=50.0, le=1000.0),
     use_accounting_tax: bool = Query(default=True),
+    trade_mode: str = Query(default="sell_order"),
 ) -> dict[str, Any]:
     """返回 PLEX K 线、SP 训练档案、SP 成本表、1/3/5/10 账号收益曲线、90d/365d 分位线及持仓成本盈亏。"""
     rid = int(region_id)
-    eff_acc = int(accounting_level) if use_accounting_tax else 0
+    eff_mode = "dual_order" if str(trade_mode or "").strip().lower() == "dual_order" else "sell_order"
+    eff_acc = int(accounting_level)
     sales_tax_pct, broker_fee_pct = _calc_tax_rates(eff_acc, broker_level)
     plex_key = (
         f"{rid}|{int(days)}|{remap_mode}|{int(implant_bonus)}|{int(biology_level)}|"
-        f"{sp_tier}|{eff_acc}|{int(broker_level)}|{float(monthly_plex):.4f}|{_pulse_cache_gen()}|{language()}"
+        f"{sp_tier}|{eff_acc}|{int(broker_level)}|{eff_mode}|{float(monthly_plex):.4f}|{_pulse_cache_gen()}|{language()}"
     )
     cached_plex = _PULSE_PLEX_CACHE.get(plex_key)
     if isinstance(cached_plex, dict):
@@ -175,6 +210,8 @@ def pulse_plex(
             biology_level=int(biology_level),
             sp_tier=sp_tier,
             sales_tax_pct=sales_tax_pct,
+            broker_fee_pct=broker_fee_pct,
+            trade_mode=eff_mode,
             monthly_plex=float(monthly_plex),
         )
         if isinstance(raw_baro, dict) and raw_baro:
@@ -188,6 +225,8 @@ def pulse_plex(
                         biology_level=int(biology_level),
                         sp_tier=sp_tier,
                         sales_tax_pct=sales_tax_pct,
+                        broker_fee_pct=broker_fee_pct,
+                        trade_mode=eff_mode,
                         monthly_plex=float(monthly_plex),
                     )
                     or raw_baro
@@ -200,12 +239,17 @@ def pulse_plex(
     plex_rows, source = _read_item_history(_PLEX_TYPE_ID, _PLEX_REGION_ID, int(days))
     if not plex_rows:
         plex_rows, source = _read_item_history(_PLEX_TYPE_ID, rid, int(days))
-    injector_rows, _ = _read_item_history(_SKILL_INJECTOR_TYPE_ID, rid, int(days))
-    extractor_rows, _ = _read_item_history(_SKILL_EXTRACTOR_TYPE_ID, rid, int(days))
+    hist_days = max(365, int(days))
+    injector_rows_full, _ = _read_item_history(_SKILL_INJECTOR_TYPE_ID, rid, hist_days)
+    extractor_rows_full, _ = _read_item_history(_SKILL_EXTRACTOR_TYPE_ID, rid, hist_days)
+    injector_rows = injector_rows_full[-int(days) :]
+    extractor_rows = extractor_rows_full[-int(days) :]
 
     plex_price = float(_parse_pos_float_opt(baro.get("plex_price")) or 0.0)
     ext_price = float(_parse_pos_float_opt(baro.get("extractor_price")) or 0.0)
     inj_price = float(_parse_pos_float_opt(baro.get("injector_price")) or 0.0)
+    ext_percentiles = _calc_price_percentiles(extractor_rows_full, ext_price or None)
+    inj_percentiles = _calc_price_percentiles(injector_rows_full, inj_price or None)
     holdings_view = _build_sp_holdings_view(
         _load_sp_holdings_disk(),
         plex_price=plex_price,
@@ -257,10 +301,14 @@ def pulse_plex(
             "low_365d": baro.get("plex_low_365d"),
             "high_365d": baro.get("plex_high_365d"),
         },
+        "extractor_percentiles": ext_percentiles,
+        "injector_percentiles": inj_percentiles,
         "training_profile": baro.get("training_profile"),
         "sp_cost_table": list(baro.get("sp_cost_table") or []),
         "dates": dates,
         "plex_candles": list(baro.get("plex_candles") or _build_candles_with_ma(plex_rows)),
+        "extractor_candles": _build_candles_with_ma(extractor_rows),
+        "injector_candles": _build_candles_with_ma(injector_rows),
         "plex_series": list(baro.get("plex_series") or []),
         "brain_tube_series": tube_series,
         "account_curves": account_curves,

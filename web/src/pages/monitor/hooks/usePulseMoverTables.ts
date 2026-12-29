@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ColumnDef } from "@tanstack/react-table";
 import { apiGet, apiSend } from "../../../lib/api";
+import { fetchCached, invalidateQueriesForPath, STALE_TIME } from "../../../lib/queryClient";
 import { copyToClipboard } from "../../../lib/desktop";
 import type { TableContextItem } from "../../../components/table/RhineDataTable";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -24,8 +25,9 @@ import { formatMultibuyClean, numOrNull } from "../components/pulse/pulseFormat"
 export const usePulseMoverTables = ({
   regionId,
   refreshToken,
+  isActive = true,
   onSelectItem,
-}: Required<Pick<PulseMoverTablesProps, "regionId" | "refreshToken" | "onSelectItem">>) => {
+}: Required<Pick<PulseMoverTablesProps, "regionId" | "refreshToken" | "onSelectItem">> & { isActive?: boolean }) => {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const storeAskAi = useShellStore((s) => s.askAi);
@@ -47,8 +49,14 @@ export const usePulseMoverTables = ({
   });
 
   useEffect(() => {
+    if (!isActive) return;
     let cancelled = false;
-    void apiGet<{ items?: Array<{ type_id?: number }> }>("/api/pulse/watchlist")
+    void fetchCached(
+      ["pulse", "watchlist", "all"],
+      () => apiGet<{ items?: Array<{ type_id?: number }> }>("/api/pulse/watchlist"),
+      STALE_TIME.PLANS,
+      false
+    )
       .then((res) => {
         if (cancelled) return;
         const ids = new Set<number>();
@@ -62,7 +70,7 @@ export const usePulseMoverTables = ({
     return () => {
       cancelled = true;
     };
-  }, [refreshToken]);
+  }, [refreshToken, isActive]);
 
   const handleToggleWatch = useCallback(
     async (typeId: number, name: string) => {
@@ -85,6 +93,7 @@ export const usePulseMoverTables = ({
           setWatchedIds((prev) => new Set(prev).add(typeId));
           pushToast(t("monitor.common.watchlist"), t("monitor.common.followed", { name }), "success");
         }
+        invalidateQueriesForPath("/api/pulse/watchlist");
       } catch (err) {
         pushToast(
           t("monitor.common.watchlist"),
@@ -97,6 +106,7 @@ export const usePulseMoverTables = ({
   );
 
   useEffect(() => {
+    if (!isActive) return;
     let cancelled = false;
     setLoading(true);
     void apiGet<{
@@ -138,7 +148,7 @@ export const usePulseMoverTables = ({
     return () => {
       cancelled = true;
     };
-  }, [regionId, minDailyIsk, refreshToken]);
+  }, [regionId, minDailyIsk, refreshToken, isActive]);
 
   const activeSignalRows = useMemo(() => {
     if (signalTab === "pullback") return signals.pullback_materials;

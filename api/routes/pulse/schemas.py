@@ -93,6 +93,19 @@ _PULSE_PLEX_CACHE = TtlLRUCache(max_size=24, ttl_seconds=180)
 _PULSE_MER_CACHE = TtlLRUCache(max_size=24, ttl_seconds=300)
 
 
+_PULSE_ALERTS_CACHE = TtlLRUCache(max_size=64, ttl_seconds=60)
+
+
+def clear_pulse_caches() -> None:
+    """清空市场脉搏路由级全部进程内 TTL 缓存。"""
+    _PULSE_CHAIN_CACHE.invalidate()
+    _PULSE_MOVERS_CACHE.invalidate()
+    _PULSE_PLEX_CACHE.invalidate()
+    _PULSE_MER_CACHE.invalidate()
+    _PULSE_ALERTS_CACHE.invalidate()
+    _overview_cache.invalidate()
+
+
 def _pulse_cache_gen() -> int:
     try:
         from services.esi.data_sync_service import get_cache_generation
@@ -318,17 +331,27 @@ def _read_price_snapshots(
     if not clean:
         return {}
     out: dict[int, list[tuple[str, float]]] = {}
-    ph = ",".join("?" for _ in clean)
     since = (datetime.now(UTC).date() - timedelta(days=max(1, int(days)))).isoformat()
 
-    if _table_exists("mkt", "price_history"):
+    if history_parquet_store.has_parquet_history():
+        for tid in clean:
+            try:
+                p_rows = history_parquet_store.query_item_history(tid, region_id=int(region_id), days=days)
+                if p_rows:
+                    out[tid] = [(str(r.get("date") or "")[:10], float(r.get("average") or 0.0)) for r in p_rows if float(r.get("average") or 0.0) > 0]
+            except Exception:
+                log.debug("Parquet 批量快照读取失败 type_id=%s", tid, exc_info=True)
+
+    missing_hist = [t for t in clean if t not in out]
+    if missing_hist and _table_exists("mkt", "price_history"):
+        mph = ",".join("?" for _ in missing_hist)
         try:
             rows = get_db().query_all(
                 "mkt",
                 f"SELECT type_id, date, average FROM price_history "
-                f"WHERE region_id = ? AND date >= ? AND average > 0 AND type_id IN ({ph}) "
+                f"WHERE region_id = ? AND date >= ? AND average > 0 AND type_id IN ({mph}) "
                 f"ORDER BY type_id ASC, date ASC",
-                (int(region_id), since, *clean),
+                (int(region_id), since, *missing_hist),
             )
             for raw in rows:
                 r = dict(raw)
