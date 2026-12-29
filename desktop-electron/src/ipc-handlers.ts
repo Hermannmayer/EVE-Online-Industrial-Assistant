@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, ipcMain, shell } from "electron";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { safeOrigin } from "./app-protocol";
 import type { WindowManager } from "./window-manager";
@@ -82,7 +83,7 @@ export function registerIpcHandlers(manager: WindowManager, quit: () => void): v
       const target = path.resolve(String(rawPath || ""));
       if (!fs.existsSync(target)) return { ok: false, error: "路径不存在" };
       const realTarget = fs.realpathSync(target);
-      const allowedRoots = [app.getPath("userData"), app.getAppPath()]
+      const allowedRoots = [app.getPath("userData"), app.getAppPath(), path.join(os.homedir(), ".eve-assistant")]
         .filter((p): p is string => Boolean(p) && fs.existsSync(p))
         .map((p) => fs.realpathSync(p));
       const inAllowedRoot = allowedRoots.some(

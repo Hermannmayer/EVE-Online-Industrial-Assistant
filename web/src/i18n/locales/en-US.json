@@ -1250,5 +1250,9 @@
   "backup": {
     "failedTitle": "Backup failed",
     "failedMessage": "Failed to create the backup: {{error}}"
-  }
+  },
+  "dialogs.settings.backupSettings.exportDiagnosticBundle": "Export Redacted Diagnostic Bundle",
+  "dialogs.settings.backupSettings.exportDiagnosticBundleDesc": "Includes redacted logs, crash logs, database schema metadata and safe settings only. Excludes databases, tokens and wallet balances.",
+  "dialogs.settings.backupSettings.exportDiagnosticBundleSuccess": "Diagnostic bundle exported",
+  "dialogs.settings.backupSettings.exportDiagnosticBundleFailedTitle": "Failed to export diagnostic bundle"
 }

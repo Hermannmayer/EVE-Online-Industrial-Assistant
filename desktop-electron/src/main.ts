@@ -1,7 +1,8 @@
-import { app, dialog, Menu, nativeImage, Tray } from "electron";
+import { app, Menu, nativeImage, Tray } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { APP_URL, registerAppProtocol, registerAppScheme } from "./app-protocol";
+import { showCrashDialogAndRecover } from "./crash-recovery";
 import { registerIpcHandlers, unregisterIpcHandlers } from "./ipc-handlers";
 import { Sidecar, type SidecarInfo } from "./sidecar";
 import { WindowManager } from "./window-manager";
@@ -93,7 +94,7 @@ if (!hasLock) {
       info = await sidecarPromise;
     } catch (error) {
       manager.destroyAll();
-      dialog.showErrorBox("启动失败", error instanceof Error ? error.message : String(error));
+      await showCrashDialogAndRecover("启动失败", error instanceof Error ? error.message : String(error));
       quit();
       return;
     }
@@ -118,8 +119,8 @@ if (!hasLock) {
     tray?.destroy();
     tray = null;
   });
-  void boot().catch((error: unknown) => {
-    dialog.showErrorBox("Electron 桌面壳启动失败", error instanceof Error ? error.message : String(error));
+  void boot().catch(async (error: unknown) => {
+    await showCrashDialogAndRecover("Electron 桌面壳启动失败", error instanceof Error ? error.message : String(error));
     quit();
   });
 }

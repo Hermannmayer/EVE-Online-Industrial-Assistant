@@ -1,8 +1,9 @@
-import { app, dialog } from "electron";
+import { app } from "electron";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { showCrashDialogAndRecover, writeSidecarErrorLog } from "./crash-recovery";
 
 export interface SidecarInfo { url: string; port: number; token: string; }
 interface SidecarOptions { onRestart?: (info: SidecarInfo) => void; onFatal?: () => void; }
@@ -133,6 +134,7 @@ export class Sidecar {
         if (this.child === child) { this.child = null; this.info = null; }
         if (this.stopping) return;
         const detail = `Sidecar 意外退出（code=${code ?? "null"}, signal=${signal ?? "null"}）${stderrTail ? `\n${stderrTail}` : ""}`;
+        writeSidecarErrorLog(detail);
         if (!settled) fail(new Error(detail));
         else this.restart(detail);
       });
@@ -141,8 +143,7 @@ export class Sidecar {
 
   private restart(detail: string): void {
     if (this.restarts >= 3) {
-      dialog.showErrorBox("Sidecar 多次崩溃", detail);
-      this.options.onFatal?.();
+      void showCrashDialogAndRecover("Sidecar 多次崩溃", detail).finally(() => this.options.onFatal?.());
       return;
     }
     if (this.stopping) return;
@@ -160,8 +161,8 @@ export class Sidecar {
           this.options.onRestart?.(info);
         })
         .catch((error: unknown) => {
-          dialog.showErrorBox("Sidecar 重启失败", error instanceof Error ? error.message : String(error));
-          this.options.onFatal?.();
+          const msg = error instanceof Error ? error.message : String(error);
+          void showCrashDialogAndRecover("Sidecar 重启失败", msg).finally(() => this.options.onFatal?.());
         });
     }, 1000);
   }

@@ -143,21 +143,34 @@ def test_export_diagnostic_bundle_sanitizes_secrets_and_excludes_sensitive_files
 ) -> None:
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
+    crashes_dir = tmp_path / "crashes"
+    crashes_dir.mkdir()
     (log_dir / "app.log").write_text(
-        "INFO key=sk-abc123XYZ_999\nDEBUG Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\n",
+        "INFO key=sk-abc123XYZ_999\n"
+        "DEBUG Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload123.sig456\n"
+        r"PATH C:\Users\Alice\AppData\Roaming\EVE\app.log" + "\n"
+        "URL https://user:pass@proxy.local:8080/api?api_key=leak999\n"
+        "ESI https://esi.evetech.net/latest/characters/12345678/assets/\n"
+        "CRED b64:c2VjcmV0X2ZhbGxiYWNr\n",
         encoding="utf-8",
     )
     (log_dir / "user.db").write_bytes(b"SQLite format 3\x00secret")
     (log_dir / "esi_tokens").write_text("refresh_token=super_secret", encoding="utf-8")
+    (crashes_dir / "crash_test.log").write_text("Traceback token=crash_secret_val\n", encoding="utf-8")
 
     settings_path = tmp_path / "settings.json"
     settings_path.write_text(
         json.dumps(
             {
                 "theme": "dark",
+                "wallet_balance": 999999999,
+                "active_char_name": "SecretPilot",
+                "esi_client_id": "client-id-secret",
                 "ai": {
                     "provider": "openai",
-                    "api_key_enc": "DPAPI_ENCRYPTED_BLOB",
+                    "model": "gpt-4o",
+                    "base_url": "https://user:pw@llm.internal:8443/v1?key=abc",
+                    "api_key_enc": "b64:DPAPI_FALLBACK_BLOB",
                     "note": "Bearer temp_token_123",
                 },
                 "esi_tokens": {"char1": "secret_refresh"},
@@ -170,6 +183,7 @@ def test_export_diagnostic_bundle_sanitizes_secrets_and_excludes_sensitive_files
     out_path = export_diagnostic_bundle(
         dest_zip,
         log_dir=log_dir,
+        crashes_dir=crashes_dir,
         settings_path=settings_path,
     )
 
@@ -178,11 +192,18 @@ def test_export_diagnostic_bundle_sanitizes_secrets_and_excludes_sensitive_files
 
     with zipfile.ZipFile(dest_zip, "r") as zf:
         names = set(zf.namelist())
+        assert "manifest.json" in names
         assert "env.json" in names
-        assert "settings.json" in names
+        assert "settings.redacted.json" in names
         assert "logs/app.log" in names
+        assert "crashes/crash_test.log" in names
         assert all("user.db" not in name for name in names)
         assert all("esi_tokens" not in name for name in names)
+
+        manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+        assert manifest["bundle_version"] == 2
+        assert manifest["mode"] == "backend_healthy"
+        assert "databases" in manifest
 
         env_data = json.loads(zf.read("env.json").decode("utf-8"))
         assert "app_version" in env_data
@@ -191,14 +212,29 @@ def test_export_diagnostic_bundle_sanitizes_secrets_and_excludes_sensitive_files
         log_text = zf.read("logs/app.log").decode("utf-8")
         assert "sk-abc123XYZ_999" not in log_text
         assert "eyJhbGciOiJIUzI1NiJ9" not in log_text
+        assert "Alice" not in log_text
+        assert "user:pass@" not in log_text
+        assert "leak999" not in log_text
+        assert "12345678" not in log_text
+        assert "c2VjcmV0X2ZhbGxiYWNr" not in log_text
         assert "[REDACTED_API_KEY]" in log_text
         assert "Bearer [REDACTED]" in log_text
+        assert "/characters/<ID>" in log_text
 
-        exported_settings = json.loads(zf.read("settings.json").decode("utf-8"))
+        crash_text = zf.read("crashes/crash_test.log").decode("utf-8")
+        assert "crash_secret_val" not in crash_text
+
+        exported_settings = json.loads(zf.read("settings.redacted.json").decode("utf-8"))
         assert exported_settings["theme"] == "dark"
-        assert "api_key_enc" not in exported_settings["ai"]
+        assert "wallet_balance" not in exported_settings
+        assert "active_char_name" not in exported_settings
+        assert "esi_client_id" not in exported_settings
         assert "esi_tokens" not in exported_settings
-        assert "temp_token_123" not in exported_settings["ai"]["note"]
+        assert "api_key_enc" not in exported_settings["ai"]
+        assert "note" not in exported_settings["ai"]
+        assert exported_settings["ai"]["has_api_key"] is True
+        assert exported_settings["ai"]["secret_storage_mode"] == "b64"
+        assert exported_settings["ai"]["base_url"] == "https://llm.internal:8443"
 
 
 def test_db_maintenance_prunes_old_history_cleans_junk_and_throttles(tmp_path) -> None:

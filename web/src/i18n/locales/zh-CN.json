@@ -1250,5 +1250,9 @@
   "backup": {
     "failedTitle": "备份失败",
     "failedMessage": "创建即时备份失败：{{error}}"
-  }
+  },
+  "dialogs.settings.backupSettings.exportDiagnosticBundle": "导出脱敏诊断包（用于反馈问题）",
+  "dialogs.settings.backupSettings.exportDiagnosticBundleDesc": "仅包含脱敏日志、崩溃记录、四库结构元数据与安全配置，不含任何数据库、令牌或钱包余额。",
+  "dialogs.settings.backupSettings.exportDiagnosticBundleSuccess": "脱敏诊断包已导出",
+  "dialogs.settings.backupSettings.exportDiagnosticBundleFailedTitle": "导出诊断包失败"
 }

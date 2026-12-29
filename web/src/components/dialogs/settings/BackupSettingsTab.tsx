@@ -257,6 +257,40 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                       size="compact"
                       onClick={async () => {
                         try {
+                          const resp = await apiFetch("/api/system/diagnostics/bundle");
+                          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                          const blob = await resp.blob();
+                          const disp = resp.headers.get("content-disposition") || "";
+                          const match = disp.match(/filename="?([^"]+)"?/i);
+                          const filename = match?.[1] || "eve-diag.zip";
+                          const url = URL.createObjectURL(blob);
+                          const anchor = document.createElement("a");
+                          anchor.href = url;
+                          anchor.download = filename;
+                          document.body.appendChild(anchor);
+                          anchor.click();
+                          anchor.remove();
+                          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          pushToast(
+                            t("dialogs.settings.backupSettings.exportDiagnosticBundleSuccess"),
+                            filename,
+                            "success"
+                          );
+                        } catch (err) {
+                          pushToast(
+                            t("dialogs.settings.backupSettings.exportDiagnosticBundleFailedTitle"),
+                            String(err),
+                            "error"
+                          );
+                        }
+                      }}
+                    >
+                      {t("dialogs.settings.backupSettings.exportDiagnosticBundle")}
+                    </RhineButton>
+                    <RhineButton
+                      size="compact"
+                      onClick={async () => {
+                        try {
                           await apiSend("POST", "/api/system/backups/open-dir");
                         } catch (err) {
                           pushToast(
@@ -269,6 +303,9 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                     >
                       {t("dialogs.settings.backupSettings.openBackupDir")}
                     </RhineButton>
+                  </div>
+                  <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                    {t("dialogs.settings.backupSettings.exportDiagnosticBundleDesc")}
                   </div>
                 </div>
 

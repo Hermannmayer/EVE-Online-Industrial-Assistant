@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from core.logger import log
-from services.infra import db_backup, db_maintenance, user_settings
+from services.infra import db_backup, db_maintenance, diagnostic_bundle, user_settings
 
 from .._i18n_text import text as t
 from .common import _remove_temp_file
@@ -119,6 +120,28 @@ def open_backup_dir() -> dict[str, Any]:
             status_code=500, detail=t("无法打开系统文件管理器", "Failed to open system file manager")
         ) from exc
     return {"ok": True, "path": str(target)}
+
+
+@router.get("/diagnostics/bundle")
+def export_diagnostics_bundle() -> FileResponse:
+    """导出白名单脱敏排障诊断包（ZIP，不含数据库/令牌），下载完成后清理临时文件。"""
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    fd, temp_path = tempfile.mkstemp(prefix="eve-diag-", suffix=".zip")
+    os.close(fd)
+    try:
+        exported = diagnostic_bundle.export_diagnostic_bundle(temp_path, mode="backend_healthy")
+    except Exception as exc:
+        _remove_temp_file(temp_path)
+        raise HTTPException(
+            status_code=500,
+            detail=t("导出脱敏诊断包失败", "Failed to export redacted diagnostic bundle"),
+        ) from exc
+    return FileResponse(
+        path=str(exported),
+        filename=f"eve-diag-{stamp}.zip",
+        media_type="application/zip",
+        background=BackgroundTask(_remove_temp_file, str(exported)),
+    )
 
 
 @router.get("/storage/stats")
