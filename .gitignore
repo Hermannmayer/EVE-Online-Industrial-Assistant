@@ -137,3 +137,13 @@ desktop-electron/node_modules/
 desktop-electron/dist/
 desktop-electron/resources/backend/
 desktop-electron/release/
+
+# Playwright 巡检产物
+web/test-results/
+web/playwright-report/
+
+# Remotion 宣传片工程依赖与渲染输出（不入库）
+promo-video/node_modules/
+promo-video/out/
+promo-video/public/screenshots/
+promo-video/public/audio/
