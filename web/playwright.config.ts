@@ -23,10 +23,10 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `uv run python scripts/e2e_server.py --port ${port}`,
+    command: `uv run --frozen python scripts/e2e_server.py --port ${port}`,
     cwd: repoRoot,
     url: `${baseURL}/api/health`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && process.env.E2E_FORCE_SYNTHETIC !== "1",
     timeout: 120_000,
   },
 });

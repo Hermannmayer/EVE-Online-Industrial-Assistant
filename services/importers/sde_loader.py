@@ -84,29 +84,31 @@ STARGATE_TABLE_DDL = (
 )
 
 
+REFERENCE_TABLE_DDLS: tuple[str, ...] = (
+    "CREATE TABLE IF NOT EXISTS meta_group (meta_group_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
+    "CREATE TABLE IF NOT EXISTS reprocessing_materials (type_id INTEGER NOT NULL, material_type_id INTEGER NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (type_id, material_type_id))",
+    "CREATE TABLE IF NOT EXISTS dogma_attribute (attribute_id INTEGER PRIMARY KEY, name TEXT, display_name TEXT, unit_id INTEGER, icon_id INTEGER)",
+    "CREATE TABLE IF NOT EXISTS dogma_effect (effect_id INTEGER PRIMARY KEY, effect_name TEXT, description TEXT, icon_id INTEGER)",
+    "CREATE TABLE IF NOT EXISTS icon_ids (icon_id INTEGER PRIMARY KEY, icon_file TEXT, description TEXT)",
+    "CREATE TABLE IF NOT EXISTS category (category_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
+    "CREATE TABLE IF NOT EXISTS station (station_id INTEGER PRIMARY KEY, station_name TEXT, solar_system_id INTEGER, operation_id INTEGER, station_type_id INTEGER, corporation_id INTEGER)",
+    "CREATE TABLE IF NOT EXISTS station_operation (operation_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
+    "CREATE TABLE IF NOT EXISTS station_operation_service (operation_id INTEGER, service_id INTEGER, PRIMARY KEY (operation_id, service_id))",
+    "CREATE TABLE IF NOT EXISTS station_service (service_id INTEGER PRIMARY KEY, service_name TEXT)",
+    "CREATE TABLE IF NOT EXISTS research_agent (agent_id INTEGER PRIMARY KEY, corporation_id INTEGER, skill_type_id INTEGER, research_cost_modifier REAL)",
+    "CREATE TABLE IF NOT EXISTS npc_corporation (corporation_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
+    "CREATE TABLE IF NOT EXISTS agent (agent_id INTEGER PRIMARY KEY, corporation_id INTEGER, division_id INTEGER, level INTEGER, location_id INTEGER, quality INTEGER)",
+    REGION_TABLE_DDL,
+    "CREATE TABLE IF NOT EXISTS constellation (constellation_id INTEGER PRIMARY KEY, constellation_name TEXT, region_id INTEGER)",
+    SOLAR_SYSTEM_TABLE_DDL,
+    STARGATE_TABLE_DDL,
+)
+
+
 async def initialize_database():
     """创建 16 个新表 + item 表新增列"""
-    sql_statements = [
-        "CREATE TABLE IF NOT EXISTS meta_group (meta_group_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
-        "CREATE TABLE IF NOT EXISTS reprocessing_materials (type_id INTEGER NOT NULL, material_type_id INTEGER NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (type_id, material_type_id))",
-        "CREATE TABLE IF NOT EXISTS dogma_attribute (attribute_id INTEGER PRIMARY KEY, name TEXT, display_name TEXT, unit_id INTEGER, icon_id INTEGER)",
-        "CREATE TABLE IF NOT EXISTS dogma_effect (effect_id INTEGER PRIMARY KEY, effect_name TEXT, description TEXT, icon_id INTEGER)",
-        "CREATE TABLE IF NOT EXISTS icon_ids (icon_id INTEGER PRIMARY KEY, icon_file TEXT, description TEXT)",
-        "CREATE TABLE IF NOT EXISTS category (category_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
-        "CREATE TABLE IF NOT EXISTS station (station_id INTEGER PRIMARY KEY, station_name TEXT, solar_system_id INTEGER, operation_id INTEGER, station_type_id INTEGER, corporation_id INTEGER)",
-        "CREATE TABLE IF NOT EXISTS station_operation (operation_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
-        "CREATE TABLE IF NOT EXISTS station_operation_service (operation_id INTEGER, service_id INTEGER, PRIMARY KEY (operation_id, service_id))",
-        "CREATE TABLE IF NOT EXISTS station_service (service_id INTEGER PRIMARY KEY, service_name TEXT)",
-        "CREATE TABLE IF NOT EXISTS research_agent (agent_id INTEGER PRIMARY KEY, corporation_id INTEGER, skill_type_id INTEGER, research_cost_modifier REAL)",
-        "CREATE TABLE IF NOT EXISTS npc_corporation (corporation_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
-        "CREATE TABLE IF NOT EXISTS agent (agent_id INTEGER PRIMARY KEY, corporation_id INTEGER, division_id INTEGER, level INTEGER, location_id INTEGER, quality INTEGER)",
-        REGION_TABLE_DDL,
-        "CREATE TABLE IF NOT EXISTS constellation (constellation_id INTEGER PRIMARY KEY, constellation_name TEXT, region_id INTEGER)",
-        SOLAR_SYSTEM_TABLE_DDL,
-        STARGATE_TABLE_DDL,
-    ]
     async with _ref_db() as db:
-        for sql in sql_statements:
+        for sql in REFERENCE_TABLE_DDLS:
             await db.execute(sql)
         for col, col_type in [("meta_group_id", "INTEGER"), ("category_id", "INTEGER")]:
             try:

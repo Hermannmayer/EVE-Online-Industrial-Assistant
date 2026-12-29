@@ -78,23 +78,23 @@ def _collect_changed_files(root: Path = ROOT) -> list[str]:
     return sorted(changed)
 
 
-def build_full_tasks(root: Path = ROOT) -> list[CheckTask]:
-    """构建与 CI 一致的全量验收任务列表。"""
+def build_full_tasks(root: Path = ROOT, *, include_e2e: bool = True) -> list[CheckTask]:
+    """构建与 CI 1:1 一致的全量验收任务列表（默认包含隔离合成库 Playwright E2E）。"""
     uv = _resolve_executable("uv")
     npm = _resolve_executable("npm")
     web_dir = root / "web"
     desktop_dir = root / "desktop-electron"
     pytest_env = {"EVE_TEST_LEDGER": "0"}
 
-    return [
-        CheckTask("ruff", [uv, "run", "ruff", "check", "."], cwd=root),
-        CheckTask("mypy", [uv, "run", "mypy", ".", "--ignore-missing-imports"], cwd=root),
-        CheckTask("check_version", [uv, "run", "python", "scripts/check_version.py"], cwd=root),
-        CheckTask("check_docs_links", [uv, "run", "python", "scripts/check_docs_links.py"], cwd=root),
-        CheckTask("check_i18n_keys", [uv, "run", "python", "scripts/check_i18n_keys.py"], cwd=root),
+    tasks = [
+        CheckTask("ruff", [uv, "run", "--frozen", "ruff", "check", "."], cwd=root),
+        CheckTask("mypy", [uv, "run", "--frozen", "mypy", ".", "--ignore-missing-imports"], cwd=root),
+        CheckTask("check_version", [uv, "run", "--frozen", "python", "scripts/check_version.py"], cwd=root),
+        CheckTask("check_docs_links", [uv, "run", "--frozen", "python", "scripts/check_docs_links.py"], cwd=root),
+        CheckTask("check_i18n_keys", [uv, "run", "--frozen", "python", "scripts/check_i18n_keys.py"], cwd=root),
         CheckTask(
             "pytest (full)",
-            [uv, "run", "pytest", "tests/", "-q", "-n", "auto", "--maxfail=5"],
+            [uv, "run", "--frozen", "pytest", "tests/", "-q", "-n", "auto", "--maxfail=5"],
             cwd=root,
             env=pytest_env,
         ),
@@ -105,10 +105,13 @@ def build_full_tasks(root: Path = ROOT) -> list[CheckTask]:
         CheckTask("desktop:test", [npm, "run", "test"], cwd=desktop_dir),
         CheckTask(
             "e2e:synthetic-smoke",
-            [uv, "run", "python", "scripts/e2e_server.py", "--synthetic", "--smoke-check"],
+            [uv, "run", "--frozen", "python", "scripts/e2e_server.py", "--synthetic", "--smoke-check"],
             cwd=root,
         ),
     ]
+    if include_e2e:
+        tasks.append(build_e2e_task(root))
+    return tasks
 
 
 def build_fast_tasks(changed_files: list[str], root: Path = ROOT) -> list[CheckTask]:
@@ -126,16 +129,18 @@ def build_fast_tasks(changed_files: list[str], root: Path = ROOT) -> list[CheckT
 
     if not any((has_python, has_web, has_desktop, has_docs)):
         return [
-            CheckTask("ruff", [uv, "run", "ruff", "check", "."], cwd=root),
-            CheckTask("check_version", [uv, "run", "python", "scripts/check_version.py"], cwd=root),
-            CheckTask("check_docs_links", [uv, "run", "python", "scripts/check_docs_links.py"], cwd=root),
-            CheckTask("check_i18n_keys", [uv, "run", "python", "scripts/check_i18n_keys.py"], cwd=root),
+            CheckTask("ruff", [uv, "run", "--frozen", "ruff", "check", "."], cwd=root),
+            CheckTask("check_version", [uv, "run", "--frozen", "python", "scripts/check_version.py"], cwd=root),
+            CheckTask("check_docs_links", [uv, "run", "--frozen", "python", "scripts/check_docs_links.py"], cwd=root),
+            CheckTask("check_i18n_keys", [uv, "run", "--frozen", "python", "scripts/check_i18n_keys.py"], cwd=root),
         ]
 
     tasks: list[CheckTask] = []
     if has_python:
-        tasks.append(CheckTask("ruff", [uv, "run", "ruff", "check", "."], cwd=root))
-        tasks.append(CheckTask("check_version", [uv, "run", "python", "scripts/check_version.py"], cwd=root))
+        tasks.append(CheckTask("ruff", [uv, "run", "--frozen", "ruff", "check", "."], cwd=root))
+        tasks.append(
+            CheckTask("check_version", [uv, "run", "--frozen", "python", "scripts/check_version.py"], cwd=root)
+        )
         changed_tests = [
             f for f in changed_files if f.startswith("tests/") and f.endswith(".py") and (root / f).exists()
         ]
@@ -146,14 +151,16 @@ def build_fast_tasks(changed_files: list[str], root: Path = ROOT) -> list[CheckT
         tasks.append(
             CheckTask(
                 "pytest (targeted)",
-                [uv, "run", "pytest", *targets, "-q"],
+                [uv, "run", "--frozen", "pytest", *targets, "-q"],
                 cwd=root,
                 env=pytest_env,
             )
         )
 
     if has_web:
-        tasks.append(CheckTask("check_i18n_keys", [uv, "run", "python", "scripts/check_i18n_keys.py"], cwd=root))
+        tasks.append(
+            CheckTask("check_i18n_keys", [uv, "run", "--frozen", "python", "scripts/check_i18n_keys.py"], cwd=root)
+        )
         tasks.append(CheckTask("web:typecheck", [npm, "run", "typecheck"], cwd=web_dir))
         tasks.append(CheckTask("web:test", [npm, "run", "test"], cwd=web_dir))
 
@@ -164,14 +171,16 @@ def build_fast_tasks(changed_files: list[str], root: Path = ROOT) -> list[CheckT
             tasks.append(
                 CheckTask(
                     "pytest (gates)",
-                    [uv, "run", "pytest", "tests/test_architecture_gates.py", "-q"],
+                    [uv, "run", "--frozen", "pytest", "tests/test_architecture_gates.py", "-q"],
                     cwd=root,
                     env=pytest_env,
                 )
             )
 
     if has_docs:
-        tasks.append(CheckTask("check_docs_links", [uv, "run", "python", "scripts/check_docs_links.py"], cwd=root))
+        tasks.append(
+            CheckTask("check_docs_links", [uv, "run", "--frozen", "python", "scripts/check_docs_links.py"], cwd=root)
+        )
 
     return tasks
 
@@ -222,20 +231,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--e2e",
         action="store_true",
-        help="额外运行 E2E_FORCE_SYNTHETIC=1 Playwright 点击巡检（复现 CI e2e-smoke 路径）",
+        help="额外运行 E2E_FORCE_SYNTHETIC=1 Playwright 点击巡检（--fast 下追加，--full 下幂等）",
+    )
+    parser.add_argument(
+        "--no-e2e",
+        action="store_true",
+        help="--full 模式下跳过 Playwright 浏览器 E2E 巡检",
     )
     parser.add_argument("--dry-run", action="store_true", help="仅打印计划执行的命令，不实际运行")
     args = parser.parse_args(argv)
 
     if args.full:
-        tasks = build_full_tasks(ROOT)
-        mode_label = "full"
+        include_e2e = not args.no_e2e or args.e2e
+        tasks = build_full_tasks(ROOT, include_e2e=include_e2e)
+        mode_label = "full" if include_e2e else "full (no-e2e)"
     else:
         changed = _collect_changed_files(ROOT)
         tasks = build_fast_tasks(changed, ROOT)
         mode_label = f"fast ({len(changed)} changed files)"
 
-    if args.e2e:
+    if args.e2e and not any(t.name == "e2e:synthetic-playwright" for t in tasks):
         tasks.append(build_e2e_task(ROOT))
         mode_label = f"{mode_label} + e2e"
 

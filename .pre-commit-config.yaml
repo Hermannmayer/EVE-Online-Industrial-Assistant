@@ -44,3 +44,11 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+
+      - id: check-all-ci-parity
+        name: CI parity full check (pre-push)
+        entry: uv run --frozen python scripts/check_all.py --full
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

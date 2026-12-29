@@ -163,6 +163,7 @@ def test_check_all_fast_routing_and_full_matrix() -> None:
         "desktop:typecheck",
         "desktop:test",
         "e2e:synthetic-smoke",
+        "e2e:synthetic-playwright",
     ):
         assert required in full_tasks
 
@@ -184,6 +185,7 @@ def test_e2e_synthetic_smoke_passes() -> None:
 def test_e2e_synthetic_schema_matches_canonical(tmp_path: Path, monkeypatch) -> None:
     """合成库关键表列名集合必须与各 importer 权威 DDL 完全一致。"""
     import importlib
+    import re
     import sqlite3
 
     monkeypatch.setenv("EVE_ASSISTANT_APP_ROOT", str(tmp_path))
@@ -208,9 +210,12 @@ def test_e2e_synthetic_schema_matches_canonical(tmp_path: Path, monkeypatch) -> 
 
     assert _cols_from_db(ref_db, "item") == _cols_from_ddl(getitems.ITEM_TABLE_DDL, "item")
     assert _cols_from_db(ref_db, "market_tree") == _cols_from_ddl(getitems.MARKET_TREE_TABLE_DDL, "market_tree")
-    assert _cols_from_db(ref_db, "region") == _cols_from_ddl(sde_loader.REGION_TABLE_DDL, "region")
-    assert _cols_from_db(ref_db, "solar_system") == _cols_from_ddl(sde_loader.SOLAR_SYSTEM_TABLE_DDL, "solar_system")
-    assert _cols_from_db(ref_db, "stargate") == _cols_from_ddl(sde_loader.STARGATE_TABLE_DDL, "stargate")
+    assert len(sde_loader.REFERENCE_TABLE_DDLS) >= 17
+    for ddl in sde_loader.REFERENCE_TABLE_DDLS:
+        match = re.search(r"CREATE TABLE IF NOT EXISTS\s+(\w+)", ddl, re.IGNORECASE)
+        assert match is not None, f"无法从 DDL 解析表名: {ddl}"
+        table_name = match.group(1)
+        assert _cols_from_db(ref_db, table_name) == _cols_from_ddl(ddl, table_name), f"列集合不一致: {table_name}"
     assert _cols_from_db(ref_db, "industry_system_costs") == _cols_from_ddl(
         getindustry.INDUSTRY_SYSTEM_COSTS_DDL, "industry_system_costs"
     )
@@ -235,16 +240,20 @@ def test_e2e_synthetic_schema_matches_canonical(tmp_path: Path, monkeypatch) -> 
 
 
 def test_check_all_e2e_flag_appends_synthetic_playwright_task() -> None:
-    """--e2e 必须追加带 E2E_FORCE_SYNTHETIC=1 的 Playwright 任务，且默认 --full 不拉起 Chromium。"""
+    """--full 默认包含隔离合成库 Playwright E2E，--no-e2e 可跳过，--fast --e2e 可追加。"""
     from scripts import check_all
 
     full_names = [t.name for t in check_all.build_full_tasks(ROOT)]
-    assert "e2e:synthetic-playwright" not in full_names
+    assert "e2e:synthetic-playwright" in full_names
+    assert full_names.count("e2e:synthetic-playwright") == 1
+
+    no_e2e_names = [t.name for t in check_all.build_full_tasks(ROOT, include_e2e=False)]
+    assert "e2e:synthetic-playwright" not in no_e2e_names
 
     e2e_task = check_all.build_e2e_task(ROOT)
     assert e2e_task.name == "e2e:synthetic-playwright"
     assert e2e_task.env == {"E2E_FORCE_SYNTHETIC": "1"}
     assert e2e_task.cwd == ROOT / "web"
 
-    rc = check_all.main(["--full", "--e2e", "--dry-run"])
-    assert rc == 0
+    assert check_all.main(["--full", "--no-e2e", "--dry-run"]) == 0
+    assert check_all.main(["--fast", "--e2e", "--dry-run"]) == 0

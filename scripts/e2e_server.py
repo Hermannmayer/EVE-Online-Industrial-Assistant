@@ -33,9 +33,8 @@ def _bootstrap_minimal_dbs(app_root: Path) -> None:
         ref_conn.execute("PRAGMA user_version = 1")
         ref_conn.execute(getitems.ITEM_TABLE_DDL)
         ref_conn.execute(getitems.MARKET_TREE_TABLE_DDL)
-        ref_conn.execute(sde_loader.REGION_TABLE_DDL)
-        ref_conn.execute(sde_loader.SOLAR_SYSTEM_TABLE_DDL)
-        ref_conn.execute(sde_loader.STARGATE_TABLE_DDL)
+        for ddl in sde_loader.REFERENCE_TABLE_DDLS:
+            ref_conn.execute(ddl)
         ref_conn.execute(getindustry.INDUSTRY_SYSTEM_COSTS_DDL)
         ref_conn.execute(getindustry.INDUSTRY_FACILITIES_DDL)
         for idx_sql in item_name_index_sql():
@@ -60,6 +59,15 @@ def _bootstrap_minimal_dbs(app_root: Path) -> None:
             [
                 (50000001, 30000142, 30002053),
                 (50000002, 30002053, 30000142),
+            ],
+        )
+        ref_conn.executemany(
+            "INSERT OR IGNORE INTO station "
+            "(station_id, station_name, solar_system_id, operation_id, station_type_id, corporation_id) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (60003760, "Jita IV - Moon 4 - Caldari Navy Assembly Plant", 30000142, 14, 52678, 1000035),
+                (60005686, "Hek VIII - Moon 12 - Boundless Creation Factory", 30002053, 14, 2500, 1000049),
             ],
         )
         ref_conn.executemany(
@@ -196,6 +204,7 @@ def _run_api_smoke_check(app) -> int:
         parameterized_gets = [
             "/api/contracts?region_id=10000002",
             "/api/contracts/regions",
+            "/api/commerce/hauling/scan?src_region=Jita&dst_region=Amarr&strategy=hub_seeding&limit=50",
             "/api/trade/rank?from_region=10000002&to_region=10000042",
             "/api/trade/market-tree",
             "/api/hangars",

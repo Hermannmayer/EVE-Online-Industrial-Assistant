@@ -121,7 +121,7 @@ def _cleanup_runtime() -> None:
     for cancel_event in active_cancels:
         cancel_event.set()
 
-    get_scheduler().stop(timeout=1.0)
+    get_scheduler().stop(timeout=3.0)
     drained = get_job_manager().shutdown(wait=True, cancel_futures=True)
 
     if drained is not False:
