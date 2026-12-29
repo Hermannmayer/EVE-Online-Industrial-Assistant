@@ -321,9 +321,7 @@ def _compute_chain_data(
     # 卡片 7d/30d 指标与主图曲线 100% 同源，杜绝正负号打架
     prod_chg_7: float | None = _idx_chg(product_series, 7)
     cost_chg_7: float | None = None if price_only else _idx_chg(cost_series, 7)
-    spread_7 = (
-        round(prod_chg_7 - cost_chg_7, 2) if (prod_chg_7 is not None and cost_chg_7 is not None) else None
-    )
+    spread_7 = round(prod_chg_7 - cost_chg_7, 2) if (prod_chg_7 is not None and cost_chg_7 is not None) else None
 
     for pid, turn in basket:
         chg_7 = prod_chg_map.get(pid)

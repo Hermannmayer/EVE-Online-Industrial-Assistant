@@ -17,7 +17,19 @@ _KEEP_ROOT_FLAGS_PERSONAL = frozenset({"Hangar", "Deliveries", "AssetSafety", "F
 _CONTAINER_INNER_FLAGS = frozenset({"Unlocked", "Locked", "AutoFit", ""})
 _SHIP_FITTING_PREFIXES = ("HiSlot", "MedSlot", "LoSlot", "RigSlot", "SubSystemSlot", "ServiceSlot")
 _SHIP_FITTING_EXACT = frozenset(
-    {"DroneBay", "FighterBay", "FighterTube0", "FighterTube1", "FighterTube2", "FighterTube3", "FighterTube4", "Cargo", "Implant", "BoosterBay", "Skill"}
+    {
+        "DroneBay",
+        "FighterBay",
+        "FighterTube0",
+        "FighterTube1",
+        "FighterTube2",
+        "FighterTube3",
+        "FighterTube4",
+        "Cargo",
+        "Implant",
+        "BoosterBay",
+        "Skill",
+    }
 )
 
 _TREE_CACHE_TTL_S = 60.0
@@ -32,9 +44,7 @@ def invalidate_asset_tree_cache(scope: str | None = None, owner_id: int | None =
             _TREE_CACHE.clear()
             return
         keys_to_drop = [
-            k
-            for k in _TREE_CACHE
-            if (scope is None or k[0] == scope) and (owner_id is None or k[1] == int(owner_id))
+            k for k in _TREE_CACHE if (scope is None or k[0] == scope) and (owner_id is None or k[1] == int(owner_id))
         ]
         for k in keys_to_drop:
             _TREE_CACHE.pop(k, None)
@@ -162,9 +172,7 @@ def normalize_assets_with_tree(
             skipped += 1
             continue
         raw_lid = int(raw.get("location_id") or 0)
-        root_lid, root_flag, inside_container = resolve_root_location(
-            raw_lid, raw_flag, parent_map, is_corp=is_corp
-        )
+        root_lid, root_flag, inside_container = resolve_root_location(raw_lid, raw_flag, parent_map, is_corp=is_corp)
         if inside_container and not include_containers:
             skipped += 1
             continue
@@ -196,9 +204,7 @@ def normalize_blueprints_with_tree(
             continue
         raw_lid = int(raw.get("location_id") or 0)
         raw_flag = str(raw.get("location_flag") or "")
-        root_lid, root_flag, inside_container = resolve_root_location(
-            raw_lid, raw_flag, parent_map, is_corp=is_corp
-        )
+        root_lid, root_flag, inside_container = resolve_root_location(raw_lid, raw_flag, parent_map, is_corp=is_corp)
         if inside_container and not include_containers:
             skipped += 1
             continue

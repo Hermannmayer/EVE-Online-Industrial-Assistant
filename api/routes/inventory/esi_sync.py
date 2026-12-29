@@ -105,7 +105,11 @@ def _fetch_and_group(
             "error_code": res.get("error_code"),
         }
 
-    eff_owner = int(res.get("corporation_id") or res.get("character_id") or char_id or 0) if is_corp else int(res.get("character_id") or char_id or 0)
+    eff_owner = (
+        int(res.get("corporation_id") or res.get("character_id") or char_id or 0)
+        if is_corp
+        else int(res.get("character_id") or char_id or 0)
+    )
     raw_items: list[dict[str, Any]] = list(res.get("items") or [])
     divisions: dict[str, str] = dict(res.get("divisions") or {})
     warnings: list[str] = list(res.get("warnings") or [])
@@ -607,7 +611,12 @@ def sync_bound_hangar(payload: dict[str, Any]) -> dict[str, Any]:
                 include_containers=include_containers,
             )
             if attempt.get("ok"):
-                if bind_mode == "corp" and target_corp and attempt.get("corp_id") and int(attempt["corp_id"]) != target_corp:
+                if (
+                    bind_mode == "corp"
+                    and target_corp
+                    and attempt.get("corp_id")
+                    and int(attempt["corp_id"]) != target_corp
+                ):
                     continue
                 preview = attempt
                 break

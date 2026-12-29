@@ -354,9 +354,15 @@ def _binding_source_key(binding: dict) -> tuple[str, int, int, str] | None:
     mode = str(binding.get("mode") or "manual").strip().lower()
     if mode not in ("personal", "corp"):
         return None
-    owner = int(binding.get("corporation_id") or binding.get("char_id") or 0) if mode == "corp" else int(binding.get("char_id") or 0)
+    owner = (
+        int(binding.get("corporation_id") or binding.get("char_id") or 0)
+        if mode == "corp"
+        else int(binding.get("char_id") or 0)
+    )
     loc = int(binding.get("location_id") or 0)
-    flag = str(binding.get("location_flag") or binding.get("division") or ("CorpSAG1" if mode == "corp" else "Hangar")).strip()
+    flag = str(
+        binding.get("location_flag") or binding.get("division") or ("CorpSAG1" if mode == "corp" else "Hangar")
+    ).strip()
     if owner <= 0 or loc <= 0:
         return None
     return (mode, owner, loc, flag)
@@ -398,9 +404,7 @@ def save_hangar_esi_binding(hangar_id: int, binding: object) -> dict:
                     if other_hid == key:
                         continue
                     if _binding_source_key(normalize_esi_binding(other_val)) == src_key:
-                        raise ValueError(
-                            f"该 ESI 仓库/分部已被机库 #{other_hid} 绑定，请先解绑避免总净资产重复计算"
-                        )
+                        raise ValueError(f"该 ESI 仓库/分部已被机库 #{other_hid} 绑定，请先解绑避免总净资产重复计算")
             bindings[key] = normalized
         merged["esi_bindings"] = bindings
         write_json(_hangar_config_path(), merged, indent=2, fsync=True)

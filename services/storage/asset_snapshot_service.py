@@ -206,9 +206,7 @@ def _orders_value(*, include_corp: bool | None = None) -> float:
         if eff_corp:
             row = conn.execute(f"SELECT {expr} FROM open_orders").fetchone()
         else:
-            row = conn.execute(
-                f"SELECT {expr} FROM open_orders WHERE COALESCE(is_corp, 0) = 0"
-            ).fetchone()
+            row = conn.execute(f"SELECT {expr} FROM open_orders WHERE COALESCE(is_corp, 0) = 0").fetchone()
     return round(float(row[0] or 0), 2)
 
 
@@ -302,14 +300,15 @@ def _line_value(*, include_corp: bool | None = None) -> float:
         raw_plans = [
             p
             for p in (load_plans_for_wizard() or [])
-            if str(p.get("category") or "") == _LINE_CATEGORY
-            and str(p.get("status") or "").lower() in _ACTIVE_STATUSES
+            if str(p.get("category") or "") == _LINE_CATEGORY and str(p.get("status") or "").lower() in _ACTIVE_STATUSES
         ]
     except Exception:
         log.exception("运行中产线价值：计划加载失败")
         raw_plans = []
 
-    active_product_ids = {int(p.get("product_type_id") or 0) for p in raw_plans if int(p.get("product_type_id") or 0) > 0}
+    active_product_ids = {
+        int(p.get("product_type_id") or 0) for p in raw_plans if int(p.get("product_type_id") or 0) > 0
+    }
     local_slots_by_key: dict[tuple[int, int], int] = {}
     plans: list[tuple[dict, float]] = []
     for p in raw_plans:

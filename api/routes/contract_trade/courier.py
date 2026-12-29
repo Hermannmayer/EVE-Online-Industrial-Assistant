@@ -449,7 +449,9 @@ def api_set_courier_waypoint(payload: dict[str, Any]) -> dict[str, Any]:
         return {
             "ok": False,
             "code": "character_not_found" if char_name else "not_authorized",
-            "message": f"未找到已授权角色「{char_name}」" if char_name else "尚未绑定任何 ESI 角色，请先在人物设置中完成授权",
+            "message": f"未找到已授权角色「{char_name}」"
+            if char_name
+            else "尚未绑定任何 ESI 角色，请先在人物设置中完成授权",
         }
     return esi_oauth_service.set_autopilot_waypoint(
         int(target["character_id"]),
@@ -480,7 +482,9 @@ def api_set_courier_waypoints_batch(payload: dict[str, Any]) -> dict[str, Any]:
         return {
             "ok": False,
             "code": "character_not_found" if char_name else "not_authorized",
-            "message": f"未找到已授权角色「{char_name}」" if char_name else "尚未绑定任何 ESI 角色，请先在人物设置中完成授权",
+            "message": f"未找到已授权角色「{char_name}」"
+            if char_name
+            else "尚未绑定任何 ESI 角色，请先在人物设置中完成授权",
         }
     cid = int(target["character_id"])
     written = 0

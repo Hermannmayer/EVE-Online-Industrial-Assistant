@@ -146,12 +146,9 @@ def load_bindings_map(*, active_only: bool = True) -> dict[int, dict[str, Any]]:
                    WHERE j.job_id IS NULL OR LOWER(COALESCE(j.status, '')) IN ('active', 'ready')""",
             )
         else:
-            rows = get_container().db.query_all(
-                "user", "SELECT plan_id, job_id, bind_mode FROM plan_esi_job_bindings"
-            )
+            rows = get_container().db.query_all("user", "SELECT plan_id, job_id, bind_mode FROM plan_esi_job_bindings")
         return {
-            int(r["job_id"]): {"plan_id": int(r["plan_id"]), "bind_mode": str(r["bind_mode"] or "auto")}
-            for r in rows
+            int(r["job_id"]): {"plan_id": int(r["plan_id"]), "bind_mode": str(r["bind_mode"] or "auto")} for r in rows
         }
     except Exception:
         log.debug("读取 plan_esi_job_bindings 失败", exc_info=True)
@@ -330,7 +327,10 @@ def reconcile_with_local(
         if b:
             jobs_by_plan.setdefault(int(b["plan_id"]), []).append(j)
         else:
-            key = (int(j.get("product_type_id") or j.get("blueprint_type_id") or 0), _norm_activity_bucket(int(j.get("activity_id") or 1)))
+            key = (
+                int(j.get("product_type_id") or j.get("blueprint_type_id") or 0),
+                _norm_activity_bucket(int(j.get("activity_id") or 1)),
+            )
             unbound_by_key.setdefault(key, []).append(j)
 
     for p in active_plans:
@@ -506,7 +506,9 @@ def build_unified_groups(
                 "status": "planned" if p_status == "pending" else p_status,
                 "progress_pct": 100.0 if p_status == "ready" else 0.0,
                 "remaining_seconds": None,
-                "remaining_text": "待开工" if p_status == "pending" else ("可交付" if p_status == "ready" else "本地运行"),
+                "remaining_text": "待开工"
+                if p_status == "pending"
+                else ("可交付" if p_status == "ready" else "本地运行"),
                 "end_date": None,
             }
         )
@@ -523,23 +525,11 @@ def build_unified_groups(
             g["progress_pct"] = round(max(float(it["progress_pct"]) for it in esi_mine), 1)
         elif g["ready_count"] > 0:
             g["progress_pct"] = 100.0
-        has_active_local = any(
-            it["kind"] == "local_plan" and it.get("status") != "planned" for it in g["items"]
-        )
+        has_active_local = any(it["kind"] == "local_plan" and it.get("status") != "planned" for it in g["items"])
         has_bound_job = any(it.get("plan_id") for it in esi_mine)
-        local_active_unbound = sum(1 for it in g["items"] if it["kind"] == "local_plan" and it.get("status") != "planned")
-        if esi_mine and local_active_unbound > 0:
-            raw_local_lines = max(0, int(g["line_count"]) - len(esi_mine) - int(g["planned_count"]))
-            if raw_local_lines > 0:
-                g["duplicate_local_count"] = min(len(esi_mine), raw_local_lines)
-                g["line_count"] = max(len(esi_mine), raw_local_lines) + int(g["planned_count"])
-                esi_ready = sum(1 for it in esi_mine if it.get("status") == "ready")
-                esi_active = len(esi_mine) - esi_ready
-                g["ready_count"] = max(esi_ready, int(g["ready_count"]) - esi_ready)
-                g["active_count"] = max(esi_active, int(g["active_count"]) - esi_active)
-                g["total_runs"] = sum(int(it.get("runs") or 0) for it in esi_mine) + sum(
-                    int(it.get("runs") or 0) for it in g["items"] if it["kind"] == "local_plan" and it.get("status") == "planned"
-                )
+        from services.industry import esi_job_dedup
+
+        esi_job_dedup.apply_group_dedup(g, esi_mine)
         if esi_mine and (has_bound_job or has_active_local):
             g["binding_status"] = "bound"
             if g["ready_count"] > 0:
@@ -681,8 +671,15 @@ def fetch_sync_and_reconcile(*, scope: str = "all") -> dict[str, Any]:
         remaining_seconds = max(0, int((end_dt - now_dt).total_seconds())) if end_dt else 0
         progress_pct = 0.0
         if start_dt and end_dt and end_dt > start_dt:
-            progress_pct = round(min(100.0, max(0.0, (now_dt - start_dt).total_seconds()) / (end_dt - start_dt).total_seconds() * 100.0), 1)
-        eff_status = "ready" if (raw_status == "ready" or (raw_status == "active" and end_dt is not None and end_dt <= now_dt)) else raw_status
+            progress_pct = round(
+                min(100.0, max(0.0, (now_dt - start_dt).total_seconds()) / (end_dt - start_dt).total_seconds() * 100.0),
+                1,
+            )
+        eff_status = (
+            "ready"
+            if (raw_status == "ready" or (raw_status == "active" and end_dt is not None and end_dt <= now_dt))
+            else raw_status
+        )
         if eff_status == "ready":
             progress_pct = 100.0
             ready_count += 1
@@ -728,9 +725,7 @@ def fetch_sync_and_reconcile(*, scope: str = "all") -> dict[str, Any]:
     local_char_names, local_char_ids = esi_job_dedup.load_local_char_names_and_ids()
     installers_map: dict[int, dict[str, Any]] = {}
     for j in jobs:
-        is_mine, matched_char = esi_job_dedup.resolve_job_ownership(
-            j, local_char_names, local_char_ids, ownership_cfg
-        )
+        is_mine, matched_char = esi_job_dedup.resolve_job_ownership(j, local_char_names, local_char_ids, ownership_cfg)
         j["is_mine"] = is_mine
         j["matched_local_char"] = matched_char
         if str(j.get("source")) == "corp" and j.get("installer_id"):

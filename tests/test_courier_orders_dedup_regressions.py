@@ -200,8 +200,22 @@ def test_auto_bind_respects_parallels_quota_and_me_te_activity(monkeypatch: pyte
     assert esi_job_sync_service._plan_activity_id({"activity": "researching_time_efficiency"}) == 3
 
     local_plans = [
-        {"id": 1, "product_type_id": 500, "activity": "manufacturing", "status": "in_progress", "parallels": 1, "char_name": "A"},
-        {"id": 2, "product_type_id": 500, "activity": "manufacturing", "status": "in_progress", "parallels": 1, "char_name": "B"},
+        {
+            "id": 1,
+            "product_type_id": 500,
+            "activity": "manufacturing",
+            "status": "in_progress",
+            "parallels": 1,
+            "char_name": "A",
+        },
+        {
+            "id": 2,
+            "product_type_id": 500,
+            "activity": "manufacturing",
+            "status": "in_progress",
+            "parallels": 1,
+            "char_name": "B",
+        },
     ]
     jobs = [
         {"job_id": 10, "product_type_id": 500, "activity_id": 1, "is_mine": True, "matched_local_char": "B"},
@@ -242,11 +256,40 @@ def test_auto_bind_respects_parallels_quota_and_me_te_activity(monkeypatch: pyte
 def test_build_unified_groups_pending_not_bound_and_other_member_isolated() -> None:
     """pending 计划不得伪造 bound；非本人军团作业应标记 is_other_member 且不计入本人 line_count。"""
     local_plans = [
-        {"id": 1, "product_type_id": 600, "product_name": "Ship", "activity": "manufacturing", "status": "pending", "parallels": 2, "runs": 1, "char_name": "Me"}
+        {
+            "id": 1,
+            "product_type_id": 600,
+            "product_name": "Ship",
+            "activity": "manufacturing",
+            "status": "pending",
+            "parallels": 2,
+            "runs": 1,
+            "char_name": "Me",
+        }
     ]
     jobs = [
-        {"job_id": 20, "product_type_id": 600, "product_name": "Ship", "activity_id": 1, "runs": 1, "status": "active", "source": "corp", "is_mine": True, "installer_name": "Me"},
-        {"job_id": 21, "product_type_id": 700, "product_name": "OtherShip", "activity_id": 1, "runs": 1, "status": "active", "source": "corp", "is_mine": False, "installer_name": "Stranger"},
+        {
+            "job_id": 20,
+            "product_type_id": 600,
+            "product_name": "Ship",
+            "activity_id": 1,
+            "runs": 1,
+            "status": "active",
+            "source": "corp",
+            "is_mine": True,
+            "installer_name": "Me",
+        },
+        {
+            "job_id": 21,
+            "product_type_id": 700,
+            "product_name": "OtherShip",
+            "activity_id": 1,
+            "runs": 1,
+            "status": "active",
+            "source": "corp",
+            "is_mine": False,
+            "installer_name": "Stranger",
+        },
     ]
     groups = esi_job_sync_service.build_unified_groups(jobs, local_plans, {})
     by_tid = {g["product_type_id"]: g for g in groups}
@@ -261,7 +304,19 @@ def test_line_value_proportional_dedup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         asset_snapshot_service,
         "_load_esi_job_state",
-        lambda include_corp: ({1: ["active", "delivered"]}, [{"job_id": 99, "blueprint_type_id": 800, "product_type_id": 800, "activity_id": 1, "runs": 1, "source": "personal"}]),
+        lambda include_corp: (
+            {1: ["active", "delivered"]},
+            [
+                {
+                    "job_id": 99,
+                    "blueprint_type_id": 800,
+                    "product_type_id": 800,
+                    "activity_id": 1,
+                    "runs": 1,
+                    "source": "personal",
+                }
+            ],
+        ),
     )
     monkeypatch.setattr(
         "services.industry.plan_service.load_plans_for_wizard",
@@ -315,7 +370,9 @@ def test_recommend_chains_large_freighter_aggregates_same_route_and_exceeds_10(m
 
     monkeypatch.setattr(logistics, "_load_gate_graph", lambda: ({1: {2, 3}, 2: {1}, 3: {1}}, {1: 0.9, 2: 0.9, 3: 0.9}))
     monkeypatch.setattr(logistics, "_GATE_NAMES", {1: "Jita", 2: "Perimeter", 3: "Amarr"})
-    monkeypatch.setattr(logistics, "get_system_name", lambda sid: {1: "Jita", 2: "Perimeter", 3: "Amarr"}.get(int(sid), str(sid)))
+    monkeypatch.setattr(
+        logistics, "get_system_name", lambda sid: {1: "Jita", 2: "Perimeter", 3: "Amarr"}.get(int(sid), str(sid))
+    )
     monkeypatch.setattr(
         logistics,
         "compute_safe_route",
@@ -504,7 +561,9 @@ def test_scan_courier_direction_filter(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         logistics,
         "compute_safe_routes_batch",
-        lambda pairs, **kw: {p: {"jumps": 1, "path": list(p), "high_risk_systems": [], "lowsec_systems": []} for p in pairs},
+        lambda pairs, **kw: {
+            p: {"jumps": 1, "path": list(p), "high_risk_systems": [], "lowsec_systems": []} for p in pairs
+        },
     )
     monkeypatch.setattr(
         logistics,
@@ -632,9 +691,15 @@ def test_reconcile_dedup_and_sync_char_assignments(monkeypatch: pytest.MonkeyPat
         conn.execute(
             "CREATE TABLE esi_industry_jobs (job_id INTEGER PRIMARY KEY, source TEXT, character_id INTEGER, installer_id INTEGER, installer_name TEXT, corporation_id INTEGER, activity_id INTEGER, blueprint_id INTEGER, blueprint_type_id INTEGER, product_type_id INTEGER, runs INTEGER, status TEXT, start_date TEXT, end_date TEXT, facility_id INTEGER, cost REAL, synced_at TEXT)"
         )
-        conn.execute("INSERT INTO production_plans VALUES (1, 500, 'manufacturing', 'manufacturing', 'in_progress', 1, '1')")
-        conn.execute("INSERT INTO production_plans VALUES (2, 500, 'manufacturing', 'manufacturing', 'in_progress', 1, '1')")
-        conn.execute("INSERT INTO production_plans VALUES (3, 600, 'manufacturing', 'manufacturing', 'pending', 1, '1')")
+        conn.execute(
+            "INSERT INTO production_plans VALUES (1, 500, 'manufacturing', 'manufacturing', 'in_progress', 1, '1')"
+        )
+        conn.execute(
+            "INSERT INTO production_plans VALUES (2, 500, 'manufacturing', 'manufacturing', 'in_progress', 1, '1')"
+        )
+        conn.execute(
+            "INSERT INTO production_plans VALUES (3, 600, 'manufacturing', 'manufacturing', 'pending', 1, '1')"
+        )
         conn.execute(
             "INSERT INTO esi_industry_jobs VALUES (77, 'corp', 1002, 1002, 'AltTwo', 1, 1, 1, 500, 500, 10, 'active', '', '', 1, 0, '')"
         )
@@ -706,8 +771,7 @@ def test_reconcile_dedup_and_sync_char_assignments(monkeypatch: pytest.MonkeyPat
     c = sqlite3.connect(db_file)
     try:
         pending_chars = {
-            r[0]: r[1]
-            for r in c.execute("SELECT id, char_name FROM production_plans WHERE id IN (3, 4)").fetchall()
+            r[0]: r[1] for r in c.execute("SELECT id, char_name FROM production_plans WHERE id IN (3, 4)").fetchall()
         }
     finally:
         c.close()
@@ -722,9 +786,7 @@ def test_esi_jobs_routes_kv_updated_at_and_no_import_error(monkeypatch: pytest.M
     db_file = str(tmp_path / "user.db")
     conn = sqlite3.connect(db_file)
     try:
-        conn.execute(
-            "CREATE TABLE kv_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)"
-        )
+        conn.execute("CREATE TABLE kv_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)")
         conn.commit()
     finally:
         conn.close()
@@ -746,9 +808,7 @@ def test_esi_jobs_routes_kv_updated_at_and_no_import_error(monkeypatch: pytest.M
     )
     monkeypatch.setattr("services.storage.asset_snapshot_service.record_snapshot", lambda: None)
 
-    saved = esi_jobs.patch_esi_job_ownership_config(
-        {"mode": "self_only", "installer_bindings": {"2115252966": "1"}}
-    )
+    saved = esi_jobs.patch_esi_job_ownership_config({"mode": "self_only", "installer_bindings": {"2115252966": "1"}})
     assert saved["installer_bindings"] == {"2115252966": "1"}
     assert esi_job_dedup.get_ownership_config()["installer_bindings"] == {"2115252966": "1"}
 

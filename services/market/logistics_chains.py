@@ -85,9 +85,7 @@ def recommend_courier_chains(
     if is_roundtrip_mode and strategy_norm == "balanced":
         strategy_norm = "roundtrip"
     first_pickup_limit = (
-        int(max_approach_jumps)
-        if max_approach_jumps is not None and int(max_approach_jumps) >= 0
-        else None
+        int(max_approach_jumps) if max_approach_jumps is not None and int(max_approach_jumps) >= 0 else None
     )
     max_jumps_limit = max(0, int(max_total_jumps or 0))
     detour_limit = max(0, int(max_detour_jumps if max_detour_jumps is not None else 5))
@@ -293,10 +291,15 @@ def recommend_courier_chains(
             continue
         sorted_items = sorted(
             items_in_route,
-            key=lambda x: float(x.get("reward") or 0.0)
-            / max(
-                1e-6,
-                max(float(x.get("volume") or 0.0) / max(1.0, cap), float(x.get("collateral") or 0.0) / max(1.0, col_cap)),
+            key=lambda x: (
+                float(x.get("reward") or 0.0)
+                / max(
+                    1e-6,
+                    max(
+                        float(x.get("volume") or 0.0) / max(1.0, cap),
+                        float(x.get("collateral") or 0.0) / max(1.0, col_cap),
+                    ),
+                )
             ),
             reverse=True,
         )
@@ -429,9 +432,12 @@ def recommend_courier_chains(
             rem.sort(
                 key=lambda x: (
                     (detour_by_cid.get(int(x.get("contract_id") or 0), 999) if is_corridor else 0),
-                    0 if (int(x["start_system_id"]) in start_systems and int(x["end_system_id"]) in {int(z["end_system_id"]) for z in chosen}) else (
-                        1 if int(x["start_system_id"]) in end_systems else 2
-                    ),
+                    0
+                    if (
+                        int(x["start_system_id"]) in start_systems
+                        and int(x["end_system_id"]) in {int(z["end_system_id"]) for z in chosen}
+                    )
+                    else (1 if int(x["start_system_id"]) in end_systems else 2),
                     min(
                         j if (j := _pair_jumps(es, int(x["start_system_id"]), jcache)) is not None else 999
                         for es in end_systems
@@ -499,7 +505,12 @@ def recommend_courier_chains(
                 cand_reward = float(cand.get("reward") or 0.0)
                 marginal_ipj = cand_reward / max(1, extra_jumps)
                 zero_detour_accept = extra_jumps == 0 and cand_reward > 0
-                marginal_accept = extra_jumps > 0 and marginal_ipj >= cur_ipj * 0.65 and float(trial_plan.get("volume_utilization") or 0.0) > float(cur_plan.get("volume_utilization") or 0.0)
+                marginal_accept = (
+                    extra_jumps > 0
+                    and marginal_ipj >= cur_ipj * 0.65
+                    and float(trial_plan.get("volume_utilization") or 0.0)
+                    > float(cur_plan.get("volume_utilization") or 0.0)
+                )
                 if (zero_detour_accept or trial_ipj >= cur_ipj * 0.85 or marginal_accept) and score > best_score:
                     best_score = score
                     best_eff_total = t_total

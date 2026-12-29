@@ -186,9 +186,8 @@ def get_dynamic_chains(region_id: int = JITA_RID, days: int = 90, _db=None) -> l
                     # 自愈检测：旧版 100 基准物化缓存或落后于最新 price_history 日期
                     valid_p = [v for v in p_series if v is not None]
                     max_t = max(t_series) if t_series else 0.0
-                    if (
-                        (valid_p and max(valid_p) < 10_000.0 and max_t > 1_000_000.0)
-                        or (dates and dates[-1] < latest_hist_iso)
+                    if (valid_p and max(valid_p) < 10_000.0 and max_t > 1_000_000.0) or (
+                        dates and dates[-1] < latest_hist_iso
                     ):
                         stale_legacy_index = True
                         break

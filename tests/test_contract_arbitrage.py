@@ -92,8 +92,22 @@ def test_blueprint_bpo_and_bpc_manufacturing_arbitrage_range() -> None:
     prod_id = 778
     mat_id = 34
     items = [
-        {"type_id": bp_id, "quantity": 1, "is_included": True, "is_blueprint_copy": False, "material_efficiency": 10, "runs": -1},
-        {"type_id": bp_id, "quantity": 1, "is_included": True, "is_blueprint_copy": True, "material_efficiency": 10, "runs": 10},
+        {
+            "type_id": bp_id,
+            "quantity": 1,
+            "is_included": True,
+            "is_blueprint_copy": False,
+            "material_efficiency": 10,
+            "runs": -1,
+        },
+        {
+            "type_id": bp_id,
+            "quantity": 1,
+            "is_included": True,
+            "is_blueprint_copy": True,
+            "material_efficiency": 10,
+            "runs": 10,
+        },
     ]
     recipes = {
         bp_id: {

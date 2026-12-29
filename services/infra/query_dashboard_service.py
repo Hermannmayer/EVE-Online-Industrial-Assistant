@@ -132,9 +132,7 @@ def load_open_orders(*, conn_factory: Callable[[], Any] | None = None) -> list[d
             if not _table_exists(conn, "open_orders"):
                 return []
             cols = _existing_order_columns(conn)
-            raw = conn.execute(
-                f"SELECT {', '.join(cols)} FROM open_orders ORDER BY order_id DESC"
-            ).fetchall()
+            raw = conn.execute(f"SELECT {', '.join(cols)} FROM open_orders ORDER BY order_id DESC").fetchall()
     except sqlite3.Error:
         log.exception("挂单列表读取失败")
         return None
@@ -150,6 +148,7 @@ def write_orders(
     conn_factory: Callable[[], Any] | None = None,
 ) -> None:
     """将挂单记录按 ``order_id`` 主键幂等写入 ``open_orders``（自动适配旧表列）。"""
+
     def _exec(target_conn: Any) -> None:
         cols = _existing_order_columns(target_conn)
         placeholders = ", ".join("?" for _ in cols)

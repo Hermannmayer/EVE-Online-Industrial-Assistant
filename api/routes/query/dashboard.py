@@ -215,9 +215,7 @@ def marketlogs_diff(req: MarketLogsDiffRequest) -> dict[str, Any]:
         # 买单挂单已冻结 Escrow，成交不再二次扣减钱包；仅卖单成交增加钱包现金
         delta_isk = round(price * vol, 2) if (outcome == "filled" and not is_buy) else 0.0
         realized_profit = (
-            round((price - unit_cost) * vol, 2)
-            if (outcome == "filled" and not is_buy and unit_cost > 0)
-            else 0.0
+            round((price - unit_cost) * vol, 2) if (outcome == "filled" and not is_buy and unit_cost > 0) else 0.0
         )
         order_inventory_bridge.apply_manual_hangar_settlement(
             is_buy=bool(is_buy),

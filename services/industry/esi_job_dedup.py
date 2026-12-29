@@ -80,9 +80,7 @@ def get_ownership_config() -> dict[str, Any]:
     """从 `kv_settings` 读取军团产线归属配置 `{mode, installer_bindings}`。"""
     try:
         with get_container().db.connect("user") as conn:
-            has_kv = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv_settings'"
-            ).fetchone()
+            has_kv = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv_settings'").fetchone()
             if not has_kv:
                 return _default_config()
             row = conn.execute(
@@ -123,9 +121,7 @@ def save_ownership_config(
         eff_mode = "self_only"
     if installer_bindings is not None:
         eff_binds = {
-            str(k).strip(): str(v).strip()
-            for k, v in installer_bindings.items()
-            if str(k).strip() and str(v).strip()
+            str(k).strip(): str(v).strip() for k, v in installer_bindings.items() if str(k).strip() and str(v).strip()
         }
     else:
         eff_binds = dict(cur["installer_bindings"])
@@ -356,11 +352,7 @@ def compute_esi_corrected_char_line_usage(
         if cached_jobs is not None
         else esi_job_sync_service.load_cached_esi_jobs_for_occupancy(include_corp=True)
     )
-    eff_bindings = (
-        bindings
-        if bindings is not None
-        else esi_job_sync_service.load_bindings_map(active_only=True)
-    )
+    eff_bindings = bindings if bindings is not None else esi_job_sync_service.load_bindings_map(active_only=True)
     chars_data = (load_all_data() or {}).get("characters", {}) or {}
     chars = list(get_character_list())
     local_names, local_ids = load_local_char_names_and_ids()
@@ -418,9 +410,7 @@ def compute_esi_corrected_char_line_usage(
 
     per_char: list[tuple[str, dict[str, tuple[int, int]]]] = []
     line_caps: dict[str, int] = dict.fromkeys(LINE_TYPES, 0)
-    by_line: dict[str, dict[str, int]] = {
-        line: {"active": 0, "max": 0, "ready": 0, "free": 0} for line in LINE_TYPES
-    }
+    by_line: dict[str, dict[str, int]] = {line: {"active": 0, "max": 0, "ready": 0, "free": 0} for line in LINE_TYPES}
     for char in chars:
         skills = (chars_data.get(char, {}) or {}).get("skills", {}) or {}
         char_usage = usage.get(char or "", {})
@@ -458,7 +448,7 @@ def pick_least_loaded_character(
         return ""
     snap = compute_esi_corrected_char_line_usage(plans, include_pending=True)
     best_char = configured[0]
-    best_free = -10**9
+    best_free = -(10**9)
     for char, per_line in snap["per_char"]:
         if char not in configured:
             continue
@@ -636,9 +626,7 @@ def sync_char_assignments_from_esi() -> dict[str, Any]:
             refreshed, include_pending=True, cached_jobs=jobs, bindings=bindings, ownership_config=cfg
         )
         loads: dict[str, dict[str, list[int]]] = {
-            ch: {ln: [int(a), int(m)] for ln, (a, m) in pl.items()}
-            for ch, pl in snap["per_char"]
-            if ch in configured
+            ch: {ln: [int(a), int(m)] for ln, (a, m) in pl.items()} for ch, pl in snap["per_char"] if ch in configured
         }
         pending_updates: list[tuple[str, int]] = []
         for p in refreshed:
@@ -655,7 +643,7 @@ def sync_char_assignments_from_esi() -> dict[str, Any]:
                 loads.keys(),
                 key=lambda ch: loads[ch][line][1] - loads[ch][line][0],
             )
-            cur_free = (cur_pair[1] - cur_pair[0]) if cur_pair is not None else -10**9
+            cur_free = (cur_pair[1] - cur_pair[0]) if cur_pair is not None else -(10**9)
             best_free = loads[best_char][line][1] - loads[best_char][line][0]
             if best_char != cur_char and (best_free >= 0 or best_free > cur_free):
                 if cur_pair is not None:
@@ -673,3 +661,22 @@ def sync_char_assignments_from_esi() -> dict[str, Any]:
         "updated_running": updated_running,
         "rebalanced_pending": rebalanced_pending,
     }
+
+
+def apply_group_dedup(g: dict[str, Any], esi_mine: list[dict[str, Any]]) -> None:
+    """对同产品组内本人 ESI 实盘与未绑定本地运行/就绪行执行去重防翻倍，并标注 `duplicate_local_count`。"""
+    local_active_unbound = sum(1 for it in g["items"] if it["kind"] == "local_plan" and it.get("status") != "planned")
+    if not (esi_mine and local_active_unbound > 0):
+        return
+    raw_local_lines = max(0, int(g["line_count"]) - len(esi_mine) - int(g["planned_count"]))
+    if raw_local_lines <= 0:
+        return
+    g["duplicate_local_count"] = min(len(esi_mine), raw_local_lines)
+    g["line_count"] = max(len(esi_mine), raw_local_lines) + int(g["planned_count"])
+    esi_ready = sum(1 for it in esi_mine if it.get("status") == "ready")
+    esi_active = len(esi_mine) - esi_ready
+    g["ready_count"] = max(esi_ready, int(g["ready_count"]) - esi_ready)
+    g["active_count"] = max(esi_active, int(g["active_count"]) - esi_active)
+    g["total_runs"] = sum(int(it.get("runs") or 0) for it in esi_mine) + sum(
+        int(it.get("runs") or 0) for it in g["items"] if it["kind"] == "local_plan" and it.get("status") == "planned"
+    )

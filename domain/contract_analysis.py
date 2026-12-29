@@ -485,7 +485,9 @@ def blueprint_item_mfg_breakdown(
     if product_sell_unit <= 0 and product_buy_unit <= 0:
         has_complete_price = False
 
-    sell_tax_fee = product_sell_total * (tax_sale + tax_broker) if (has_complete_price and product_sell_unit > 0) else 0.0
+    sell_tax_fee = (
+        product_sell_total * (tax_sale + tax_broker) if (has_complete_price and product_sell_unit > 0) else 0.0
+    )
     if has_complete_price and product_sell_unit > 0:
         mfg_profit_sell = product_sell_total - sell_tax_fee - material_cost
     else:

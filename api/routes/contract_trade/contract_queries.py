@@ -245,8 +245,12 @@ def _enrich_arbitrage_fields(
     if not all_tids:
         return
 
-    blueprint_ids = frozenset(preloaded_bp_ids) if preloaded_bp_ids is not None else frozenset(_blueprint_type_ids(all_tids))
-    recipes = preloaded_recipes if preloaded_recipes is not None else (_recipes_for(blueprint_ids) if blueprint_ids else {})
+    blueprint_ids = (
+        frozenset(preloaded_bp_ids) if preloaded_bp_ids is not None else frozenset(_blueprint_type_ids(all_tids))
+    )
+    recipes = (
+        preloaded_recipes if preloaded_recipes is not None else (_recipes_for(blueprint_ids) if blueprint_ids else {})
+    )
     abyssal_ids = frozenset(_abyssal_type_ids(all_tids))
 
     by_region_needed: dict[int, set[int]] = {}
@@ -266,12 +270,20 @@ def _enrich_arbitrage_fields(
     reuse_buy = preloaded_price_map if (preloaded_price_type == "buy" and preloaded_price_map is not None) else None
     reuse_sell = preloaded_price_map if (preloaded_price_type == "sell" and preloaded_price_map is not None) else None
     buy_maps: dict[int, dict[int, float]] = {
-        rid: (reuse_buy if (reuse_buy is not None and region_id is not None and rid == int(region_id)) else contract_service.price_map_for(tids, rid, "buy"))
+        rid: (
+            reuse_buy
+            if (reuse_buy is not None and region_id is not None and rid == int(region_id))
+            else contract_service.price_map_for(tids, rid, "buy")
+        )
         for rid, tids in by_region_needed.items()
         if tids
     }
     sell_maps: dict[int, dict[int, float]] = {
-        rid: (reuse_sell if (reuse_sell is not None and region_id is not None and rid == int(region_id)) else contract_service.price_map_for(tids, rid, "sell"))
+        rid: (
+            reuse_sell
+            if (reuse_sell is not None and region_id is not None and rid == int(region_id))
+            else contract_service.price_map_for(tids, rid, "sell")
+        )
         for rid, tids in by_region_needed.items()
         if tids
     }
