@@ -1,6 +1,6 @@
 {
   "name": "eve-industrial-assistant-desktop",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "EVE Online 工业助手零业务 Electron 桌面壳",
   "main": "dist/main.js",
