@@ -359,9 +359,21 @@ def add_watchlist_item(payload: dict[str, Any]) -> dict[str, Any]:
             added_price = existing["added_price"]
             ex_row = db.query_one("user", "SELECT * FROM watchlist_items WHERE id = ? LIMIT 1", (row_id,))
             ex = dict(ex_row) if ex_row else {}
-            next_note = note if (("note" in payload or "notes" in payload) and note.strip() != "") else str(ex.get("note") or "")
-            next_buy = buy_th if ("price_threshold_buy" in payload or "buy_threshold" in payload) else ex.get("price_threshold_buy")
-            next_sell = sell_th if ("price_threshold_sell" in payload or "sell_threshold" in payload) else ex.get("price_threshold_sell")
+            next_note = (
+                note
+                if (("note" in payload or "notes" in payload) and note.strip() != "")
+                else str(ex.get("note") or "")
+            )
+            next_buy = (
+                buy_th
+                if ("price_threshold_buy" in payload or "buy_threshold" in payload)
+                else ex.get("price_threshold_buy")
+            )
+            next_sell = (
+                sell_th
+                if ("price_threshold_sell" in payload or "sell_threshold" in payload)
+                else ex.get("price_threshold_sell")
+            )
             next_vol = vol_ratio if "volume_ratio_threshold" in payload else ex.get("volume_ratio_threshold")
             next_spread = min_spread if "min_net_spread_pct" in payload else ex.get("min_net_spread_pct")
             next_mode = (

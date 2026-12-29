@@ -214,8 +214,11 @@ async def fetch_orders_detailed(
                     region_complete = False
 
                 for o in data:
+                    is_buy = bool(o.get("is_buy_order", False))
+                    if is_buy and int(o.get("min_volume") or 1) > 1:
+                        continue
                     tid = o["type_id"]
-                    side = BUY if o.get("is_buy_order", False) else SELL
+                    side = BUY if is_buy else SELL
                     sides = levels.setdefault(tid, {SELL: [], BUY: []})
                     sides[side].append((o["price"], o.get("volume_remain", 0)))
 

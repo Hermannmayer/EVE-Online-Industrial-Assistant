@@ -11,6 +11,8 @@ export interface EsiJobItem {
   source_label?: string;
   character_id?: number;
   character_name?: string;
+  installer_id?: number;
+  installer_name?: string;
   corporation_id?: number | null;
   activity_id?: number;
   activity_label?: string;
@@ -216,7 +218,7 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
               const pct = Math.max(0, Math.min(100, Number(job.progress_pct ?? (ready ? 100 : 0))));
               const title = job.product_name || job.blueprint_name || `作业 #${job.job_id ?? idx}`;
               const owner = corp
-                ? job.character_name || "军团"
+                ? job.installer_name || job.character_name || "军团"
                 : job.character_name || "个人角色";
               const actLabel = job.activity_label || "";
               return (

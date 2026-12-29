@@ -15,7 +15,6 @@ from services.esi.char_capacity import (
     CAPACITY_LINE_RESEARCH,
     LINE_TYPES,
     capacity_line_for_category,
-    char_line_usage,
     line_label,
 )
 from services.industry import launcher_service
@@ -185,14 +184,15 @@ def _char_status_meta(per_line: Mapping[str, tuple[int, int]]) -> tuple[str, str
 
 
 def _ready_counts_by_char_line(plans: Sequence[Mapping[str, Any]]) -> dict[tuple[str, str], int]:
-    """统计 ``(char_name, line_type)`` 下 ``status == 'ready'`` 的待下线计划数。"""
+    """统计 ``(char_name, line_type)`` 下 ``status == 'ready'`` 的待下线线数（按 ``parallels`` 累加）。"""
     counts: dict[tuple[str, str], int] = {}
     for plan in plans:
         if str(plan.get("status") or "").lower() != "ready":
             continue
         char = str(plan.get("char_name") or "").strip()
         line = capacity_line_for_category(str(plan.get("category") or ""))
-        counts[(char, line)] = counts.get((char, line), 0) + 1
+        par = max(1, int(plan.get("parallels") or 1))
+        counts[(char, line)] = counts.get((char, line), 0) + par
     return counts
 
 
@@ -216,22 +216,34 @@ def _build_line_slots(active: int, maximum: int, cap: int, ready_n: int) -> list
 
 
 def _compute_occupancy_payload(plans: list[dict[str, Any]]) -> dict[str, Any]:
-    """构造查询页产线占用快照（兼容旧 ``rows`` 并补齐 QML 同款 3 行槽位与 ``readyN``）。"""
+    """构造查询页产线占用快照（按 ESI 实盘修正角色与三类分拆汇总，兼容旧 ``rows``）。"""
     try:
-        per_char, line_caps = char_line_usage(plans)
+        from services.industry import esi_job_dedup
+
         chars = char_config_resolver.get_character_list()
         line_types = (CAPACITY_LINE_MANUFACTURING, CAPACITY_LINE_RESEARCH, CAPACITY_LINE_REACTION)
-        usage, legacy_rows, summary, slot_total = launcher_service.compute_occupancy_snapshot(plans, chars, line_types)
+        snap = esi_job_dedup.compute_esi_corrected_char_line_usage(plans, include_pending=False)
+        per_char = snap["per_char"]
+        line_caps = snap["line_caps"]
+        ready = snap["ready_counts"]
+        by_line = snap["by_line"]
+        usage, legacy_rows, _legacy_summary, slot_total = launcher_service.compute_occupancy_snapshot(
+            plans, chars, line_types
+        )
     except Exception:
         log.debug("计算查询页产线占用失败", exc_info=True)
-        return {"summary": "", "slot_total": 0, "rows": [], "by_char": [], "usage": {}}
+        return {"summary": "", "slot_total": 0, "rows": [], "by_char": [], "by_line": {}, "usage": {}}
 
-    active_total = sum(per_line.get(line, (0, 0))[0] for _char, per_line in per_char for line in LINE_TYPES)
-    max_total = sum(per_line.get(line, (0, 0))[1] for _char, per_line in per_char for line in LINE_TYPES)
-    characters = f"{len(per_char)} character" + ("" if len(per_char) == 1 else "s")
-    summary = text(summary, f"{characters} · {active_total}/{max_total} lines in use")
+    mfg = by_line.get(CAPACITY_LINE_MANUFACTURING, {"active": 0, "max": 0, "ready": 0, "free": 0})
+    res = by_line.get(CAPACITY_LINE_RESEARCH, {"active": 0, "max": 0, "ready": 0, "free": 0})
+    rea = by_line.get(CAPACITY_LINE_REACTION, {"active": 0, "max": 0, "ready": 0, "free": 0})
+    n_chars = len(per_char)
+    characters = f"{n_chars} character" + ("" if n_chars == 1 else "s")
+    summary = text(
+        f"{n_chars} 人物 · 制造 {mfg['active']}/{mfg['max']} · 科研 {res['active']}/{res['max']} · 反应 {rea['active']}/{rea['max']}",
+        f"{characters} · Mfg {mfg['active']}/{mfg['max']} · Res {res['active']}/{res['max']} · Rea {rea['active']}/{rea['max']}",
+    )
 
-    ready = _ready_counts_by_char_line(plans)
     by_char: list[dict[str, Any]] = []
     row_by_name: dict[str, dict[str, Any]] = {}
     for char, per_line in per_char:
@@ -286,5 +298,7 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]]) -> dict[str, Any]:
         "slot_total": slot_total,
         "rows": merged_rows if merged_rows else by_char,
         "by_char": by_char,
+        "by_line": by_line,
+        "esi_corrected": bool(snap.get("esi_corrected")),
         "usage": usage,
     }

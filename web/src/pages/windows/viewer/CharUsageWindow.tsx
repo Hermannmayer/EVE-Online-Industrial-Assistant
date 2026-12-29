@@ -4,7 +4,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiGet } from "../../../lib/api";
+import { apiGet, apiSend } from "../../../lib/api";
+import { useShellStore } from "../../../stores/useShellStore";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
 
 /* ============================================================================
@@ -34,10 +35,12 @@ const LINE_BAR_COLOR: Record<string, string> = {
 
 export const CharUsageWindow: React.FC = () => {
   const { t } = useTranslation();
+  const pushToast = useShellStore((s) => s.pushToast);
   const { copyNotice, copyText } = useCopyFeedback();
   const [summary, setSummary] = useState("");
   const [rows, setRows] = useState<OccupancyRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [syncingChars, setSyncingChars] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -56,6 +59,29 @@ export const CharUsageWindow: React.FC = () => {
     void load();
   }, [load]);
 
+  const handleSyncEsiChars = useCallback(async () => {
+    setSyncingChars(true);
+    try {
+      const res = await apiSend<{ updated_running?: number; rebalanced_pending?: number }>(
+        "POST",
+        "/api/industry/esi-jobs/sync-char-assignments"
+      );
+      pushToast(
+        t("windows.viewer.charUsage.syncEsiCharsBtn"),
+        t("windows.viewer.charUsage.syncEsiCharsOk", {
+          updated: res.updated_running ?? 0,
+          rebalanced: res.rebalanced_pending ?? 0,
+        }),
+        "success"
+      );
+      await load();
+    } catch (err) {
+      pushToast(t("windows.viewer.charUsage.syncEsiCharsFail"), String(err), "error");
+    } finally {
+      setSyncingChars(false);
+    }
+  }, [load, pushToast, t]);
+
   return (
     <StandaloneToolWindowShell
       toolKey="char-usage"
@@ -65,6 +91,18 @@ export const CharUsageWindow: React.FC = () => {
       copyNotice={copyNotice}
       statusText={t("windows.viewer.charUsage.status")}
     >
+      <div className="shrink-0 flex items-center justify-end gap-2 px-3 pt-2">
+        <button
+          type="button"
+          disabled={syncingChars || loading}
+          onClick={() => void handleSyncEsiChars()}
+          className="px-2 py-1 text-[11px] rounded-[2px] border border-[var(--accent-cyan)]/60 bg-[var(--accent-cyan)]/10 text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)]/20 cursor-pointer disabled:opacity-50"
+        >
+          {syncingChars
+            ? t("windows.viewer.charUsage.syncEsiCharsBusy")
+            : t("windows.viewer.charUsage.syncEsiCharsBtn")}
+        </button>
+      </div>
       <div className="flex-1 min-h-0 overflow-auto p-3 space-y-2.5 text-[12px]">
         {loading ? (
           <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">

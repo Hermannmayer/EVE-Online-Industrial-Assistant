@@ -125,7 +125,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
   const openDialog = useShellStore((s) => s.openDialog);
 
   const [scope, setScope] = useState<EsiImportScope>("personal");
-  const [mode, setMode] = useState<ImportMode>("incremental");
+  const [mode, setMode] = useState<ImportMode>("full");
   const [targetHangarId, setTargetHangarId] = useState<number | null>(defaultHangarId);
   const [charId, setCharId] = useState<string>("");
   const [accounts, setAccounts] = useState<EsiCharacterOption[]>([]);

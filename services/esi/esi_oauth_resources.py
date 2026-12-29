@@ -405,6 +405,132 @@ def fetch_character_contracts(character_id: int | None = None) -> dict[str, Any]
     return _run_esi_fetch_sync(kind="contracts", is_corp=False, character_id=character_id)
 
 
+_STRUCT_NAME_CACHE: dict[int, tuple[float, str]] = {}
+_STRUCT_CACHE_TTL_OK = 3600.0
+_STRUCT_CACHE_TTL_NEG = 600.0
+_CORP_ROLES_CACHE: dict[int, tuple[float, list[str]]] = {}
+_CORP_ROLES_TTL = 600.0
+
+
+def invalidate_esi_meta_caches() -> None:
+    """清理玩家建筑名缓存与角色军团职务缓存。"""
+    _STRUCT_NAME_CACHE.clear()
+    _CORP_ROLES_CACHE.clear()
+
+
+def fetch_character_corp_roles(character_id: int | None = None) -> dict[str, Any]:
+    """读取角色军团职务列表（带 10 分钟缓存），缺 Scope 或失败时返回 `roles=[]` 不阻断主流程。"""
+    import time
+
+    from . import esi_oauth_service as _svc
+
+    row = _resolve_target_token_row(character_id)
+    if row is None:
+        return {"ok": False, "character_id": character_id, "roles": []}
+    cid = int(row["character_id"])
+    now = time.monotonic()
+    cached = _CORP_ROLES_CACHE.get(cid)
+    if cached and now - cached[0] < _CORP_ROLES_TTL:
+        return {"ok": True, "character_id": cid, "roles": list(cached[1])}
+
+    async def _run() -> list[str]:
+        from services.esi.client import APIClient
+
+        char_name = str(row.get("character_name") or cid)
+        async with APIClient(timeout=15) as client:
+            access, _resolved_cid, _resolved_name = await _svc._obtain_token(
+                client, char_name, force_browser=False, allow_browser=False
+            )
+            data = await _get_json(
+                client,
+                f"{_svc.ESI_BASE.rstrip('/')}/characters/{cid}/roles/",
+                access,
+                scope_hint="军团职务",
+            )
+            if isinstance(data, dict):
+                return [str(r) for r in (data.get("roles") or []) if r]
+            return []
+
+    loop = asyncio.new_event_loop()
+    try:
+        roles = loop.run_until_complete(_run())
+        _CORP_ROLES_CACHE[cid] = (now, roles)
+        return {"ok": True, "character_id": cid, "roles": list(roles)}
+    except Exception:
+        log.debug("读取角色军团职务失败（可能未授权 read_corporation_roles）cid=%s", cid, exc_info=True)
+        return {"ok": False, "character_id": cid, "roles": []}
+    finally:
+        loop.close()
+
+
+def resolve_structure_names(character_id: int | None, structure_ids: set[int]) -> dict[int, str]:
+    """批量解析玩家建筑名称（带正缓存 1h / 负缓存 10m），无权限时静默跳过。"""
+    import time
+
+    from . import esi_oauth_service as _svc
+
+    now = time.monotonic()
+    out: dict[int, str] = {}
+    pending: list[int] = []
+    for raw_sid in sorted(structure_ids):
+        sid = int(raw_sid)
+        if sid < 1_000_000_000_000:
+            continue
+        cached = _STRUCT_NAME_CACHE.get(sid)
+        if cached:
+            ts, nm = cached
+            ttl = _STRUCT_CACHE_TTL_OK if nm else _STRUCT_CACHE_TTL_NEG
+            if now - ts < ttl:
+                if nm:
+                    out[sid] = nm
+                continue
+        pending.append(sid)
+    if not pending:
+        return out
+    row = _resolve_target_token_row(character_id)
+    if row is None:
+        return out
+    cid = int(row["character_id"])
+    char_name = str(row.get("character_name") or cid)
+    pending = pending[:20]
+
+    async def _run() -> dict[int, str]:
+        from services.esi.client import APIClient
+
+        fetched: dict[int, str] = {}
+        base = _svc.ESI_BASE.rstrip("/")
+        async with APIClient(timeout=15) as client:
+            access, _resolved_cid, _resolved_name = await _svc._obtain_token(
+                client, char_name, force_browser=False, allow_browser=False
+            )
+            for sid in pending:
+                try:
+                    data = await _get_json(
+                        client,
+                        f"{base}/universe/structures/{sid}/",
+                        access,
+                        scope_hint="玩家建筑",
+                    )
+                    nm = str((data or {}).get("name") or "").strip() if isinstance(data, dict) else ""
+                    if nm:
+                        fetched[sid] = nm
+                        _STRUCT_NAME_CACHE[sid] = (now, nm)
+                    else:
+                        _STRUCT_NAME_CACHE[sid] = (now, "")
+                except Exception:
+                    _STRUCT_NAME_CACHE[sid] = (now, "")
+        return fetched
+
+    loop = asyncio.new_event_loop()
+    try:
+        out.update(loop.run_until_complete(_run()))
+    except Exception:
+        log.debug("批量解析玩家建筑名称跳过 cid=%s", cid, exc_info=True)
+    finally:
+        loop.close()
+    return out
+
+
 def _format_remaining_zh(seconds: int) -> str:
     sec = max(0, int(seconds))
     if sec <= 0:

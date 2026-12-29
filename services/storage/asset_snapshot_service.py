@@ -101,6 +101,20 @@ def _conn_cache_key(conn) -> str:
     return ""
 
 
+def _ensure_missing_columns(conn, table: str, cols: list[tuple[str, str]]) -> None:
+    """幂等补齐表中缺失的列，兼容老库与单测直接建表的场景。"""
+    try:
+        existing = {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    except sqlite3.Error:
+        log.debug("读取表结构失败 table=%s", table, exc_info=True)
+        return
+    if not existing:
+        return
+    for name, ddl in cols:
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+
 def _ensure_schema(conn, *, force: bool = False) -> None:
     """在给定连接上创建基线表（按 DB 路径缓存，避免每次读写重复执行 DDL）。"""
     key = _conn_cache_key(conn)
@@ -113,6 +127,22 @@ def _ensure_schema(conn, *, force: bool = False) -> None:
             s = stmt.strip()
             if s:
                 conn.execute(s)
+        _ensure_missing_columns(
+            conn,
+            "open_orders",
+            [("unit_cost", "REAL DEFAULT 0"), ("escrow", "REAL DEFAULT 0")],
+        )
+        _ensure_missing_columns(
+            conn,
+            "order_events",
+            [
+                ("type_id", "INTEGER DEFAULT 0"),
+                ("char_id", "INTEGER DEFAULT 0"),
+                ("unit_cost", "REAL DEFAULT 0"),
+                ("source", "TEXT DEFAULT 'esi'"),
+                ("realized_profit", "REAL DEFAULT 0"),
+            ],
+        )
         if key:
             _SCHEMA_READY_KEYS.add(key)
 
@@ -123,28 +153,62 @@ def ensure_schema() -> None:
         _ensure_schema(conn, force=True)
 
 
-def _inventory_value() -> tuple[float, float]:
-    """inventory 线：遍历全部机库按卖单价估值求和。
+def _include_corp_assets() -> bool:
+    """统一读取 `include_corp_wallet` 设置作为个人/军团总资产开关（默认 True 兼容既有行为）。"""
+    try:
+        from services.infra import user_settings
+
+        settings = user_settings.load_settings()
+        return bool(settings.get("include_corp_wallet", True))
+    except Exception:
+        log.debug("读取 include_corp_wallet 设置失败，默认按 True 处理", exc_info=True)
+        return True
+
+
+def _inventory_value(*, include_corp: bool | None = None) -> tuple[float, float]:
+    """inventory 线：遍历机库按卖单价估值求和（`include_corp=False` 时跳过军团绑定机库）。
 
     Returns:
-        ``(可信合计, 未计入合计)`` —— 卖单价立不住的行（见
-        ``domain.market_depth.sell_price_reliable``，实例：隔热剂卖侧仅 4 件挂单
-        把 106 件库存估成 72 亿 ISK）不进「库存材料金额」，只作为告警依据返回。
+        ``(可信合计, 未计入合计)`` —— 卖单价立不住的行不进「库存材料金额」，只作为告警依据返回。
     """
+    eff_corp = _include_corp_assets() if include_corp is None else bool(include_corp)
+    bindings: dict[str, dict] = {}
+    if not eff_corp:
+        try:
+            from services.storage import hangar_service
+
+            bindings = hangar_service.get_all_hangar_esi_bindings()
+        except Exception:
+            log.debug("读取机库 ESI 绑定映射失败，跳过军团机库过滤", exc_info=True)
+            bindings = {}
     total = 0.0
     unreliable = 0.0
     for hangar in inventory_manager.get_hangars():
-        value = inventory_manager.get_total_value(hangar["id"], price_type="sell")
+        hid = int(hangar["id"])
+        if not eff_corp and str(bindings.get(str(hid), {}).get("mode") or "") == "corp":
+            continue
+        value = inventory_manager.get_total_value(hid, price_type="sell")
         total += float(value.get("market_total", 0) or 0)
         unreliable += float(value.get("unreliable_total", 0) or 0)
     return round(total, 2), round(unreliable, 2)
 
 
-def _orders_value() -> float:
-    """orders 线：逐行 ``price * volume_remain`` 求和（卖单用 sell 语义价、买单同理，直接取自身 price）。"""
+def _orders_value(*, include_corp: bool | None = None) -> float:
+    """orders 线：买单优先取 escrow 冻结额，卖单取 price * volume_remain 求和（跟随 `include_corp` 开关）。"""
+    eff_corp = _include_corp_assets() if include_corp is None else bool(include_corp)
+    expr = (
+        "COALESCE(SUM(CASE WHEN COALESCE(is_buy, 0) = 1 "
+        "THEN COALESCE(NULLIF(escrow, 0), price * volume_remain) "
+        "ELSE price * volume_remain END), 0)"
+    )
     with _default_db().connect("user") as conn:
         _ensure_schema(conn)
-        row = conn.execute("SELECT COALESCE(SUM(price * volume_remain), 0) FROM open_orders").fetchone()
+        if eff_corp:
+            row = conn.execute(f"SELECT {expr} FROM open_orders").fetchone()
+        else:
+            row = conn.execute(
+                f"SELECT {expr} FROM open_orders WHERE COALESCE(is_corp, 0) = 0"
+            ).fetchone()
     return round(float(row[0] or 0), 2)
 
 
@@ -171,53 +235,152 @@ def _sell_prices(type_ids: set[int]) -> dict[int, float]:
     return prices
 
 
-def _line_value() -> float:
-    """line_value 线：**制造中**产线的材料占用 × 卖单价。
+def _load_esi_job_state(include_corp: bool) -> tuple[dict[int, list[str]], list[dict]]:
+    """读取 `esi_industry_jobs` 与 `plan_esi_job_bindings` 用于归属过滤与精确去重防双计。"""
+    plan_job_statuses: dict[int, list[str]] = {}
+    unbound_active_jobs: list[dict] = []
+    try:
+        from services.industry import esi_job_dedup
 
-    取数链路：``plan_service.load_plans_for_wizard()``（已 enrich ``category``）筛出
-    ``category == 'manufacturing'`` 且 ``status IN ('in_progress','running')`` 的计划 →
-    逐条 ``plan_execution.material_requirements(plan)`` 拿完整材料需求
-    （含缺料：这是「占用价值」，不是「到手价值」）→ 乘 Jita 卖单价求和。
+        cfg = esi_job_dedup.get_ownership_config()
+        local_names, local_ids = esi_job_dedup.load_local_char_names_and_ids()
+        with _default_db().connect("user") as conn:
+            has_jobs = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='esi_industry_jobs'"
+            ).fetchone()
+            has_binds = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='plan_esi_job_bindings'"
+            ).fetchone()
+            if not has_jobs:
+                return plan_job_statuses, unbound_active_jobs
+            bound_job_ids: set[int] = set()
+            if has_binds:
+                for pid, jid, st in conn.execute(
+                    """SELECT b.plan_id, b.job_id, j.status
+                       FROM plan_esi_job_bindings b
+                       LEFT JOIN esi_industry_jobs j ON j.job_id = b.job_id"""
+                ).fetchall():
+                    bound_job_ids.add(int(jid))
+                    plan_job_statuses.setdefault(int(pid), []).append(str(st or "delivered").lower())
+            src_sql = "" if include_corp else "AND source = 'personal'"
+            for row in conn.execute(
+                f"SELECT job_id, blueprint_type_id, product_type_id, activity_id, runs, source, "
+                f"installer_id, installer_name FROM esi_industry_jobs "
+                f"WHERE status IN ('active', 'ready') {src_sql}"
+            ).fetchall():
+                jid = int(row[0])
+                if jid in bound_job_ids:
+                    continue
+                job_dict = {
+                    "job_id": jid,
+                    "blueprint_type_id": int(row[1] or 0),
+                    "product_type_id": int(row[2] or 0),
+                    "activity_id": int(row[3] or 1),
+                    "runs": max(1, int(row[4] or 1)),
+                    "source": str(row[5] or "personal"),
+                    "installer_id": int(row[6] or 0) if row[6] is not None else 0,
+                    "installer_name": str(row[7] or ""),
+                }
+                is_mine, _matched = esi_job_dedup.resolve_job_ownership(job_dict, local_names, local_ids, cfg)
+                if not is_mine:
+                    continue
+                unbound_active_jobs.append(job_dict)
+    except Exception:
+        log.debug("读取 ESI 产线去重状态跳过", exc_info=True)
+    return plan_job_statuses, unbound_active_jobs
 
-    单条计划解析失败只跳过并记日志，整体不抛 —— 一条脏计划不该让整张折线断掉。
-    缺价的物料按 0 计（合并成一条 warning，避免刷屏）。
-    """
+
+def _line_value(*, include_corp: bool | None = None) -> float:
+    """line_value 线：防双计计算制造/反应在制产线占用价值（按在跑比例折算 + 未绑定同品不叠加）。"""
     from services.industry.plan_execution import material_requirements
     from services.industry.plan_service import load_plans_for_wizard
 
+    eff_corp = _include_corp_assets() if include_corp is None else bool(include_corp)
+    plan_job_statuses, unbound_esi_jobs = _load_esi_job_state(eff_corp)
+
     try:
-        plans = [
+        raw_plans = [
             p
             for p in (load_plans_for_wizard() or [])
-            if str(p.get("category") or "") == _LINE_CATEGORY and str(p.get("status") or "").lower() in _ACTIVE_STATUSES
+            if str(p.get("category") or "") == _LINE_CATEGORY
+            and str(p.get("status") or "").lower() in _ACTIVE_STATUSES
         ]
     except Exception:
         log.exception("运行中产线价值：计划加载失败")
-        return 0.0
-    if not plans:
-        # 别静默归零：这一条与下面的 `not needs` 都是「算出 0」的合法路径，但两者含义
-        # 完全不同（一个是没有在跑的产线，一个是跑了却拿不到材料）。原先两条都不记日志，
-        # 结果快照里出现 0 时**无从判断是哪种** —— 实测排查一次历史快照时卡在这里。
-        log.info("运行中产线价值：没有制造中（%s）的活跃计划（状态 %s），记为 0", _LINE_CATEGORY, _ACTIVE_STATUSES)
-        return 0.0
+        raw_plans = []
+
+    active_product_ids = {int(p.get("product_type_id") or 0) for p in raw_plans if int(p.get("product_type_id") or 0) > 0}
+    local_slots_by_key: dict[tuple[int, int], int] = {}
+    plans: list[tuple[dict, float]] = []
+    for p in raw_plans:
+        pid = int(p.get("id") or 0)
+        par = max(1, int(p.get("parallels") or 1))
+        # 1) 绑定了 ESI 实盘时按「仍在跑/待交付线数 ÷ 总线数」折算（交付 1 条退 1 条）
+        bound_sts = plan_job_statuses.get(pid)
+        ratio = 1.0
+        if bound_sts:
+            live_n = sum(1 for st in bound_sts if st in ("active", "ready"))
+            if live_n <= 0:
+                continue
+            ratio = min(1.0, live_n / float(par))
+        # 2) 母子嵌套子项去重：父成品亦在活动中时不重复计子项原料
+        parent_tid = int(p.get("component_parent_type_id") or 0)
+        if parent_tid > 0 and parent_tid in active_product_ids:
+            continue
+        p_tid = int(p.get("product_type_id") or 0)
+        p_act = 9 if str(p.get("category") or "").lower() == "reaction" else 1
+        if p_tid > 0 and not bound_sts:
+            local_slots_by_key[(p_tid, p_act)] = local_slots_by_key.get((p_tid, p_act), 0) + par
+        plans.append((p, ratio))
 
     needs: dict[int, float] = {}
-    for plan in plans:
+    for plan, ratio in plans:
         try:
             for req in material_requirements(plan):
                 type_id = int(req.get("type_id") or 0)
                 if type_id:
-                    needs[type_id] = needs.get(type_id, 0.0) + float(req.get("need") or 0)
+                    needs[type_id] = needs.get(type_id, 0.0) + float(req.get("need") or 0) * ratio
         except Exception:
             log.exception("运行中产线价值：计划 %s 的材料需求计算失败", plan.get("id"))
+
+    # 3) 游戏内直接开启的未绑定本人 ESI 制造产线：同品同活动先扣减未绑定本地线数，避免双算
+    unbound_mfg: list[dict] = []
+    for j in unbound_esi_jobs:
+        if j["activity_id"] != 1 or j["blueprint_type_id"] <= 0:
+            continue
+        j_key = (int(j.get("product_type_id") or j["blueprint_type_id"]), 1)
+        if local_slots_by_key.get(j_key, 0) > 0:
+            local_slots_by_key[j_key] -= 1
+            continue
+        unbound_mfg.append(j)
+    if unbound_mfg:
+        try:
+            bp_ids = sorted({j["blueprint_type_id"] for j in unbound_mfg})
+            ph = ",".join("?" for _ in bp_ids)
+            with _default_db().connect("bp") as bp_conn:
+                mats_by_bp: dict[int, list[tuple[int, int]]] = {}
+                for b_tid, m_tid, qty in bp_conn.execute(
+                    f"SELECT blueprint_type_id, material_type_id, quantity FROM blueprint_materials "
+                    f"WHERE blueprint_type_id IN ({ph}) AND activity IN ('manufacturing', 'reaction')",
+                    tuple(bp_ids),
+                ).fetchall():
+                    mats_by_bp.setdefault(int(b_tid), []).append((int(m_tid), int(qty)))
+            for j in unbound_mfg:
+                runs = j["runs"]
+                for m_tid, base_qty in mats_by_bp.get(j["blueprint_type_id"], ()):
+                    needs[m_tid] = needs.get(m_tid, 0.0) + float(base_qty) * runs
+        except Exception:
+            log.debug("补计未绑定 ESI 在制产线材料价值跳过", exc_info=True)
+
     if not needs:
-        # 同上：计划在跑、却没解出任何材料需求，多半是蓝图/评分链某一环没就绪。
-        # 这是**异常情形**，用 warning（不是 info）——它意味着这条线的价值少算了。
-        log.warning(
-            "运行中产线价值：%d 条制造中计划没解出任何材料需求，记为 0（计划 %s）",
-            len(plans),
-            [p.get("id") for p in plans],
-        )
+        if not plans and not unbound_mfg:
+            log.info("运行中产线价值：没有制造中（%s）的活跃计划或未绑定 ESI 作业，记为 0", _LINE_CATEGORY)
+        else:
+            log.warning(
+                "运行中产线价值：%d 条制造中计划没解出任何材料需求，记为 0（计划 %s）",
+                len(plans),
+                [p.get("id") for p, _ratio in plans],
+            )
         return 0.0
 
     try:
@@ -244,15 +407,15 @@ def record_snapshot(wallet: float | None = None) -> dict:
         wallet = get_wallet_balance()
     wallet = float(wallet)
 
-    inventory, unreliable = _inventory_value()
+    include_corp = _include_corp_assets()
+    inventory, unreliable = _inventory_value(include_corp=include_corp)
     if unreliable > 0:
-        # 别静默：库存线被剔过东西，折线图上「总资产」会明显低于仓库页「按卖单价格」的直觉值
         log.warning(
             "库存估值：卖单价离群的行未计入，合计 %s ISK（判据见 domain/market_depth.sell_price_reliable）",
             f"{unreliable:,.2f}",
         )
-    orders = _orders_value()
-    line_value = _line_value()
+    orders = _orders_value(include_corp=include_corp)
+    line_value = _line_value(include_corp=include_corp)
     total = round(inventory + orders + line_value + wallet, 2)
 
     with _default_db().connect("user") as conn:

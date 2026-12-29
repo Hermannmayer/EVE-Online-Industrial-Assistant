@@ -26,6 +26,8 @@ ORDER_DB_COLUMNS: tuple[str, ...] = (
     "char_id",
     "is_corp",
     "imported_at",
+    "unit_cost",
+    "escrow",
 )
 
 
@@ -81,6 +83,8 @@ def normalize_order(row: Mapping[str, Any]) -> dict[str, Any]:
         "char_id": _as_int(row.get("char_id")),
         "is_corp": _as_int(row.get("is_corp")),
         "imported_at": str(row.get("imported_at") or ""),
+        "unit_cost": as_float(row.get("unit_cost")),
+        "escrow": as_float(row.get("escrow")),
     }
 
 
@@ -98,6 +102,13 @@ def _table_exists(conn: Any, name: str) -> bool:
     return row is not None
 
 
+def _existing_order_columns(conn: Any) -> tuple[str, ...]:
+    """返回 ``open_orders`` 中实际存在的 ``ORDER_DB_COLUMNS`` 子集，兼容尚未迁移到 v29 的旧表。"""
+    present = {str(r[1]) for r in conn.execute("PRAGMA table_info(open_orders)").fetchall()}
+    cols = tuple(c for c in ORDER_DB_COLUMNS if c in present)
+    return cols or ORDER_DB_COLUMNS
+
+
 def snapshot_orders(*, conn_factory: Callable[[], Any] | None = None) -> list[dict[str, Any]]:
     """读取 ``open_orders`` 全量行并归一化；表缺失或读取失败返回空列表。"""
     factory = conn_factory or user_conn
@@ -105,7 +116,8 @@ def snapshot_orders(*, conn_factory: Callable[[], Any] | None = None) -> list[di
         with factory() as conn:
             if not _table_exists(conn, "open_orders"):
                 return []
-            raw = conn.execute(f"SELECT {', '.join(ORDER_DB_COLUMNS)} FROM open_orders").fetchall()
+            cols = _existing_order_columns(conn)
+            raw = conn.execute(f"SELECT {', '.join(cols)} FROM open_orders").fetchall()
     except sqlite3.Error:
         log.exception("挂单快照读取失败")
         return []
@@ -119,8 +131,9 @@ def load_open_orders(*, conn_factory: Callable[[], Any] | None = None) -> list[d
         with factory() as conn:
             if not _table_exists(conn, "open_orders"):
                 return []
+            cols = _existing_order_columns(conn)
             raw = conn.execute(
-                f"SELECT {', '.join(ORDER_DB_COLUMNS)} FROM open_orders ORDER BY order_id DESC"
+                f"SELECT {', '.join(cols)} FROM open_orders ORDER BY order_id DESC"
             ).fetchall()
     except sqlite3.Error:
         log.exception("挂单列表读取失败")
@@ -136,19 +149,23 @@ def write_orders(
     *,
     conn_factory: Callable[[], Any] | None = None,
 ) -> None:
-    """将挂单记录按 ``order_id`` 主键幂等写入 ``open_orders``。"""
-    placeholders = ", ".join("?" for _ in ORDER_DB_COLUMNS)
-    sql = f"INSERT OR REPLACE INTO open_orders ({', '.join(ORDER_DB_COLUMNS)}) VALUES ({placeholders})"
-    rows = [
-        tuple(imported_at if column == "imported_at" else record[column] for column in ORDER_DB_COLUMNS)
-        for record in records
-    ]
+    """将挂单记录按 ``order_id`` 主键幂等写入 ``open_orders``（自动适配旧表列）。"""
+    def _exec(target_conn: Any) -> None:
+        cols = _existing_order_columns(target_conn)
+        placeholders = ", ".join("?" for _ in cols)
+        sql = f"INSERT OR REPLACE INTO open_orders ({', '.join(cols)}) VALUES ({placeholders})"
+        rows = [
+            tuple(imported_at if column == "imported_at" else record.get(column, 0) for column in cols)
+            for record in records
+        ]
+        target_conn.executemany(sql, rows)
+
     if conn is not None:
-        conn.executemany(sql, rows)
+        _exec(conn)
         return
     factory = conn_factory or user_conn
     with factory() as new_conn:
-        new_conn.executemany(sql, rows)
+        _exec(new_conn)
 
 
 def replace_order_groups(
@@ -202,30 +219,57 @@ def write_order_events(
     *,
     conn_factory: Callable[[], Any] | None = None,
 ) -> None:
-    """将订单变动结果写入 ``order_events`` 台账；表缺失或写入失败仅记日志。"""
+    """将订单变动结果写入 ``order_events`` 台账（兼容 v28/v29 列）；表缺失或写入失败仅记日志。"""
     applied_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     factory = conn_factory or user_conn
     try:
         with factory() as conn:
             if not _table_exists(conn, "order_events"):
                 return
-            conn.executemany(
-                "INSERT OR REPLACE INTO order_events "
-                "(order_id, applied_at, outcome, is_buy, price, volume, delta) "
-                "VALUES (?,?,?,?,?,?,?)",
-                [
-                    (
-                        int(o["order_id"]),
-                        applied_at,
-                        str(o.get("outcome") or ""),
-                        int(o.get("is_buy") or 0),
-                        float(o.get("price") or 0.0),
-                        int(o.get("volume") or 0),
-                        float(o.get("delta") or 0.0),
-                    )
-                    for o in outcomes
-                ],
-            )
+            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(order_events)").fetchall()}
+            has_ext = {"type_id", "char_id", "unit_cost", "source", "realized_profit"}.issubset(cols)
+            if has_ext:
+                conn.executemany(
+                    "INSERT OR REPLACE INTO order_events "
+                    "(order_id, applied_at, outcome, is_buy, price, volume, delta, "
+                    "type_id, char_id, unit_cost, source, realized_profit) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    [
+                        (
+                            int(o["order_id"]),
+                            str(o.get("applied_at") or applied_at),
+                            str(o.get("outcome") or ""),
+                            int(o.get("is_buy") or 0),
+                            float(o.get("price") or 0.0),
+                            int(o.get("volume") or 0),
+                            float(o.get("delta") or 0.0),
+                            int(o.get("type_id") or 0),
+                            int(o.get("char_id") or 0),
+                            float(o.get("unit_cost") or 0.0),
+                            str(o.get("source") or "esi"),
+                            float(o.get("realized_profit") or 0.0),
+                        )
+                        for o in outcomes
+                    ],
+                )
+            else:
+                conn.executemany(
+                    "INSERT OR REPLACE INTO order_events "
+                    "(order_id, applied_at, outcome, is_buy, price, volume, delta) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    [
+                        (
+                            int(o["order_id"]),
+                            str(o.get("applied_at") or applied_at),
+                            str(o.get("outcome") or ""),
+                            int(o.get("is_buy") or 0),
+                            float(o.get("price") or 0.0),
+                            int(o.get("volume") or 0),
+                            float(o.get("delta") or 0.0),
+                        )
+                        for o in outcomes
+                    ],
+                )
     except sqlite3.Error:
         log.exception("订单变动台账写入失败 count=%s", len(outcomes))
 

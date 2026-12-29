@@ -13,8 +13,10 @@ import { EsiAuthTab } from "./EsiAuthTab";
 import { useCharSettings } from "./useCharSettings";
 
 interface CharSkillQueueItem {
-  char_id: number;
-  char_name: string;
+  character_id?: number;
+  character_name?: string;
+  char_id?: number;
+  char_name?: string;
   training: boolean;
   skill_name: string;
   finished_level: number;
@@ -100,9 +102,10 @@ export const CharSettingsDialog: React.FC = () => {
   }, [open]);
 
   const currentEsiName = selected ? esiMeta[selected]?.esi_name : undefined;
-  const activeSkillQueue = skillQueues.find(
-    (q) => q.char_name === selected || (currentEsiName && q.char_name === currentEsiName)
-  );
+  const activeSkillQueue = skillQueues.find((q) => {
+    const nm = q.character_name || q.char_name;
+    return nm === selected || (currentEsiName && nm === currentEsiName);
+  });
 
   return (
     <RhineDialog

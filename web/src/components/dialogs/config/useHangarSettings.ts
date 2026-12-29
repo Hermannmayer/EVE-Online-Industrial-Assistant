@@ -21,6 +21,7 @@ export interface EsiPreviewGroupLite {
   label: string;
   location_id?: number | null;
   location_name?: string;
+  location_flag?: string;
   division?: string;
   count: number;
 }
@@ -192,7 +193,10 @@ export function useHangarSettings() {
       if (cur.esi_binding.char_id) params.set("char_id", String(cur.esi_binding.char_id));
       const res = await apiGet<{
         ok?: boolean;
+        corp_id?: number | null;
         groups?: EsiPreviewGroupLite[];
+        warnings?: string[];
+        divisions_warning?: string | null;
         error?: string;
         message?: string;
       }>(`/api/inventory/esi/preview?${params.toString()}`);
@@ -201,11 +205,16 @@ export function useHangarSettings() {
         setEsiPreviewError(res.error || res.message || "拉取 ESI 空间站与分部列表失败");
         return;
       }
+      if (res.corp_id && cur.esi_binding.mode === "corp") {
+        patchEsiBinding(hangarId, { corporation_id: Number(res.corp_id) });
+      }
       const groups = Array.isArray(res.groups) ? res.groups : [];
       setEsiPreviewGroups(groups);
+      const warns = [...(res.warnings ?? []), ...(res.divisions_warning ? [res.divisions_warning] : [])].filter(Boolean);
       if (groups.length === 0) {
         setEsiPreviewError("未找到可用的空间站或军团机库分部数据");
       } else {
+        if (warns.length > 0) setEsiPreviewError(warns.join("；"));
         pushToast("已拉取 ESI 列表", `共获取 ${groups.length} 个分组`, "success");
       }
     } catch (err) {

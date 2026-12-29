@@ -81,7 +81,13 @@ def test_asset_tree_resolver_unfolds_office_and_containers() -> None:
     box_id = 1_000_000_000_222
     ship_id = 1_000_000_000_333
     raw_assets = [
-        {"item_id": office_id, "type_id": 27, "location_id": station_id, "location_flag": "OfficeFolder", "quantity": 1},
+        {
+            "item_id": office_id,
+            "type_id": 27,
+            "location_id": station_id,
+            "location_flag": "OfficeFolder",
+            "quantity": 1,
+        },
         {"item_id": box_id, "type_id": 17366, "location_id": office_id, "location_flag": "CorpSAG2", "quantity": 1},
         {"item_id": 9001, "type_id": 34, "location_id": box_id, "location_flag": "Unlocked", "quantity": 50000},
         {"item_id": 9002, "type_id": 35, "location_id": ship_id, "location_flag": "HiSlot0", "quantity": 1},
@@ -94,7 +100,16 @@ def test_asset_tree_resolver_unfolds_office_and_containers() -> None:
     assert all(a["item_id"] != 9002 for a in norm_assets)
 
     norm_bps, _ = asset_tree_resolver.normalize_blueprints_with_tree(
-        [{"item_id": 9999, "type_id": 588, "location_id": box_id, "location_flag": "Unlocked", "quantity": -1, "runs": -1}],
+        [
+            {
+                "item_id": 9999,
+                "type_id": 588,
+                "location_id": box_id,
+                "location_flag": "Unlocked",
+                "quantity": -1,
+                "runs": -1,
+            }
+        ],
         parent_map,
         is_corp=True,
     )

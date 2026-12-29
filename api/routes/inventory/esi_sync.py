@@ -10,6 +10,15 @@ from fastapi import APIRouter, HTTPException, Query
 from core.container import get_container
 from core.logger import log
 from services.esi import esi_oauth_service
+from services.esi.asset_tree_resolver import (
+    format_division_label,
+    get_cached_tree,
+    invalidate_asset_tree_cache,
+    normalize_assets_with_tree,
+    normalize_blueprints_with_tree,
+    put_cached_tree,
+    safe_resolve_structure_names,
+)
 from services.infra import name_resolver
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
 from services.storage import blueprint_inventory_service, hangar_service
@@ -63,8 +72,14 @@ def _fetch_and_group(
     scope: str,
     kind: str,
     char_id: int | None,
+    include_containers: bool = True,
+    force_refresh: bool = False,
 ) -> dict[str, Any]:
     is_corp = scope == "corp"
+    cache_owner = int(char_id or 0)
+    if force_refresh and cache_owner > 0:
+        invalidate_asset_tree_cache(scope, cache_owner)
+
     if kind == "blueprints":
         res = (
             esi_oauth_service.fetch_corp_blueprints(char_id)
@@ -90,12 +105,53 @@ def _fetch_and_group(
             "error_code": res.get("error_code"),
         }
 
+    eff_owner = int(res.get("corporation_id") or res.get("character_id") or char_id or 0) if is_corp else int(res.get("character_id") or char_id or 0)
     raw_items: list[dict[str, Any]] = list(res.get("items") or [])
     divisions: dict[str, str] = dict(res.get("divisions") or {})
+    warnings: list[str] = list(res.get("warnings") or [])
+    if res.get("divisions_warning"):
+        warnings.append(str(res["divisions_warning"]))
+
+    if kind == "blueprints":
+        cached_tree = None if force_refresh else get_cached_tree(scope, eff_owner)
+        parent_map: dict[int, tuple[int, str, int]] = {}
+        if cached_tree and isinstance(cached_tree.get("parent_map"), dict):
+            parent_map = cached_tree["parent_map"]
+            if not divisions and isinstance(cached_tree.get("divisions"), dict):
+                divisions = dict(cached_tree["divisions"])
+        else:
+            assets_res = (
+                esi_oauth_service.fetch_corp_assets(char_id)
+                if is_corp
+                else esi_oauth_service.fetch_personal_assets(char_id)
+            )
+            if assets_res.get("ok"):
+                _, parent_map, _ = normalize_assets_with_tree(
+                    list(assets_res.get("items") or []),
+                    is_corp=is_corp,
+                    include_containers=include_containers,
+                )
+                if not divisions and isinstance(assets_res.get("divisions"), dict):
+                    divisions = dict(assets_res["divisions"])
+                put_cached_tree(scope, eff_owner, {"parent_map": parent_map, "divisions": divisions})
+            elif is_corp:
+                warnings.append("未能拉取军团资产树，部分 Office/集装箱内蓝图可能仍显示为容器 ID")
+        raw_items, _skipped_bp = normalize_blueprints_with_tree(
+            raw_items, parent_map, is_corp=is_corp, include_containers=include_containers
+        )
+    else:
+        raw_items, parent_map, _skipped_asset = normalize_assets_with_tree(
+            raw_items, is_corp=is_corp, include_containers=include_containers
+        )
+        put_cached_tree(scope, eff_owner, {"parent_map": parent_map, "divisions": divisions})
+
     type_ids = {int(it.get("type_id") or 0) for it in raw_items if int(it.get("type_id") or 0) > 0}
     loc_ids = {int(it.get("location_id") or 0) for it in raw_items if int(it.get("location_id") or 0) > 0}
     type_names = _resolve_type_names(type_ids)
     station_names = _resolve_station_names(loc_ids)
+    struct_names = safe_resolve_structure_names(char_id or res.get("character_id"), loc_ids)
+    if struct_names:
+        station_names.update(struct_names)
 
     grouped: dict[str, dict[str, Any]] = {}
     for raw in raw_items:
@@ -103,8 +159,8 @@ def _fetch_and_group(
         lid = int(raw.get("location_id") or 0)
         if tid <= 0:
             continue
-        loc_flag = str(raw.get("location_flag") or "Hangar")
-        div_label = _division_label(loc_flag, divisions)
+        loc_flag = str(raw.get("location_flag") or ("CorpSAG1" if is_corp else "Hangar"))
+        div_label = format_division_label(loc_flag, divisions, is_corp=is_corp)
         key = f"{lid}:{loc_flag}"
         loc_name = station_names.get(lid) or (f"建筑/容器 #{lid}" if lid > 0 else "未知位置")
         bucket = grouped.get(key)
@@ -161,6 +217,8 @@ def _fetch_and_group(
         "char_id": res.get("character_id"),
         "corp_id": res.get("corporation_id"),
         "groups": groups,
+        "warnings": warnings,
+        "divisions_warning": res.get("divisions_warning"),
     }
 
 
@@ -169,9 +227,17 @@ def preview_esi_inventory(
     scope: str = Query(default="personal", pattern="^(personal|corp)$"),
     kind: str = Query(default="items", pattern="^(items|blueprints)$"),
     char_id: int | None = Query(default=None),
+    include_containers: bool = Query(default=True),
+    force_refresh: bool = Query(default=False),
 ) -> dict[str, Any]:
     """拉取个人或军团 ESI 资产/蓝图并按空间站/建筑与 CorpSAG 分部返回聚合预览树。"""
-    return _fetch_and_group(scope=scope, kind=kind, char_id=char_id)
+    return _fetch_and_group(
+        scope=scope,
+        kind=kind,
+        char_id=char_id,
+        include_containers=include_containers,
+        force_refresh=force_refresh,
+    )
 
 
 def _apply_items_preserve_cost(hangar_id: int, aggregated_qty: dict[int, int], mode: str) -> int:
@@ -248,6 +314,27 @@ def _extract_esi_item_id_from_notes(notes: str) -> int:
     return int("".join(digits)) if digits else 0
 
 
+def _ensure_bp_esi_columns(conn: Any) -> None:
+    """确保 `user_blueprints` 具有 `esi_item_id` 与 `esi_source` 列（兼容精简旧库测试桩）。"""
+    try:
+        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(user_blueprints)").fetchall()}
+        if "esi_item_id" not in cols:
+            conn.execute("ALTER TABLE user_blueprints ADD COLUMN esi_item_id INTEGER")
+        if "esi_source" not in cols:
+            conn.execute("ALTER TABLE user_blueprints ADD COLUMN esi_source TEXT")
+    except Exception:
+        log.debug("补齐 user_blueprints ESI 列跳过", exc_info=True)
+
+
+def _refresh_asset_snapshot_safe() -> None:
+    try:
+        from services.storage import asset_snapshot_service
+
+        asset_snapshot_service.record_snapshot()
+    except Exception:
+        log.debug("ESI 机库同步后刷新总净资产快照跳过", exc_info=True)
+
+
 def _apply_blueprints_transactional(
     *,
     hangar_id: int,
@@ -260,8 +347,9 @@ def _apply_blueprints_transactional(
     skipped = 0
     prefix = f"ESI:{scope}:"
     with get_container().db.connect("user") as conn:
+        _ensure_bp_esi_columns(conn)
         existing_rows = conn.execute(
-            "SELECT id, blueprint_type_id, is_bpo, me_level, te_level, runs, quantity, notes "
+            "SELECT id, blueprint_type_id, is_bpo, me_level, te_level, runs, quantity, notes, esi_item_id "
             "FROM user_blueprints WHERE hangar_id = ? ORDER BY id",
             (hangar_id,),
         ).fetchall()
@@ -276,9 +364,10 @@ def _apply_blueprints_transactional(
             te = int(row[4] or 0)
             runs = int(row[5] or 0)
             notes = str(row[7] or "")
+            col_esi_id = int(row[8] or 0) if len(row) > 8 and row[8] is not None else 0
             if notes.startswith(prefix):
                 esi_scoped_ids.add(row_id)
-            esi_id = _extract_esi_item_id_from_notes(notes)
+            esi_id = col_esi_id if col_esi_id > 0 else _extract_esi_item_id_from_notes(notes)
             if esi_id > 0:
                 by_esi_id[esi_id] = row_id
             attr_key = (hangar_id, bp_tid, me, te, is_bpo, runs)
@@ -302,7 +391,10 @@ def _apply_blueprints_transactional(
 
                 attr_key = (hangar_id, bp_tid, me, te, is_bpo, runs)
                 existing_id = by_esi_id.get(esi_item_id) if esi_item_id > 0 else None
-                if existing_id is None:
+                if existing_id is None and (esi_item_id <= 0 or not is_bpo):
+                    if esi_item_id <= 0:
+                        existing_id = by_attr_key.get(attr_key)
+                elif existing_id is None:
                     existing_id = by_attr_key.get(attr_key)
 
                 if existing_id is not None:
@@ -317,6 +409,11 @@ def _apply_blueprints_transactional(
                         notes=notes,
                     )
                     touched_ids.add(existing_id)
+                    if esi_item_id > 0:
+                        conn.execute(
+                            "UPDATE user_blueprints SET esi_item_id = ?, esi_source = ? WHERE id = ?",
+                            (esi_item_id, scope, existing_id),
+                        )
                 else:
                     new_id = blueprint_inventory_service.add_blueprint(
                         hangar_id=hangar_id,
@@ -333,7 +430,12 @@ def _apply_blueprints_transactional(
                     if new_id > 0:
                         if esi_item_id > 0:
                             by_esi_id[esi_item_id] = new_id
-                        by_attr_key[attr_key] = new_id
+                            conn.execute(
+                                "UPDATE user_blueprints SET esi_item_id = ?, esi_source = ? WHERE id = ?",
+                                (esi_item_id, scope, new_id),
+                            )
+                        if esi_item_id <= 0 or is_bpo:
+                            by_attr_key[attr_key] = new_id
                         touched_ids.add(new_id)
                 applied += 1
 
@@ -410,7 +512,7 @@ def apply_esi_inventory(payload: dict[str, Any]) -> dict[str, Any]:
     kind = str(payload.get("kind") or "items").strip().lower()
     if kind not in ("items", "blueprints"):
         raise HTTPException(status_code=400, detail="kind 必须为 items 或 blueprints")
-    mode = _normalize_import_mode(payload.get("mode"), default="incremental")
+    mode = _normalize_import_mode(payload.get("mode"), default="full")
     try:
         hangar_id = int(payload["hangar_id"])
     except (KeyError, TypeError, ValueError) as exc:
@@ -421,7 +523,12 @@ def apply_esi_inventory(payload: dict[str, Any]) -> dict[str, Any]:
     group_keys_raw = payload.get("group_keys") or []
     selected_keys = {str(k) for k in group_keys_raw if str(k).strip()}
 
-    preview = _fetch_and_group(scope=scope, kind=kind, char_id=char_id)
+    preview = _fetch_and_group(
+        scope=scope,
+        kind=kind,
+        char_id=char_id,
+        include_containers=bool(payload.get("include_containers", True)),
+    )
     if not preview.get("ok"):
         return {
             "ok": False,
@@ -434,13 +541,16 @@ def apply_esi_inventory(payload: dict[str, Any]) -> dict[str, Any]:
     chosen_groups = [
         g for g in preview.get("groups") or [] if (not selected_keys or str(g.get("key")) in selected_keys)
     ]
-    return _apply_groups_to_hangar(
+    res = _apply_groups_to_hangar(
         hangar_id=hangar_id,
         scope=scope,
         kind=kind,
         mode=mode,
         chosen_groups=chosen_groups,
     )
+    if res.get("ok") and int(res.get("applied") or 0) > 0:
+        _refresh_asset_snapshot_safe()
+    return res
 
 
 @router.post("/esi/sync-hangar")
@@ -453,8 +563,8 @@ def sync_bound_hangar(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="请指定有效的 hangar_id") from exc
 
     kind = str(payload.get("kind") or "items").strip().lower()
-    if kind not in ("items", "blueprints"):
-        raise HTTPException(status_code=400, detail="kind 必须为 items 或 blueprints")
+    if kind not in ("items", "blueprints", "both"):
+        raise HTTPException(status_code=400, detail="kind 必须为 items、blueprints 或 both")
     mode = _normalize_import_mode(payload.get("mode"), default="full")
 
     binding = hangar_service.get_hangar_esi_binding(hangar_id)
@@ -470,44 +580,86 @@ def sync_bound_hangar(payload: dict[str, Any]) -> dict[str, Any]:
 
     char_id = int(binding["char_id"]) if binding.get("char_id") else None
     target_loc = int(binding["location_id"]) if binding.get("location_id") else None
-    target_div = str(binding.get("division") or "").strip()
+    target_flag = str(binding.get("location_flag") or binding.get("division") or "").strip()
+    target_corp = int(binding["corporation_id"]) if binding.get("corporation_id") else None
+    include_containers = bool(binding.get("include_containers", True))
 
-    preview = _fetch_and_group(scope=bind_mode, kind=kind, char_id=char_id)
-    if not preview.get("ok"):
-        return {
-            "ok": False,
-            "applied": 0,
-            "skipped": 0,
-            "message": str(preview.get("error") or "ESI 拉取失败，未写入本地机库"),
-            "error_code": preview.get("error_code"),
-        }
+    candidate_cids: list[int | None] = [char_id]
+    if bind_mode == "corp" and target_corp:
+        for trow in esi_oauth_service.list_token_rows():
+            tcid = int(trow.get("character_id") or 0)
+            if tcid > 0 and tcid != char_id:
+                candidate_cids.append(tcid)
 
-    matched_groups: list[dict[str, Any]] = []
-    for grp in preview.get("groups") or []:
-        if target_loc and int(grp.get("location_id") or 0) != target_loc:
-            continue
-        if bind_mode == "corp" and target_div:
-            loc_flag = str(grp.get("location_flag") or "")
-            div_label = str(grp.get("division") or "")
-            if target_div not in (loc_flag, div_label):
+    kinds = ["items", "blueprints"] if kind == "both" else [kind]
+    total_applied = 0
+    total_skipped = 0
+    messages: list[str] = []
+    last_error: dict[str, Any] | None = None
+
+    for k in kinds:
+        preview: dict[str, Any] | None = None
+        for cid_try in candidate_cids:
+            attempt = _fetch_and_group(
+                scope=bind_mode,
+                kind=k,
+                char_id=cid_try,
+                include_containers=include_containers,
+            )
+            if attempt.get("ok"):
+                if bind_mode == "corp" and target_corp and attempt.get("corp_id") and int(attempt["corp_id"]) != target_corp:
+                    continue
+                preview = attempt
+                break
+            last_error = attempt
+        if preview is None:
+            err_src = last_error or {}
+            return {
+                "ok": False,
+                "applied": total_applied,
+                "skipped": total_skipped,
+                "message": str(err_src.get("error") or "ESI 拉取失败，未写入本地机库"),
+                "error_code": err_src.get("error_code"),
+            }
+
+        matched_groups: list[dict[str, Any]] = []
+        for grp in preview.get("groups") or []:
+            if target_loc and int(grp.get("location_id") or 0) != target_loc:
                 continue
-        matched_groups.append(grp)
+            if bind_mode == "corp" and target_flag:
+                loc_flag = str(grp.get("location_flag") or "")
+                div_label = str(grp.get("division") or "")
+                if target_flag not in (loc_flag, div_label):
+                    continue
+            matched_groups.append(grp)
 
-    if not matched_groups:
-        return {
-            "ok": True,
-            "applied": 0,
-            "skipped": 0,
-            "binding": binding,
-            "message": "未在 ESI 返回数据中匹配到该机库绑定的位置/分部，本地库存保持不变。",
-        }
+        if not matched_groups:
+            messages.append(f"{k}: 未匹配到绑定位置/分部")
+            continue
 
-    result = _apply_groups_to_hangar(
-        hangar_id=hangar_id,
-        scope=bind_mode,
-        kind=kind,
-        mode=mode,
-        chosen_groups=matched_groups,
-    )
-    result["binding"] = binding
-    return result
+        res = _apply_groups_to_hangar(
+            hangar_id=hangar_id,
+            scope=bind_mode,
+            kind=k,
+            mode=mode,
+            chosen_groups=matched_groups,
+        )
+        total_applied += int(res.get("applied") or 0)
+        total_skipped += int(res.get("skipped") or 0)
+        messages.append(str(res.get("message") or ""))
+
+    if total_applied > 0:
+        _refresh_asset_snapshot_safe()
+    try:
+        updated_binding = {**binding, "last_synced_at": datetime.now(UTC).isoformat()}
+        hangar_service.save_hangar_esi_binding(hangar_id, updated_binding)
+        binding = updated_binding
+    except Exception:
+        log.debug("更新机库 last_synced_at 跳过", exc_info=True)
+    return {
+        "ok": True,
+        "applied": total_applied,
+        "skipped": total_skipped,
+        "binding": binding,
+        "message": "；".join(m for m in messages if m) or "同步完成",
+    }

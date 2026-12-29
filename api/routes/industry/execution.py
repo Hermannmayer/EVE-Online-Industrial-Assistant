@@ -352,7 +352,7 @@ def fill_startable_plans(body: StartableFillRequest) -> dict[str, Any]:
     deposit_hid = (
         body.deposit_hangar_id
         if body.deposit_hangar_id is not None
-        else user_settings.get_default_hangar_id("default_deposit_hangar_id")
+        else inventory_manager.get_default_finished_hangar_id()
     )
     ps = user_settings.get_price_settings()
     mat_hub = str(ps.get("mat_hub") or "Jita")
@@ -587,7 +587,7 @@ def complete_preflight(body: CompletePreflightRequest | None = None) -> dict[str
     c = get_container()
     plans = _select_plans_for_completion(req.plan_ids)
     hangars = inventory_manager.get_hangars()
-    default_hid = user_settings.get_default_hangar_id("default_deposit_hangar_id")
+    default_hid = inventory_manager.get_default_finished_hangar_id()
 
     shortfalls: list[dict[str, Any]] = []
     inventions: list[dict[str, Any]] = []
@@ -672,6 +672,12 @@ def complete_batch(body: CompleteBatchRequest) -> dict[str, Any]:
         bus = get_event_bus()
         bus.publish(EVENT_PLANS_CHANGED, {"action": "complete_batch", "completed": int(res["completed"])})
         bus.publish(EVENT_INVENTORY_CHANGED, {"action": "complete_batch", "deposited": int(res.get("deposited") or 0)})
+        try:
+            from services.storage import asset_snapshot_service
+
+            asset_snapshot_service.record_snapshot()
+        except Exception:
+            log.debug("批量完工后刷新总净资产快照跳过", exc_info=True)
     return {"ok": len(res.get("failed") or []) == 0, **res}
 
 

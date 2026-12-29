@@ -145,6 +145,21 @@ def get_default_mat_hangar_system_id(*, _db: DatabaseManager | None = None) -> i
     return get_default_mat_hangar_and_system(_db=_db)[1]
 
 
+def get_default_finished_hangar_id() -> int | None:
+    """返回成品下产线默认入库机库 id：优先 `default_trade_hangar_id`，未配置回退 `default_deposit_hangar_id`。"""
+    from services.infra import user_settings
+
+    try:
+        trade_hid = user_settings.get_default_hangar_id("default_trade_hangar_id")
+        if trade_hid:
+            return int(trade_hid)
+        deposit_hid = user_settings.get_default_hangar_id("default_deposit_hangar_id")
+        return int(deposit_hid) if deposit_hid else None
+    except Exception:
+        log.warning("读取默认成品入库机库设置失败，按未设置处理", exc_info=True)
+        return None
+
+
 def update_hangar_config(
     hangar_id: int,
     facility_type: str | None,
@@ -316,20 +331,35 @@ def normalize_esi_binding(raw: object) -> dict:
     if mode == "manual":
         return {"mode": "manual"}
     binding: dict = {"mode": mode}
-    for key in ("char_id", "location_id"):
+    for key in ("char_id", "corporation_id", "location_id"):
         val = raw.get(key)
         if val not in (None, "", 0):
             try:
                 binding[key] = int(val)
             except (TypeError, ValueError):
                 pass
-    for key in ("char_name", "location_name", "division", "division_label"):
+    for key in ("char_name", "location_name", "location_flag", "division", "division_label", "last_synced_at"):
         val = raw.get(key)
         if val is not None:
             text = str(val).strip()
             if text:
                 binding[key] = text
+    for key in ("include_containers", "sync_blueprints"):
+        if key in raw and raw.get(key) is not None:
+            binding[key] = bool(raw.get(key))
     return binding
+
+
+def _binding_source_key(binding: dict) -> tuple[str, int, int, str] | None:
+    mode = str(binding.get("mode") or "manual").strip().lower()
+    if mode not in ("personal", "corp"):
+        return None
+    owner = int(binding.get("corporation_id") or binding.get("char_id") or 0) if mode == "corp" else int(binding.get("char_id") or 0)
+    loc = int(binding.get("location_id") or 0)
+    flag = str(binding.get("location_flag") or binding.get("division") or ("CorpSAG1" if mode == "corp" else "Hangar")).strip()
+    if owner <= 0 or loc <= 0:
+        return None
+    return (mode, owner, loc, flag)
 
 
 def get_all_hangar_esi_bindings() -> dict[str, dict]:
@@ -362,6 +392,15 @@ def save_hangar_esi_binding(hangar_id: int, binding: object) -> dict:
         if normalized["mode"] == "manual":
             bindings.pop(key, None)
         else:
+            src_key = _binding_source_key(normalized)
+            if src_key is not None:
+                for other_hid, other_val in bindings.items():
+                    if other_hid == key:
+                        continue
+                    if _binding_source_key(normalize_esi_binding(other_val)) == src_key:
+                        raise ValueError(
+                            f"该 ESI 仓库/分部已被机库 #{other_hid} 绑定，请先解绑避免总净资产重复计算"
+                        )
             bindings[key] = normalized
         merged["esi_bindings"] = bindings
         write_json(_hangar_config_path(), merged, indent=2, fsync=True)

@@ -51,21 +51,18 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]], *, planned: bool = F
         CAPACITY_LINE_REACTION,
         CAPACITY_LINE_RESEARCH,
         LINE_TYPES,
-        PLANNED_STATUSES,
-        capacity_line_for_category,
-        char_line_usage,
         line_label,
     )
     from services.esi.char_config_resolver import get_character_list
 
     if planned:
-        per_char, line_caps = char_line_usage(plans, statuses=PLANNED_STATUSES)
-        ready_counts: dict[tuple[str, str], int] = {}
-        for p in plans:
-            if str(p.get("status") or "").lower() == "ready":
-                cname = str(p.get("char_name") or "").strip()
-                lkey = capacity_line_for_category(str(p.get("category") or ""))
-                ready_counts[(cname, lkey)] = ready_counts.get((cname, lkey), 0) + 1
+        from services.industry import esi_job_dedup
+
+        snap = esi_job_dedup.compute_esi_corrected_char_line_usage(plans, include_pending=True)
+        per_char = snap["per_char"]
+        line_caps = snap["line_caps"]
+        ready_counts = snap["ready_counts"]
+        by_line = snap["by_line"]
         max_cap = max((int(v) for v in (line_caps or {}).values()), default=0)
         rows: list[dict[str, Any]] = []
         usage: dict[str, dict[str, list[int]]] = {}
@@ -138,6 +135,8 @@ def _compute_occupancy_payload(plans: list[dict[str, Any]], *, planned: bool = F
             "ready": ready_total,
             "cap": max_cap,
             "rows": rows,
+            "by_line": by_line,
+            "esi_corrected": bool(snap.get("esi_corrected")),
             "usage": usage,
         }
 

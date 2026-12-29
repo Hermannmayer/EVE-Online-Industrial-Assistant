@@ -145,6 +145,8 @@ def _map_order(raw: dict[str, Any], char_id: int) -> dict[str, Any]:
         "duration": int(raw.get("duration") or 0),
         "char_id": int(char_id),
         "is_corp": 1 if raw.get("is_corporation") else 0,
+        "escrow": float(raw.get("escrow") or 0.0),
+        "unit_cost": 0.0,
     }
 
 
@@ -207,6 +209,7 @@ async def _sync_wallets_and_orders_async(
     orders: list[dict[str, Any]] = []
     groups: set[tuple[int, int]] = set()
     errors: list[str] = []
+    corp_errors: dict[int, str] = {}
     wallet_total = 0.0
     ok_chars = 0
     total = len(rows)
@@ -258,24 +261,31 @@ async def _sync_wallets_and_orders_async(
                 detail = await _svc._get_json(client, f"{base}/characters/{int(char_id)}/", access)
                 corp_id = int((detail or {}).get("corporation_id") or 0)
                 if corp_id and corp_id not in corp_seen:
-                    corp_rows = await _svc._get_json(
-                        client,
-                        f"{base}/corporations/{corp_id}/wallets/",
-                        access,
-                        scope_hint="军团钱包",
-                    )
-                    corp_total += float(sum(float(d.get("balance") or 0.0) for d in (corp_rows or [])))
-                    corp_seen.add(corp_id)
-            except EsiScopeMissing:
-                errors.append(
-                    f"{name} 的军团钱包：读不到（缺授权，或该角色没有军团会计权限）——"
-                    f"先在人物设置里重新授权一次；仍失败就是角色权限不够"
-                )
-            except EsiAuthRevoked as exc:
-                errors.append(f"{name} 的军团钱包：{exc}")
+                    try:
+                        corp_rows = await _svc._get_json(
+                            client,
+                            f"{base}/corporations/{corp_id}/wallets/",
+                            access,
+                            scope_hint="军团钱包",
+                        )
+                        corp_total += float(sum(float(d.get("balance") or 0.0) for d in (corp_rows or [])))
+                        corp_seen.add(corp_id)
+                        corp_errors.pop(corp_id, None)
+                    except EsiScopeMissing:
+                        if corp_id not in corp_seen:
+                            corp_errors[corp_id] = (
+                                f"{name} 的军团钱包：读不到（缺授权，或该角色没有军团会计权限）——"
+                                f"先在人物设置里重新授权一次；仍失败就是角色权限不够"
+                            )
+                    except EsiAuthRevoked as exc:
+                        if corp_id not in corp_seen:
+                            corp_errors[corp_id] = f"{name} 的军团钱包：{exc}"
             except Exception as exc:
                 log.exception("ESI 军团钱包拉取失败 name=%s", name)
                 errors.append(f"{name} 的军团钱包：{exc}")
+
+    if corp_errors:
+        errors.extend(corp_errors.values())
 
     if _stopped():
         return {
@@ -328,9 +338,27 @@ def sync_all_characters_wallet_and_orders(
     records = [r for r in (payload.get("orders") or []) if int(r.get("order_id") or 0) > 0]
     _fill_order_names(records)
     groups: set[tuple[int, int]] = set(payload.get("groups") or set())
+    bridge_res: dict[str, Any] = {}
     if groups:
+        from services.storage import order_inventory_bridge
+
+        old_orders = query_dashboard_service.snapshot_orders()
+        char_ids = {int(cid) for cid, _ in groups if int(cid) > 0}
+        try:
+            bridge_res = order_inventory_bridge.reconcile_orders_with_trade_hangar(
+                old_orders,
+                records,
+                char_ids=char_ids or None,
+                source="esi",
+            )
+        except Exception:
+            log.warning("ESI 挂单与商业机库桥接对账失败", exc_info=True)
+            bridge_res = {}
         # 含 (0, 0) 以清理旧版无归属历史行
         query_dashboard_service.replace_order_groups(groups | {(0, 0)}, records)
+        events = bridge_res.get("events") or []
+        if events:
+            query_dashboard_service.write_order_events(events)
 
     wallet_total = payload.get("wallet_total")
     if wallet_total is not None:
@@ -339,6 +367,11 @@ def sync_all_characters_wallet_and_orders(
             asset_snapshot_service.record_snapshot(wallet=float(wallet_total))
         except Exception:
             log.warning("ESI 钱包同步后记录资产快照失败", exc_info=True)
+    elif bridge_res.get("events"):
+        try:
+            asset_snapshot_service.record_snapshot()
+        except Exception:
+            log.warning("ESI 挂单成交后刷新资产快照失败", exc_info=True)
 
     user_settings.set_esi_orders_synced_at(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     if callable(progress_cb):

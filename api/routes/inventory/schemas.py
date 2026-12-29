@@ -129,6 +129,9 @@ def _load_hangars_enriched() -> tuple[list[dict[str, Any]], dict[int, str], dict
             log.warning("解析机库星系显示名失败，降级使用纯机库名", exc_info=True)
             system_map = {}
 
+    from services.storage import hangar_service
+
+    bindings_map = hangar_service.get_all_hangar_esi_bindings()
     enriched: list[dict[str, Any]] = []
     name_map: dict[int, str] = {}
     label_map: dict[int, str] = {}
@@ -144,6 +147,7 @@ def _load_hangars_enriched() -> tuple[list[dict[str, Any]], dict[int, str], dict
             "system_name": sys_name,
             "display_label": display_label,
             "label": display_label,
+            "esi_binding": bindings_map.get(str(hid), {"mode": "manual"}),
         }
         enriched.append(row)
         name_map[hid] = name

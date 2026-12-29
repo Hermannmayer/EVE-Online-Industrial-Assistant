@@ -191,7 +191,7 @@ def _make_change_row(
         "is_buy": 1 if is_buy else 0,
         "price": price,
         "volume": int(volume),
-        "delta": round(int(volume) * price * (-1.0 if is_buy else 1.0), 2),
+        "delta": round(0.0 if is_buy else int(volume) * price, 2),
         "kind": kind,
         "kind_text": (
             text("本次导出里没有了", "No longer in this export")

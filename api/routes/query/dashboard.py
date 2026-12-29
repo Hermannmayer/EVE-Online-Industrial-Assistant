@@ -199,18 +199,48 @@ def marketlogs_diff(req: MarketLogsDiffRequest) -> dict[str, Any]:
         if oid_val > 0:
             outcome_map[oid_val] = str(o.get("outcome") or "filled")
     final_outcomes: list[dict[str, Any]] = []
+    from services.storage import order_inventory_bridge
+
+    old_by_id = {int(r.get("order_id") or 0): r for r in before.values()} if isinstance(before, Mapping) else {}
     for c in changes:
         oid = int(c["order_id"])
         outcome = outcome_map.get(oid, "filled")
+        is_buy = int(c["is_buy"])
+        price = float(c["price"])
+        vol = int(c["volume"])
+        old_row = old_by_id.get(oid) or {}
+        unit_cost = float(old_row.get("unit_cost") or 0.0)
+        tid = int(c.get("type_id") or old_row.get("type_id") or 0)
+        cid = int(old_row.get("char_id") or 0)
+        # 买单挂单已冻结 Escrow，成交不再二次扣减钱包；仅卖单成交增加钱包现金
+        delta_isk = round(price * vol, 2) if (outcome == "filled" and not is_buy) else 0.0
+        realized_profit = (
+            round((price - unit_cost) * vol, 2)
+            if (outcome == "filled" and not is_buy and unit_cost > 0)
+            else 0.0
+        )
+        order_inventory_bridge.apply_manual_hangar_settlement(
+            is_buy=bool(is_buy),
+            outcome=outcome,
+            type_id=tid,
+            volume=vol,
+            price=price,
+            unit_cost=unit_cost,
+        )
         final_outcomes.append(
             {
                 "order_id": oid,
                 "outcome": outcome,
-                "is_buy": int(c["is_buy"]),
-                "price": float(c["price"]),
-                "volume": int(c["volume"]),
-                "delta": float(c["delta"]) if outcome == "filled" else 0.0,
+                "is_buy": is_buy,
+                "price": price,
+                "volume": vol,
+                "delta": delta_isk,
                 "new_remain": c.get("new_remain"),
+                "type_id": tid,
+                "char_id": cid,
+                "unit_cost": unit_cost,
+                "source": "marketlog",
+                "realized_profit": realized_profit,
             }
         )
 

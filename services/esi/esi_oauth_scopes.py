@@ -226,6 +226,28 @@ SCOPE_CATALOG: tuple[dict[str, Any], ...] = (
         "required_role": "Factory Manager / Director",
         "default_enabled": False,
     },
+    {
+        "scope": "esi-characters.read_corporation_roles.v1",
+        "label": "读取军团职务权限",
+        "description": "前置检测角色是否具备 Director / Factory Manager 等职务，减少军团接口 403。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展权限；可在下方按需勾选授权。",
+        "tier": "optional",
+        "group": "corp_industry",
+        "required_role": "",
+        "default_enabled": False,
+    },
+    {
+        "scope": "esi-universe.read_structures.v1",
+        "label": "解析玩家建筑名称",
+        "description": "将 Raitaru/Azbel/Sotiyo 等玩家建筑 ID 解析为真实建筑名称（无权访问时自动降级）。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展权限；可在下方按需勾选授权。",
+        "tier": "optional",
+        "group": "other_extensions",
+        "required_role": "",
+        "default_enabled": False,
+    },
 )
 
 _SCOPE_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")

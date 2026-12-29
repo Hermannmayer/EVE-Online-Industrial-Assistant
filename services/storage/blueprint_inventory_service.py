@@ -491,6 +491,19 @@ def get_production_state_flags(type_ids: Iterable[int], db: DatabaseManager | No
         ).fetchall():
             if product_id in flags and not is_science(activity):
                 flags[int(product_id)].add(STATE_IN_PLAN)
+        try:
+            has_esi_jobs = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='esi_industry_jobs'"
+            ).fetchone()
+            if has_esi_jobs:
+                for act_id, product_id in conn.execute(
+                    "SELECT DISTINCT activity_id, product_type_id FROM esi_industry_jobs "
+                    "WHERE status IN ('active', 'ready') AND product_type_id > 0"
+                ).fetchall():
+                    if int(product_id) in flags and int(act_id or 0) in (1, 9, 11):
+                        flags[int(product_id)].add(STATE_IN_PLAN)
+        except Exception:
+            log.debug("合并 ESI 在制产线状态标记跳过", exc_info=True)
 
     with (db or _default_db()).connect("user", "bp") as conn:
         copyable_bps: set[int] = {

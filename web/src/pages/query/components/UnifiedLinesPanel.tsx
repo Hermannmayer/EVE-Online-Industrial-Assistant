@@ -1,0 +1,485 @@
+/** 仪表盘融合产线列表：合并本地规划与 ESI 实盘，支持搜索、筛选、同类折叠聚合与一键操作。 */
+
+import React, { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { apiSend } from "../../../lib/api";
+import { RhineSelect } from "../../../components/ui/RhineControls";
+import { useShellStore } from "../../../stores/useShellStore";
+import type { NavKey } from "../../../theme/tokens";
+
+export interface UnifiedLineItem {
+  kind: "esi_job" | "local_plan";
+  job_id?: number | null;
+  plan_id?: number | null;
+  source?: string;
+  source_label?: string;
+  owner?: string;
+  runs: number;
+  status: string;
+  is_other_member?: boolean;
+  progress_pct: number;
+  remaining_seconds?: number | null;
+  remaining_text?: string;
+  end_date?: string | null;
+}
+
+export interface UnifiedLineGroup {
+  group_key: string;
+  product_type_id: number;
+  product_name: string;
+  activity_id: number;
+  activity_label: string;
+  line_count: number;
+  total_runs: number;
+  ready_count: number;
+  active_count: number;
+  planned_count: number;
+  personal_count: number;
+  corp_count: number;
+  other_member_count?: number;
+  duplicate_local_count?: number;
+  is_other_member?: boolean;
+  earliest_remaining_seconds?: number | null;
+  latest_remaining_seconds?: number | null;
+  earliest_remaining_text?: string;
+  latest_remaining_text?: string;
+  progress_pct: number;
+  binding_status: string;
+  action_needed?: string | null;
+  plan_ids: number[];
+  items: UnifiedLineItem[];
+}
+
+export interface OwnershipConfig {
+  mode: "self_only" | "solo_corp";
+  installer_bindings: Record<string, string>;
+}
+
+export interface CorpInstallerItem {
+  installer_id: number;
+  installer_name: string;
+  is_mine: boolean;
+  matched_local_char: string;
+  job_count: number;
+}
+
+type FilterChip = "all" | "active" | "ready" | "planned" | "personal" | "corp" | "other_member";
+
+export interface UnifiedLinesPanelProps {
+  groups: UnifiedLineGroup[];
+  loading: boolean;
+  error: string | null;
+  diffCount: number;
+  ownershipConfig?: OwnershipConfig;
+  installers?: CorpInstallerItem[];
+  localCharNames?: string[];
+  onRefresh: () => void;
+  setNav?: (nav: NavKey) => void;
+}
+
+export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
+  groups,
+  loading,
+  error,
+  diffCount,
+  ownershipConfig,
+  installers = [],
+  localCharNames = [],
+  onRefresh,
+  setNav,
+}) => {
+  const { t } = useTranslation();
+  const pushToast = useShellStore((s) => s.pushToast);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<FilterChip>("all");
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [ownerPanelOpen, setOwnerPanelOpen] = useState(false);
+  const [savingOwner, setSavingOwner] = useState(false);
+  const [deduping, setDeduping] = useState(false);
+
+  const toggleExpand = (key: string) => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const filtered = useMemo(() => {
+    const kw = search.trim().toLowerCase();
+    return groups.filter((g) => {
+      if (filter === "other_member") {
+        if ((g.other_member_count ?? 0) <= 0 && !g.is_other_member) return false;
+      } else if (g.is_other_member) {
+        return false;
+      }
+      if (filter === "active" && g.active_count <= 0) return false;
+      if (filter === "ready" && g.ready_count <= 0) return false;
+      if (filter === "planned" && g.planned_count <= 0) return false;
+      if (filter === "personal" && g.personal_count <= 0) return false;
+      if (filter === "corp" && g.corp_count <= 0) return false;
+      if (!kw) return true;
+      if (g.product_name.toLowerCase().includes(kw)) return true;
+      if (g.activity_label.toLowerCase().includes(kw)) return true;
+      return g.items.some((it) => String(it.owner || "").toLowerCase().includes(kw));
+    });
+  }, [groups, filter, search]);
+
+  const handleReconcileDedup = async () => {
+    setDeduping(true);
+    try {
+      const res = await apiSend<{ bound_count?: number; deduped_plans?: number; reassigned_chars?: number }>(
+        "POST",
+        "/api/industry/esi-jobs/reconcile-dedup"
+      );
+      pushToast(
+        t("query.occupancy.dedupBtn"),
+        t("query.occupancy.dedupSuccess", {
+          bound: res.bound_count ?? 0,
+          deduped: res.deduped_plans ?? 0,
+          reassigned: res.reassigned_chars ?? 0,
+        }),
+        "success"
+      );
+      onRefresh();
+    } catch (err) {
+      pushToast(t("query.occupancy.dedupFailed"), String(err), "error");
+    } finally {
+      setDeduping(false);
+    }
+  };
+
+  const handleSaveOwnership = async (next: Partial<OwnershipConfig>) => {
+    setSavingOwner(true);
+    try {
+      await apiSend("PATCH", "/api/industry/esi-jobs/ownership-config", next);
+      pushToast(t("query.occupancy.ownershipSaved"), "", "success");
+      onRefresh();
+    } catch (err) {
+      pushToast(t("query.occupancy.ownershipSaveFailed"), String(err), "error");
+    } finally {
+      setSavingOwner(false);
+    }
+  };
+
+  const handleClaimPlan = async (g: UnifiedLineGroup) => {
+    const jobIds = g.items
+      .filter((it) => it.kind === "esi_job" && it.job_id && !it.plan_id)
+      .map((it) => Number(it.job_id));
+    if (jobIds.length === 0) return;
+    setBusyKey(g.group_key);
+    try {
+      const res = await apiSend<{ ok?: boolean; plan_id?: number }>(
+        "POST",
+        "/api/industry/esi-jobs/claim-plan",
+        { job_ids: jobIds }
+      );
+      if (res.plan_id) {
+        pushToast(t("query.occupancy.title"), t("query.occupancy.claimSuccess", { id: res.plan_id }), "success");
+      }
+      onRefresh();
+    } catch (err) {
+      pushToast(t("query.occupancy.claimFailed"), String(err), "error");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleConfirmComplete = async (g: UnifiedLineGroup) => {
+    if (!g.plan_ids.length) return;
+    setBusyKey(g.group_key);
+    try {
+      const res = await apiSend<{ updated?: number }>(
+        "POST",
+        "/api/industry/esi-jobs/confirm-complete",
+        { plan_ids: g.plan_ids, target_status: "ready" }
+      );
+      pushToast(
+        t("query.occupancy.title"),
+        t("query.occupancy.confirmSuccess", { count: res.updated ?? g.plan_ids.length }),
+        "success"
+      );
+      onRefresh();
+    } catch (err) {
+      pushToast(t("query.occupancy.confirmFailed"), String(err), "error");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleUnbind = async (jobId: number) => {
+    try {
+      await apiSend("DELETE", `/api/industry/esi-jobs/bind/${jobId}`);
+      pushToast(t("query.occupancy.title"), t("query.occupancy.unbindSuccess"), "info");
+      onRefresh();
+    } catch (err) {
+      pushToast(t("query.occupancy.unbindFailed"), String(err), "error");
+    }
+  };
+
+  const otherMemberTotal = useMemo(
+    () => groups.reduce((acc, g) => acc + (g.other_member_count ?? 0), 0),
+    [groups]
+  );
+
+  const chips: ReadonlyArray<{ key: FilterChip; label: string }> = [
+    { key: "all", label: t("query.occupancy.filterAll") },
+    { key: "active", label: t("query.occupancy.filterActive") },
+    { key: "ready", label: t("query.occupancy.filterReady") },
+    { key: "planned", label: t("query.occupancy.filterPlanned") },
+    { key: "personal", label: t("query.occupancy.filterPersonal") },
+    { key: "corp", label: t("query.occupancy.filterCorp") },
+    ...(otherMemberTotal > 0
+      ? [{ key: "other_member" as FilterChip, label: t("query.occupancy.filterOtherMember", { count: otherMemberTotal }) }]
+      : []),
+  ];
+
+  const curMode = ownershipConfig?.mode ?? "self_only";
+  const curBindings = ownershipConfig?.installer_bindings ?? {};
+
+  return (
+    <div className="flex flex-col gap-1.5 flex-1 min-h-0">
+      <div className="flex items-center gap-1 shrink-0">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={t("query.occupancy.searchPlaceholder")}
+          className="flex-1 min-w-0 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-dark)]/40 text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+        />
+        <button
+          type="button"
+          onClick={() => void handleReconcileDedup()}
+          disabled={deduping || loading}
+          className="shrink-0 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--accent-cyan)]/60 bg-[var(--accent-cyan)]/10 text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)]/20 cursor-pointer disabled:opacity-50"
+        >
+          {deduping ? t("query.occupancy.deduping") : t("query.occupancy.dedupBtn")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setOwnerPanelOpen((v) => !v)}
+          className="shrink-0 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          {t("query.occupancy.ownershipToggle")}
+        </button>
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={loading}
+          className="shrink-0 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+        >
+          {t("query.occupancy.refresh")}
+        </button>
+      </div>
+
+      {ownerPanelOpen && (
+        <div className="shrink-0 p-1.5 rounded-[2px] border border-[var(--border)]/80 bg-[var(--bg-dark)]/40 space-y-1.5 text-[10px]">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[var(--text-secondary)]">{t("query.occupancy.ownershipModeLabel")}</span>
+            <div className="inline-flex rounded-[2px] border border-[var(--border)] overflow-hidden">
+              {(["self_only", "solo_corp"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={savingOwner}
+                  onClick={() => void handleSaveOwnership({ mode: m })}
+                  className={`px-1.5 py-0.5 text-[9px] cursor-pointer ${
+                    curMode === m
+                      ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
+                      : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {m === "self_only" ? t("query.occupancy.modeSelfOnly") : t("query.occupancy.modeSoloCorp")}
+                </button>
+              ))}
+            </div>
+          </div>
+          {installers.length > 0 && (
+            <div className="space-y-1 pt-1 border-t border-[var(--border)]/50">
+              <div className="text-[9px] text-[var(--text-secondary)]">{t("query.occupancy.bindInstallerHint")}</div>
+              {installers.map((inst) => {
+                const key = String(inst.installer_id);
+                const val = curBindings[key] ?? "";
+                return (
+                  <div key={key} className="flex items-center justify-between gap-1 text-[9px]">
+                    <span className="truncate">
+                      {inst.installer_name} ({inst.job_count})
+                    </span>
+                    <RhineSelect
+                      size="compact"
+                      disabled={savingOwner}
+                      ariaLabel={inst.installer_name}
+                      value={val}
+                      onChange={(nextVal) => {
+                        const nextBinds = { ...curBindings };
+                        if (nextVal) nextBinds[key] = nextVal;
+                        else delete nextBinds[key];
+                        void handleSaveOwnership({ installer_bindings: nextBinds });
+                      }}
+                      options={[
+                        { value: "", label: t("query.occupancy.unboundOption") },
+                        ...localCharNames.map((nm) => ({ value: nm, label: nm })),
+                      ]}
+                      className="min-w-[100px] max-w-[130px]"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-center gap-1 flex-wrap shrink-0">
+        {chips.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            onClick={() => setFilter(c.key)}
+            className={`px-1.5 py-0.5 text-[9px] rounded-[2px] border cursor-pointer ${
+              filter === c.key
+                ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
+                : "border-[var(--border)] bg-[var(--bg-dark)]/30 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+
+      {diffCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setNav?.("industry")}
+          className="shrink-0 text-left px-1.5 py-1 rounded-[2px] border border-[var(--accent-orange)]/45 bg-[var(--accent-orange)]/10 text-[10px] text-[var(--accent-orange)] cursor-pointer"
+        >
+          {t("query.occupancy.diffHint", { count: diffCount })}
+        </button>
+      )}
+
+      <div className="flex-1 min-h-0 overflow-auto space-y-1.5 pr-0.5">
+        {error ? (
+          <div className="py-4 text-center text-[11px] text-[var(--accent-red)]">{error}</div>
+        ) : loading && groups.length === 0 ? (
+          <div className="py-4 text-center text-[11px] text-[var(--text-secondary)]">
+            {t("query.occupancy.loadingEsi")}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="py-4 text-center text-[11px] text-[var(--text-secondary)]">
+            {t("query.occupancy.emptyUnified")}
+          </div>
+        ) : (
+          filtered.map((g) => {
+            const expanded = expandedKeys.has(g.group_key);
+            const hasReady = g.ready_count > 0;
+            const pct = Math.max(0, Math.min(100, Number(g.progress_pct || 0)));
+            const isBusy = busyKey === g.group_key;
+            return (
+              <div
+                key={g.group_key}
+                className={`rounded-[2px] border text-[10px] ${
+                  hasReady
+                    ? "bg-[var(--accent-orange)]/10 border-[var(--accent-orange)]/45"
+                    : "bg-[var(--bg-dark)]/35 border-[var(--border)]/60"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleExpand(g.group_key)}
+                  aria-expanded={expanded}
+                  className="w-full p-1.5 text-left space-y-1 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-medium text-[var(--text-primary)] truncate" title={g.product_name}>
+                      {expanded ? "▾ " : "▸ "}
+                      {g.product_name}
+                    </span>
+                    <span className="shrink-0 text-[9px] text-[var(--text-secondary)] tabular-nums flex items-center gap-1">
+                      {(g.duplicate_local_count ?? 0) > 0 && (
+                        <span className="px-1 rounded-[2px] bg-[var(--accent-yellow)]/15 text-[var(--accent-yellow)] border border-[var(--accent-yellow)]/40">
+                          {t("query.occupancy.dupLocalBadge", { count: g.duplicate_local_count })}
+                        </span>
+                      )}
+                      {g.activity_label}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-1 text-[var(--text-secondary)] tabular-nums">
+                    <span>
+                      {t("query.occupancy.summaryCompact", { lines: g.line_count, runs: g.total_runs })}
+                    </span>
+                    <span>
+                      {hasReady
+                        ? t("query.occupancy.statusReady")
+                        : g.earliest_remaining_text || t("query.occupancy.statusPlanned")}
+                    </span>
+                  </div>
+                  <div className="h-[4px] bg-[var(--bg-hover)]/60 rounded-[1px] overflow-hidden">
+                    <div
+                      className="h-full"
+                      style={{
+                        width: `${pct}%`,
+                        background: hasReady ? "var(--accent-orange)" : "var(--primary)",
+                      }}
+                    />
+                  </div>
+                </button>
+
+                {expanded && (
+                  <div className="px-1.5 pb-1.5 pt-1 border-t border-[var(--border)]/50 space-y-1">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {g.action_needed === "claim_plan" && !g.is_other_member && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleClaimPlan(g)}
+                          className="px-1.5 py-0.5 text-[9px] rounded-[2px] border border-[var(--accent-cyan)]/60 text-[var(--accent-cyan)] cursor-pointer disabled:opacity-50"
+                        >
+                          {t("query.occupancy.claimPlan")}
+                        </button>
+                      )}
+                      {g.action_needed === "confirm_complete" && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleConfirmComplete(g)}
+                          className="px-1.5 py-0.5 text-[9px] rounded-[2px] border border-[var(--accent-orange)]/60 text-[var(--accent-orange)] cursor-pointer disabled:opacity-50"
+                        >
+                          {t("query.occupancy.confirmComplete")}
+                        </button>
+                      )}
+                    </div>
+                    {g.items.map((it, idx) => (
+                      <div
+                        key={it.job_id ?? `plan-${it.plan_id ?? idx}`}
+                        className="flex items-center justify-between gap-1 text-[9px] text-[var(--text-secondary)]"
+                      >
+                        <span className="truncate">
+                          [{it.source === "corp" ? t("query.occupancy.sourceCorp") : it.source === "personal" ? t("query.occupancy.sourcePersonal") : t("query.occupancy.sourceLocal")}]{" "}
+                          {it.owner || "—"} · ×{it.runs}
+                        </span>
+                        <span className="flex items-center gap-1 shrink-0 tabular-nums">
+                          <span>{it.remaining_text || `${it.progress_pct.toFixed(0)}%`}</span>
+                          {it.kind === "esi_job" && it.job_id && it.plan_id && (
+                            <button
+                              type="button"
+                              onClick={() => void handleUnbind(Number(it.job_id))}
+                              className="text-[var(--accent-red)] hover:underline cursor-pointer"
+                            >
+                              {t("query.occupancy.unbind")}
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};

@@ -375,19 +375,23 @@ export const HangarSettingsDialog: React.FC = () => {
                                 <>
                                   <span className="text-right text-[var(--text-secondary)]">军团分部</span>
                                   <RhineSelect
-                                    value={currentDraft.esi_binding.division || ""}
+                                    value={currentDraft.esi_binding.location_flag || currentDraft.esi_binding.division || ""}
                                     onChange={(val) => {
                                       if (!val) {
                                         patchEsiBinding(selectedId, {
+                                          location_flag: undefined,
                                           division: undefined,
                                           division_label: undefined,
                                         });
                                         return;
                                       }
                                       const baseOpt = CORP_DIVISION_OPTIONS.find((o) => o.value === val);
+                                      const matchedGrp = esiPreviewGroups.find((g) => g.location_flag === val);
+                                      const divLabel = matchedGrp?.division || baseOpt?.label || val;
                                       patchEsiBinding(selectedId, {
+                                        location_flag: val,
                                         division: val,
-                                        division_label: baseOpt?.label || val,
+                                        division_label: divLabel,
                                       });
                                     }}
                                     options={(() => {
@@ -396,18 +400,13 @@ export const HangarSettingsDialog: React.FC = () => {
                                         map.set(o.value, o.label);
                                       }
                                       for (const g of esiPreviewGroups) {
-                                        if (g.division) {
-                                          const existing = map.get(g.division);
-                                          if (!existing || (g.label && !existing.includes(g.label))) {
-                                            map.set(
-                                              g.division,
-                                              g.label ? `${g.division} · ${g.label}` : existing || g.division
-                                            );
-                                          }
+                                        const flagKey = g.location_flag || "";
+                                        if (flagKey) {
+                                          map.set(flagKey, g.division || map.get(flagKey) || flagKey);
                                         }
                                       }
                                       return [
-                                        { value: "", label: "请选择分部（CorpSAG1~7）" },
+                                        { value: "", label: "请选择分部（CorpSAG1~7 / CorpDeliveries）" },
                                         ...Array.from(map.entries()).map(([value, label]) => ({
                                           value,
                                           label,

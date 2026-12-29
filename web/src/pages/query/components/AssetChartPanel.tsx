@@ -36,6 +36,7 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
   const segments = useMemo(() => {
     const walletRow = summaryRows.find((r) => r.key === "wallet");
     const inventoryRow = summaryRows.find((r) => r.key === "inventory");
+    const lineRow = summaryRows.find((r) => r.key === "line_value");
     const walletVal = Math.max(0, Number(walletRow?.latest ?? dashboard?.wallet_balance ?? 0) || 0);
     const sellVal = (dashboard?.sell_orders ?? []).reduce(
       (acc, r) => acc + Math.max(0, (r.price || 0) * (r.volume_remain || 0)),
@@ -46,12 +47,14 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
       0
     );
     const inventoryVal = Math.max(0, Number(inventoryRow?.latest ?? 0) || 0);
+    const lineVal = Math.max(0, Number(lineRow?.latest ?? 0) || 0);
 
     const items = [
-      { key: "wallet", label: "钱包", value: walletVal, color: "var(--accent-yellow)" },
-      { key: "sell", label: "卖单", value: sellVal, color: "var(--accent-red)" },
-      { key: "buy", label: "买单", value: buyVal, color: "var(--accent-green)" },
-      { key: "inventory", label: "机库库存", value: inventoryVal, color: "var(--accent-orange)" },
+      { key: "wallet", label: t("query.asset.segWallet"), value: walletVal, color: "var(--accent-yellow)" },
+      { key: "sell", label: t("query.asset.segSell"), value: sellVal, color: "var(--accent-red)" },
+      { key: "buy", label: t("query.asset.segBuy"), value: buyVal, color: "var(--accent-green)" },
+      { key: "inventory", label: t("query.asset.segInventory"), value: inventoryVal, color: "var(--accent-orange)" },
+      { key: "line_value", label: t("query.asset.segLines"), value: lineVal, color: "var(--accent-cyan)" },
     ];
     const total = items.reduce((acc, s) => acc + s.value, 0);
     return {

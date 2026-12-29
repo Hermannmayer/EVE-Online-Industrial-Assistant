@@ -457,7 +457,13 @@ def blueprint_item_mfg_breakdown(
     output_qty = int(recipe.get("output_qty") or 1)
     total_output_qty = output_qty * runs
     product_sell_unit = float(sell_price_map.get(prod_id) or 0.0)
-    product_buy_unit = float(buy_price_map.get(prod_id) or 0.0)
+    raw_product_buy_unit = float(buy_price_map.get(prod_id) or 0.0)
+    buy_inverted = bool(product_sell_unit > 0 and raw_product_buy_unit > product_sell_unit)
+    product_buy_unit = (
+        min(raw_product_buy_unit, product_sell_unit)
+        if (product_sell_unit > 0 and raw_product_buy_unit > 0)
+        else raw_product_buy_unit
+    )
     product_sell_total = product_sell_unit * total_output_qty
     product_buy_total = product_buy_unit * total_output_qty
 
@@ -479,13 +485,15 @@ def blueprint_item_mfg_breakdown(
     if product_sell_unit <= 0 and product_buy_unit <= 0:
         has_complete_price = False
 
+    sell_tax_fee = product_sell_total * (tax_sale + tax_broker) if (has_complete_price and product_sell_unit > 0) else 0.0
     if has_complete_price and product_sell_unit > 0:
-        mfg_profit_sell = product_sell_total * (1.0 - tax_sale - tax_broker) - material_cost
+        mfg_profit_sell = product_sell_total - sell_tax_fee - material_cost
     else:
         mfg_profit_sell = 0.0
 
+    buy_tax_fee = product_buy_total * tax_sale if (has_complete_price and product_buy_unit > 0) else 0.0
     if has_complete_price and product_buy_unit > 0:
-        mfg_profit_buy = product_buy_total * (1.0 - tax_sale) - material_cost
+        mfg_profit_buy = product_buy_total - buy_tax_fee - material_cost
     else:
         mfg_profit_buy = 0.0
 
@@ -496,9 +504,13 @@ def blueprint_item_mfg_breakdown(
         "total_output_qty": total_output_qty,
         "product_sell_unit": product_sell_unit,
         "product_buy_unit": product_buy_unit,
+        "raw_product_buy_unit": raw_product_buy_unit,
+        "buy_inverted": buy_inverted,
         "product_sell_total": product_sell_total,
         "product_buy_total": product_buy_total,
         "material_cost": material_cost,
+        "sell_tax_fee": sell_tax_fee,
+        "buy_tax_fee": buy_tax_fee,
         "mfg_profit_sell": mfg_profit_sell,
         "mfg_profit_buy": mfg_profit_buy,
         "has_complete_price": has_complete_price,

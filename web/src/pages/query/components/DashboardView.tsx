@@ -1,6 +1,7 @@
 /** 看板视图，组合顶部经营 KPI 概览条与产线详情、资产折线图、挂单列表三栏。 */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { RhineSplitView } from "../../../components/ui/RhineControls";
@@ -25,6 +26,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   openOrders,
   setNav,
 }) => {
+  const { t } = useTranslation();
   const aiAlertBadge = useShellStore((s) => s.aiAlertBadge);
   const openOrdersWrapRef = useRef<HTMLDivElement | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -56,16 +58,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ? "text-[var(--accent-green)]"
         : "text-[var(--accent-red)]";
 
-    let activeSlots = 0;
-    let maxSlots = 0;
+    let mfgActive = 0;
+    let mfgMax = 0;
+    let resActive = 0;
+    let resMax = 0;
+    let reaActive = 0;
+    let reaMax = 0;
     let readyN = 0;
-    let freeN = 0;
-    for (const block of dashboard?.occupancy?.by_char ?? []) {
-      for (const line of block.lines ?? []) {
-        activeSlots += line.active || 0;
-        maxSlots += line.max || 0;
-        readyN += line.readyN || 0;
-        freeN += typeof line.freeN === "number" ? line.freeN : Math.max(0, (line.max || 0) - (line.active || 0));
+    const byLine = (dashboard?.occupancy as { by_line?: Record<string, { active?: number; max?: number; ready?: number; free?: number }> } | undefined)?.by_line;
+    if (byLine && (byLine.manufacturing || byLine.research || byLine.reaction)) {
+      mfgActive = byLine.manufacturing?.active || 0;
+      mfgMax = byLine.manufacturing?.max || 0;
+      resActive = byLine.research?.active || 0;
+      resMax = byLine.research?.max || 0;
+      reaActive = byLine.reaction?.active || 0;
+      reaMax = byLine.reaction?.max || 0;
+      readyN = (byLine.manufacturing?.ready || 0) + (byLine.research?.ready || 0) + (byLine.reaction?.ready || 0);
+    } else {
+      for (const block of dashboard?.occupancy?.by_char ?? []) {
+        for (const line of block.lines ?? []) {
+          const k = line.key || line.line;
+          if (k === "research") {
+            resActive += line.active || 0;
+            resMax += line.max || 0;
+          } else if (k === "reaction") {
+            reaActive += line.active || 0;
+            reaMax += line.max || 0;
+          } else {
+            mfgActive += line.active || 0;
+            mfgMax += line.max || 0;
+          }
+          readyN += line.readyN || 0;
+        }
       }
     }
 
@@ -79,10 +103,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       totalTitle: totalRow?.value_text ? `${totalRow.value_text} ISK` : undefined,
       totalDeltaText,
       totalDeltaClass,
-      activeSlots,
-      maxSlots,
+      mfgActive,
+      mfgMax,
+      resActive,
+      resMax,
+      reaActive,
+      reaMax,
       readyN,
-      freeN,
       sellTotal,
       sellCount: sellOrders.length,
       buyCount,
@@ -176,13 +203,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-orange)] transition-opacity">→ 工业</span>
           </span>
           <span className="text-[14px] font-semibold text-[var(--text-bright)] tabular-nums truncate">
-            {kpi.activeSlots}/{kpi.maxSlots} 运行
+            {t("query.occupancy.kpiMfg", { active: kpi.mfgActive, max: kpi.mfgMax })}
           </span>
           <span className="text-[10px] tabular-nums truncate flex items-center gap-2">
             <span className={kpi.readyN > 0 ? "text-[var(--accent-orange)] font-medium" : "text-[var(--text-secondary)]"}>
-              可交付 {kpi.readyN}
+              {t("query.occupancy.kpiReady", { count: kpi.readyN })}
             </span>
-            <span className="text-[var(--text-secondary)]">空闲 {kpi.freeN}</span>
+            <span className="text-[var(--text-secondary)]">
+              {t("query.occupancy.kpiResRea", {
+                resActive: kpi.resActive,
+                resMax: kpi.resMax,
+                reaActive: kpi.reaActive,
+                reaMax: kpi.reaMax,
+              })}
+            </span>
           </span>
         </button>
 

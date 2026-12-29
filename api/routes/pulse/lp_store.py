@@ -283,7 +283,7 @@ def pulse_lp_bpc_gaps(
     gaps["structure_mat_mult"] = mat_mult
     gaps["required_items"] = req_lines
     base_mb = _strip_multibuy_text(str(gaps.get("multibuy_text") or ""))
-    merged_mb = "\n".join([*extra_multibuy, *( [base_mb] if base_mb else [] )])
+    merged_mb = "\n".join([*extra_multibuy, *([base_mb] if base_mb else [])])
     gaps["multibuy_text"] = merged_mb
     if req_lines:
         gaps["total_missing_cost"] = round(

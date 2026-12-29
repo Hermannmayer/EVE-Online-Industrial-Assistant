@@ -327,7 +327,9 @@ def load_auction_contracts(
     price_type: str = "sell",
     filters: dict[str, Any] | None = None,
     limit: int = DEFAULT_LIMIT,
-) -> list[dict]:
+    *,
+    return_context: bool = False,
+) -> Any:
     """拍卖合同 —— 内容物市价 vs 一口价（无一口价则按当前出价）。"""
     rows = _contract_rows(region_id, "auction", filters, limit)
     items = _items_by_contract([r["contract_id"] for r in rows])
@@ -337,6 +339,8 @@ def load_auction_contracts(
     _attach_icons(rows, items, price_map)
     _attach_places(rows)
     _attach_issuers(rows)
+    if return_context:
+        return rows, {"items": items, "price_map": price_map, "price_type": price_type}
     return rows
 
 
@@ -345,7 +349,9 @@ def load_exchange_contracts(
     price_type: str = "sell",
     filters: dict[str, Any] | None = None,
     limit: int = DEFAULT_LIMIT,
-) -> list[dict]:
+    *,
+    return_context: bool = False,
+) -> Any:
     """物品交换合同 —— 含蓝图的走「蓝图市价 + 制造利润」，其余走内容物市价。"""
     rows = _contract_rows(region_id, "item_exchange", filters, limit)
     items = _items_by_contract([r["contract_id"] for r in rows])
@@ -374,6 +380,14 @@ def load_exchange_contracts(
     _attach_icons(rows, items, price_map)
     _attach_places(rows)
     _attach_issuers(rows)
+    if return_context:
+        return rows, {
+            "items": items,
+            "blueprint_ids": blueprint_ids,
+            "recipes": recipes,
+            "price_map": price_map,
+            "price_type": price_type,
+        }
     return rows
 
 

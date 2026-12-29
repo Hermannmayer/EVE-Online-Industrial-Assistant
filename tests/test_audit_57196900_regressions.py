@@ -122,7 +122,13 @@ def test_watchlist_per_alert_type_cooldown_and_net_spread_sell_broker(
 
     # 先种入初始价 (100 / 108)，再设 min_net_spread_pct=1.0（扣买卖各 3% 中介费 + 3.375% 税后实际净价差 < 0）
     watchlist_manager.check_price_changes(cooldown_minutes=60.0)
-    watchlist_manager.update_thresholds(wid, buy_threshold=90.0, sell_threshold=None, min_net_spread_pct=1.0)
+    watchlist_manager.update_thresholds(
+        wid,
+        buy_threshold=90.0,
+        sell_threshold=None,
+        min_net_spread_pct=1.0,
+        buy_trigger_mode="buy",
+    )
 
     # 第一次小幅波动（buy=95 > 90）：触发 price_change，但净价差扣除卖方中介费后为负不触发 net_spread
     with db.connect("mkt") as conn:
@@ -139,6 +145,56 @@ def test_watchlist_per_alert_type_cooldown_and_net_spread_sell_broker(
     types2 = {c["alert_type"] for c in c2}
     assert "buy_below" in types2
     assert "price_change" not in types2
+
+
+def test_watchlist_default_sell_trigger_and_duplicate_add_preserves_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """默认 buy_trigger_mode='sell' 按卖一价触发买入预警，重复加入保留已有阈值和备注。"""
+    from services.infra.database_manager import DB_PATH_MAP, DatabaseManager
+    from services.market import watchlist_manager
+
+    monkeypatch.setitem(DB_PATH_MAP, "ref", str(tmp_path / "ref.db"))
+    monkeypatch.setitem(DB_PATH_MAP, "mkt", str(tmp_path / "mkt.db"))
+    monkeypatch.setitem(DB_PATH_MAP, "user", str(tmp_path / "usr.db"))
+    monkeypatch.setitem(DB_PATH_MAP, "bp", str(tmp_path / "bp.db"))
+    db = DatabaseManager()
+    with db.connect("ref") as conn:
+        conn.execute("CREATE TABLE item (type_id INTEGER PRIMARY KEY, zh_name TEXT, en_name TEXT)")
+        conn.execute("INSERT INTO item VALUES (34, '三钛合金', 'Tritanium')")
+    with db.connect("mkt") as conn:
+        conn.execute("CREATE TABLE market_prices (type_id INTEGER, region_id INTEGER, buy_price REAL, sell_price REAL)")
+        conn.execute("INSERT INTO market_prices VALUES (34, 10000002, 100.0, 108.0)")
+
+    monkeypatch.setattr(watchlist_manager, "_db", lambda: db)
+    watchlist_manager._CONDITION_COOLDOWN.clear()
+    watchlist_manager._ENSURED_DB_PATHS.clear()
+    watchlist_manager.init_db()
+
+    wid = watchlist_manager.add_to_watchlist(34, 10000002, note="初始备注", buy_threshold=95.0)
+    # 重复加入不得覆盖已有阈值和备注
+    wid_dup = watchlist_manager.add_to_watchlist(34, 10000002, note="新备注", buy_threshold=50.0)
+    assert wid_dup == wid
+    with db.connect("user") as conn:
+        note, buy_th, mode = conn.execute(
+            "SELECT note, price_threshold_buy, buy_trigger_mode FROM watchlist_items WHERE id = ?", (wid,)
+        ).fetchone()
+    assert note == "初始备注"
+    assert buy_th == 95.0
+    assert mode == "sell"
+
+    # 仅买一跌破 95（卖一 105 未跌破）→ 默认 sell 模式不触发 buy_below
+    watchlist_manager.check_price_changes(cooldown_minutes=60.0)
+    with db.connect("mkt") as conn:
+        conn.execute("UPDATE market_prices SET buy_price=85.0, sell_price=105.0 WHERE type_id=34")
+    c1 = watchlist_manager.check_price_changes(cooldown_minutes=60.0)
+    assert "buy_below" not in {c["alert_type"] for c in c1}
+
+    # 卖一也跌破 95 → 触发 buy_below
+    with db.connect("mkt") as conn:
+        conn.execute("UPDATE market_prices SET buy_price=85.0, sell_price=92.0 WHERE type_id=34")
+    c2 = watchlist_manager.check_price_changes(cooldown_minutes=60.0)
+    assert "buy_below" in {c["alert_type"] for c in c2}
 
 
 def test_undo_ai_proposal_keeps_stack_entry_on_failure() -> None:

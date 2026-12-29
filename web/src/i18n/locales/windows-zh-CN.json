@@ -189,7 +189,11 @@
         "loading": "计算人物产线占用快照...",
         "empty": "暂无人物产线配置",
         "lineTitle": "{{name}} · {{label}}: {{active}}/{{max}}",
-        "lineOverloaded": "（超配 {{count}}，待下线）"
+        "lineOverloaded": "（超配 {{count}}，待下线）",
+        "syncEsiCharsBtn": "按 ESI 修正角色",
+        "syncEsiCharsBusy": "修正中…",
+        "syncEsiCharsOk": "已修正运行中 {{updated}} 条 · 均衡待开工 {{rebalanced}} 条",
+        "syncEsiCharsFail": "按 ESI 修正角色失败"
       },
       "materialCoverage": {
         "title": "材料覆盖 — {{name}}",

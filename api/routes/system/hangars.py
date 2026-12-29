@@ -169,7 +169,10 @@ def create_hangar(payload: dict[str, Any]) -> dict[str, Any]:
     if has_config:
         inventory_manager.update_hangar_config(hangar_id, facility_type, tax_val, rigs)
     if "esi_binding" in payload:
-        hangar_service.save_hangar_esi_binding(hangar_id, payload.get("esi_binding"))
+        try:
+            hangar_service.save_hangar_esi_binding(hangar_id, payload.get("esi_binding"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id})
     return {"ok": True, "id": hangar_id}
 
@@ -243,7 +246,10 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         inventory_manager.update_hangar_config(hangar_id, next_ft, next_tax, next_rigs)
 
     if "esi_binding" in payload:
-        saved_binding = hangar_service.save_hangar_esi_binding(hangar_id, payload.get("esi_binding"))
+        try:
+            saved_binding = hangar_service.save_hangar_esi_binding(hangar_id, payload.get("esi_binding"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     else:
         saved_binding = hangar_service.get_hangar_esi_binding(hangar_id)
 

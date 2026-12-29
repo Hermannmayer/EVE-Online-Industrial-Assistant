@@ -1281,7 +1281,7 @@ export interface paths {
         };
         /**
          * Pulse Lp
-         * @description LP 商店兑换排行：复用 `getlpstore.get_lp_exchange_rates`，含税费、BPC BOM 成本与 12 列完整指标。
+         * @description LP 商店兑换排行：复用 `getlpstore.get_lp_exchange_rates`，含机库安装费、统一税费口径与 BPC BOM 成本。
          */
         get: operations["pulse_lp_api_pulse_lp_get"];
         put?: never;
@@ -1301,7 +1301,7 @@ export interface paths {
         };
         /**
          * Pulse Lp Bpc Gaps
-         * @description 返回 LP BPC 兑品的缺口原料拆解（复用 `bom_cost_engine.get_bpc_material_gaps`）。
+         * @description 返回 LP BPC 兑品的缺口原料拆解与兑换必交 required_items（势力 BPC 固定 ME 0 + 机库建筑减免）。
          */
         get: operations["pulse_lp_bpc_gaps_api_pulse_lp__offer_id__bpc_gaps_get"];
         put?: never;
@@ -1341,7 +1341,7 @@ export interface paths {
         };
         /**
          * Pulse Mer
-         * @description 经典 MER 5 指数视图：指数卡、归一化曲线含区间统计、市场宽度/背离、3 张异动/篮子表、5 枢纽状态。
+         * @description 经典 MER 5 指数视图：支持 `light=true` 跳过异动榜与枢纽状态供 Macro 顶条快读。
          */
         get: operations["pulse_mer_api_pulse_mer_get"];
         put?: never;
@@ -1361,7 +1361,7 @@ export interface paths {
         };
         /**
          * Ai Brief Alerts
-         * @description 0-token 事件驱动告警检测（复用 `market_chain_service.compute_ai_alert_triggers`）。
+         * @description 0-token 事件驱动告警检测（复用 `market_chain_service.compute_ai_alert_triggers` 并做 60s 缓存）。
          */
         get: operations["ai_brief_alerts_api_pulse_ai_brief_alerts_get"];
         put?: never;
@@ -3295,11 +3295,155 @@ export interface paths {
         };
         /**
          * Get Esi Industry Jobs
-         * @description 汇总所有已授权角色的个人/军团在制工业作业（按 `job_id` 去重），并与本地计划只读对账。
+         * @description 汇总个人/军团在制工业作业（军团优先去重并落库），返回对账差异与同类折叠聚合视图。
          */
         get: operations["get_esi_industry_jobs_api_industry_esi_jobs_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/industry/esi-jobs/ownership-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Esi Job Ownership Config
+         * @description 读取军团产线归属档位与 `installer_id` ↔ 本地角色绑定配置。
+         */
+        get: operations["get_esi_job_ownership_config_api_industry_esi_jobs_ownership_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Esi Job Ownership Config
+         * @description 保存军团产线归属档位与 `installer_id` ↔ 本地角色绑定配置并刷新总净资产快照。
+         */
+        patch: operations["patch_esi_job_ownership_config_api_industry_esi_jobs_ownership_config_patch"];
+        trace?: never;
+    };
+    "/api/industry/esi-jobs/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bind Esi Job
+         * @description 将一条 ESI 产线绑定到指定本地生产计划（支持 1:N）。
+         */
+        post: operations["bind_esi_job_api_industry_esi_jobs_bind_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/industry/esi-jobs/bind/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unbind Esi Job
+         * @description 解除指定 ESI 产线与本地计划的绑定。
+         */
+        delete: operations["unbind_esi_job_api_industry_esi_jobs_bind__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/industry/esi-jobs/claim-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim Esi Jobs As Plan
+         * @description 从一组未绑定的 ESI 产线一键创建对应的本地运行中计划并建立绑定。
+         */
+        post: operations["claim_esi_jobs_as_plan_api_industry_esi_jobs_claim_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/industry/esi-jobs/confirm-complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Esi Complete
+         * @description 一键确认将指定本地计划推进为 `ready` 或 `completed` 并刷新总净资产快照。
+         */
+        post: operations["confirm_esi_complete_api_industry_esi_jobs_confirm_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/industry/esi-jobs/reconcile-dedup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reconcile Esi Dedup
+         * @description 一键去重对齐：自动绑定匹配计划、清理被 ESI 覆盖的多余重复本地占位计划并修正角色。
+         */
+        post: operations["reconcile_esi_dedup_api_industry_esi_jobs_reconcile_dedup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/industry/esi-jobs/sync-char-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Esi Char Assignments
+         * @description 一键按 ESI 修正角色分配，并将超员待开工计划均衡分配至空闲角色。
+         */
+        post: operations["sync_esi_char_assignments_api_industry_esi_jobs_sync_char_assignments_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4048,6 +4192,26 @@ export interface paths {
          * @description 调用 ESI 远程为已授权角色设置自动驾驶航点。
          */
         post: operations["api_set_courier_waypoint_api_commerce_contracts_courier_waypoint_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/commerce/contracts/courier/waypoints-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Api Set Courier Waypoints Batch
+         * @description 按顺序批量写入整条拼单链航点（连续同点去重，首点清空旧航点）。
+         */
+        post: operations["api_set_courier_waypoints_batch_api_commerce_contracts_courier_waypoints_batch_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7358,6 +7522,7 @@ export interface operations {
                 broker_level?: number;
                 monthly_plex?: number;
                 use_accounting_tax?: boolean;
+                trade_mode?: string;
             };
             header?: never;
             path?: never;
@@ -7439,10 +7604,12 @@ export interface operations {
                 min_profit?: number;
                 sort_by?: string;
                 fav_only?: boolean;
+                reliable_only?: boolean;
                 favorite_corps?: string;
                 accounting_level?: number;
                 broker_level?: number;
                 solar_system_id?: number | null;
+                hangar_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -7475,6 +7642,7 @@ export interface operations {
     pulse_lp_bpc_gaps_api_pulse_lp__offer_id__bpc_gaps_get: {
         parameters: {
             query?: {
+                corp_id?: number | null;
                 hangar_id?: number | null;
                 region_id?: number;
                 runs?: number;
@@ -7553,6 +7721,7 @@ export interface operations {
                 days?: number;
                 key?: string;
                 show_ma7?: boolean;
+                light?: boolean;
             };
             header?: never;
             path?: never;
@@ -9563,6 +9732,8 @@ export interface operations {
                 scope?: string;
                 kind?: string;
                 char_id?: number | null;
+                include_containers?: boolean;
+                force_refresh?: boolean;
             };
             header?: never;
             path?: never;
@@ -11236,6 +11407,253 @@ export interface operations {
             };
         };
     };
+    get_esi_job_ownership_config_api_industry_esi_jobs_ownership_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    patch_esi_job_ownership_config_api_industry_esi_jobs_ownership_config_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bind_esi_job_api_industry_esi_jobs_bind_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unbind_esi_job_api_industry_esi_jobs_bind__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_esi_jobs_as_plan_api_industry_esi_jobs_claim_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_esi_complete_api_industry_esi_jobs_confirm_complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconcile_esi_dedup_api_industry_esi_jobs_reconcile_dedup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    sync_esi_char_assignments_api_industry_esi_jobs_sync_char_assignments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     get_prices_api_market_prices_get: {
         parameters: {
             query: {
@@ -12423,7 +12841,10 @@ export interface operations {
                 start_system_id?: number;
                 dest_system_id?: number;
                 max_detour_jumps?: number;
+                max_approach_jumps?: number | null;
+                min_hours_left?: number | null;
                 corridor_only?: boolean;
+                direction?: string;
                 max_volume_m3?: number;
                 max_collateral_isk?: number;
                 min_reward_isk?: number;
@@ -12591,6 +13012,43 @@ export interface operations {
         };
     };
     api_set_courier_waypoint_api_commerce_contracts_courier_waypoint_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_set_courier_waypoints_batch_api_commerce_contracts_courier_waypoints_batch_post: {
         parameters: {
             query?: never;
             header?: never;

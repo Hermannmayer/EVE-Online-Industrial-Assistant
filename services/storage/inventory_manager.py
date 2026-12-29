@@ -81,6 +81,7 @@ __all__ = [
     "get_blueprint_tech_levels",
     "get_blueprints",
     "get_default_mat_hangar_and_system",
+    "get_default_finished_hangar_id",
     "get_default_mat_hangar_system_id",
     "get_hangar_config",
     "get_hangar_cost_map",
@@ -224,6 +225,11 @@ def get_hangar_name(hangar_id: int | None) -> str:
 def get_default_mat_hangar_and_system() -> tuple[int | None, int | None]:
     """委托 hangar_service.get_default_mat_hangar_and_system。"""
     return _hangar_service.get_default_mat_hangar_and_system(_db=_default_db())
+
+
+def get_default_finished_hangar_id() -> int | None:
+    """委托 hangar_service.get_default_finished_hangar_id。"""
+    return _hangar_service.get_default_finished_hangar_id()
 
 
 def get_default_mat_hangar_system_id() -> int | None:

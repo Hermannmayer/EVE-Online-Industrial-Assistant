@@ -167,6 +167,9 @@ def _ensure_tables(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_contracts_region ON public_contracts(region_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_contracts_type ON public_contracts(type)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_contracts_expired ON public_contracts(date_expired)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_contracts_region_type_exp ON public_contracts(region_id, type, date_expired)"
+    )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_contracts_fetched ON public_contracts(items_fetched_at)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_items_type ON contract_items(type_id)")
     conn.execute(CONTRACT_BIDS_INDEX_DDL)

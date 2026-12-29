@@ -539,6 +539,152 @@ def test_market_chain_service_dynamic_baskets_and_alerts(tmp_path: Path) -> None
 
 
 @pytest.mark.fast
+def test_dynamic_chains_absolute_isk_and_stale_legacy_fallback(tmp_path: Path) -> None:
+    """动态产业链按真实日均吞吐量固定篮子（ME0 一层直接材料）输出绝对 ISK，并自愈旧 100 基准物化缓存。"""
+    mkt_path = tmp_path / "mkt_chain.db"
+    ref_path = tmp_path / "ref_chain.db"
+    bp_path = tmp_path / "bp_chain.db"
+    today = date.today()
+
+    mkt_conn = sqlite3.connect(str(mkt_path))
+    mkt_conn.executescript(
+        """
+        CREATE TABLE price_history (
+            type_id INTEGER NOT NULL,
+            region_id INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            average REAL NOT NULL,
+            highest REAL NOT NULL DEFAULT 0,
+            lowest REAL NOT NULL DEFAULT 0,
+            volume INTEGER NOT NULL DEFAULT 0,
+            order_count INTEGER NOT NULL DEFAULT 0,
+            fetched_at TEXT NOT NULL,
+            etag TEXT,
+            PRIMARY KEY (type_id, region_id, date)
+        );
+        """
+    )
+    rows_hist = []
+    for offset in range(10):
+        day = (today - timedelta(days=9 - offset)).isoformat()
+        # T1 ship 587: 1M -> 1.1M, vol 500 -> daily turnover ~550M
+        rows_hist.append((587, 10000002, day, 1_000_000.0 + offset * 10_000.0, 1.15e6, 0.95e6, 500, 50, day))
+        # Tritanium 34: 5 -> 5.2, vol 100_000_000
+        rows_hist.append((34, 10000002, day, 5.0 + offset * 0.02, 5.5, 4.8, 100_000_000, 200, day))
+    mkt_conn.executemany(
+        "INSERT INTO price_history (type_id, region_id, date, average, highest, lowest, volume, order_count, fetched_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        rows_hist,
+    )
+    mkt_conn.commit()
+    mkt_conn.close()
+
+    ref_conn = sqlite3.connect(str(ref_path))
+    ref_conn.executescript(
+        """
+        CREATE TABLE item (
+            type_id INTEGER PRIMARY KEY,
+            en_name TEXT,
+            zh_name TEXT,
+            group_id INTEGER,
+            category_id INTEGER,
+            meta_group_id INTEGER,
+            market_group_id INTEGER
+        );
+        INSERT INTO item VALUES (587, 'Rifter', '裂谷级', 25, 6, 1, 64);
+        INSERT INTO item VALUES (34, 'Tritanium', '三钛合金', 18, 4, 1, 1857);
+        """
+    )
+    ref_conn.commit()
+    ref_conn.close()
+
+    bp_conn = sqlite3.connect(str(bp_path))
+    bp_conn.executescript(
+        """
+        CREATE TABLE blueprint_products (
+            blueprint_type_id INTEGER,
+            activity TEXT,
+            product_type_id INTEGER,
+            quantity INTEGER
+        );
+        CREATE TABLE blueprint_materials (
+            blueprint_type_id INTEGER,
+            activity TEXT,
+            material_type_id INTEGER,
+            quantity INTEGER
+        );
+        INSERT INTO blueprint_products VALUES (588, 'manufacturing', 587, 1);
+        INSERT INTO blueprint_materials VALUES (588, 'manufacturing', 34, 100000);
+        """
+    )
+    bp_conn.commit()
+    bp_conn.close()
+
+    class _FakeConn:
+        def __init__(self, conn: sqlite3.Connection) -> None:
+            self._conn = conn
+
+        def __enter__(self) -> sqlite3.Connection:
+            return self._conn
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+    class _FakeDb:
+        def __init__(self) -> None:
+            self._conn = sqlite3.connect(str(mkt_path))
+            self._conn.row_factory = sqlite3.Row
+            self._conn.execute("ATTACH DATABASE ? AS ref", (str(ref_path),))
+            self._conn.execute("ATTACH DATABASE ? AS bp", (str(bp_path),))
+
+        def connect(self, *_args: object, **_kwargs: object) -> _FakeConn:
+            return _FakeConn(self._conn)
+
+        def close(self) -> None:
+            self._conn.close()
+
+    db = _FakeDb()
+    try:
+        market_chain_service.refresh_chain_daily(region_id=10000002, days=30, _db=db)
+        chains = market_chain_service.get_dynamic_chains(region_id=10000002, days=30, _db=db)
+        t1 = next(c for c in chains if c["key"] == "t1_ships")
+        assert t1["product_series"] and t1["cost_series"]
+        # 绝对 ISK 口径：首日成品产值远高于 100，且与成本不在 100 重合
+        assert t1["product_series"][0] > 10_000_000.0
+        assert t1["cost_series"][0] > 1_000_000.0
+        assert t1["product_series"][0] > t1["cost_series"][0]
+        assert "T1 ME10" in t1["caliber"]
+        by_key = {c["key"]: c for c in chains}
+        assert len(chains) == 6
+        assert "t3_ships" in by_key and "special_ships" in by_key
+        assert by_key["special_ships"]["price_only"] is True
+
+        # 写入旧版 100 基准物化缓存，验证 get_dynamic_chains 自动检测并重算
+        db._conn.execute(
+            "UPDATE market_chain_daily SET product_idx = 100.0, cost_idx = 100.0 WHERE chain_key = 't1_ships'"
+        )
+        db._conn.commit()
+        healed = market_chain_service.get_dynamic_chains(region_id=10000002, days=30, _db=db)
+        t1_healed = next(c for c in healed if c["key"] == "t1_ships")
+        assert t1_healed["product_series"][0] > 10_000_000.0
+    finally:
+        db.close()
+
+
+@pytest.mark.fast
+def test_calc_price_percentiles() -> None:
+    """_calc_price_percentiles 正确计算 90d/365d 分位与高低区间。"""
+    from api.routes.pulse.plex_sp import _calc_price_percentiles
+
+    rows = [{"average": float(v)} for v in range(100, 201)]
+    res = _calc_price_percentiles(rows, current_price=150.0)
+    assert res["low_365d"] == 100.0
+    assert res["high_365d"] == 200.0
+    assert res["pct_365d"] == 50.5
+    assert res["pct_90d"] is not None
+
+
+@pytest.mark.fast
 def test_getlpstore_lp_exchange_rates_fallback_and_calculation(tmp_path: Path) -> None:
     from services.importers import getlpstore
 

@@ -80,6 +80,20 @@ def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
     eff_deposit_hangar_id = body.deposit_hangar_id
     research_activity = _RESEARCH_ACTIVITY_MAP.get(body.activity.strip().lower())
 
+    eff_char_name = (body.char_name or "").strip()
+    if not eff_char_name:
+        try:
+            from services.esi.char_capacity import capacity_line_for_category
+            from services.industry import esi_job_dedup
+
+            line_type = capacity_line_for_category(research_activity or body.activity or "manufacturing")
+            eff_char_name = esi_job_dedup.pick_least_loaded_character(
+                plan_service.load_plans_for_wizard(),
+                line_type,
+            )
+        except Exception:
+            log.debug("自动分配空闲角色跳过，保持未指定", exc_info=True)
+
     if research_activity is not None:
         bp_tid = int(body.blueprint_type_id or body.product_type_id)
         bp_name = body.product_name.strip() or industry_dialog_queries.get_item_name(c.db, bp_tid) or str(bp_tid)
@@ -92,7 +106,7 @@ def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
             mat_hangar_id=eff_mat_hangar_id,
             deposit_hangar_id=eff_deposit_hangar_id,
             solar_system_id=body.solar_system_id,
-            char_name=body.char_name,
+            char_name=eff_char_name,
             facility=body.facility,
             decryptor_type_id=body.decryptor_type_id,
             success_rate=body.success_rate,
@@ -144,10 +158,10 @@ def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
                 "mat_hub": body.mat_hub or ps.get("mat_hub") or "Jita",
                 "sell_hub": body.sell_hub or ps.get("prod_hub") or "Jita",
                 "facility": body.facility,
-                "char_name": body.char_name,
+                "char_name": eff_char_name,
                 "solar_system_id": body.solar_system_id,
             },
-            char_name=body.char_name,
+            char_name=eff_char_name,
             mat_price_type=str(ps.get("mat_price_type") or "tiered"),
             prod_price_type=str(ps.get("prod_price_type") or "sell"),
             mat_mult=float(ps.get("mat_mult") or 1.0),
@@ -164,7 +178,7 @@ def create_plan(body: PlanCreateRequest) -> dict[str, Any]:
             "parallels": body.parallels,
             "me": body.me_level,
             "te": body.te_level,
-            "char": body.char_name,
+            "char": eff_char_name,
         },
         mat_hub=body.mat_hub,
         sell_hub=body.sell_hub,
@@ -345,7 +359,11 @@ def transition_plan_status(plan_id: int, body: PlanStatusRequest) -> dict[str, A
         return {**res, "plan": c.plan_repo.get_by_id(plan_id)}
 
     if action in ("complete", "finish"):
-        deposit_hid = body.deposit_hangar_id if body.deposit_hangar_id is not None else plan.get("deposit_hangar_id")
+        deposit_hid = (
+            body.deposit_hangar_id
+            if body.deposit_hangar_id is not None
+            else (plan.get("deposit_hangar_id") or inventory_manager.get_default_finished_hangar_id())
+        )
         if body.actual_output_runs is not None or body.actual_bpc_count is not None:
             if body.deposit_hangar_id is not None:
                 industry_dialog_queries.set_plan_deposit_hangar(c.db, plan_id, deposit_hid or None)
@@ -366,6 +384,12 @@ def transition_plan_status(plan_id: int, body: PlanStatusRequest) -> dict[str, A
             )
             res = {"ok": int(res.get("completed") or 0) > 0, **res}
         if res.get("ok"):
+            from services.storage import asset_snapshot_service
+
+            try:
+                asset_snapshot_service.record_snapshot()
+            except Exception:
+                log.debug("计划完工后记录资产快照失败 plan_id=%s", plan_id, exc_info=True)
             get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": action, "plan_id": plan_id})
             get_event_bus().publish(EVENT_INVENTORY_CHANGED, {"action": "plan_complete", "plan_id": plan_id})
         return {**res, "plan": c.plan_repo.get_by_id(plan_id)}

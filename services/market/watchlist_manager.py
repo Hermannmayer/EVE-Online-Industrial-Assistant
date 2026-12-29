@@ -114,6 +114,7 @@ def _ensure_extra_columns(conn, *, force: bool = False) -> None:
         ("min_net_spread_pct", "ALTER TABLE watchlist_items ADD COLUMN min_net_spread_pct REAL"),
         ("last_alert_at", "ALTER TABLE watchlist_items ADD COLUMN last_alert_at TEXT"),
         ("last_alerts_json", "ALTER TABLE watchlist_items ADD COLUMN last_alerts_json TEXT"),
+        ("buy_trigger_mode", "ALTER TABLE watchlist_items ADD COLUMN buy_trigger_mode TEXT DEFAULT 'sell'"),
     ):
         if col not in cols:
             try:
@@ -320,20 +321,41 @@ def update_thresholds(
     sell_threshold: float | None,
     volume_ratio_threshold: float | None = None,
     min_net_spread_pct: float | None = None,
+    buy_trigger_mode: str | None = None,
     conn=None,
 ) -> bool:
     """更新关注物品的买价/卖价/放量比/净价差阈值（允许传 None 清空阈值，支持外部事务 conn）。"""
     from datetime import UTC, datetime
 
     now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-    sql = """UPDATE watchlist_items
-               SET price_threshold_buy = ?,
-                   price_threshold_sell = ?,
-                   volume_ratio_threshold = ?,
-                   min_net_spread_pct = ?,
-                   updated_at = ?
-               WHERE id = ?"""
-    params = (buy_threshold, sell_threshold, volume_ratio_threshold, min_net_spread_pct, now_str, item_id)
+    mode_norm = str(buy_trigger_mode).strip().lower() if buy_trigger_mode is not None else None
+    if mode_norm in ("sell", "buy"):
+        sql = """UPDATE watchlist_items
+                   SET price_threshold_buy = ?,
+                       price_threshold_sell = ?,
+                       volume_ratio_threshold = ?,
+                       min_net_spread_pct = ?,
+                       buy_trigger_mode = ?,
+                       updated_at = ?
+                   WHERE id = ?"""
+        params: tuple[object, ...] = (
+            buy_threshold,
+            sell_threshold,
+            volume_ratio_threshold,
+            min_net_spread_pct,
+            mode_norm,
+            now_str,
+            item_id,
+        )
+    else:
+        sql = """UPDATE watchlist_items
+                   SET price_threshold_buy = ?,
+                       price_threshold_sell = ?,
+                       volume_ratio_threshold = ?,
+                       min_net_spread_pct = ?,
+                       updated_at = ?
+                   WHERE id = ?"""
+        params = (buy_threshold, sell_threshold, volume_ratio_threshold, min_net_spread_pct, now_str, item_id)
     if conn is not None:
         _ensure_extra_columns(conn)
         cur = conn.execute(sql, params)
@@ -437,7 +459,7 @@ def check_price_changes(
                    wi.last_buy_price, wi.last_sell_price,
                    wi.price_threshold_buy, wi.price_threshold_sell,
                    wi.volume_ratio_threshold, wi.min_net_spread_pct,
-                   wi.last_alert_at, wi.last_alerts_json,
+                   wi.last_alert_at, wi.last_alerts_json, wi.buy_trigger_mode,
                    mp.buy_price, mp.sell_price, i.zh_name, i.en_name
             FROM watchlist_items wi
             LEFT JOIN mkt.market_prices mp ON mp.type_id = wi.type_id
@@ -461,11 +483,15 @@ def check_price_changes(
                 spread_th,
                 last_alert_at,
                 last_alerts_raw,
+                buy_trigger_mode_raw,
                 new_buy,
                 new_sell,
                 name,
                 en_name,
             ) = row
+            buy_trigger_mode = str(buy_trigger_mode_raw or "sell").strip().lower()
+            if buy_trigger_mode not in ("sell", "buy"):
+                buy_trigger_mode = "sell"
             tid_i = int(type_id)
             rid_i = int(region_id)
             new_buy = float(new_buy or 0.0)
@@ -503,7 +529,10 @@ def check_price_changes(
                 changes.append(payload)
                 return True
 
-            if buy_th is not None and new_buy > 0 and new_buy <= float(buy_th):
+            buy_ref_price = new_sell if buy_trigger_mode == "sell" else new_buy
+            buy_ref_label_zh = "卖一价" if buy_trigger_mode == "sell" else "买一价"
+            buy_ref_label_en = "sell price" if buy_trigger_mode == "sell" else "buy price"
+            if buy_th is not None and buy_ref_price > 0 and buy_ref_price <= float(buy_th):
                 if _try_emit(
                     "buy_below",
                     {
@@ -512,10 +541,10 @@ def check_price_changes(
                         "name": item_name,
                         "alert_type": "buy_below",
                         "message": _message(
-                            f"{item_name} 买价降至 {new_buy:,.2f}（≤ 阈值 {float(buy_th):,.2f}）",
-                            f"{item_name} buy price fell to {new_buy:,.2f} (≤ threshold {float(buy_th):,.2f})",
+                            f"{item_name} {buy_ref_label_zh}降至 {buy_ref_price:,.2f}（≤ 进料阈值 {float(buy_th):,.2f}）",
+                            f"{item_name} {buy_ref_label_en} fell to {buy_ref_price:,.2f} (≤ threshold {float(buy_th):,.2f})",
                         ),
-                        "current_price": new_buy,
+                        "current_price": buy_ref_price,
                         "threshold": float(buy_th),
                         "old_buy": old_buy,
                         "new_buy": new_buy,

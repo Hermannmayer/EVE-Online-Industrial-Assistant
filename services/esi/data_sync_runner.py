@@ -343,11 +343,25 @@ def run_data_sync(
     if any_updated:
         gen = ds.bump_cache_generation(_emit=False)
         try:
+            from api.routes.pulse.schemas import clear_pulse_caches
             from services.market.market_chain_service import clear_market_chain_caches
 
             clear_market_chain_caches()
+            clear_pulse_caches()
         except Exception:
             log.debug("清理 market_chain 缓存失败", exc_info=True)
+        if outcomes.get("history", {}).get("status") in ("ok", "partial"):
+            try:
+                from services.importers.everef_history import DEFAULT_TRADE_HUB_REGION_IDS
+                from services.market.market_chain_service import refresh_chain_daily
+
+                for hub_rid in DEFAULT_TRADE_HUB_REGION_IDS:
+                    try:
+                        refresh_chain_daily(region_id=int(hub_rid), days=180, _db=_db)
+                    except Exception:
+                        log.warning("预热五大枢纽产业链物化表失败 region_id=%s", hub_rid, exc_info=True)
+            except Exception:
+                log.warning("预热五大枢纽产业链物化表整体失败", exc_info=True)
         updated_domains = [k for k, v in outcomes.items() if v.get("status") in ("ok", "partial")]
         ds._emit_sync_event(updated_domains, gen)
 

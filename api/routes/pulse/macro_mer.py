@@ -135,7 +135,9 @@ def pulse_mer(
 ) -> dict[str, Any]:
     """经典 MER 5 指数视图：支持 `light=true` 跳过异动榜与枢纽状态供 Macro 顶条快读。"""
     rid = int(region_id)
-    mer_key = f"{rid}|{int(days)}|{(key or 'cpi').strip()}|{bool(show_ma7)}|{bool(light)}|{_pulse_cache_gen()}|{language()}"
+    mer_key = (
+        f"{rid}|{int(days)}|{(key or 'cpi').strip()}|{bool(show_ma7)}|{bool(light)}|{_pulse_cache_gen()}|{language()}"
+    )
     cached_mer = _PULSE_MER_CACHE.get(mer_key)
     if isinstance(cached_mer, dict):
         return cached_mer

@@ -72,7 +72,11 @@ def _enrich_watchlist_row(
         sell_dist_pct = round((sell_th - last_sell) / sell_th * 100.0, 2)
 
     buy_hit = bool(
-        buy_th is not None and buy_th > 0 and buy_ref_price is not None and buy_ref_price > 0 and buy_ref_price <= buy_th
+        buy_th is not None
+        and buy_th > 0
+        and buy_ref_price is not None
+        and buy_ref_price > 0
+        and buy_ref_price <= buy_th
     )
     sell_hit = bool(
         sell_th is not None and sell_th > 0 and last_sell is not None and last_sell > 0 and last_sell >= sell_th

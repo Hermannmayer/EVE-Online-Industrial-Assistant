@@ -447,7 +447,7 @@ def add_blueprints_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
     prod_price_type = str(price_settings.get("prod_price_type") or "sell")
     mat_mult = _positive_mult(price_settings.get("mat_mult"))
     prod_mult = _positive_mult(price_settings.get("prod_mult"))
-    deposit_hangar_id = settings.get("default_deposit_hangar_id")
+    deposit_hangar_id = inventory_manager.get_default_finished_hangar_id()
     mat_hangar_id, solar_system_id = inventory_manager.get_default_mat_hangar_and_system()
     hangar_name = inventory_manager.get_hangar_name(mat_hangar_id)
 

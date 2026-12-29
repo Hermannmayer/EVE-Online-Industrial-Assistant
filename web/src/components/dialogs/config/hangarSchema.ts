@@ -9,11 +9,16 @@ export type HangarEsiMode = "manual" | "personal" | "corp";
 export interface HangarEsiBinding {
   mode: HangarEsiMode;
   char_id?: number;
+  corporation_id?: number;
   char_name?: string;
   location_id?: number;
   location_name?: string;
+  location_flag?: string;
   division?: string;
   division_label?: string;
+  include_containers?: boolean;
+  sync_blueprints?: boolean;
+  last_synced_at?: string;
 }
 
 export interface HangarRow {
@@ -42,6 +47,7 @@ export const CORP_DIVISION_OPTIONS: { value: string; label: string }[] = [
   { value: "CorpSAG5", label: "分部 5 (CorpSAG5)" },
   { value: "CorpSAG6", label: "分部 6 (CorpSAG6)" },
   { value: "CorpSAG7", label: "分部 7 (CorpSAG7)" },
+  { value: "CorpDeliveries", label: "CorpDeliveries" },
 ];
 
 /** 解析并归一化后端返回的机库 esi_binding 字段。 */
@@ -64,18 +70,29 @@ export function parseEsiBinding(raw: unknown): HangarEsiBinding {
   const mode: HangarEsiMode =
     modeRaw === "personal" || modeRaw === "corp" ? modeRaw : "manual";
   const charId = obj.char_id != null && Number.isFinite(Number(obj.char_id)) ? Number(obj.char_id) : undefined;
+  const corpId =
+    obj.corporation_id != null && Number.isFinite(Number(obj.corporation_id))
+      ? Number(obj.corporation_id)
+      : undefined;
   const locationId =
     obj.location_id != null && Number.isFinite(Number(obj.location_id)) ? Number(obj.location_id) : undefined;
   return {
     mode,
     char_id: charId,
+    corporation_id: corpId,
     char_name: typeof obj.char_name === "string" && obj.char_name.trim() ? obj.char_name.trim() : undefined,
     location_id: locationId,
     location_name:
       typeof obj.location_name === "string" && obj.location_name.trim() ? obj.location_name.trim() : undefined,
+    location_flag:
+      typeof obj.location_flag === "string" && obj.location_flag.trim() ? obj.location_flag.trim() : undefined,
     division: typeof obj.division === "string" && obj.division.trim() ? obj.division.trim() : undefined,
     division_label:
       typeof obj.division_label === "string" && obj.division_label.trim() ? obj.division_label.trim() : undefined,
+    include_containers: typeof obj.include_containers === "boolean" ? obj.include_containers : undefined,
+    sync_blueprints: typeof obj.sync_blueprints === "boolean" ? obj.sync_blueprints : undefined,
+    last_synced_at:
+      typeof obj.last_synced_at === "string" && obj.last_synced_at.trim() ? obj.last_synced_at.trim() : undefined,
   };
 }
 

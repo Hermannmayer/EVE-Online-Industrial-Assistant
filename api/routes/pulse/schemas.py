@@ -338,7 +338,11 @@ def _read_price_snapshots(
             try:
                 p_rows = history_parquet_store.query_item_history(tid, region_id=int(region_id), days=days)
                 if p_rows:
-                    out[tid] = [(str(r.get("date") or "")[:10], float(r.get("average") or 0.0)) for r in p_rows if float(r.get("average") or 0.0) > 0]
+                    out[tid] = [
+                        (str(r.get("date") or "")[:10], float(r.get("average") or 0.0))
+                        for r in p_rows
+                        if float(r.get("average") or 0.0) > 0
+                    ]
             except Exception:
                 log.debug("Parquet 批量快照读取失败 type_id=%s", tid, exc_info=True)
 

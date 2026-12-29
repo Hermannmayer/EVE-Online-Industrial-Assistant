@@ -477,3 +477,121 @@ def _migrate_user_v25_to_v26(db_path: str, conn: sqlite3.Connection | None = Non
     finally:
         if own_conn:
             c.close()
+
+
+def _migrate_user_v26_to_v27(db_path: str, conn: sqlite3.Connection | None = None) -> str:
+    """v26→v27: 为 watchlist_items 增加 buy_trigger_mode 列（默认 'sell'，支持卖一/买一触发切换）。"""
+    from services.infra import schema_migrations as _sm
+
+    own_conn = conn is None
+    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    try:
+        if _sm._table_exists(c, "watchlist_items"):
+            _sm._add_columns(
+                db_path,
+                "watchlist_items",
+                [("buy_trigger_mode", "TEXT DEFAULT 'sell'")],
+                conn=c,
+            )
+        if own_conn:
+            c.commit()
+        return "watchlist_items 新增 buy_trigger_mode 列（默认 sell）"
+    finally:
+        if own_conn:
+            c.close()
+
+
+ESI_INDUSTRY_JOBS_SQL = """
+CREATE TABLE IF NOT EXISTS esi_industry_jobs (
+    job_id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL DEFAULT 'personal',
+    character_id INTEGER,
+    installer_id INTEGER,
+    installer_name TEXT DEFAULT '',
+    corporation_id INTEGER,
+    activity_id INTEGER DEFAULT 0,
+    blueprint_id INTEGER,
+    blueprint_type_id INTEGER DEFAULT 0,
+    product_type_id INTEGER DEFAULT 0,
+    runs INTEGER DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'active',
+    start_date TEXT,
+    end_date TEXT,
+    facility_id INTEGER,
+    cost REAL,
+    synced_at TEXT
+)
+"""
+
+PLAN_ESI_JOB_BINDINGS_SQL = """
+CREATE TABLE IF NOT EXISTS plan_esi_job_bindings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    job_id INTEGER NOT NULL UNIQUE,
+    bind_mode TEXT NOT NULL DEFAULT 'auto',
+    created_at TEXT
+)
+"""
+
+
+def _migrate_user_v27_to_v28(db_path: str, conn: sqlite3.Connection | None = None) -> str:
+    """v27→v28: user_blueprints 补 esi_item_id/esi_source 列，新建 esi_industry_jobs 与 plan_esi_job_bindings 表。"""
+    from services.infra import schema_migrations as _sm
+
+    own_conn = conn is None
+    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    try:
+        if _sm._table_exists(c, "user_blueprints"):
+            _sm._add_columns(
+                db_path,
+                "user_blueprints",
+                [("esi_item_id", "INTEGER"), ("esi_source", "TEXT")],
+                conn=c,
+            )
+            c.execute("CREATE INDEX IF NOT EXISTS idx_user_bp_esi_item ON user_blueprints(esi_item_id)")
+        c.execute(ESI_INDUSTRY_JOBS_SQL)
+        c.execute(PLAN_ESI_JOB_BINDINGS_SQL)
+        c.execute("CREATE INDEX IF NOT EXISTS idx_esi_jobs_status ON esi_industry_jobs(status)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_esi_jobs_bp ON esi_industry_jobs(blueprint_id)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_plan_esi_bind_plan ON plan_esi_job_bindings(plan_id)")
+        if own_conn:
+            c.commit()
+        return "user_blueprints 新增 ESI 列并新建 esi_industry_jobs / plan_esi_job_bindings 表"
+    finally:
+        if own_conn:
+            c.close()
+
+
+def _migrate_user_v28_to_v29(db_path: str, conn: sqlite3.Connection | None = None) -> str:
+    """v28→v29: open_orders 补 unit_cost/escrow 列，order_events 补 type_id/char_id/unit_cost/source/realized_profit 列。"""
+    from services.infra import schema_migrations as _sm
+
+    own_conn = conn is None
+    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    try:
+        if _sm._table_exists(c, "open_orders"):
+            _sm._add_columns(
+                db_path,
+                "open_orders",
+                [("unit_cost", "REAL DEFAULT 0"), ("escrow", "REAL DEFAULT 0")],
+                conn=c,
+            )
+        if _sm._table_exists(c, "order_events"):
+            _sm._add_columns(
+                db_path,
+                "order_events",
+                [
+                    ("type_id", "INTEGER DEFAULT 0"),
+                    ("char_id", "INTEGER DEFAULT 0"),
+                    ("unit_cost", "REAL DEFAULT 0"),
+                    ("source", "TEXT DEFAULT 'esi'"),
+                    ("realized_profit", "REAL DEFAULT 0"),
+                ],
+                conn=c,
+            )
+        if own_conn:
+            c.commit()
+        return "open_orders 新增 unit_cost/escrow 列，order_events 新增 type_id/char_id/unit_cost/source/realized_profit 列"
+    finally:
+        if own_conn:
+            c.close()

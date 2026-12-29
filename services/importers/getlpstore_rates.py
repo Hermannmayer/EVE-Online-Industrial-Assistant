@@ -375,9 +375,7 @@ def get_lp_exchange_rates(
                 isk_per_lp = order_isk_per_lp
 
             capped_lp_val = min(max(0.0, isk_per_lp), 5000.0)
-            liquidity_score = (
-                capped_lp_val * ((daily_isk / 1e8) ** 0.35) if daily_isk > 0 else 0.0
-            )
+            liquidity_score = capped_lp_val * ((daily_isk / 1e8) ** 0.35) if daily_isk > 0 else 0.0
 
             reliable = sell_price_reliable(price_row)
             fac = gl._faction_label(cid)

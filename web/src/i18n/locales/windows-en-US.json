@@ -189,7 +189,11 @@
         "loading": "Calculating character line occupancy snapshot...",
         "empty": "No character line configuration",
         "lineTitle": "{{name}} · {{label}}: {{active}}/{{max}}",
-        "lineOverloaded": " (over capacity by {{count}}, ready to deliver)"
+        "lineOverloaded": " (over capacity by {{count}}, ready to deliver)",
+        "syncEsiCharsBtn": "Sync Chars from ESI",
+        "syncEsiCharsBusy": "Syncing...",
+        "syncEsiCharsOk": "Updated {{updated}} active · Rebalanced {{rebalanced}} pending",
+        "syncEsiCharsFail": "Failed to sync characters from ESI"
       },
       "materialCoverage": {
         "title": "Material coverage — {{name}}",
