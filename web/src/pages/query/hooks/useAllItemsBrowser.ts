@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { copyToClipboard, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
 import { filterVisibleTreeNodes } from "../format";
@@ -56,7 +57,14 @@ export function useAllItemsBrowser({
 
   useEffect(() => {
     let cancelled = false;
-    void apiGet<{ nodes: MarketTreeNode[]; categories: CategoryOption[] }>("/api/query/market-tree?manufacturable_only=false")
+    void fetchCached(
+      ["query", "market-tree", "all"],
+      () =>
+        apiGet<{ nodes: MarketTreeNode[]; categories: CategoryOption[] }>(
+          "/api/query/market-tree?manufacturable_only=false"
+        ),
+      STALE_TIME.CATALOG
+    )
       .then((res) => {
         if (cancelled) return;
         setTreeNodes(res.nodes || []);
@@ -85,7 +93,14 @@ export function useAllItemsBrowser({
     });
     if (selectedGroupId !== null) qs.set("group_id", String(selectedGroupId));
     setBusy(true);
-    void apiGet<{ items: AllItemRow[]; production_categories?: CategoryOption[] }>(`/api/query/all-items?${qs.toString()}`)
+    void fetchCached(
+      ["query", "all-items", qs.toString()],
+      () =>
+        apiGet<{ items: AllItemRow[]; production_categories?: CategoryOption[] }>(
+          `/api/query/all-items?${qs.toString()}`
+        ),
+      STALE_TIME.MARKET
+    )
       .then((res) => {
         if (cancelled) return;
         const list = res.items || [];

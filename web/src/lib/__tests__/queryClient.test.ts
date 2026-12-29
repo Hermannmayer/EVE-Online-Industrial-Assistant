@@ -74,4 +74,23 @@ describe("queryClient", () => {
     expect(queryFn).toHaveBeenCalledTimes(2);
     expect(pulseFn).toHaveBeenCalledTimes(2);
   });
+
+  it("估值域写操作联动失效 estimate/inventory/industry 而不影响 commerce", async () => {
+    const estFn = vi.fn().mockResolvedValue({ ok: true });
+    const invFn = vi.fn().mockResolvedValue({ ok: true });
+    const comFn = vi.fn().mockResolvedValue({ ok: true });
+
+    await fetchCached(["estimate", "summary"], estFn, STALE_TIME.MARKET);
+    await fetchCached(["inventory", "items", 1], invFn, STALE_TIME.PLANS);
+    await fetchCached(["commerce", "trade-cart"], comFn, STALE_TIME.PLANS);
+
+    invalidateQueriesForPath("/api/estimate/add-to-hangar");
+    await fetchCached(["estimate", "summary"], estFn, STALE_TIME.MARKET);
+    await fetchCached(["inventory", "items", 1], invFn, STALE_TIME.PLANS);
+    await fetchCached(["commerce", "trade-cart"], comFn, STALE_TIME.PLANS);
+
+    expect(estFn).toHaveBeenCalledTimes(2);
+    expect(invFn).toHaveBeenCalledTimes(2);
+    expect(comFn).toHaveBeenCalledTimes(1);
+  });
 });

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { RhineBadge, RhineCard } from "../../../components/ui/RhineControls";
 import type { NavKey } from "../../../theme/tokens";
 import { tokenToCssColor } from "../format";
@@ -80,11 +81,16 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard, setNa
     setNav?.("industry");
   };
 
-  const fetchEsiJobs = useCallback(async () => {
+  const fetchEsiJobs = useCallback(async (forceFresh = true) => {
     setEsiLoading(true);
     setEsiError(null);
     try {
-      const res = await apiGet<EsiJobsResp>("/api/industry/esi-jobs?scope=all");
+      const res = await fetchCached(
+        ["industry", "esi-jobs", "all"],
+        () => apiGet<EsiJobsResp>("/api/industry/esi-jobs?scope=all"),
+        STALE_TIME.PLANS,
+        forceFresh
+      );
       if (res && res.ok !== false) {
         setEsiData(res);
       } else {
@@ -99,14 +105,22 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard, setNa
 
   useEffect(() => {
     let cancelled = false;
-    apiGet<EsiJobsResp>("/api/industry/esi-jobs?scope=all")
+    fetchCached(
+      ["industry", "esi-jobs", "all"],
+      () => apiGet<EsiJobsResp>("/api/industry/esi-jobs?scope=all"),
+      STALE_TIME.PLANS
+    )
       .then((res) => {
         if (!cancelled && res && res.ok !== false) setEsiData(res);
       })
       .catch(() => {
         // 静默预取差异角标，切换至 ESI 实盘时再显示错误提示
       });
-    apiGet<SkillQueueResp>("/api/system/characters/skillqueue")
+    fetchCached(
+      ["system", "characters-skillqueue"],
+      () => apiGet<SkillQueueResp>("/api/system/characters/skillqueue"),
+      STALE_TIME.PLANS
+    )
       .then((res) => {
         if (!cancelled && res && res.ok !== false) {
           setSkillItems(res.items || []);

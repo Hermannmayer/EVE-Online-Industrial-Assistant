@@ -4,6 +4,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { copyToClipboard } from "../../../lib/desktop";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
@@ -29,7 +30,14 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
     }
     let cancelled = false;
     setLoading(true);
-    void apiGet<StationOrderbookResponse>(`/api/commerce/station-trading/orderbook/${regionId}/${row.type_id}`)
+    void fetchCached(
+      ["commerce", "station-orderbook", regionId, row.type_id],
+      () =>
+        apiGet<StationOrderbookResponse>(
+          `/api/commerce/station-trading/orderbook/${regionId}/${row.type_id}`
+        ),
+      STALE_TIME.MARKET
+    )
       .then((res) => {
         if (!cancelled) setData(res);
       })

@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { apiGet } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import type { CharactersResp } from "../types";
 
 export function useEstimateConfig() {
@@ -15,7 +16,11 @@ export function useEstimateConfig() {
 
   const loadCharacters = useCallback(() => {
     const reqId = ++charsReqRef.current;
-    void apiGet<CharactersResp>("/api/system/characters")
+    void fetchCached(
+      ["system", "characters"],
+      () => apiGet<CharactersResp>("/api/system/characters"),
+      STALE_TIME.CATALOG
+    )
       .then((res) => {
         if (reqId !== charsReqRef.current) return;
         const names = Array.isArray(res.names) ? res.names : [];

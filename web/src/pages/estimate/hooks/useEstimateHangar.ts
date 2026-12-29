@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { EstimateRow, HangarOption, PriceBasis } from "../types";
 
@@ -24,7 +25,11 @@ export function useEstimateHangar(rows: EstimateRow[], discount: number) {
 
   const loadHangars = useCallback(() => {
     const reqId = ++hangarsReqRef.current;
-    void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
+    void fetchCached(
+      ["inventory", "hangars"],
+      () => apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars"),
+      STALE_TIME.CATALOG
+    )
       .then((res) => {
         if (reqId !== hangarsReqRef.current) return;
         const list = res.items || [];

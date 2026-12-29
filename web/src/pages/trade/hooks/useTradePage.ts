@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { isDesktopEnv, openToolWindow } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
 import { buildTreeIndex, formatAgeText } from "../helpers";
@@ -59,7 +60,14 @@ export function useTradePage() {
   const treeIndex = useMemo(() => buildTreeIndex(treeNodes), [treeNodes]);
 
   const loadMarketTree = useCallback(() => {
-    void apiGet<{ items?: MarketTreeNode[]; categories?: TopCategory[] }>("/api/commerce/trade/market-tree")
+    void fetchCached(
+      ["commerce", "trade-market-tree"],
+      () =>
+        apiGet<{ items?: MarketTreeNode[]; categories?: TopCategory[] }>(
+          "/api/commerce/trade/market-tree"
+        ),
+      STALE_TIME.CATALOG
+    )
       .then((res) => {
         setTreeNodes(Array.isArray(res.items) ? res.items : []);
         const cats = Array.isArray(res.categories) && res.categories.length > 0
@@ -72,8 +80,13 @@ export function useTradePage() {
       });
   }, [pushToast, t]);
 
-  const loadCartSummary = useCallback(() => {
-    void apiGet<{ summary?: CartSummary }>("/api/commerce/trade/cart")
+  const loadCartSummary = useCallback((forceFresh = false) => {
+    void fetchCached(
+      ["commerce", "trade-cart"],
+      () => apiGet<{ summary?: CartSummary }>("/api/commerce/trade/cart"),
+      STALE_TIME.PLANS,
+      forceFresh
+    )
       .then((res) => {
         setCartSummary(res.summary ?? { count: 0, amount: 0, volume: 0, profit: 0 });
       })
@@ -88,7 +101,7 @@ export function useTradePage() {
   useEffect(() => {
     if (prevCartTick.current === cartTick) return;
     prevCartTick.current = cartTick;
-    loadCartSummary();
+    loadCartSummary(true);
   }, [cartTick, loadCartSummary]);
 
   useEffect(() => {

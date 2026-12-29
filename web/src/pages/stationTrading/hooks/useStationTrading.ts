@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import type { StationTradingRow, TradeProfile } from "../types";
 
 export interface CharacterOption {
@@ -60,11 +61,16 @@ export function useStationTrading() {
 
   useEffect(() => {
     let cancelled = false;
-    void apiGet<{
-      names?: string[];
-      data?: { current?: string };
-      esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }>;
-    }>("/api/system/characters")
+    void fetchCached(
+      ["system", "characters"],
+      () =>
+        apiGet<{
+          names?: string[];
+          data?: { current?: string };
+          esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }>;
+        }>("/api/system/characters"),
+      STALE_TIME.CATALOG
+    )
       .then((res) => {
         if (cancelled) return;
         const names = Array.isArray(res.names) ? res.names : [];

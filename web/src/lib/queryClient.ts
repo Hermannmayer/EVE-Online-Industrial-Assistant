@@ -29,6 +29,7 @@ const ALL_DOMAINS: readonly string[] = [
   "commerce",
   "market",
   "query",
+  "estimate",
 ];
 
 /** 写操作路径前缀到受影响缓存域的映射（更具体的前缀在前，跨领域联动显式列出）。 */
@@ -40,6 +41,7 @@ const DOMAIN_PREFIX_MAP: readonly (readonly [string, readonly string[]])[] = [
   ["/api/pulse/", ["pulse"]],
   ["/api/commerce/", ["commerce"]],
   ["/api/inventory/", ["inventory", "industry"]],
+  ["/api/estimate/", ["estimate", "inventory", "industry"]],
   ["/api/market/", ["market", "query"]],
   ["/api/query/", ["query"]],
   ["/api/system/", ["system"]],

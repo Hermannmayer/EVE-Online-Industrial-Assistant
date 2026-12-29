@@ -4,6 +4,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { apiGet } from "../../lib/api";
+import { fetchCached, STALE_TIME } from "../../lib/queryClient";
 import { openToolWindow } from "../../lib/desktop";
 import { safeStorageGet, safeStorageSet } from "../../lib/safeStorage";
 import { RhineButton, RhineTabs } from "../../components/ui/RhineControls";
@@ -28,10 +29,13 @@ export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active =
   const [mountedTabs, setMountedTabs] = useState<Set<TradeSubTab>>(() => new Set([subTab]));
   const [cartPendingCount, setCartPendingCount] = useState(0);
 
-  const loadCartBadge = useCallback(async () => {
+  const loadCartBadge = useCallback(async (forceFresh = false) => {
     try {
-      const res = await apiGet<{ items?: Array<{ checked?: boolean; purchased?: boolean }> }>(
-        "/api/commerce/trade/cart"
+      const res = await fetchCached(
+        ["commerce", "trade-cart"],
+        () => apiGet<{ items?: Array<{ checked?: boolean; purchased?: boolean }> }>("/api/commerce/trade/cart"),
+        STALE_TIME.PLANS,
+        forceFresh
       );
       const pending = (res.items || []).filter((it) => !(it.checked || it.purchased)).length;
       setCartPendingCount(pending);
@@ -42,7 +46,7 @@ export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active =
 
   useEffect(() => {
     if (!active) return;
-    void loadCartBadge();
+    void loadCartBadge(cartTick > 0);
   }, [active, cartTick, loadCartBadge]);
 
   const switchTab = (next: TradeSubTab) => {

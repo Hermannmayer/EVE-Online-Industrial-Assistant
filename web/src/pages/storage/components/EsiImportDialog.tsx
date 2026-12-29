@@ -8,6 +8,7 @@ import { RhineBadge, RhineButton, RhineSelect } from "../../../components/ui/Rhi
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import { RhineIcon } from "../../../components/ui/RhineIcon";
 import { apiFetch, apiGet, apiSend } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { ImportMode } from "../types";
 
@@ -151,7 +152,11 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
     setSelectedKeys([]);
 
     let cancelled = false;
-    apiGet<EsiStatusBrief>("/api/system/esi/status")
+    fetchCached(
+      ["system", "esi-status"],
+      () => apiGet<EsiStatusBrief>("/api/system/esi/status"),
+      STALE_TIME.PLANS
+    )
       .then((res) => {
         if (cancelled) return;
         const list = Array.isArray(res.accounts) ? res.accounts : [];

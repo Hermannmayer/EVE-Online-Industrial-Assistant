@@ -13,6 +13,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtIsk, fmtNum } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { useActiveSignal } from "../../../hooks/useActiveSignal";
 import { useShellStore } from "../../../stores/useShellStore";
 import { getHangarDisplayLabel, type HangarOption } from "../../../components/dialogs/StorageDialogs";
@@ -127,9 +128,14 @@ export function useStorageData(active = true): StorageData {
     return () => window.clearTimeout(timer);
   }, [bpSearchInput]);
 
-  const loadHangars = useCallback(async () => {
+  const loadHangars = useCallback(async (forceFresh = false) => {
     try {
-      const res = await apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars");
+      const res = await fetchCached(
+        ["inventory", "hangars"],
+        () => apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars"),
+        STALE_TIME.CATALOG,
+        forceFresh
+      );
       const list = Array.isArray(res.items) ? res.items : [];
       setHangars(list);
       setHangarId((prev) => {
@@ -154,7 +160,7 @@ export function useStorageData(active = true): StorageData {
   }, []);
 
   const loadItems = useCallback(
-    async (activeHangar: number | null = hangarId) => {
+    async (activeHangar: number | null = hangarId, forceFresh = false) => {
       const reqId = ++itemsReqRef.current;
       if (activeHangar === null) {
         setItems([]);
@@ -170,14 +176,20 @@ export function useStorageData(active = true): StorageData {
       }
       setItemsLoading(true);
       try {
-        const res = await apiGet<{
-          items?: InventoryItemRow[];
-          item_count?: number;
-          sell_total_value?: number;
-          unreliable_count?: number;
-          unreliable_value?: number;
-          book_total_cost?: number;
-        }>(`/api/inventory/items?hangar_id=${activeHangar}`);
+        const res = await fetchCached(
+          ["inventory", "items", activeHangar],
+          () =>
+            apiGet<{
+              items?: InventoryItemRow[];
+              item_count?: number;
+              sell_total_value?: number;
+              unreliable_count?: number;
+              unreliable_value?: number;
+              book_total_cost?: number;
+            }>(`/api/inventory/items?hangar_id=${activeHangar}`),
+          STALE_TIME.PLANS,
+          forceFresh
+        );
         if (!mountedRef.current || reqId !== itemsReqRef.current) return;
         const rows = Array.isArray(res.items) ? res.items : [];
         setItems(rows);
@@ -200,7 +212,7 @@ export function useStorageData(active = true): StorageData {
   );
 
   const loadBlueprints = useCallback(
-    async (activeHangar: number | null = hangarId) => {
+    async (activeHangar: number | null = hangarId, forceFresh = false) => {
       const reqId = ++bpsReqRef.current;
       if (activeHangar === null) {
         setBlueprints([]);
@@ -219,12 +231,18 @@ export function useStorageData(active = true): StorageData {
         if (bpMarketGroupId !== null) params.set("market_group_id", String(bpMarketGroupId));
         if (bpSearchQuery) params.set("q", bpSearchQuery);
         const qs = params.toString();
-        const res = await apiGet<{
-          items?: BlueprintRow[];
-          summary?: BlueprintSummary;
-          categories?: MarketCategory[];
-          price_settings?: Partial<PriceSettings>;
-        }>(`/api/inventory/blueprints${qs ? `?${qs}` : ""}`);
+        const res = await fetchCached(
+          ["inventory", "blueprints", qs],
+          () =>
+            apiGet<{
+              items?: BlueprintRow[];
+              summary?: BlueprintSummary;
+              categories?: MarketCategory[];
+              price_settings?: Partial<PriceSettings>;
+            }>(`/api/inventory/blueprints${qs ? `?${qs}` : ""}`),
+          STALE_TIME.PLANS,
+          forceFresh
+        );
         if (!mountedRef.current || reqId !== bpsReqRef.current) return;
         setBlueprints(Array.isArray(res.items) ? res.items : []);
         if (res.summary) setBpSummary(res.summary);
@@ -258,21 +276,21 @@ export function useStorageData(active = true): StorageData {
   useEffect(() => {
     if (prevHangarTick.current === hangarTick) return;
     prevHangarTick.current = hangarTick;
-    void loadHangars();
+    void loadHangars(true);
   }, [hangarTick, loadHangars]);
 
   useEffect(() => {
     if (prevInvTick.current === inventoryTick) return;
     prevInvTick.current = inventoryTick;
-    void loadItems(hangarId);
-    void loadBlueprints(hangarId);
+    void loadItems(hangarId, true);
+    void loadBlueprints(hangarId, true);
   }, [inventoryTick, hangarId, loadItems, loadBlueprints]);
 
   useEffect(() => {
     if (prevIndTick.current === industryTick) return;
     prevIndTick.current = industryTick;
-    void loadItems(hangarId);
-    void loadBlueprints(hangarId);
+    void loadItems(hangarId, true);
+    void loadBlueprints(hangarId, true);
   }, [industryTick, hangarId, loadItems, loadBlueprints]);
 
   const currentHangar = useMemo(

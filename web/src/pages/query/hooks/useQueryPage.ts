@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { copyToClipboard, isDesktopEnv, openToolWindow } from "../../../lib/desktop";
 import { useActiveSignal } from "../../../hooks/useActiveSignal";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -112,7 +113,11 @@ export function useQueryPage(active = true) {
     async (rk: string = rangeKey) => {
       const reqId = ++dashboardReqRef.current;
       try {
-        const res = await apiGet<DashboardResp>(`/api/query/dashboard?range_key=${encodeURIComponent(rk)}`);
+        const res = await fetchCached(
+          ["query", "dashboard", rk],
+          () => apiGet<DashboardResp>(`/api/query/dashboard?range_key=${encodeURIComponent(rk)}`),
+          STALE_TIME.PLANS
+        );
         if (reqId !== dashboardReqRef.current) return;
         setDashboard(res);
         setWalletInput(res.wallet_balance ? formatWalletDisplay(res.wallet_balance) : "");
@@ -129,7 +134,11 @@ export function useQueryPage(active = true) {
       const reqId = ++detailReqRef.current;
       setBusy(true);
       try {
-        const res = await apiGet<ItemDetailResp>(`/api/query/item/${tid}?region=${encodeURIComponent(hub)}`);
+        const res = await fetchCached(
+          ["query", "item", tid, hub],
+          () => apiGet<ItemDetailResp>(`/api/query/item/${tid}?region=${encodeURIComponent(hub)}`),
+          STALE_TIME.MARKET
+        );
         if (reqId !== detailReqRef.current) return;
         setDetail(res);
         setStatusText(`${res.item.zh_name || res.item.en_name || tid} · ${hub}`);
@@ -148,8 +157,14 @@ export function useQueryPage(active = true) {
     const reqId = ++liveOrdersReqRef.current;
     setLiveOrdersBusy(true);
     try {
-      const res = await apiGet<LiveOrdersResp>(
-        `/api/query/item/${tid}/orders?region=${encodeURIComponent(hub)}&force=${force ? "true" : "false"}`
+      const res = await fetchCached(
+        ["query", "item-orders", tid, hub],
+        () =>
+          apiGet<LiveOrdersResp>(
+            `/api/query/item/${tid}/orders?region=${encodeURIComponent(hub)}&force=${force ? "true" : "false"}`
+          ),
+        STALE_TIME.MARKET,
+        force
       );
       if (reqId !== liveOrdersReqRef.current) return;
       setLiveOrders(res);
@@ -188,7 +203,11 @@ export function useQueryPage(active = true) {
         qs.set("station_eff", String(effNum));
       }
       try {
-        const res = await apiGet<RefineResp>(`/api/query/item/${tid}/refine?${qs.toString()}`);
+        const res = await fetchCached(
+          ["query", "item-refine", tid, qs.toString()],
+          () => apiGet<RefineResp>(`/api/query/item/${tid}/refine?${qs.toString()}`),
+          STALE_TIME.MARKET
+        );
         if (reqId !== refineReqRef.current) return;
         setRefineData(res);
         if (!charName && res.char_name) setRefineChar(res.char_name);
@@ -208,7 +227,11 @@ export function useQueryPage(active = true) {
       bp_me: String(Math.max(0, Math.min(10, bpMe))),
     });
     try {
-      const res = await apiGet<MaterialsResp>(`/api/query/item/${tid}/materials?${qs.toString()}`);
+      const res = await fetchCached(
+        ["query", "item-materials", tid, qs.toString()],
+        () => apiGet<MaterialsResp>(`/api/query/item/${tid}/materials?${qs.toString()}`),
+        STALE_TIME.MARKET
+      );
       if (reqId !== materialsReqRef.current) return;
       setMatData(res);
     } catch {

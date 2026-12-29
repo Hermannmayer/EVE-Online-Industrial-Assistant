@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import {
   getHangarDisplayLabel,
   type BlueprintPlanActivity,
@@ -249,7 +250,12 @@ export function useStorageActions(data: StorageData) {
     if (hangarId === null) return;
     setClearingBps(true);
     try {
-      const res = await apiGet<{ items?: BlueprintRow[] }>(`/api/inventory/blueprints?hangar_id=${hangarId}`);
+      const res = await fetchCached(
+        ["inventory", "blueprints", `hangar_id=${hangarId}`],
+        () => apiGet<{ items?: BlueprintRow[] }>(`/api/inventory/blueprints?hangar_id=${hangarId}`),
+        STALE_TIME.PLANS,
+        true
+      );
       const ids = (Array.isArray(res.items) ? res.items : []).map((r) => r.id).filter((id) => id > 0);
       if (ids.length === 0) {
         pushToast(

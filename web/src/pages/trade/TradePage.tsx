@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiSend, fmtNum } from "../../lib/api";
+import { fetchCached, STALE_TIME } from "../../lib/queryClient";
 import i18n from "../../i18n";
 import { RhineButton } from "../../components/ui/RhineControls";
 import { useShellStore } from "../../stores/useShellStore";
@@ -71,9 +72,14 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
   const { srcRegion, dstRegion, strategy, shipCap, maxCol, budgetIsk, singleBudgetPct } = filters;
   const currentListType = strategy === "slow_buy" ? "hauling_order" : "hauling_buy";
 
-  const loadCart = useCallback(async () => {
+  const loadCart = useCallback(async (forceFresh = false) => {
     try {
-      const res = await apiGet<{ items?: CartRow[] }>("/api/commerce/trade/cart");
+      const res = await fetchCached(
+        ["commerce", "trade-cart"],
+        () => apiGet<{ items?: CartRow[] }>("/api/commerce/trade/cart"),
+        STALE_TIME.PLANS,
+        forceFresh
+      );
       setAllCartItems(res.items || []);
     } catch {
       // ignore transient cart load failure
@@ -82,7 +88,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
 
   useEffect(() => {
     if (!active) return;
-    void loadCart();
+    void loadCart(cartTick > 0);
   }, [active, cartTick, loadCart]);
 
   const scopeCartItems = useMemo(

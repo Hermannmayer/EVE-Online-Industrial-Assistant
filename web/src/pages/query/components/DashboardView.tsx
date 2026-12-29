@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet } from "../../../lib/api";
+import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { RhineSplitView } from "../../../components/ui/RhineControls";
 import { OnboardingChecklistCard } from "../../../components/onboarding/OnboardingChecklistCard";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -94,8 +95,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   useEffect(() => {
     let cancelled = false;
     void Promise.allSettled([
-      apiGet<{ items?: unknown[]; characters?: unknown[] }>("/api/system/characters"),
-      apiGet<{ items?: unknown[]; hangars?: unknown[] }>("/api/system/hangars"),
+      fetchCached(
+        ["system", "characters"],
+        () => apiGet<{ items?: unknown[]; characters?: unknown[] }>("/api/system/characters"),
+        STALE_TIME.CATALOG
+      ),
+      fetchCached(
+        ["system", "hangars"],
+        () => apiGet<{ items?: unknown[]; hangars?: unknown[] }>("/api/system/hangars"),
+        STALE_TIME.CATALOG
+      ),
     ]).then(([charRes, hangarRes]) => {
       if (cancelled) return;
       if (charRes.status === "fulfilled" && charRes.value) {
