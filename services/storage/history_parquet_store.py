@@ -14,7 +14,7 @@ import time
 import uuid
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -580,6 +580,13 @@ def query_daily_weighted_index(
     ]
 
 
+def _list_year_month_dirs(root: Path) -> list[Path]:
+    """返回目录下按字典序排列的 year_month=* 分区子目录。"""
+    if not root.exists():
+        return []
+    return sorted(p for p in root.iterdir() if p.is_dir() and p.name.startswith("year_month="))
+
+
 def query_rolling_item_metrics(
     type_ids: Sequence[int],
     region_id: int = 10000002,
@@ -597,35 +604,73 @@ def query_rolling_item_metrics(
     glob_path = _parquet_glob(root)
     ph = ",".join("?" for _ in clean_ids)
     window = max(7, int(days))
+    lookback_days = max(window * 2, 60)
+    cutoff_date = (date.today() - timedelta(days=lookback_days)).isoformat()
 
-    sql = f"""
-    WITH ranked AS (
+    def _run_query(where_extra: str, extra_params: list[Any]) -> list[tuple[Any, ...]]:
+        sql = f"""
+        WITH ranked AS (
+            SELECT
+                type_id,
+                date,
+                average,
+                volume,
+                average * volume AS turnover,
+                ROW_NUMBER() OVER (PARTITION BY type_id ORDER BY date DESC) AS rn
+            FROM read_parquet('{glob_path}', hive_partitioning=true)
+            WHERE region_id = ? AND type_id IN ({ph}){where_extra}
+        ),
+        scoped AS (
+            SELECT * FROM ranked WHERE rn <= {window}
+        )
         SELECT
             type_id,
-            date,
-            average,
-            volume,
-            average * volume AS turnover,
-            ROW_NUMBER() OVER (PARTITION BY type_id ORDER BY date DESC) AS rn
-        FROM read_parquet('{glob_path}', hive_partitioning=true)
-        WHERE region_id = ? AND type_id IN ({ph})
-    ),
-    scoped AS (
-        SELECT * FROM ranked WHERE rn <= {window}
-    )
-    SELECT
-        type_id,
-        MAX(CASE WHEN rn = 1 THEN date END) AS latest_date,
-        MAX(CASE WHEN rn = 1 THEN average END) AS latest_price,
-        AVG(CASE WHEN rn <= 7 THEN average END) AS avg_7d,
-        AVG(average) AS avg_window,
-        AVG(turnover) AS avg_daily_turnover,
-        MAX(CASE WHEN rn = 7 THEN average END) AS price_7d_ago
-    FROM scoped
-    GROUP BY type_id
-    """
-    with _shared_read_duckdb() as con:
-        rows = con.execute(sql, [int(region_id), *clean_ids]).fetchall()
+            MAX(CASE WHEN rn = 1 THEN date END) AS latest_date,
+            MAX(CASE WHEN rn = 1 THEN average END) AS latest_price,
+            AVG(CASE WHEN rn <= 7 THEN average END) AS avg_7d,
+            AVG(average) AS avg_window,
+            AVG(turnover) AS avg_daily_turnover,
+            MAX(CASE WHEN rn = 7 THEN average END) AS price_7d_ago
+        FROM scoped
+        GROUP BY type_id
+        """
+        with _shared_read_duckdb() as con:
+            return list(con.execute(sql, [int(region_id), *clean_ids, *extra_params]).fetchall())
+
+    rows = _run_query(" AND date >= ?", [cutoff_date])
+    found_ids = {int(r[0]) for r in rows}
+    missing_ids = [tid for tid in clean_ids if tid not in found_ids]
+    if missing_ids:
+        miss_ph = ",".join("?" for _ in missing_ids)
+        fb_sql = f"""
+        WITH ranked AS (
+            SELECT
+                type_id,
+                date,
+                average,
+                volume,
+                average * volume AS turnover,
+                ROW_NUMBER() OVER (PARTITION BY type_id ORDER BY date DESC) AS rn
+            FROM read_parquet('{glob_path}', hive_partitioning=true)
+            WHERE region_id = ? AND type_id IN ({miss_ph})
+        ),
+        scoped AS (
+            SELECT * FROM ranked WHERE rn <= {window}
+        )
+        SELECT
+            type_id,
+            MAX(CASE WHEN rn = 1 THEN date END) AS latest_date,
+            MAX(CASE WHEN rn = 1 THEN average END) AS latest_price,
+            AVG(CASE WHEN rn <= 7 THEN average END) AS avg_7d,
+            AVG(average) AS avg_window,
+            AVG(turnover) AS avg_daily_turnover,
+            MAX(CASE WHEN rn = 7 THEN average END) AS price_7d_ago
+        FROM scoped
+        GROUP BY type_id
+        """
+        with _shared_read_duckdb() as con:
+            rows.extend(con.execute(fb_sql, [int(region_id), *missing_ids]).fetchall())
+
     out: dict[int, dict[str, Any]] = {}
     for r in rows:
         tid = int(r[0])
@@ -651,7 +696,7 @@ def query_latest_history_date(
     *,
     parquet_dir: str | Path | None = None,
 ) -> str | None:
-    """查询 Parquet 历史行情中的最新日期（带 30 秒 TTL 与缓存代际失效）。"""
+    """查询 Parquet 历史行情中的最新日期（优先仅扫最新 year_month 分区，带 30s TTL 与缓存代际失效）。"""
     root = _resolve_dir(parquet_dir)
     if not has_parquet_history(root):
         return None
@@ -662,15 +707,28 @@ def query_latest_history_date(
         cached = _LATEST_DATE_CACHE.get(cache_key)
         if cached is not None and cached[1] == gen and now - cached[0] < _LATEST_DATE_TTL_SEC:
             return cached[2]
-    glob_path = _parquet_glob(root)
-    sql = f"SELECT MAX(date) FROM read_parquet('{glob_path}', hive_partitioning=true)"
-    params: list[Any] = []
-    if region_id is not None:
-        sql += " WHERE region_id = ?"
-        params.append(int(region_id))
-    with _shared_read_duckdb() as con:
-        row = con.execute(sql, params).fetchone()
-    result = str(row[0]) if row and row[0] else None
+
+    def _query_glob(gpath: str) -> str | None:
+        sql = f"SELECT MAX(date) FROM read_parquet('{gpath}', hive_partitioning=true)"
+        params: list[Any] = []
+        if region_id is not None:
+            sql += " WHERE region_id = ?"
+            params.append(int(region_id))
+        with _shared_read_duckdb() as con:
+            row = con.execute(sql, params).fetchone()
+        return str(row[0]) if row and row[0] else None
+
+    result: str | None = None
+    ym_dirs = _list_year_month_dirs(root)
+    if ym_dirs:
+        for ym_dir in reversed(ym_dirs):
+            if any(ym_dir.rglob("*.parquet")):
+                pat = f"{ym_dir.resolve().as_posix()}/**/*.parquet"
+                result = _query_glob(pat)
+                if result:
+                    break
+    if not result:
+        result = _query_glob(_parquet_glob(root))
     with _LATEST_DATE_LOCK:
         _LATEST_DATE_CACHE[cache_key] = (now, gen, result)
     return result

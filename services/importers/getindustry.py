@@ -197,6 +197,7 @@ def industry_data_is_fresh(db_path: str, max_age_days: int = 1) -> bool:
         return False
     try:
         conn = sqlite3.connect(db_path, timeout=30.0)
+        conn.execute("PRAGMA busy_timeout = 30000")
         try:
             row = conn.execute("SELECT MAX(fetch_time) FROM industry_system_costs").fetchone()
         finally:

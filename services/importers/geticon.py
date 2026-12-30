@@ -59,6 +59,7 @@ def _get_type_ids_from_db() -> list[int]:
         return []
 
     conn = sqlite3.connect(db_path, timeout=30.0)
+    conn.execute("PRAGMA busy_timeout = 30000")
     cursor = conn.cursor()
     cursor.execute("SELECT type_id FROM item WHERE market_group_id IS NOT NULL AND market_group_id > 0")
     type_ids = [row[0] for row in cursor.fetchall()]

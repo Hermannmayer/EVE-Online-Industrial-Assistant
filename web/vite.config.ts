@@ -29,8 +29,25 @@ export default defineConfig({
           if (nid.includes("node_modules/@tanstack")) {
             return "vendor-tanstack";
           }
-          if (nid.includes("node_modules/lucide-react")) {
-            return "vendor-icons";
+          if (nid.includes("node_modules/motion") || nid.includes("node_modules/framer-motion")) {
+            return "vendor-motion";
+          }
+          if (
+            nid.includes("node_modules/react-markdown") ||
+            nid.includes("node_modules/remark-gfm") ||
+            nid.includes("node_modules/remark-") ||
+            nid.includes("node_modules/rehype-") ||
+            nid.includes("node_modules/unified") ||
+            nid.includes("node_modules/mdast-") ||
+            nid.includes("node_modules/micromark")
+          ) {
+            return "vendor-markdown";
+          }
+          if (
+            nid.includes("node_modules/i18next") ||
+            nid.includes("node_modules/react-i18next")
+          ) {
+            return "vendor-i18n";
           }
           if (
             nid.includes("node_modules/react/") ||

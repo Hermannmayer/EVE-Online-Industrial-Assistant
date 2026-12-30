@@ -184,18 +184,14 @@ def remove_completed_children(group_number: int, *, conn=None) -> int:
             to_delete.append(int(pid))
         if not to_delete:
             return 0
-        child_rows: list[dict] = []
-        for pid in to_delete:
-            cur = c.execute("SELECT * FROM production_plans WHERE id=?", (pid,))
-            cols = [d[0] for d in cur.description]
-            row = cur.fetchone()
-            if row is not None:
-                child_rows.append(dict(zip(cols, row, strict=False)))
+        ph = ",".join("?" * len(to_delete))
+        cur = c.execute(f"SELECT * FROM production_plans WHERE id IN ({ph})", to_delete)
+        cols = [d[0] for d in cur.description]
+        child_rows = [dict(zip(cols, row, strict=False)) for row in cur.fetchall()]
         if child_rows:
             snapshot_subitem_costs(child_rows, conn=c)
         for pid in to_delete:
             _clear_plan_bindings(c, pid)
-        ph = ",".join("?" * len(to_delete))
         return int(c.execute(f"DELETE FROM production_plans WHERE id IN ({ph})", to_delete).rowcount)
 
     if conn is not None:

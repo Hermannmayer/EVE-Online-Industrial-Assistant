@@ -279,18 +279,29 @@ def start_plan(
                 import sqlite3
 
                 try:
+                    clean_bids = [int(b) for b in bound_ids if int(b) > 0]
+                    bpo_map: dict[int, bool] = {}
+                    conflict_bids: set[int] = set()
+                    if clean_bids:
+                        ph = ",".join("?" for _ in clean_bids)
+                        for r_bid, r_bpo in conn.execute(
+                            f"SELECT id, is_bpo FROM user_blueprints WHERE id IN ({ph})",
+                            clean_bids,
+                        ).fetchall():
+                            bpo_map[int(r_bid)] = bool(r_bpo)
+                        non_bpo_ids = [b for b in clean_bids if b in bpo_map and not bpo_map[b]]
+                        if non_bpo_ids:
+                            cph = ",".join("?" for _ in non_bpo_ids)
+                            for (c_bid,) in conn.execute(
+                                f"SELECT DISTINCT b.blueprint_id FROM plan_blueprint_bindings b "
+                                f"JOIN production_plans pp ON pp.id=b.plan_id "
+                                f"WHERE b.blueprint_id IN ({cph}) AND b.plan_id<>? "
+                                f"AND pp.status NOT IN ('completed', 'done', 'cancelled')",
+                                (*non_bpo_ids, plan_id),
+                            ).fetchall():
+                                conflict_bids.add(int(c_bid))
                     for bid in bound_ids:
-                        b_row = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (int(bid),)).fetchone()
-                        if b_row is None or b_row[0]:
-                            continue
-                        conflict = conn.execute(
-                            "SELECT COUNT(*) FROM plan_blueprint_bindings b "
-                            "JOIN production_plans pp ON pp.id=b.plan_id "
-                            "WHERE b.blueprint_id=? AND b.plan_id<>? "
-                            "AND pp.status NOT IN ('completed', 'done', 'cancelled')",
-                            (int(bid), plan_id),
-                        ).fetchone()
-                        if conflict and int(conflict[0] or 0) > 0:
+                        if int(bid) in conflict_bids:
                             raise _StartRollback(
                                 {
                                     "ok": False,
@@ -509,6 +520,15 @@ def start_plan_partial(
         moved: list[int] = []
         straddle: tuple[int, int, int] | None = None
         lines_left = lines
+        qty_map: dict[int, int] = {}
+        present_ids = [int(b) for b in bound if b in existing]
+        if present_ids:
+            ph = ",".join("?" for _ in present_ids)
+            for r_bid, r_qty in conn.execute(
+                f"SELECT id, COALESCE(quantity, 1) FROM user_blueprints WHERE id IN ({ph})",
+                present_ids,
+            ).fetchall():
+                qty_map[int(r_bid)] = max(1, int(r_qty or 1))
         for bid in bound:
             if bid not in existing:
                 moved.append(bid)
@@ -516,8 +536,7 @@ def start_plan_partial(
             if lines_left <= 0:
                 moved.append(bid)
                 continue
-            qrow = conn.execute("SELECT COALESCE(quantity, 1) FROM user_blueprints WHERE id=?", (bid,)).fetchone()
-            qty = max(1, int(qrow[0] or 1)) if qrow else 1
+            qty = qty_map.get(int(bid), 1)
             if qty <= lines_left:
                 keep.append(bid)
                 lines_left -= qty

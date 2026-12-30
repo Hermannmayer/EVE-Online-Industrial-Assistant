@@ -296,9 +296,18 @@ def complete_plan(
 
         if kind == OUTPUT_BPC and activity == "invention":
             need_left = plan_runs * plan_parallels
+            clean_bids = [int(b) for b in bound_ids if int(b) > 0]
+            bpo_map: dict[int, bool] = {}
+            if clean_bids:
+                ph = ",".join("?" for _ in clean_bids)
+                for r_bid, r_bpo in conn.execute(
+                    f"SELECT id, is_bpo FROM user_blueprints WHERE id IN ({ph})",
+                    clean_bids,
+                ).fetchall():
+                    bpo_map[int(r_bid)] = bool(r_bpo)
             for bid in bound_ids:
-                brow = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bid,)).fetchone()
-                if not brow or bool(brow[0]):
+                is_bpo = bpo_map.get(int(bid))
+                if is_bpo is None or is_bpo:
                     continue
                 take = min(need_left, int(_bp_available_runs(conn, bid)))
                 if take <= 0:
@@ -326,10 +335,19 @@ def complete_plan(
                 )
         elif not is_science(activity):
             lines_left = plan_parallels
+            clean_bids = [int(b) for b in bound_ids if int(b) > 0]
+            bp_info_map: dict[int, tuple[bool, int]] = {}
+            if clean_bids:
+                ph = ",".join("?" for _ in clean_bids)
+                for r_bid, r_bpo, r_qty in conn.execute(
+                    f"SELECT id, is_bpo, quantity FROM user_blueprints WHERE id IN ({ph})",
+                    clean_bids,
+                ).fetchall():
+                    bp_info_map[int(r_bid)] = (bool(r_bpo), int(r_qty or 1))
             for bid in bound_ids:
                 if lines_left <= 0:
                     break
-                brow = conn.execute("SELECT is_bpo, quantity FROM user_blueprints WHERE id=?", (bid,)).fetchone()
+                brow = bp_info_map.get(int(bid))
                 if not brow:
                     continue
                 if brow[0]:

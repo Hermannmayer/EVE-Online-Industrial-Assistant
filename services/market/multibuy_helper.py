@@ -50,6 +50,7 @@ def _open_ref_conn(db: Any):
         yield None
         return
     conn = sqlite3.connect(str(db_file), timeout=30.0)
+    conn.execute("PRAGMA busy_timeout = 30000")
     try:
         yield conn
     finally:

@@ -183,7 +183,7 @@ export function RhineDataTable<T>({
         return next;
       });
     },
-    columnResizeMode: "onChange",
+    columnResizeMode: "onEnd",
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -198,7 +198,7 @@ export function RhineDataTable<T>({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => scaledRowHeight,
-    overscan: 18,
+    overscan: 8,
   });
 
   useEffect(() => {

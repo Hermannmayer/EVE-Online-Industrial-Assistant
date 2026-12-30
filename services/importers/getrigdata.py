@@ -103,6 +103,7 @@ def init_db(db_path: str):
     user.db 迁移；旧库补列后该列保持 NULL（= 尚未拉取），由 `main()` 重新拉取。
     """
     conn = sqlite3.connect(db_path, timeout=30)
+    conn.execute("PRAGMA busy_timeout = 30000")
     try:
         conn.execute(
             """
@@ -134,6 +135,7 @@ def init_db(db_path: str):
 def get_rig_type_ids(db_path: str) -> list[int]:
     """从 item 表按改装件组查询 type_id 列表"""
     conn = sqlite3.connect(db_path, timeout=30)
+    conn.execute("PRAGMA busy_timeout = 30000")
     try:
         placeholders = ",".join("?" * len(RIG_GROUP_IDS))
         rows = conn.execute(

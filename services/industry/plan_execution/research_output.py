@@ -191,9 +191,21 @@ def _improve_bound_bpo_level(
         return 0
 
     changed = 0
+    clean_bound = [int(b) for b in bound if int(b) > 0]
+    row_map: dict[int, tuple[bool, int]] = {}
+    if clean_bound:
+        ph = ",".join("?" for _ in clean_bound)
+        select_batch_sql = (
+            select_sql.replace("WHERE id = ?", f"WHERE id IN ({ph})")
+            .replace("WHERE id=?", f"WHERE id IN ({ph})")
+            .replace("SELECT ", "SELECT id, ", 1)
+        )
+        for r in conn.execute(select_batch_sql, clean_bound).fetchall():
+            row_map[int(r[0])] = (bool(r[1]), int(r[2] or 0))
+    to_update: list[tuple[int, int]] = []
     for blueprint_id in bound:
-        row = conn.execute(select_sql, (blueprint_id,)).fetchone()
-        if row is None or not bool(row[0]):
+        row = row_map.get(int(blueprint_id))
+        if row is None or not row[0]:
             messages.append(
                 t(
                     "绑定的不是蓝图原本，等级不生效（游戏规则：拷贝不能再研究）",
@@ -201,7 +213,7 @@ def _improve_bound_bpo_level(
                 )
             )
             continue
-        current = int(row[1] or 0)
+        current = row[1]
         if current >= target:
             messages.append(
                 t(
@@ -210,9 +222,11 @@ def _improve_bound_bpo_level(
                 )
             )
             continue
-        conn.execute(update_sql, (target, blueprint_id))
+        to_update.append((target, blueprint_id))
         messages.append(t(f"蓝图原本 {label} {current} → {target}", f"Blueprint original {label} {current} → {target}"))
         changed = 1
+    if to_update:
+        conn.executemany(update_sql, to_update)
     return changed
 
 

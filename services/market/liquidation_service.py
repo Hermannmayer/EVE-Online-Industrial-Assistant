@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -103,6 +104,32 @@ async def _fetch_character_orders_and_wallet(
         log.warning("拉取角色 %s 滞销清仓 ESI 数据失败，回退本地缓存", character_id, exc_info=True)
 
     return orders, txns, journal, needs_reauth
+
+
+def _load_liquidation_metadata(
+    tids: list[int],
+) -> tuple[dict[int, tuple[str, str]], dict[tuple[int, int], tuple[float, float]]]:
+    """同步批量读取物品中英文名与市场买卖价，供事件循环卸载执行。"""
+    name_map: dict[int, tuple[str, str]] = {}
+    price_map: dict[tuple[int, int], tuple[float, float]] = {}
+    if not tids:
+        return name_map, price_map
+    for row in get_db().query_by_ids(
+        "ref",
+        "SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})",
+        tids,
+    ):
+        name_map[int(row["type_id"])] = (str(row["zh_name"] or ""), str(row["en_name"] or ""))
+    for row in get_db().query_by_ids(
+        "mkt",
+        "SELECT type_id, region_id, buy_price, sell_price FROM market_prices WHERE type_id IN ({placeholders})",
+        tids,
+    ):
+        price_map[(int(row["type_id"]), int(row["region_id"]))] = (
+            float(row["buy_price"] or 0.0),
+            float(row["sell_price"] or 0.0),
+        )
+    return name_map, price_map
 
 
 def _resolve_region_ids_by_location(location_ids: list[int]) -> dict[int, int]:
@@ -289,24 +316,7 @@ async def analyze_liquidation(
 
     sell_orders = [o for o in orders if not o.get("is_buy_order")]
     tids = sorted({int(o.get("type_id") or 0) for o in sell_orders if int(o.get("type_id") or 0) > 0})
-    name_map: dict[int, tuple[str, str]] = {}
-    price_map: dict[tuple[int, int], tuple[float, float]] = {}
-    if tids:
-        for row in get_db().query_by_ids(
-            "ref",
-            "SELECT type_id, zh_name, en_name FROM item WHERE type_id IN ({placeholders})",
-            tids,
-        ):
-            name_map[int(row["type_id"])] = (str(row["zh_name"] or ""), str(row["en_name"] or ""))
-        for row in get_db().query_by_ids(
-            "mkt",
-            "SELECT type_id, region_id, buy_price, sell_price FROM market_prices WHERE type_id IN ({placeholders})",
-            tids,
-        ):
-            price_map[(int(row["type_id"]), int(row["region_id"]))] = (
-                float(row["buy_price"] or 0.0),
-                float(row["sell_price"] or 0.0),
-            )
+    name_map, price_map = await asyncio.to_thread(_load_liquidation_metadata, tids)
 
     lang = name_resolver.current_item_language()
     items: list[dict[str, Any]] = []

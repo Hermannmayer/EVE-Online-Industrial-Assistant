@@ -30,11 +30,19 @@ def _blueprint_kind_violation(conn, activity: str, bound_ids: list[int]) -> str:
     if rule not in (RULE_BPO_ONLY, RULE_BPC_RUNS):
         return ""
     want_bpo = rule == RULE_BPO_ONLY
+    clean_bids = [int(b) for b in bound_ids if int(b) > 0]
+    bpo_map: dict[int, bool] = {}
+    if clean_bids:
+        ph = ",".join("?" for _ in clean_bids)
+        for bid_val, is_bpo_val in conn.execute(
+            f"SELECT id, is_bpo FROM user_blueprints WHERE id IN ({ph})",
+            clean_bids,
+        ).fetchall():
+            bpo_map[int(bid_val)] = bool(is_bpo_val)
     for bid in bound_ids:
-        row = conn.execute("SELECT is_bpo FROM user_blueprints WHERE id=?", (bid,)).fetchone()
-        if row is None:
+        is_bpo = bpo_map.get(int(bid))
+        if is_bpo is None:
             continue
-        is_bpo = bool(row[0])
         if want_bpo and not is_bpo:
             return t(
                 "选的是蓝图拷贝（BPC）：拷贝不能再拷贝、也不能再研究，请改用蓝图原本（BPO）",

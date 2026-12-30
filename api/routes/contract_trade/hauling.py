@@ -532,14 +532,18 @@ async def verify_hauling_depth(payload: dict[str, Any]) -> dict[str, Any]:
     avoid_gank_systems = bool(payload.get("avoid_gank_systems", True))
     src_sys = _HUB_SYS_BY_REGION.get(src_id, TRADE_HUB_SYSTEM_IDS["Jita"])
     dst_sys = _HUB_SYS_BY_REGION.get(dst_id, TRADE_HUB_SYSTEM_IDS["Amarr"])
-    kill_map = get_system_kill_map() if avoid_gank_systems else {}
-    route = logistics.compute_safe_route(
-        src_sys,
-        dst_sys,
-        highsec_only=avoid_lowsec,
-        gank_kill_threshold=5 if avoid_gank_systems else 0,
-        kill_map=kill_map,
-    )
+
+    def _compute_route_sync() -> dict[str, Any]:
+        kill_map = get_system_kill_map() if avoid_gank_systems else {}
+        return logistics.compute_safe_route(
+            src_sys,
+            dst_sys,
+            highsec_only=avoid_lowsec,
+            gank_kill_threshold=5 if avoid_gank_systems else 0,
+            kill_map=kill_map,
+        )
+
+    route = await asyncio.to_thread(_compute_route_sync)
     jumps: int | None = int(route["jumps"]) if route.get("jumps") is not None else None
     route_unreachable = jumps is None
     profile = await resolve_character_trade_profile(

@@ -34,6 +34,7 @@ INDUSTRY_GROUP_NAMES = [
 
 def init_db(db_path):
     conn = sqlite3.connect(db_path, timeout=30)
+    conn.execute("PRAGMA busy_timeout = 30000")
     cur = conn.cursor()
     cur.execute("""
         CREATE TABLE IF NOT EXISTS item_dogma (
@@ -50,6 +51,7 @@ def init_db(db_path):
 def get_industry_type_ids(db_path):
     """从数据库获取工业相关 type_id 列表"""
     conn = sqlite3.connect(db_path, timeout=30)
+    conn.execute("PRAGMA busy_timeout = 30000")
     cur = conn.cursor()
 
     type_ids = set()
@@ -117,6 +119,7 @@ async def main(progress_cb=None):
 
     # 查已缓存
     conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.execute("PRAGMA busy_timeout = 30000")
     cur = conn.cursor()
     cur.execute("SELECT type_id FROM item_dogma")
     existing = {row[0] for row in cur.fetchall()}
