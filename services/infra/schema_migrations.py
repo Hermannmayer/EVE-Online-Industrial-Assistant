@@ -21,6 +21,18 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from core.logger import log
+from core.paths import (
+    BP_DB_PATH as BP_DB_PATH,
+)
+from core.paths import (
+    MKT_DB_PATH as MKT_DB_PATH,
+)
+from core.paths import (
+    REF_DB_PATH as REF_DB_PATH,
+)
+from core.paths import (
+    USR_DB_PATH as USR_DB_PATH,
+)
 from services.infra.schema_baseline_user import (
     USER_BASELINE_DDL,
     USER_BASELINE_VERSION,
