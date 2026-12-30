@@ -54,33 +54,51 @@ def get_plan_blueprints(plan_id: int, *, conn=None) -> list[int]:
 
 
 def get_plan_binding_state(plan_id: int) -> dict:
-    """读取计划的绑定状态快照 `{bound, need, runs, activity, assigned_blueprint_id}`。"""
-    if not plan_id:
-        return {"bound": [], "need": 1, "runs": 1, "activity": "manufacturing", "assigned_blueprint_id": None}
-    with get_container().db.connect("user") as conn:
-        row = conn.execute(
-            "SELECT runs, parallels, activity, assigned_blueprint_id FROM production_plans WHERE id = ?",
-            (int(plan_id),),
+    """返回计划蓝图绑定状态：bound(已绑张数清单)、need(需覆盖的蓝图张数)、runs(每条产线流程)。
+
+    `need` 按活动算（`binding_line_need`）：制造/反应/发明 = 并行条数；
+    拷贝/研究 = 1（`parallels` 对拷贝是**产出份数**，不是产线数 —— 当成产线数会误报
+    「还差 N 张 BPO」并卡住启动，见 03-6）。
+    供 UI（蓝图列差几张显示/选择弹窗）与启动校验共用；关联表缺失时回退旧单值列。
+    """
+    from services.industry.plan_bp_binding_analysis import evaluate_binding_coverage
+
+    with _container().db.connect("user") as conn:
+        prow = conn.execute(
+            "SELECT COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'manufacturing') "
+            "FROM production_plans WHERE id=?",
+            (plan_id,),
         ).fetchone()
-        bound_rows = conn.execute(
-            "SELECT blueprint_id FROM plan_blueprint_bindings WHERE plan_id = ? ORDER BY blueprint_id",
-            (int(plan_id),),
-        ).fetchall()
-    bound = [int(r[0]) for r in bound_rows]
-    if not row:
-        return {"bound": bound, "need": 1, "runs": 1, "activity": "manufacturing", "assigned_blueprint_id": None}
-    runs = max(1, int(row[0] or 1))
-    parallels = max(1, int(row[1] or 1))
-    activity = str(row[2] or "manufacturing")
-    assigned = int(row[3]) if row[3] is not None else None
-    if not bound and assigned is not None:
-        bound = [assigned]
+        runs = max(int(prow[0]), 1) if prow else 1
+        parallels = max(int(prow[1]), 1) if prow else 1
+        activity = str(prow[2] or "manufacturing") if prow else "manufacturing"
+        runs_map: dict[int, int] = {}
+        try:
+            rows = conn.execute(
+                "SELECT blueprint_id, COALESCE(runs_used, ?) FROM plan_blueprint_bindings WHERE plan_id=? ORDER BY blueprint_id",
+                (runs, plan_id),
+            ).fetchall()
+            bound = [int(r[0]) for r in rows]
+            runs_map = {int(r[0]): max(1, int(r[1] or runs)) for r in rows}
+        except Exception:
+            log.debug("旧库无关联表，回退单值列", exc_info=True)
+            row = conn.execute("SELECT assigned_blueprint_id FROM production_plans WHERE id=?", (plan_id,)).fetchone()
+            bound = [int(row[0])] if row and row[0] else []
+            if bound:
+                runs_map[bound[0]] = runs
+        cov = evaluate_binding_coverage(conn, bound, parallels, runs, activity=activity, runs_map=runs_map)
     return {
         "bound": bound,
-        "need": binding_line_need(activity, parallels),
+        "runs_map": runs_map,
+        "total_bound_runs": cov["total_bound_runs"],
+        "total_runs_needed": cov["total_runs_needed"],
+        "missing_runs": cov["missing_runs"],
+        "has_bpo": cov["has_bpo"],
+        "ready": cov["ready"],
+        "need": cov["need"],
         "runs": runs,
+        "capacity": cov["capacity"],
         "activity": activity,
-        "assigned_blueprint_id": assigned,
     }
 
 

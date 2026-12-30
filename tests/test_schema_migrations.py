@@ -1077,7 +1077,10 @@ def test_user_v20_to_v21_backfills_stale_product_names(tmp_user_db, tmp_path, mo
     """
     ref_path = tmp_path / "reference.db"
     _create_ref_items(ref_path)
+    from services.infra import sqlite_open
+
     monkeypatch.setitem(sm._DB_PATH_MAP, "ref", str(ref_path))
+    monkeypatch.setitem(sqlite_open.DB_PATH_MAP, "ref", str(ref_path))
     _create_user_v20_with_stale_names(tmp_user_db)
 
     desc = sm._migrate_user_v20_to_v21(str(tmp_user_db))
@@ -1098,7 +1101,10 @@ def test_user_v20_to_v21_backfills_stale_product_names(tmp_user_db, tmp_path, mo
 
 
 def test_user_v20_to_v21_skips_without_reference_db(tmp_user_db, tmp_path, monkeypatch):
+    from services.infra import sqlite_open
+
     monkeypatch.setitem(sm._DB_PATH_MAP, "ref", str(tmp_path / "missing-reference.db"))
+    monkeypatch.setitem(sqlite_open.DB_PATH_MAP, "ref", str(tmp_path / "missing-reference.db"))
     _create_user_v20_with_stale_names(tmp_user_db)
     assert "跳过" in sm._migrate_user_v20_to_v21(str(tmp_user_db))
 

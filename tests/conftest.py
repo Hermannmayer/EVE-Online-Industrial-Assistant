@@ -279,6 +279,15 @@ def isolate_user_settings(tmp_path, monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def isolate_market_db_importer_writes(tmp_path, monkeypatch):
+    """默认隔离 getprices 写入目标到临时库，防止单测漏 patch 时写穿真实 database/market.db。"""
+    guard_db = str(tmp_path / "market_guard.db")
+    monkeypatch.setattr("services.importers.getprices_constants.DATABASE_PATH", guard_db)
+    monkeypatch.setattr("services.importers.getprices.DATABASE_PATH", guard_db)
+    yield
+
+
 # ════════════════════════════════════════════════════════════════
 #  辅助：创建标准临时数据库套件
 # ════════════════════════════════════════════════════════════════
