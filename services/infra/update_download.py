@@ -384,9 +384,14 @@ def start_download(
     }
 
 
+def _is_windows() -> bool:
+    """判断当前是否运行在 Windows 平台（便于单测精准替身而不污染全局 os.name）。"""
+    return os.name == "nt"
+
+
 def _open_path(target: Path) -> None:
     """使用操作系统默认程序打开文件或目录。"""
-    if os.name == "nt":
+    if _is_windows():
         creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         subprocess.Popen(
             ["explorer.exe", str(target)],
@@ -401,7 +406,7 @@ def _open_path(target: Path) -> None:
 
 def _launch_silent_installer(target: Path) -> None:
     """在 Windows 下以 Inno Setup 静默升级 + 自动重启参数启动安装包。"""
-    if os.name == "nt" and target.suffix.lower() == ".exe":
+    if _is_windows() and target.suffix.lower() == ".exe":
         creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         subprocess.Popen(
             [

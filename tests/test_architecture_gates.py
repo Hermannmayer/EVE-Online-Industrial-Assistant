@@ -237,3 +237,21 @@ def test_import_graph_dag_and_layer_boundaries() -> None:
     assert check_architecture.find_domain_layer_violations(REPO_ROOT) == []
     assert check_architecture.find_api_direct_sqlite_violations(REPO_ROOT) == []
     assert check_architecture.find_unexpected_import_cycles(REPO_ROOT) == []
+
+
+def test_no_global_os_name_monkeypatch_in_tests() -> None:
+    """禁止在测试中篡改全局 os.name（会导致 Linux CI 上 Path() 抛出 WindowsPath NotImplementedError）。"""
+    import re
+
+    pattern = re.compile(r'setattr\([^)]*os\s*,\s*["\']name["\']\s*,')
+    offenders: list[str] = []
+    for py_file in sorted((REPO_ROOT / "tests").rglob("*.py")):
+        if py_file.name == "test_architecture_gates.py":
+            continue
+        text = py_file.read_text(encoding="utf-8", errors="replace")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if pattern.search(line):
+                offenders.append(f"{py_file.relative_to(REPO_ROOT).as_posix()}:{lineno}: {line.strip()}")
+    assert not offenders, "禁止 monkeypatch 全局 os.name，请改用模块级 _is_windows() 辅助函数：\n" + "\n".join(
+        offenders
+    )

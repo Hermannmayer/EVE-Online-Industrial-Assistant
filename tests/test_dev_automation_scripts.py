@@ -263,3 +263,22 @@ def test_check_all_e2e_flag_appends_synthetic_playwright_task() -> None:
 
     assert check_all.main(["--full", "--no-e2e", "--dry-run"]) == 0
     assert check_all.main(["--fast", "--e2e", "--dry-run"]) == 0
+
+
+def test_check_all_skip_lint_and_worker_throttling(monkeypatch) -> None:
+    """验证 --skip-lint 跳过前置重复检查，且本地模式按 ~50% 核心限核、CI 模式使用 auto。"""
+    from scripts import check_all
+
+    skip_lint_names = [t.name for t in check_all.build_full_tasks(ROOT, include_e2e=False, include_lint=False)]
+    for skipped in ("ruff", "mypy", "check_docs_links", "e2e:synthetic-playwright"):
+        assert skipped not in skip_lint_names
+    for kept in ("check_version", "check_architecture", "check_i18n_keys", "pytest (full)", "web:test", "desktop:test"):
+        assert kept in skip_lint_names
+    assert check_all.main(["--full", "--no-e2e", "--skip-lint", "--dry-run"]) == 0
+
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(check_all.os, "cpu_count", lambda: 12)
+    assert check_all._resolve_pytest_workers() == "6"
+
+    monkeypatch.setenv("CI", "true")
+    assert check_all._resolve_pytest_workers() == "auto"

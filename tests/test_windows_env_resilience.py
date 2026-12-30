@@ -244,7 +244,7 @@ def test_chinese_space_path_download_and_silent_installer_args(
         launched["args"] = args
         launched["kwargs"] = kwargs
 
-    monkeypatch.setattr(update_download.os, "name", "nt")
+    monkeypatch.setattr(update_download, "_is_windows", lambda: True)
     monkeypatch.setattr(update_download.subprocess, "Popen", _fake_popen)
     res = update_download.open_installer_or_dir(dir_only=False, silent=True)
     assert res["ok"] is True

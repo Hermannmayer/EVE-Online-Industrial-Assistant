@@ -32,6 +32,23 @@ import pytest
 # 逃生：`EVE_TEST_RERUN=1` 放行重复闸；`EVE_TEST_LEDGER=0` 整关。
 # CI 每个 job 只跑一次 `pytest tests/`，不受影响。
 
+
+def _lower_process_priority_on_windows() -> None:
+    """在 Windows 本地非 CI 环境下将 pytest 主进程及 xdist worker 设为低于正常优先级，防止拉满 CPU 导致桌面卡死。"""
+    if sys.platform != "win32" or os.environ.get("CI") or os.environ.get("EVE_TEST_NORMAL_PRIORITY") == "1":
+        return
+    try:
+        import ctypes
+
+        below_normal_priority_class = 0x00004000
+        handle = ctypes.windll.kernel32.GetCurrentProcess()
+        ctypes.windll.kernel32.SetPriorityClass(handle, below_normal_priority_class)
+    except (OSError, AttributeError):
+        return
+
+
+_lower_process_priority_on_windows()
+
 _LEDGER_DIR = Path(__file__).resolve().parent.parent / ".pytest_cache"
 _LEDGER_FILE = _LEDGER_DIR / "eve_test_ledger.jsonl"
 _ACTIVE_DIR = _LEDGER_DIR / "eve_test_active"

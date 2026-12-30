@@ -84,7 +84,7 @@
   - `uv run python scripts/check_version.py`
   - `uv run python scripts/check_docs_links.py`
   - `uv run python scripts/check_i18n_keys.py`
-  - `EVE_TEST_LEDGER=0 uv run pytest tests/ -q -n auto`
+  - `EVE_TEST_LEDGER=0 uv run pytest tests/ -q -n 6`（本地推荐限核 `-n 6` 或运行 `scripts/check_all.py` 自动限核+低优先级，避免拉满 CPU 卡死；CI 仍使用 `-n auto`）
   - `cd web && npm run typecheck && npm run test && npm run build`
   - `cd desktop-electron && npm run typecheck && npm run test`
 - 提交信息用中文，Conventional Commits 格式；**只允许本地提交**，推送 GitHub 必须当次明确指令。

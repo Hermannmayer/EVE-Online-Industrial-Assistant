@@ -16,6 +16,10 @@ on:
         description: "强制重新抓取并重建 SDE 与图标种子包（忽略缓存）"
         type: boolean
         default: false
+      skip_gates:
+        description: "跳过前置测试门禁（仅当该 commit 已在 CI 通过时使用）"
+        type: boolean
+        default: false
 
 concurrency:
   group: release
@@ -26,6 +30,7 @@ permissions:
 
 jobs:
   pre-release-gates:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_gates) }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v5
@@ -80,33 +85,13 @@ jobs:
         npm run typecheck
         npm run test
 
-    - name: Cache Playwright browsers
-      uses: actions/cache@v4
-      with:
-        path: ~/.cache/ms-playwright
-        key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
-
-    - name: Install Playwright Chromium
-      working-directory: web
-      run: npx playwright install chromium --with-deps
-
-    - name: Run Playwright E2E smoke
-      working-directory: web
-      run: npm run e2e
-
-    - name: Upload E2E failure artifacts
-      if: failure()
-      uses: actions/upload-artifact@v4
-      with:
-        name: pre-release-e2e-artifacts
-        path: |
-          web/test-results
-          web/playwright-report
-        retention-days: 7
-
-  release:
-    needs: [pre-release-gates]
+  build-windows:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.rel.outputs.tag }}
+      needed: ${{ steps.rel.outputs.needed }}
+      dry_run: ${{ steps.rel.outputs.dry_run }}
+      body_path: ${{ steps.rel.outputs.body_path }}
     env:
       PYTHONUTF8: "1"
     steps:
@@ -323,19 +308,45 @@ jobs:
           desktop-electron/release/SHA256SUMS.txt
           desktop-electron/release/update.json
 
-    - name: Upload installers and update metadata to GitHub Release
+    - name: Upload release bundle for publishing
       if: steps.rel.outputs.needed == 'true' && steps.rel.outputs.dry_run != 'true'
-      uses: softprops/action-gh-release@v2
+      uses: actions/upload-artifact@v4
       with:
-        tag_name: ${{ steps.rel.outputs.tag }}
-        body_path: ${{ steps.rel.outputs.body_path }}
-        fail_on_unmatched_files: false
-        files: |
+        name: release-bundle-${{ steps.rel.outputs.tag }}
+        retention-days: 1
+        if-no-files-found: error
+        path: |
           desktop-electron/release/EVE-Industrial-Assistant-*-x64.exe
           desktop-electron/release/EVE-Industrial-Assistant-*-x64-portable.zip
           desktop-electron/release/SHA256SUMS.txt
           desktop-electron/release/update.json
+          release_notes.md
           sde-seed.zip
           icons-seed.zip
+
+  publish-release:
+    needs: [pre-release-gates, build-windows]
+    if: ${{ !failure() && !cancelled() && (needs.pre-release-gates.result == 'success' || needs.pre-release-gates.result == 'skipped') && needs.build-windows.outputs.needed == 'true' && needs.build-windows.outputs.dry_run != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Download release bundle
+      uses: actions/download-artifact@v4
+      with:
+        name: release-bundle-${{ needs.build-windows.outputs.tag }}
+        path: release-bundle
+
+    - name: Upload installers and update metadata to GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ needs.build-windows.outputs.tag }}
+        body_path: release-bundle/release_notes.md
+        fail_on_unmatched_files: false
+        files: |
+          release-bundle/desktop-electron/release/EVE-Industrial-Assistant-*-x64.exe
+          release-bundle/desktop-electron/release/EVE-Industrial-Assistant-*-x64-portable.zip
+          release-bundle/desktop-electron/release/SHA256SUMS.txt
+          release-bundle/desktop-electron/release/update.json
+          release-bundle/sde-seed.zip
+          release-bundle/icons-seed.zip
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

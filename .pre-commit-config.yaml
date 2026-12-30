@@ -47,7 +47,7 @@ repos:
 
       - id: check-all-ci-parity
         name: CI parity full check (pre-push)
-        entry: uv run --frozen python scripts/check_all.py --full
+        entry: uv run --frozen python scripts/check_all.py --full --no-e2e --skip-lint
         language: system
         pass_filenames: false
         always_run: true

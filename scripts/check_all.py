@@ -78,38 +78,63 @@ def _collect_changed_files(root: Path = ROOT) -> list[str]:
     return sorted(changed)
 
 
-def build_full_tasks(root: Path = ROOT, *, include_e2e: bool = True) -> list[CheckTask]:
-    """构建与 CI 1:1 一致的全量验收任务列表（默认包含隔离合成库 Playwright E2E）。"""
+def _resolve_pytest_workers() -> str:
+    """计算 pytest xdist worker 数：CI 跑满 auto，本地限制在 ~50% 核心（2~6）防卡死。"""
+    if os.environ.get("CI"):
+        return "auto"
+    cpu_count = os.cpu_count() or 4
+    return str(max(2, min(6, cpu_count // 2)))
+
+
+def build_full_tasks(
+    root: Path = ROOT,
+    *,
+    include_e2e: bool = True,
+    include_lint: bool = True,
+) -> list[CheckTask]:
+    """构建与 CI 一致的全量验收任务列表（默认包含 lint 与隔离合成库 Playwright E2E）。"""
     uv = _resolve_executable("uv")
     npm = _resolve_executable("npm")
     web_dir = root / "web"
     desktop_dir = root / "desktop-electron"
-    pytest_env = {"EVE_TEST_LEDGER": "0"}
+    pytest_env = {"EVE_TEST_LEDGER": "0", "PYTHONUTF8": "1"}
 
-    tasks = [
-        CheckTask("ruff", [uv, "run", "--frozen", "ruff", "check", "."], cwd=root),
-        CheckTask("mypy", [uv, "run", "--frozen", "mypy", ".", "--ignore-missing-imports"], cwd=root),
-        CheckTask("check_version", [uv, "run", "--frozen", "python", "scripts/check_version.py"], cwd=root),
-        CheckTask("check_docs_links", [uv, "run", "--frozen", "python", "scripts/check_docs_links.py"], cwd=root),
-        CheckTask("check_architecture", [uv, "run", "--frozen", "python", "scripts/check_architecture.py"], cwd=root),
-        CheckTask("check_i18n_keys", [uv, "run", "--frozen", "python", "scripts/check_i18n_keys.py"], cwd=root),
-        CheckTask(
-            "pytest (full)",
-            [uv, "run", "--frozen", "pytest", "tests/", "-q", "-n", "auto", "--maxfail=5"],
-            cwd=root,
-            env=pytest_env,
-        ),
-        CheckTask("web:typecheck", [npm, "run", "typecheck"], cwd=web_dir),
-        CheckTask("web:test", [npm, "run", "test"], cwd=web_dir),
-        CheckTask("web:build", [npm, "run", "build"], cwd=web_dir),
-        CheckTask("desktop:typecheck", [npm, "run", "typecheck"], cwd=desktop_dir),
-        CheckTask("desktop:test", [npm, "run", "test"], cwd=desktop_dir),
-        CheckTask(
-            "e2e:synthetic-smoke",
-            [uv, "run", "--frozen", "python", "scripts/e2e_server.py", "--synthetic", "--smoke-check"],
-            cwd=root,
-        ),
-    ]
+    tasks: list[CheckTask] = []
+    if include_lint:
+        tasks.extend(
+            [
+                CheckTask("ruff", [uv, "run", "--frozen", "ruff", "check", "."], cwd=root),
+                CheckTask("mypy", [uv, "run", "--frozen", "mypy", ".", "--ignore-missing-imports"], cwd=root),
+                CheckTask(
+                    "check_docs_links", [uv, "run", "--frozen", "python", "scripts/check_docs_links.py"], cwd=root
+                ),
+            ]
+        )
+    tasks.extend(
+        [
+            CheckTask("check_version", [uv, "run", "--frozen", "python", "scripts/check_version.py"], cwd=root),
+            CheckTask(
+                "check_architecture", [uv, "run", "--frozen", "python", "scripts/check_architecture.py"], cwd=root
+            ),
+            CheckTask("check_i18n_keys", [uv, "run", "--frozen", "python", "scripts/check_i18n_keys.py"], cwd=root),
+            CheckTask(
+                "pytest (full)",
+                [uv, "run", "--frozen", "pytest", "tests/", "-q", "-n", _resolve_pytest_workers(), "--maxfail=5"],
+                cwd=root,
+                env=pytest_env,
+            ),
+            CheckTask("web:typecheck", [npm, "run", "typecheck"], cwd=web_dir),
+            CheckTask("web:test", [npm, "run", "test"], cwd=web_dir),
+            CheckTask("web:build", [npm, "run", "build"], cwd=web_dir),
+            CheckTask("desktop:typecheck", [npm, "run", "typecheck"], cwd=desktop_dir),
+            CheckTask("desktop:test", [npm, "run", "test"], cwd=desktop_dir),
+            CheckTask(
+                "e2e:synthetic-smoke",
+                [uv, "run", "--frozen", "python", "scripts/e2e_server.py", "--synthetic", "--smoke-check"],
+                cwd=root,
+            ),
+        ]
+    )
     if include_e2e:
         tasks.append(build_e2e_task(root))
     return tasks
@@ -201,7 +226,12 @@ def _run_task(task: CheckTask) -> CheckResult:
     if task.env:
         merged_env.update(task.env)
     started = time.perf_counter()
-    proc = subprocess.run(task.cmd, cwd=task.cwd, env=merged_env, check=False)
+    creationflags = (
+        getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+        if sys.platform == "win32" and not os.environ.get("CI")
+        else 0
+    )
+    proc = subprocess.run(task.cmd, cwd=task.cwd, env=merged_env, check=False, creationflags=creationflags)
     elapsed = time.perf_counter() - started
     return CheckResult(name=task.name, returncode=proc.returncode, duration_sec=elapsed)
 
@@ -247,13 +277,21 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="--full 模式下跳过 Playwright 浏览器 E2E 巡检",
     )
+    parser.add_argument(
+        "--skip-lint",
+        action="store_true",
+        help="--full 模式下跳过已由前置钩子覆盖的 ruff/mypy/check_docs_links",
+    )
     parser.add_argument("--dry-run", action="store_true", help="仅打印计划执行的命令，不实际运行")
     args = parser.parse_args(argv)
 
     if args.full:
         include_e2e = not args.no_e2e or args.e2e
-        tasks = build_full_tasks(ROOT, include_e2e=include_e2e)
+        include_lint = not args.skip_lint
+        tasks = build_full_tasks(ROOT, include_e2e=include_e2e, include_lint=include_lint)
         mode_label = "full" if include_e2e else "full (no-e2e)"
+        if not include_lint:
+            mode_label = f"{mode_label}, skip-lint"
     else:
         changed = _collect_changed_files(ROOT)
         tasks = build_fast_tasks(changed, ROOT)
