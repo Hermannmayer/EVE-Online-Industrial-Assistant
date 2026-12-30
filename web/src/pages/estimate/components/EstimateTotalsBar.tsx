@@ -92,28 +92,28 @@ export function EstimateTotalsBar({
 
       <div className="grid grid-cols-3 gap-x-2 gap-y-1.5 items-center">
         <RhineButton
-          className="w-[116px]"
+          className="min-w-[116px] whitespace-nowrap"
           disabled={rowsCount === 0}
           onClick={() => onCopyTotal("sell")}
         >
           {t("estimate.totals.copySell")}
         </RhineButton>
         <RhineButton
-          className="w-[116px]"
+          className="min-w-[116px] whitespace-nowrap"
           disabled={rowsCount === 0}
           onClick={() => onCopyTotal("buy")}
         >
           {t("estimate.totals.copyBuy")}
         </RhineButton>
         <RhineButton
-          className="w-[120px]"
+          className="min-w-[120px] whitespace-nowrap"
           disabled={matchedCount === 0}
           onClick={onCopyMultibuy}
         >
-          复制 Multibuy
+          {t("common.ai.multibuy.copyTitle")}
         </RhineButton>
 
-        <div className="w-[116px] flex items-center gap-1 min-w-0">
+        <div className="min-w-[116px] flex items-center gap-1 min-w-0">
           <span className="text-[11px] text-[var(--text-secondary)] shrink-0">{t("estimate.totals.hangar")}</span>
           <RhineSelect
             size="compact"
@@ -125,7 +125,7 @@ export function EstimateTotalsBar({
           />
         </div>
         <RhineButton
-          className="w-[116px]"
+          className="min-w-[116px] whitespace-nowrap"
           variant="primary"
           disabled={selectedCount === 0}
           onClick={onOpenHangarModal}
@@ -133,7 +133,8 @@ export function EstimateTotalsBar({
           {t("estimate.totals.addToHangar")}
         </RhineButton>
         <RhineButton
-          className="w-[120px]"
+          className="min-w-[120px] whitespace-nowrap"
+          variant="soft"
           disabled={sendingToPlan || selectedCount === 0}
           onClick={() => void onSendToPlan()}
         >

@@ -19,7 +19,10 @@
   --color-text-on-primary: var(--text-on-primary);
   --color-border-rhine: var(--border);
   --font-sans: "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --radius-rhine: 2px;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+  --radius-rhine: 3px;
+  --radius-control: 3px;
+  --radius-panel: 4px;
 }
 
 :root,
@@ -41,12 +44,20 @@ html[data-theme="rhine-lab-dark"] {
   --text-bright: #f8fafc;
   --text-secondary: #8b95a7;
   --text-on-primary: #0d1015;
-  --border: #2a3242;
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border: rgba(148, 163, 184, 0.22);
+  --border-strong: rgba(148, 163, 184, 0.36);
+  --radius-control: 3px;
+  --radius-panel: 4px;
+  --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-panel: 0 2px 10px rgba(0, 0, 0, 0.22);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48);
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
   --page-bg: rgba(13, 16, 21, 0.8);
-  --row-selected-bg: rgba(255, 107, 43, 0.22);
-  --row-hover-bg: rgba(255, 107, 43, 0.1);
-  --row-stripe-bg: rgba(29, 35, 48, 0.35);
-  --header-border: rgba(255, 107, 43, 0.5);
+  --row-selected-bg: rgba(255, 107, 43, 0.18);
+  --row-hover-bg: rgba(255, 107, 43, 0.08);
+  --row-stripe-bg: rgba(29, 35, 48, 0.24);
+  --header-border: rgba(255, 107, 43, 0.46);
   --font-scale: 1;
   --base-font-px: 13px;
   --fs-xs: calc(10px * var(--font-scale, 1));
@@ -81,11 +92,16 @@ html[data-theme="rhine-lab-light"] {
   --text-bright: #0b0e14;
   --text-secondary: #5f6878;
   --text-on-primary: #ffffff;
-  --border: #d4cec0;
+  --border-subtle: rgba(29, 34, 43, 0.08);
+  --border: rgba(29, 34, 43, 0.16);
+  --border-strong: rgba(29, 34, 43, 0.28);
+  --surface-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --shadow-panel: 0 1px 6px rgba(15, 23, 42, 0.06);
+  --shadow-popover: 0 10px 28px rgba(15, 23, 42, 0.12);
   --page-bg: rgba(243, 240, 232, 0.84);
-  --row-selected-bg: rgba(232, 90, 28, 0.16);
-  --row-hover-bg: rgba(232, 90, 28, 0.07);
-  --row-stripe-bg: rgba(231, 226, 214, 0.35);
+  --row-selected-bg: rgba(232, 90, 28, 0.14);
+  --row-hover-bg: rgba(232, 90, 28, 0.06);
+  --row-stripe-bg: rgba(231, 226, 214, 0.28);
   --header-border: rgba(232, 90, 28, 0.43);
 }
 

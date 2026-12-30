@@ -22,7 +22,9 @@
     "pin": "Pin window on top",
     "unpin": "Unpin window",
     "pinned": "Pinned",
-    "pinShort": "Pin"
+    "pinShort": "Pin",
+    "copyLangEn": "English client",
+    "copyLangZh": "Chinese client"
   },
   "splash": {
     "stepFallback": "Step {{index}}",

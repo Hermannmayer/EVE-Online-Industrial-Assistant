@@ -89,10 +89,10 @@ export const INITIAL_FILTER_STATE: TradeFilterState = {
 };
 
 export const SHIP_PRESETS = [
-  { id: "br", label: "偷运舰 (10k m³ / 15亿)", cap: 10000, col: 1_500_000_000 },
-  { id: "dst", label: "深空运输 (62.5k m³ / 15亿)", cap: 62500, col: 1_500_000_000 },
-  { id: "t1", label: "常规工业 (25k m³ / 2亿)", cap: 25000, col: 200_000_000 },
-  { id: "freighter", label: "货舰 (850k m³ / 30亿)", cap: 850000, col: 3_000_000_000 },
+  { id: "br", label: "偷运舰 (10k m³ / 1.5B)", cap: 10000, col: 1_500_000_000 },
+  { id: "dst", label: "深空运输 (62.5k m³ / 1.5B)", cap: 62500, col: 1_500_000_000 },
+  { id: "t1", label: "常规工业 (25k m³ / 200M)", cap: 25000, col: 200_000_000 },
+  { id: "freighter", label: "货舰 (850k m³ / 3.0B)", cap: 850000, col: 3_000_000_000 },
 ] as const;
 
 export const STRATEGY_OPTIONS = [

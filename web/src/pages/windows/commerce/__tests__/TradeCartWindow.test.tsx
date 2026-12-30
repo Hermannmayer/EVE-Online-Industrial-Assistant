@@ -78,7 +78,7 @@ describe("TradeCartWindow", () => {
     render(<TradeCartWindow />);
     expect(await screen.findByText("三钛合金")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "ZH" }));
+    fireEvent.click(screen.getByRole("button", { name: /ZH|中文客户端|Chinese client/ }));
     expect(window.localStorage.getItem("eve_trade_copy_lang")).toBe("ZH");
 
     fireEvent.click(screen.getByRole("button", { name: "核验实盘深度" }));

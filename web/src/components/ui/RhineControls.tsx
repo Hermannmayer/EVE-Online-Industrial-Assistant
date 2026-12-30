@@ -8,8 +8,10 @@ import { useShellStore } from "../../stores/useShellStore";
 import { isDesktopEnv, subscribeDesktopReady } from "../../lib/desktop";
 import { RhineIcon } from "./RhineIcon";
 
+export { HelpPopover, type HelpPopoverProps } from "./HelpPopover";
 export { RhineSelect, type RhineSelectOption, type RhineSelectProps } from "./RhineSelect";
 export { RhineTabs, type RhineTabItem, type RhineTabsProps } from "./RhineTabs";
+export { ToolbarDivider } from "./ToolbarDivider";
 
 /** 响应式检测当前是否运行在桌面壳环境中。 */
 export function useIsDesktop(): boolean {
@@ -43,27 +45,26 @@ export const WindowPinButton: React.FC<WindowPinButtonProps> = ({
   const { t } = useTranslation();
   const resolvedTitle = title ?? (pinned ? t("controls.unpin") : t("controls.pin"));
   const stateCls = pinned
-    ? "bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/60 font-semibold"
-    : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border border-[var(--border)] hover:text-[var(--text-bright)] hover:border-[var(--primary)]/40";
-  const sizeCls = compact ? "h-6 px-1.5 gap-1 text-[10px]" : "h-6 px-2 gap-1 text-[11px]";
+    ? "bg-[var(--primary)]/16 text-[var(--primary)] border border-[var(--primary)]/50 font-semibold"
+    : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border border-[var(--border)] hover:text-[var(--text-bright)] hover:border-[var(--border-strong)]";
+  const sizeCls = compact ? "min-h-[24px] h-6 px-2 gap-1" : "min-h-[26px] h-6 px-2.5 gap-1";
   return (
     <button
       type="button"
       onClick={onToggle}
       title={resolvedTitle}
       aria-pressed={pinned}
-      className={`no-drag shrink-0 inline-flex items-center justify-center rounded-[2px] cursor-default transition-colors whitespace-nowrap ${sizeCls} ${stateCls} ${className}`}
+      style={{ fontSize: "var(--fs-sm)" }}
+      className={`no-drag shrink-0 inline-flex items-center justify-center rounded-[var(--radius-control)] cursor-default transition-colors whitespace-nowrap ${sizeCls} ${stateCls} ${className}`}
     >
       <RhineIcon name="push-pin" size={compact ? 11 : 12} />
-      <span className={compact ? "font-mono tracking-wide" : ""}>
-        {compact ? "PIN" : pinned ? t("controls.pinned") : t("controls.pinShort")}
-      </span>
+      <span>{compact ? (pinned ? t("controls.pinned") : t("controls.pinShort")) : pinned ? t("controls.pinned") : t("controls.pinShort")}</span>
     </button>
   );
 };
 
 interface RhineButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: "default" | "primary" | "danger" | "ghost";
+  variant?: "default" | "primary" | "soft" | "danger" | "ghost";
   size?: "compact" | "default" | "large";
   icon?: string;
 }
@@ -78,22 +79,24 @@ export const RhineButton: React.FC<RhineButtonProps> = ({
   ...rest
 }) => {
   const pad =
-    size === "compact" ? "px-2 py-0.5" : size === "large" ? "px-4 py-2" : "px-3 py-1";
+    size === "compact" ? "min-h-[26px] px-2.5 py-0.5" : size === "large" ? "min-h-[34px] px-4 py-2" : "min-h-[28px] px-3 py-1";
   const fontSize =
     size === "compact" ? "var(--fs-sm)" : size === "large" ? "calc(14px * var(--font-scale, 1))" : "var(--fs-base)";
   const color =
     variant === "primary"
-      ? "bg-[var(--primary)] text-[var(--text-on-primary)] border-[var(--primary)] hover:brightness-110 font-medium"
+      ? "bg-[var(--primary)] text-[var(--text-on-primary)] border-[var(--primary)] hover:brightness-110 font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_4px_rgba(0,0,0,0.28)]"
+      : variant === "soft"
+      ? "bg-[var(--primary)]/14 text-[var(--primary)] border-[var(--primary)]/40 hover:bg-[var(--primary)]/22 font-medium"
       : variant === "danger"
       ? "bg-[var(--bg-surface-light)] text-[var(--accent-red)] border-[var(--accent-red)]/50 hover:bg-[var(--accent-red)]/15"
       : variant === "ghost"
       ? "bg-transparent border-transparent text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)]"
-      : "bg-[var(--bg-surface-light)] text-[var(--text-primary)] border-[var(--border)] hover:bg-[var(--bg-hover)] hover:border-[var(--primary)]/50";
+      : "bg-[var(--bg-surface-light)] text-[var(--text-primary)] border-[var(--border)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)]";
   return (
     <button
       type={rest.type ?? "button"}
       style={{ fontSize, ...style }}
-      className={`no-drag inline-flex items-center justify-center gap-1.5 border rounded-[2px] transition-all duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${pad} ${color} ${className}`}
+      className={`no-drag inline-flex items-center justify-center gap-1.5 border rounded-[var(--radius-control)] transition-all duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] whitespace-nowrap ${pad} ${color} ${className}`}
       {...rest}
     >
       {icon && <RhineIcon name={icon} size={size === "compact" ? 12 : 14} />}
@@ -215,17 +218,18 @@ interface RhineCardProps {
 
 export const RhineCard: React.FC<RhineCardProps> = ({ title, extra, children, className = "", rhineFrame = false }) => (
   <div
-    className={`bg-[var(--bg-surface)]/92 border border-[var(--border)] rounded-[2px] flex flex-col min-h-0 ${
+    style={{ boxShadow: "var(--surface-highlight), var(--shadow-panel)" }}
+    className={`bg-[var(--bg-surface)]/92 border border-[var(--border)] rounded-[var(--radius-panel)] flex flex-col min-h-0 ${
       rhineFrame ? "rhine-frame" : ""
     } ${className}`}
   >
     {(title || extra) && (
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--border)]/80 bg-[var(--bg-surface-light)]/55 shrink-0">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-light)]/50 shrink-0">
         <div
-          className="flex items-center gap-1.5 font-semibold tracking-wider uppercase text-[var(--text-secondary)]"
+          className="flex items-center gap-1.5 font-semibold tracking-wide text-[var(--text-secondary)]"
           style={{ fontSize: "var(--fs-sm)" }}
         >
-          <span className="inline-block w-1.5 h-1.5 bg-[var(--primary)]" />
+          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--primary)]" />
           {title}
         </div>
         {extra && <div className="flex items-center gap-1.5">{extra}</div>}
@@ -238,24 +242,45 @@ export const RhineCard: React.FC<RhineCardProps> = ({ title, extra, children, cl
 interface RhineBadgeProps {
   children: React.ReactNode;
   tone?: "primary" | "green" | "red" | "yellow" | "cyan" | "purple" | "neutral";
+  dot?: boolean;
   className?: string;
 }
 
-export const RhineBadge: React.FC<RhineBadgeProps> = ({ children, tone = "neutral", className = "" }) => {
-  const toneCls: Record<string, string> = {
-    primary: "border-[var(--primary)]/50 text-[var(--primary)] bg-[var(--primary)]/10",
-    green: "border-[var(--accent-green)]/50 text-[var(--accent-green)] bg-[var(--accent-green)]/10",
-    red: "border-[var(--accent-red)]/50 text-[var(--accent-red)] bg-[var(--accent-red)]/10",
-    yellow: "border-[var(--accent-yellow)]/50 text-[var(--accent-yellow)] bg-[var(--accent-yellow)]/10",
-    cyan: "border-[var(--accent-cyan)]/50 text-[var(--accent-cyan)] bg-[var(--accent-cyan)]/10",
-    purple: "border-[var(--accent-purple)]/50 text-[var(--accent-purple)] bg-[var(--accent-purple)]/10",
-    neutral: "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface-light)]",
+export const RhineBadge: React.FC<RhineBadgeProps> = ({ children, tone = "neutral", dot = false, className = "" }) => {
+  const toneCls: Record<string, string> = dot
+    ? {
+        primary: "border-transparent text-[var(--primary)] bg-[var(--primary)]/10",
+        green: "border-transparent text-[var(--accent-green)] bg-[var(--accent-green)]/10",
+        red: "border-transparent text-[var(--accent-red)] bg-[var(--accent-red)]/10",
+        yellow: "border-transparent text-[var(--accent-yellow)] bg-[var(--accent-yellow)]/10",
+        cyan: "border-transparent text-[var(--accent-cyan)] bg-[var(--accent-cyan)]/10",
+        purple: "border-transparent text-[var(--accent-purple)] bg-[var(--accent-purple)]/10",
+        neutral: "border-transparent text-[var(--text-secondary)] bg-[var(--bg-surface-light)]/80",
+      }
+    : {
+        primary: "border-[var(--primary)]/40 text-[var(--primary)] bg-[var(--primary)]/10",
+        green: "border-[var(--accent-green)]/40 text-[var(--accent-green)] bg-[var(--accent-green)]/10",
+        red: "border-[var(--accent-red)]/40 text-[var(--accent-red)] bg-[var(--accent-red)]/10",
+        yellow: "border-[var(--accent-yellow)]/40 text-[var(--accent-yellow)] bg-[var(--accent-yellow)]/10",
+        cyan: "border-[var(--accent-cyan)]/40 text-[var(--accent-cyan)] bg-[var(--accent-cyan)]/10",
+        purple: "border-[var(--accent-purple)]/40 text-[var(--accent-purple)] bg-[var(--accent-purple)]/10",
+        neutral: "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface-light)]",
+      };
+  const dotColor: Record<string, string> = {
+    primary: "bg-[var(--primary)]",
+    green: "bg-[var(--accent-green)]",
+    red: "bg-[var(--accent-red)]",
+    yellow: "bg-[var(--accent-yellow)]",
+    cyan: "bg-[var(--accent-cyan)]",
+    purple: "bg-[var(--accent-purple)]",
+    neutral: "bg-[var(--text-secondary)]",
   };
   return (
     <span
       style={{ fontSize: "var(--fs-sm)" }}
-      className={`inline-flex items-center px-1.5 py-0.5 border rounded-[2px] ${toneCls[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 px-1.5 py-0.5 border rounded-[var(--radius-control)] whitespace-nowrap ${toneCls[tone]} ${className}`}
     >
+      {dot && <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor[tone]}`} />}
       {children}
     </span>
   );

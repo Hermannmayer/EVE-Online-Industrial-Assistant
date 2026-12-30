@@ -73,7 +73,9 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
                   <span
                     key={h}
                     style={{ left: h * ganttPxH }}
-                    className="absolute bottom-1.5 -translate-x-1/2 text-[10px] font-mono text-[var(--text-secondary)] whitespace-nowrap"
+                    className={`absolute bottom-1.5 text-[10px] font-mono text-[var(--text-secondary)] whitespace-nowrap ${
+                      h === 0 ? "translate-x-0" : "-translate-x-1/2"
+                    }`}
                   >
                     {fmtMmDd(ganttData.axis_start_ms + h * 3600000)}
                   </span>
@@ -113,7 +115,16 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
               const durH = Number(r.duration_hours ?? r.duration ?? 0);
               const startX = startH * ganttPxH;
               const barW = Math.max(durH * ganttPxH, 4);
-              const barColor = GANTT_BAR_COLORS[idx % GANTT_BAR_COLORS.length];
+              const barColor =
+                r.status === "ready"
+                  ? "var(--accent-green)"
+                  : r.status === "running" || r.status === "in_progress"
+                  ? "var(--primary)"
+                  : r.category === "research" || r.category === "invention" || r.category === "copying"
+                  ? "var(--accent-cyan)"
+                  : r.category === "reaction"
+                  ? "var(--accent-purple)"
+                  : GANTT_BAR_COLORS[idx % GANTT_BAR_COLORS.length];
               const endLabel = r.end_text || r.endText || "";
               const indentPx = Number(r.indent || 0) * 12;
               return (
@@ -178,7 +189,9 @@ export const GanttView: React.FC<GanttViewProps> = ({ ganttData, ganttPxPerHour,
           onChange={(e) => onPxPerHourChange(Number(e.target.value))}
           className="flex-1 accent-[var(--primary)]"
         />
-        <span className="w-20 text-right tabular-nums">{t("industry.gantt.hourScale", { px: ganttPxPerHour })}</span>
+        <span className="whitespace-nowrap shrink-0 text-right tabular-nums font-mono">
+          {t("industry.gantt.hourScale", { px: ganttPxPerHour })}
+        </span>
         <RhineButton size="compact" onClick={scrollToNow}>
           {t("industry.gantt.locateNow")}
         </RhineButton>

@@ -22,7 +22,9 @@
     "pin": "窗口置顶",
     "unpin": "取消窗口置顶",
     "pinned": "已置顶",
-    "pinShort": "置顶"
+    "pinShort": "置顶",
+    "copyLangEn": "英文客户端",
+    "copyLangZh": "中文客户端"
   },
   "splash": {
     "stepFallback": "步骤 {{index}}",

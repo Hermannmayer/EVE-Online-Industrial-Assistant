@@ -194,7 +194,7 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
         onOptimizeAll={actions.handleOptimizeAll}
       />
 
-      {view !== "manufacturable" && (
+      {view === "data" && (
         <IndustryPlanToolbar
           quickQuery={actions.quickQuery}
           onQuickQueryChange={actions.setQuickQuery}

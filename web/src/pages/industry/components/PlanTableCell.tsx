@@ -240,7 +240,7 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
               e.stopPropagation();
               onComplete(p);
             }}
-            className="px-2 py-0.5 w-full max-w-[74px] text-[11px] rounded-[2px] bg-[var(--accent-orange)] text-[var(--text-on-primary)] font-medium hover:brightness-110 cursor-pointer"
+            className="px-2.5 min-h-[24px] whitespace-nowrap text-[11px] rounded-[var(--radius-control)] bg-[var(--primary)]/16 border border-[var(--primary)]/45 text-[var(--primary)] font-semibold hover:bg-[var(--primary)]/25 cursor-pointer"
             title={cellTitle}
           >
             {t("industry.status.ready")}

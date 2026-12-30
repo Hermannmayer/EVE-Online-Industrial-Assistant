@@ -14,6 +14,7 @@ import { safeStorageGet, safeStorageSet } from "../../../lib/safeStorage";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { useShellStore } from "../../../stores/useShellStore";
+import i18n from "../../../i18n";
 import type { CartGroup, CartRow, CartSummary } from "./types";
 
 type CartTab = "hauling_buy" | "hauling_order" | "station_buy" | "station_sell";
@@ -79,7 +80,8 @@ export const TradeCartWindow: React.FC = () => {
   const [tab, setTab] = useState<CartTab>("hauling_buy");
   const [copyLang, setCopyLang] = useState<CopyLang>(() => {
     const saved = safeStorageGet(COPY_LANG_KEY);
-    return saved === "ZH" ? "ZH" : "EN";
+    if (saved === "ZH" || saved === "EN") return saved;
+    return i18n.language.toLowerCase().startsWith("en") ? "EN" : "ZH";
   });
   const [groups, setGroups] = useState<CartGroup[]>([]);
   const [summary, setSummary] = useState<CartSummary>({ count: 0, amount: 0, volume: 0, profit: 0 });
@@ -224,6 +226,7 @@ export const TradeCartWindow: React.FC = () => {
   };
 
   const clearGroup = async (fromHub: string, toHub: string) => {
+    const label = `${fromHub}${tab.startsWith("hauling") ? ` → ${toHub}` : ""}`;
     try {
       const qs = new URLSearchParams({
         list_type: tab,
@@ -236,7 +239,7 @@ export const TradeCartWindow: React.FC = () => {
       );
       setGroups(res.groups || []);
       setSummary(res.summary || summary);
-      pushToast("已清空本组", `${fromHub}${tab.startsWith("hauling") ? ` → ${toHub}` : ""}`, "info");
+      pushToast("已清空本组", label, "info");
     } catch (err) {
       pushToast("清空本组失败", String(err), "error");
     }
@@ -248,7 +251,15 @@ export const TradeCartWindow: React.FC = () => {
     toHub: string,
     rows: CartRow[]
   ) => {
-    const activeRows = rows.filter((r) => !(r.checked || r.purchased)).slice(0, 20);
+    const eligibleRows = rows.filter((r) => !(r.checked || r.purchased));
+    const activeRows = eligibleRows.slice(0, 20);
+    if (eligibleRows.length > 20) {
+      pushToast(
+        i18n.t("common.table.copyTotal"),
+        `${eligibleRows.length - 20}`,
+        "info"
+      );
+    }
     if (activeRows.length === 0 || verifyingGroupKey) return;
     setVerifyingGroupKey(groupKey);
     try {
@@ -333,24 +344,28 @@ export const TradeCartWindow: React.FC = () => {
       <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
         <div className="flex items-center gap-2">
           <h1 className="text-[13px] font-semibold">交易购物车</h1>
-          <div className="inline-flex border border-[var(--border)] rounded-[2px] overflow-hidden text-[11px]">
+          <div className="inline-flex border border-[var(--border)] rounded-[var(--radius-control)] overflow-hidden text-[11px]">
             <button
               type="button"
               onClick={() => switchCopyLang("EN")}
-              className={`px-2 py-0.5 cursor-pointer ${
-                copyLang === "EN" ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold" : "text-[var(--text-secondary)]"
+              className={`px-2.5 min-h-[24px] cursor-pointer transition-colors ${
+                copyLang === "EN"
+                  ? "bg-[var(--primary)]/15 text-[var(--primary)] font-semibold"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              EN (欧服推荐)
+              {i18n.t("controls.copyLangEn", { defaultValue: "EN" })}
             </button>
             <button
               type="button"
               onClick={() => switchCopyLang("ZH")}
-              className={`px-2 py-0.5 cursor-pointer ${
-                copyLang === "ZH" ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold" : "text-[var(--text-secondary)]"
+              className={`px-2.5 min-h-[24px] cursor-pointer transition-colors ${
+                copyLang === "ZH"
+                  ? "bg-[var(--primary)]/15 text-[var(--primary)] font-semibold"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              ZH
+              {i18n.t("controls.copyLangZh", { defaultValue: "ZH" })}
             </button>
           </div>
         </div>

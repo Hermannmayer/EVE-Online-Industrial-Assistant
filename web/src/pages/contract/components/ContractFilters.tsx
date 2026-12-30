@@ -135,10 +135,10 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
                 type="button"
                 title={preset.description}
                 onClick={() => applyPreset(preset.id)}
-                className={`px-2 h-[24px] rounded-[2px] text-[11px] font-medium border cursor-pointer transition-colors ${
+                className={`px-2.5 h-[24px] rounded-[var(--radius-control)] text-[11px] font-medium border cursor-pointer transition-colors whitespace-nowrap ${
                   active
-                    ? "bg-[var(--primary)] border-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
-                    : "bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-primary)] hover:border-[var(--primary)]/60"
+                    ? "bg-[var(--primary)]/15 border-[var(--primary)]/50 text-[var(--primary)] font-semibold"
+                    : "bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                 }`}
               >
                 {preset.label}
@@ -180,10 +180,10 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
                 setComposition(m.value);
                 if (m.value === "items_only") setBpMode("all");
               }}
-              className={`px-2 py-0.5 text-[11px] rounded-[2px] cursor-pointer ${
+              className={`px-2 min-h-[22px] text-[11px] rounded-[var(--radius-control)] cursor-pointer border transition-colors ${
                 composition === m.value
-                  ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--primary)]/15 border-[var(--primary)]/45 text-[var(--primary)] font-semibold"
+                  : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               {m.label}
@@ -201,10 +201,10 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
                   setActivePreset(null);
                   setBpMode(m.value);
                 }}
-                className={`px-1.5 py-0.5 text-[11px] rounded-[2px] cursor-pointer ${
+                className={`px-2 min-h-[22px] text-[11px] rounded-[var(--radius-control)] cursor-pointer border transition-colors ${
                   bpMode === m.value
-                    ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--primary)]/15 border-[var(--primary)]/45 text-[var(--primary)] font-semibold"
+                    : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {m.label}

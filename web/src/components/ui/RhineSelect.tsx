@@ -184,17 +184,21 @@ const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
     };
   }, [onClose, rootRef, updateMenuPosition]);
 
-  const optionCls = size === "default" ? "px-2.5 py-1.5 text-[12px]" : "px-2.5 py-1 text-[11px]";
+  const optionCls = size === "default" ? "px-2.5 py-1.5" : "px-2.5 py-1";
 
   return createPortal(
     <div
       ref={menuRef}
       id={listboxId}
       role="listbox"
-      style={menuStyle}
+      style={{
+        ...menuStyle,
+        fontSize: size === "default" ? "var(--fs-base)" : "var(--fs-sm)",
+        boxShadow: "var(--surface-highlight), var(--shadow-popover)",
+      }}
       onClick={stopPropagation ? (e) => e.stopPropagation() : undefined}
       onMouseDown={stopPropagation ? (e) => e.stopPropagation() : undefined}
-      className={`w-max overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] shadow-lg py-0.5 ${menuClassName}`}
+      className={`w-max overflow-y-auto bg-[var(--bg-elevated)] border border-[var(--border-strong)] rounded-[var(--radius-panel)] py-0.5 ${menuClassName}`}
     >
       {options.length === 0 ? (
         <div className={`${optionCls} text-[var(--text-secondary)]`}>
@@ -206,7 +210,8 @@ const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
             return (
               <div
                 key={`g-${rowIdx}-${row.label}`}
-                className="px-2.5 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)] select-none"
+                style={{ fontSize: "var(--fs-xs)" }}
+                className="px-2.5 pt-1.5 pb-0.5 font-semibold tracking-wide text-[var(--text-secondary)] select-none"
               >
                 {row.label}
               </div>
@@ -341,10 +346,10 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
 
   const sizeCls =
     size === "xs"
-      ? "h-[22px] px-1.5 text-[11px]"
+      ? "h-[24px] px-1.5"
       : size === "compact"
-      ? "h-[24px] px-1.5 text-[11px]"
-      : "h-[28px] px-2 text-[12px]";
+      ? "h-[26px] px-2"
+      : "h-[28px] px-2.5";
   const arrowSize = size === "default" ? 12 : 10;
 
   return (

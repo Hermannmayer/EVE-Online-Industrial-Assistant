@@ -215,7 +215,7 @@
         "done": "已撤销"
       },
       "multibuy": {
-        "copyTitle": "复制 Multibuy",
+        "copyTitle": "复制批量购买",
         "copiedMessage": "已复制 {{count}} 条采购清单"
       },
       "stream": {

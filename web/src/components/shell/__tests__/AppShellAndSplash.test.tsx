@@ -159,12 +159,12 @@ describe("ChildWindowTitleBar", () => {
 
     expect(await screen.findByText("IPC Title")).toBeInTheDocument();
     expect(onMaximizedChange).toHaveBeenCalledWith(true);
-    expect(screen.getAllByText("PIN")).toHaveLength(1);
+    expect(screen.getByTitle("shell.pin")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTitle("shell.pin"));
     await waitFor(() => {
       expect(setOnTop).toHaveBeenCalledWith(true);
-      expect(screen.getAllByText("PIN")).toHaveLength(2);
+      expect(screen.getByTitle("shell.unpin")).toBeInTheDocument();
     });
   });
 });
