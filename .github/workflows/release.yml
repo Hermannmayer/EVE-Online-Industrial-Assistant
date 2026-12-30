@@ -164,6 +164,15 @@ jobs:
         npm ci
         npm run build
 
+    - name: Restore Electron binary cache
+      if: steps.rel.outputs.needed == 'true'
+      uses: actions/cache@v4
+      with:
+        path: |
+          ${{ env.LOCALAPPDATA }}\electron\Cache
+          ${{ env.LOCALAPPDATA }}\electron-builder\Cache
+        key: electron-win-${{ hashFiles('desktop-electron/package-lock.json') }}
+
     - name: Install Electron dependencies and build shell
       if: steps.rel.outputs.needed == 'true'
       working-directory: desktop-electron
@@ -179,9 +188,26 @@ jobs:
         path: sde-seed.zip
         key: sde-seed-v1-${{ hashFiles('scripts/build_sde_seed.py', 'services/importers/getitems.py', 'services/importers/getblueprints.py', 'services/importers/getindustry.py', 'services/importers/getimplantdata.py', 'services/importers/getrigdata.py', 'services/infra/schema_migrations.py') }}
 
+    - name: Fallback SDE seed archive from latest Release
+      if: steps.rel.outputs.needed == 'true' && steps.sde-cache.outputs.cache-hit != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.refresh_seeds)
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        gh release download --pattern "sde-seed.zip" --clobber || true
+        if [ -s sde-seed.zip ]; then
+          echo "Reused sde-seed.zip from latest GitHub Release"
+        fi
+
     - name: Build SDE seed database archive
       if: steps.rel.outputs.needed == 'true' && steps.sde-cache.outputs.cache-hit != 'true'
-      run: uv run python scripts/build_sde_seed.py --output sde-seed.zip
+      shell: bash
+      run: |
+        if [ -s sde-seed.zip ] && [ "${{ github.event_name == 'workflow_dispatch' && inputs.refresh_seeds }}" != "true" ]; then
+          echo "Skipping SDE seed rebuild (archive already present)"
+          exit 0
+        fi
+        uv run python scripts/build_sde_seed.py --output sde-seed.zip
       env:
         PYTHONUTF8: "1"
 
@@ -193,10 +219,27 @@ jobs:
         path: icons-seed.zip
         key: icons-seed-v1-${{ hashFiles('scripts/build_icons_seed.py', 'services/importers/geticon.py') }}
 
+    - name: Fallback icons seed archive from latest Release
+      if: steps.rel.outputs.needed == 'true' && steps.icons-cache.outputs.cache-hit != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.refresh_seeds)
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        gh release download --pattern "icons-seed.zip" --clobber || true
+        if [ -s icons-seed.zip ]; then
+          echo "Reused icons-seed.zip from latest GitHub Release"
+        fi
+
     - name: Build deduplicated icons seed archive
       if: steps.rel.outputs.needed == 'true' && steps.icons-cache.outputs.cache-hit != 'true'
       continue-on-error: true
-      run: uv run python scripts/build_icons_seed.py --output icons-seed.zip
+      shell: bash
+      run: |
+        if [ -s icons-seed.zip ] && [ "${{ github.event_name == 'workflow_dispatch' && inputs.refresh_seeds }}" != "true" ]; then
+          echo "Skipping icons seed rebuild (archive already present)"
+          exit 0
+        fi
+        uv run python scripts/build_icons_seed.py --output icons-seed.zip
       env:
         PYTHONUTF8: "1"
 
