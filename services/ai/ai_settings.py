@@ -20,6 +20,7 @@ from ctypes import wintypes
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from core import outbound_http
 from core.logger import log
 from services.ai import ai_providers
 from services.infra import user_settings
@@ -322,15 +323,7 @@ def _check_ip_allowed(
     allow_lan: bool,
     allow_fake_ip: bool = False,
 ) -> None:
-    effective_ip = getattr(ip, "ipv4_mapped", None) or ip
-    if effective_ip in _LINK_LOCAL_NET or effective_ip.is_link_local:
-        raise ValueError("Base URL 禁止指向链路本地地址 169.254.0.0/16")
-    if effective_ip.is_unspecified or effective_ip.is_multicast:
-        raise ValueError("Base URL 禁止指向未指定或组播地址")
-    if allow_fake_ip and effective_ip in _FAKE_IP_NET:
-        return
-    if effective_ip.is_private and not effective_ip.is_loopback and not allow_lan:
-        raise ValueError("Base URL 禁止指向内网私有地址（如需连接局域网模型，请在设置中勾选「允许局域网地址」）")
+    outbound_http._check_user_ip_allowed(ip, allow_lan=allow_lan, allow_fake_ip=allow_fake_ip)
 
 
 def validate_base_url(url: str, *, allow_lan: bool = False) -> str:
@@ -339,32 +332,7 @@ def validate_base_url(url: str, *, allow_lan: bool = False) -> str:
     开启 `allow_lan=True` 时允许 RFC1918 局域网私网 HTTP/HTTPS，仍严格拒绝
     169.254.0.0/16 云元数据链路本地、未指定与组播地址。
     """
-    text = (url or "").strip()
-    if not text:
-        raise ValueError("Base URL 不能为空")
-    parsed = urllib.parse.urlsplit(text)
-    scheme = parsed.scheme.lower()
-    if scheme not in ("https", "http"):
-        raise ValueError("Base URL 仅支持 https:// 或本地回环 http://127.0.0.1 / http://localhost")
-    try:
-        _ = parsed.port
-    except ValueError as exc:
-        raise ValueError("Base URL 端口格式无效") from exc
-    host = (parsed.hostname or "").strip().lower()
-    if not host:
-        raise ValueError("Base URL 缺少主机名")
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        ip = None
-    if ip is not None:
-        _check_ip_allowed(ip, allow_lan=allow_lan)
-    if scheme == "http":
-        is_local = host in _LOOPBACK_HOSTS or (ip is not None and (getattr(ip, "ipv4_mapped", None) or ip).is_loopback)
-        is_allowed_lan = allow_lan and (ip is None or (getattr(ip, "ipv4_mapped", None) or ip).is_private)
-        if not (is_local or is_allowed_lan):
-            raise ValueError("非回环地址仅允许使用 https://")
-    return text.rstrip("/")
+    return outbound_http.validate_user_url(url, allow_lan=allow_lan)
 
 
 def _redact_url_for_log(raw: str) -> str:
@@ -391,40 +359,7 @@ def verify_resolved_host(url: str, *, allow_lan: bool = False) -> list[str]:
 
     域名无法解析、解析结果为空或包含非法 IP 时抛 `ValueError`（fail-closed）。
     """
-    parsed = urllib.parse.urlsplit(url)
-    scheme = parsed.scheme.lower()
-    host = (parsed.hostname or "").strip().lower()
-    if not host or host in _LOOPBACK_HOSTS:
-        return []
-    try:
-        literal_ip = ipaddress.ip_address(host)
-    except ValueError:
-        literal_ip = None
-    if literal_ip is not None:
-        _check_ip_allowed(literal_ip, allow_lan=allow_lan, allow_fake_ip=(scheme == "https"))
-        return [str(literal_ip)]
-    try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if scheme == "https" else 80), type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise ValueError(f"Base URL 域名无法解析：{host}") from exc
-    if not infos:
-        raise ValueError(f"Base URL 域名无法解析：{host}")
-    verified_ips: list[str] = []
-    for info in infos:
-        addr = str(info[4][0])
-        try:
-            ip = ipaddress.ip_address(addr)
-        except ValueError as exc:
-            raise ValueError(f"Base URL 解析到非法 IP 地址：{addr}") from exc
-        _check_ip_allowed(ip, allow_lan=allow_lan, allow_fake_ip=(scheme == "https"))
-        if scheme == "http":
-            mapped = getattr(ip, "ipv4_mapped", None) or ip
-            if not (mapped.is_loopback or (allow_lan and mapped.is_private)):
-                raise ValueError("非回环/局域网地址仅允许使用 https://")
-        ip_str = str(ip)
-        if ip_str not in verified_ips:
-            verified_ips.append(ip_str)
-    return verified_ips
+    return outbound_http.verify_resolved_host(url, allow_lan=allow_lan, resolver=socket.getaddrinfo)
 
 
 # ── 本地模型探测（Ollama / LM Studio）──

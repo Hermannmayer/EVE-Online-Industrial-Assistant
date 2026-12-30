@@ -5,17 +5,16 @@
 
 from __future__ import annotations
 
-import json
 import re
 import threading
 import time
 import tomllib
 import urllib.parse
-import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from core import outbound_http
 from core.logger import log
 from core.paths import app_root
 from core.version import __version__ as DEFAULT_VERSION
@@ -165,24 +164,25 @@ def _extract_sha256(digest: Any) -> str:
 
 def _fetch_json(url: str, *, timeout: float = _REQUEST_TIMEOUT_SECONDS) -> dict[str, Any]:
     """发起受限 HTTPS GET 并解析 JSON 对象。"""
-    ok, reason = _validate_https_host_and_dns(urllib.parse.urlsplit(str(url or "").strip()))
-    if not ok:
-        raise ValueError(reason)
-    req = urllib.request.Request(
-        url,
+    raw_url = str(url or "").strip()
+    is_official = _is_github_asset_url(raw_url) or raw_url == GITHUB_RELEASES_API_URL
+    if not is_official:
+        ok, reason = _validate_https_host_and_dns(urllib.parse.urlsplit(raw_url))
+        if not ok:
+            raise ValueError(reason)
+    policy = (
+        outbound_http.OutboundPolicy.TRUSTED_API if is_official else outbound_http.OutboundPolicy.OFFICIAL_SIGNED_ASSET
+    )
+    return outbound_http.fetch_json(
+        raw_url,
+        policy=policy,
+        timeout=timeout,
         headers={
             "User-Agent": _USER_AGENT,
             "Accept": "application/json",
         },
+        max_bytes=_umf.MAX_JSON_BYTES,
     )
-    with _umf.safe_urlopen(req, timeout=timeout) as resp:
-        raw = resp.read(_umf.MAX_JSON_BYTES + 1)
-        if len(raw) > _umf.MAX_JSON_BYTES:
-            raise ValueError("更新源 JSON 响应超出大小上限")
-        payload = json.loads(raw.decode("utf-8"))
-    if not isinstance(payload, dict):
-        raise ValueError("更新源响应不是 JSON 对象")
-    return payload
 
 
 def _pick_preferred_asset(assets: list[dict[str, Any]]) -> dict[str, Any] | None:

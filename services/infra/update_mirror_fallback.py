@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import urllib.parse
 import urllib.request
 from typing import Any
 
+from core import outbound_http
 from core.logger import log
 
 OFFICIAL_LATEST_MANIFEST_URL = (
@@ -26,8 +26,13 @@ def try_check_via_mirror_manifest(
         filename="update.json",
         mirror_spec=mirror_prefix,
     )
+    templates = update_service._parse_mirror_templates(mirror_prefix)
     for cand_url in candidates:
-        ok_u, _ = update_service._validate_download_url(cand_url, mirror_prefix=mirror_prefix)
+        ok_u, _ = outbound_http.validate_official_asset_url(
+            cand_url,
+            mirror_templates=templates,
+            check_dns=False,
+        )
         if not ok_u:
             continue
         try:
@@ -45,22 +50,16 @@ def try_check_via_mirror_manifest(
     return None
 
 
-class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """重定向每跳均复验 HTTPS 与公网 DNS，防 302 跳转绕过 SSRF 防护。"""
-
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
-        from services.infra import update_service
-
-        ok, reason = update_service._validate_https_host_and_dns(urllib.parse.urlsplit(str(newurl or "").strip()))
-        if not ok:
-            raise ValueError(f"重定向目标被拒绝: {reason}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+_SafeHttpsRedirectHandler = outbound_http._OfficialRedirectHandler
 
 
 def safe_urlopen(req: urllib.request.Request, *, timeout: float) -> Any:
-    """带每跳 SSRF 重定向校验的安全 urlopen。"""
-    opener = urllib.request.build_opener(_SafeHttpsRedirectHandler())
-    return opener.open(req, timeout=timeout)
+    """委托统一出站网关执行带每跳校验与 Fake-IP 放行的安全 urlopen。"""
+    return outbound_http.open_url(
+        req,
+        policy=outbound_http.OutboundPolicy.OFFICIAL_SIGNED_ASSET,
+        timeout=timeout,
+    )
 
 
 MAX_JSON_BYTES = 10 * 1024 * 1024

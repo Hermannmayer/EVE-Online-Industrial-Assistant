@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
 
-from core.logger import log
+from core import outbound_http
 from services.ai.ai_settings import validate_base_url, verify_resolved_host
 
 from .base import _AiClientBase
@@ -146,15 +146,8 @@ class _NoCrossOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def _build_ssl_context() -> ssl.SSLContext | None:
-    """优先使用系统信任库（truststore，解决 Windows 代理/企业根证书问题），缺失时回落默认。"""
-    try:
-        import truststore  # type: ignore[import-not-found]
-
-        ctx: ssl.SSLContext = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        return ctx
-    except Exception:
-        log.debug("services/ai_client.py:218 suppressed exception", exc_info=True)
-        return None
+    """委托统一出站网关构建系统信任库 SSL 上下文。"""
+    return outbound_http.build_ssl_context()
 
 
 def _build_opener(

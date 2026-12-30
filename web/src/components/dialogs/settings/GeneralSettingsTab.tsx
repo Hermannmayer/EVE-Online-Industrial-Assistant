@@ -6,6 +6,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { detectSystemLanguage, type LanguagePreference } from "../../../i18n";
 import { RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
+import { ReleaseNotesView } from "../../shell/ReleaseNotesView";
 import { isDesktopEnv, openToolWindow } from "../../../lib/desktop";
 import type { GeneralSettingsController } from "./useGeneralSettings";
 
@@ -163,12 +164,24 @@ export const GeneralSettingsTab: React.FC<{
                         打开 Release 页
                       </RhineButton>
                     )}
-                    <RhineButton
-                      size="compact"
-                      onClick={() => void (downloadCompleted ? openInstaller() : openUpdateDir())}
-                    >
-                      {downloadCompleted ? "立即安装" : "打开安装包/目录"}
-                    </RhineButton>
+                    {downloadCompleted ? (
+                      <>
+                        <RhineButton
+                          size="compact"
+                          variant="primary"
+                          onClick={() => void openInstaller()}
+                        >
+                          {t("common.shell.updateInstallAndRestart")}
+                        </RhineButton>
+                        <RhineButton size="compact" onClick={() => void openUpdateDir()}>
+                          {t("common.shell.updateOpenInstallerDir")}
+                        </RhineButton>
+                      </>
+                    ) : (
+                      <RhineButton size="compact" onClick={() => void openUpdateDir()}>
+                        {t("common.shell.updateOpenInstallerDir")}
+                      </RhineButton>
+                    )}
                   </div>
 
                   {updateInfo && (
@@ -182,9 +195,7 @@ export const GeneralSettingsTab: React.FC<{
                           : "当前已是最新版本"}
                       </div>
                       {updateInfo.release_notes && (
-                        <div className="whitespace-pre-wrap break-words max-h-24 overflow-y-auto">
-                          {updateInfo.release_notes}
-                        </div>
+                        <ReleaseNotesView notes={updateInfo.release_notes} maxHeightClass="max-h-48" />
                       )}
                     </div>
                   )}

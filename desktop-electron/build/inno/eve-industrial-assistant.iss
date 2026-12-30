@@ -52,12 +52,28 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{autoprograms}\EVE Industrial Assistant"; Filename: "{app}\EVE Industrial Assistant.exe"
-Name: "{autodesktop}\EVE Industrial Assistant"; Filename: "{app}\EVE Industrial Assistant.exe"; Tasks: desktopicon
+Name: "{autodesktop}\EVE Industrial Assistant"; Filename: "{app}\EVE Industrial Assistant.exe"; Tasks: desktopicon; Check: not FileExists(ExpandConstant('{autodesktop}\EVE Industrial Assistant.lnk'))
 
 [Run]
 Filename: "{app}\EVE Industrial Assistant.exe"; Description: "{cm:LaunchProgram,EVE Industrial Assistant}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\EVE Industrial Assistant.exe"; Flags: nowait postinstall; Check: IsAutoStartRequested
 
 [Code]
+function IsAutoStartRequested(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), '/AUTOSTART') = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
 function EscapePsSingleQuoted(const S: String): String;
 begin
   Result := S;

@@ -274,7 +274,9 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
 
   const openInstaller = async () => {
     try {
-      const res = await apiSend<UpdateStatusResult>("POST", "/api/system/update/open-installer");
+      const res = await apiSend<UpdateStatusResult>("POST", "/api/system/update/open-installer", {
+        silent: true,
+      });
       if (res?.unverified && res.message) {
         pushToast("安全提示", res.message, "warning");
         return;

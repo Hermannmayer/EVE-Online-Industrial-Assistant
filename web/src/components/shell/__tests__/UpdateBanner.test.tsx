@@ -28,7 +28,7 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
           has_update: true,
           current_version: "1.0.1",
           latest_version: "1.0.2",
-          release_notes: "# Fix\nCritical patch",
+          release_notes: "## 更新内容\n- **修复** 关键问题\n\n---\n\n### 下载与开箱安装\n- **未签名提示**：SmartScreen 提示\n- `Get-FileHash` SHA256SUMS.txt",
           release_url: "https://github.com/example/releases/v1.0.2",
           download_url: "https://github.com/example/setup.exe",
         };
@@ -49,7 +49,7 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
         return { ok: true, mirror_label: "Mirror", attempt: 1, total_attempts: 2 };
       }
       if (path === "/api/system/update/open-installer") {
-        return { ok: true };
+        return { ok: true, mode: "installer", silent: true };
       }
       return { ok: true };
     });
@@ -64,6 +64,10 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
     });
     expect(getSpy).toHaveBeenCalledWith(expect.stringContaining("mirror=https%3A%2F%2Fmirror.example%2F"));
 
+    fireEvent.click(screen.getByRole("button", { name: /查看更新说明|Release notes/ }));
+    expect(screen.getByText("修复")).toBeInTheDocument();
+    expect(screen.getByText(/安装说明与手动校验|Install guide & manual checksum/)).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole("button", { name: "打开 Release 页" }));
     expect(openSpy).toHaveBeenCalledWith(
       "https://github.com/example/releases/v1.0.2",
@@ -73,12 +77,12 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "一键下载" }));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "立即安装" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /立即安装并重启|Install & Restart/ })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: "立即安装" }));
-    fireEvent.click(screen.getByRole("button", { name: "打开目录" }));
+    fireEvent.click(screen.getByRole("button", { name: /立即安装并重启|Install & Restart/ }));
+    fireEvent.click(screen.getByRole("button", { name: /打开安装包目录|Open Installer Folder/ }));
     await waitFor(() => {
-      expect(sendSpy).toHaveBeenCalledWith("POST", "/api/system/update/open-installer");
+      expect(sendSpy).toHaveBeenCalledWith("POST", "/api/system/update/open-installer", { silent: true });
       expect(sendSpy).toHaveBeenCalledWith("POST", "/api/system/update/open-dir");
     });
   });
@@ -120,7 +124,7 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
       });
       vi.spyOn(api, "apiSend").mockImplementation(async (_m, path: string) => {
         if (path === "/api/system/update/download") return { ok: true };
-        if (path === "/api/system/update/open-installer") return { ok: true, mode: "installer" };
+        if (path === "/api/system/update/open-installer") return { ok: true, mode: "installer", silent: true };
         return { ok: true };
       });
 
@@ -131,9 +135,9 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "一键下载" }));
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "立即安装" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /立即安装并重启|Install & Restart/ })).toBeInTheDocument();
       });
-      fireEvent.click(screen.getByRole("button", { name: "立即安装" }));
+      fireEvent.click(screen.getByRole("button", { name: /立即安装并重启|Install & Restart/ }));
       await waitFor(() => {
         expect(useShellStore.getState().toasts.length).toBeGreaterThan(0);
       });
@@ -177,9 +181,9 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "一键下载" }));
       await waitFor(() => {
-        expect(screen.getByRole("button", { name: "立即安装" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /立即安装并重启|Install & Restart/ })).toBeInTheDocument();
       });
-      fireEvent.click(screen.getByRole("button", { name: "立即安装" }));
+      fireEvent.click(screen.getByRole("button", { name: /立即安装并重启|Install & Restart/ }));
       await waitFor(() => {
         expect(useShellStore.getState().toasts.some((t) => t.title === "安全提示")).toBe(true);
       });

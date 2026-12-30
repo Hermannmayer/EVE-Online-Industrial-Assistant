@@ -1015,7 +1015,7 @@ export interface paths {
         put?: never;
         /**
          * Open Installer
-         * @description 打开已通过 SHA256 校验的安装包；否则仅打开 ``downloads/`` 目录。
+         * @description 打开已通过 SHA256 校验的安装包（默认静默升级并自动重启）；否则仅打开 ``downloads/`` 目录。
          */
         post: operations["open_installer_api_system_update_open_installer_post"];
         delete?: never;
@@ -7065,12 +7065,20 @@ export interface operations {
     };
     open_installer_api_system_update_open_installer_post: {
         parameters: {
-            query?: never;
+            query?: {
+                silent?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7081,6 +7089,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

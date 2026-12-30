@@ -73,7 +73,12 @@
       "checking": "检测中...",
       "jobStatus": "{{title}}：{{status}}",
       "installerLaunchingTitle": "正在启动安装程序",
-      "installerLaunchingMessage": "应用将在片刻后自动退出以便完成升级"
+      "installerLaunchingMessage": "应用将在片刻后自动退出以便完成升级",
+      "updateSecondaryNotesTitle": "安装说明与手动校验（GitHub 原文）",
+      "updateInstallAndRestart": "立即安装并重启",
+      "updateOpenInstallerDir": "打开安装包目录",
+      "updateShowNotes": "查看更新说明",
+      "updateHideNotes": "收起说明"
     },
     "ai": {
       "localReadonlyConfirm": "本地只读 · 写入需确认",

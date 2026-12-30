@@ -73,7 +73,12 @@
       "checking": "Checking...",
       "jobStatus": "{{title}}: {{status}}",
       "installerLaunchingTitle": "Launching installer",
-      "installerLaunchingMessage": "The app will exit shortly to complete the upgrade"
+      "installerLaunchingMessage": "The app will exit shortly to complete the upgrade",
+      "updateSecondaryNotesTitle": "Install guide & manual checksum (GitHub release)",
+      "updateInstallAndRestart": "Install & Restart",
+      "updateOpenInstallerDir": "Open Installer Folder",
+      "updateShowNotes": "Release notes",
+      "updateHideNotes": "Hide notes"
     },
     "ai": {
       "localReadonlyConfirm": "Local read-only · writes need confirmation",

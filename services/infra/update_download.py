@@ -16,53 +16,33 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from core import outbound_http
 from core.logger import log
 
-_TRUSTED_DOWNLOAD_HOSTS = frozenset(
-    {
-        "github.com",
-        "objects.githubusercontent.com",
-        "raw.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-    }
-)
+_TRUSTED_DOWNLOAD_HOSTS = outbound_http.TRUSTED_DOWNLOAD_HOSTS
 _ALLOWED_INSTALLER_EXTENSIONS = frozenset({".exe", ".msi", ".dmg", ".appimage", ".zip"})
-_LINK_LOCAL_NET = ipaddress.ip_network("169.254.0.0/16")
-_BENCHMARK_FAKEIP_NET = ipaddress.ip_network("198.18.0.0/15")
+_LINK_LOCAL_NET = outbound_http.LINK_LOCAL_NET
+_BENCHMARK_FAKEIP_NET = outbound_http.FAKE_IP_V4_NET
 
 
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    effective_ip = getattr(ip, "ipv4_mapped", None) or ip
-    if effective_ip in _BENCHMARK_FAKEIP_NET:
-        return False
-    return bool(
-        effective_ip in _LINK_LOCAL_NET
-        or effective_ip.is_link_local
-        or effective_ip.is_private
-        or effective_ip.is_loopback
-        or effective_ip.is_unspecified
-        or effective_ip.is_multicast
-    )
+    """判断官方下载场景下 IP 是否应被拦截（默认放行 IPv4/IPv6 Fake-IP）。"""
+    return outbound_http.is_blocked_ip(ip, allow_lan=False, allow_loopback=False, allow_fake_ip=True)
 
 
 def _validate_https_host_and_dns(parsed: urllib.parse.SplitResult) -> tuple[bool, str]:
-    if parsed.scheme.lower() != "https":
-        return False, "仅支持 https:// 地址"
-    if parsed.username or parsed.password:
-        return False, "URL 不允许包含认证凭据"
+    """校验 HTTPS 语法；有系统代理时跳过本机 DNS 预检，否则核验解析结果非污染地址。"""
+    ok, reason = outbound_http.validate_https_url_syntax(parsed)
+    if not ok:
+        return False, reason
     host = (parsed.hostname or "").strip().lower()
-    if not host:
-        return False, "URL 缺少主机名"
-    if host == "localhost":
-        return False, "禁止访问本机回环地址"
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        ip = None
-    if ip is not None:
-        if _is_blocked_ip(ip):
-            return False, "禁止访问私有/回环/链路本地 IP 地址"
+    if outbound_http.has_system_proxy():
         return True, ""
+    try:
+        ipaddress.ip_address(host)
+        return True, ""
+    except ValueError:
+        pass
     try:
         port = parsed.port or 443
     except ValueError:
@@ -85,8 +65,7 @@ def _validate_https_host_and_dns(parsed: urllib.parse.SplitResult) -> tuple[bool
 
 
 def _is_github_asset_url(url: str) -> bool:
-    parsed = urllib.parse.urlsplit(str(url or "").strip())
-    return parsed.scheme.lower() == "https" and (parsed.hostname or "").strip().lower() in _TRUSTED_DOWNLOAD_HOSTS
+    return outbound_http.is_github_asset_url(url)
 
 
 def _parse_mirror_templates(mirror_spec: str) -> list[str]:
@@ -155,29 +134,22 @@ def _mirror_label(url: str) -> str:
     return (parsed.hostname or "").strip().lower() or "镜像"
 
 
-def _validate_download_url(url: str, *, mirror_prefix: str = "") -> tuple[bool, str]:
+def _validate_download_url(url: str, *, mirror_prefix: str = "", check_dns: bool = True) -> tuple[bool, str]:
+    """校验更新下载地址白名单与 HTTPS 语法；按需执行本机 DNS 核验。"""
     raw = str(url or "").strip()
     if not raw:
         return False, "下载地址为空"
-    parsed = urllib.parse.urlsplit(raw)
-    ok, reason = _validate_https_host_and_dns(parsed)
+    templates = _parse_mirror_templates(mirror_prefix)
+    ok, reason = outbound_http.validate_official_asset_url(
+        raw,
+        mirror_templates=templates,
+        check_dns=False,
+    )
     if not ok:
         return False, reason
-    host = (parsed.hostname or "").strip().lower()
-    if host in _TRUSTED_DOWNLOAD_HOSTS:
-        return True, ""
-    for tpl in _parse_mirror_templates(mirror_prefix):
-        if "{url}" not in tpl:
-            continue
-        tpl_prefix = tpl.split("{url}", 1)[0]
-        if not tpl_prefix:
-            continue
-        norm_prefix = tpl_prefix if tpl_prefix.endswith("/") else tpl_prefix + "/"
-        if raw.startswith(norm_prefix):
-            inner_url = raw[len(norm_prefix) :]
-            if _is_github_asset_url(inner_url):
-                return True, ""
-    return False, f"不支持的更新下载域名: {host}"
+    if check_dns:
+        return _validate_https_host_and_dns(urllib.parse.urlsplit(raw))
+    return True, ""
 
 
 _DL_LOCK = threading.Lock()
@@ -390,7 +362,12 @@ def start_download(
         }
 
     raw_asset_url = str(selected_asset.get("raw_url") or selected_asset.get("url")).strip()
-    url_ok, url_reason = us._validate_download_url(raw_asset_url, mirror_prefix=effective_mirror)
+    templates = _parse_mirror_templates(effective_mirror)
+    url_ok, url_reason = outbound_http.validate_official_asset_url(
+        raw_asset_url,
+        mirror_templates=templates,
+        check_dns=False,
+    )
     if not url_ok:
         return {
             "ok": False,
@@ -473,11 +450,33 @@ def _open_path(target: Path) -> None:
         subprocess.Popen(["xdg-open", str(target)])
 
 
-def open_installer_or_dir(*, dir_only: bool = False) -> dict[str, Any]:
+def _launch_silent_installer(target: Path) -> None:
+    """在 Windows 下以 Inno Setup 静默升级 + 自动重启参数启动安装包。"""
+    if os.name == "nt" and target.suffix.lower() == ".exe":
+        creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen(
+            [
+                str(target),
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/SP-",
+                "/CLOSEAPPLICATIONS",
+                "/AUTOSTART",
+            ],
+            creationflags=creationflags,
+            close_fds=True,
+        )
+        return
+    _open_path(target)
+
+
+def open_installer_or_dir(*, dir_only: bool = False, silent: bool = False) -> dict[str, Any]:
     """打开已通过 SHA256 校验的安装包或仅打开 ``downloads/`` 目录。
 
     参数:
         dir_only: 为 True 时仅打开下载目录，绝不执行任何文件。
+        silent: 为 True 时使用 Inno Setup 静默升级并在完成后自动重启新版。
     """
     us = _us()
     state = get_download_status()
@@ -487,7 +486,7 @@ def open_installer_or_dir(*, dir_only: bool = False) -> dict[str, Any]:
 
     if dir_only:
         _open_path(dl_dir)
-        return {"ok": True, "mode": "directory", "path": str(dl_dir), "dir": str(dl_dir)}
+        return {"ok": True, "mode": "directory", "path": str(dl_dir), "dir": str(dl_dir), "silent": False}
 
     unverified = False
     message = ""
@@ -495,8 +494,17 @@ def open_installer_or_dir(*, dir_only: bool = False) -> dict[str, Any]:
         ext_ok = file_path.suffix.lower() in us._ALLOWED_INSTALLER_EXTENSIONS
         verified_ok = state.get("sha256_verified") is True
         if ext_ok and verified_ok:
-            _open_path(file_path)
-            return {"ok": True, "mode": "installer", "path": str(file_path), "dir": str(dl_dir)}
+            if silent:
+                _launch_silent_installer(file_path)
+            else:
+                _open_path(file_path)
+            return {
+                "ok": True,
+                "mode": "installer",
+                "path": str(file_path),
+                "dir": str(dl_dir),
+                "silent": bool(silent),
+            }
         unverified = True
         message = (
             "安装包未通过 SHA-256 校验，出于安全原因仅打开所在目录"
@@ -505,7 +513,13 @@ def open_installer_or_dir(*, dir_only: bool = False) -> dict[str, Any]:
         )
 
     _open_path(dl_dir)
-    result: dict[str, Any] = {"ok": True, "mode": "directory", "path": str(dl_dir), "dir": str(dl_dir)}
+    result: dict[str, Any] = {
+        "ok": True,
+        "mode": "directory",
+        "path": str(dl_dir),
+        "dir": str(dl_dir),
+        "silent": False,
+    }
     if unverified:
         result["unverified"] = True
         result["message"] = message

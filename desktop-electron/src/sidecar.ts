@@ -6,7 +6,12 @@ import path from "node:path";
 import { showCrashDialogAndRecover, writeSidecarErrorLog } from "./crash-recovery";
 
 export interface SidecarInfo { url: string; port: number; token: string; }
-interface SidecarOptions { onRestart?: (info: SidecarInfo) => void; onFatal?: () => void; }
+interface SidecarOptions {
+  onRestart?: (info: SidecarInfo) => void;
+  onFatal?: () => void;
+  onCrash?: (detail: string) => void;
+  onRecovering?: (attempt: number) => void;
+}
 /** 终止 Sidecar 及其子进程树：Windows 用 taskkill /T /F；POSIX 先 SIGTERM 后 SIGKILL。 */
 function terminateTree(child: ChildProcessWithoutNullStreams): void {
   const pid = child.pid;
@@ -142,12 +147,14 @@ export class Sidecar {
   }
 
   private restart(detail: string): void {
+    this.options.onCrash?.(detail);
     if (this.restarts >= 3) {
       void showCrashDialogAndRecover("Sidecar 多次崩溃", detail).finally(() => this.options.onFatal?.());
       return;
     }
     if (this.stopping) return;
     this.restarts += 1;
+    this.options.onRecovering?.(this.restarts);
     console.error(`[sidecar] ${detail}；第 ${this.restarts} 次重启`);
     if (this.restartTimer) clearTimeout(this.restartTimer);
     this.restartTimer = setTimeout(() => {

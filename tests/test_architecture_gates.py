@@ -166,6 +166,12 @@ def test_release_and_packaged_runtime_invariants() -> None:
         "Inno Setup 脚本必须在安装前无条件清理嵌入式 python.exe"
     )
     assert "CleanupLegacyNsisUninstall" in iss_text, "Inno Setup 脚本必须清理旧 NSIS 卸载注册表项与卸载程序"
+    assert "/AUTOSTART" in iss_text and "IsAutoStartRequested" in iss_text, (
+        "Inno Setup 脚本必须支持 /AUTOSTART 静默升级后自动重启"
+    )
+    assert "not FileExists(ExpandConstant('{autodesktop}\\EVE Industrial Assistant.lnk'))" in iss_text, (
+        "Inno Setup 脚本桌面快捷方式必须保留用户图标位置，仅在缺失时创建"
+    )
     assert not (REPO_ROOT / "desktop-electron" / "build" / "installer.nsh").exists(), (
         "旧 NSIS 脚本 desktop-electron/build/installer.nsh 已停用，请保持移除"
     )

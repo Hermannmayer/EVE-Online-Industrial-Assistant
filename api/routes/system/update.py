@@ -43,9 +43,14 @@ def download_status() -> dict[str, Any]:
 
 
 @router.post("/update/open-installer")
-def open_installer() -> dict[str, Any]:
-    """打开已通过 SHA256 校验的安装包；否则仅打开 ``downloads/`` 目录。"""
-    return update_service.open_installer_or_dir(dir_only=False)
+def open_installer(
+    payload: dict[str, Any] | None = None,
+    silent: bool = Query(default=True),
+) -> dict[str, Any]:
+    """打开已通过 SHA256 校验的安装包（默认静默升级并自动重启）；否则仅打开 ``downloads/`` 目录。"""
+    body = payload or {}
+    use_silent = bool(body["silent"]) if "silent" in body else bool(silent)
+    return update_service.open_installer_or_dir(dir_only=False, silent=use_silent)
 
 
 @router.post("/update/open-dir")

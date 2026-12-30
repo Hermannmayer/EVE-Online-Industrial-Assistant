@@ -9,6 +9,7 @@ import { getDesktopApi } from "../../lib/desktop";
 import { useShellStore } from "../../stores/useShellStore";
 import { RhineButton } from "../ui/RhineControls";
 import { RhineIcon } from "../ui/RhineIcon";
+import { ReleaseNotesView } from "./ReleaseNotesView";
 
 const LAST_CHECK_KEY = "eve_update_last_check_ts";
 const DISMISSED_VERSION_KEY = "eve_update_dismissed_version";
@@ -68,6 +69,7 @@ export const UpdateBanner: React.FC = () => {
 
   const [info, setInfo] = useState<UpdateCheckResponse | null>(null);
   const [hidden, setHidden] = useState(false);
+  const [notesExpanded, setNotesExpanded] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
@@ -202,7 +204,9 @@ export const UpdateBanner: React.FC = () => {
 
   const handleOpenInstaller = async () => {
     try {
-      const res = await apiSend<UpdateDownloadResponse>("POST", "/api/system/update/open-installer");
+      const res = await apiSend<UpdateDownloadResponse>("POST", "/api/system/update/open-installer", {
+        silent: true,
+      });
       if (res?.unverified && res.message) {
         pushToast("安全提示", res.message, "warning");
         return;
@@ -244,62 +248,74 @@ export const UpdateBanner: React.FC = () => {
   };
 
   return (
-    <div className="shrink-0 z-20 flex items-center gap-2.5 px-3 py-1.5 bg-[var(--bg-surface-light)] border-b border-[var(--primary)]/50 text-[12px]">
-      <RhineIcon name="arrows-clockwise" size={14} color="var(--primary)" />
-      <span className="shrink-0 font-semibold text-[var(--text-bright)] tabular-nums">
-        发现新版本 {latestVersion}
-      </span>
-      {currentVersion && (
-        <span className="shrink-0 text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
-          当前 {currentVersion}
+    <div className="shrink-0 z-20 flex flex-col bg-[var(--bg-surface-light)] border-b border-[var(--primary)]/50 text-[12px]">
+      <div className="flex items-center gap-2.5 px-3 py-1.5">
+        <RhineIcon name="arrows-clockwise" size={14} color="var(--primary)" />
+        <span className="shrink-0 font-semibold text-[var(--text-bright)] tabular-nums">
+          发现新版本 {latestVersion}
         </span>
-      )}
-      {summary && (
-        <span
-          className="flex-1 min-w-0 truncate text-[var(--text-secondary)]"
-          title={info.release_notes || summary}
-        >
-          {summary}
-        </span>
-      )}
-      {!summary && <span className="flex-1" />}
-      {(progress !== null || mirrorLabel) && (
-        <span className="shrink-0 text-[var(--primary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
-          {[mirrorLabel, progress !== null ? `${progress}%` : ""].filter(Boolean).join(" · ")}
-        </span>
-      )}
-      <div className="shrink-0 flex items-center gap-1.5">
-        {!downloaded ? (
-          <RhineButton size="compact" variant="primary" disabled={downloading} onClick={() => void handleDownload()}>
-            {downloading ? "下载中..." : "一键下载"}
-          </RhineButton>
-        ) : (
-          <>
-            <RhineButton size="compact" variant="primary" onClick={() => void handleOpenInstaller()}>
-              立即安装
-            </RhineButton>
-            <RhineButton size="compact" onClick={() => void handleOpenDir()}>
-              打开目录
-            </RhineButton>
-          </>
+        {currentVersion && (
+          <span className="shrink-0 text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
+            当前 {currentVersion}
+          </span>
         )}
-        {info.release_url && /^https:\/\//i.test(info.release_url) && (
-          <RhineButton size="compact" onClick={handleOpenRelease}>
-            打开 Release 页
-          </RhineButton>
+        {summary && (
+          <span
+            className="flex-1 min-w-0 truncate text-[var(--text-secondary)]"
+            title={info.release_notes || summary}
+          >
+            {summary}
+          </span>
         )}
-        <RhineButton size="compact" variant="ghost" onClick={handleDismiss}>
-          忽略此版本
-        </RhineButton>
-        <button
-          type="button"
-          title="暂时关闭"
-          onClick={() => setHidden(true)}
-          className="w-5 h-5 flex items-center justify-center rounded-[2px] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)] cursor-pointer"
-        >
-          ×
-        </button>
+        {!summary && <span className="flex-1" />}
+        {(progress !== null || mirrorLabel) && (
+          <span className="shrink-0 text-[var(--primary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
+            {[mirrorLabel, progress !== null ? `${progress}%` : ""].filter(Boolean).join(" · ")}
+          </span>
+        )}
+        <div className="shrink-0 flex items-center gap-1.5">
+          {info.release_notes && (
+            <RhineButton size="compact" variant="ghost" onClick={() => setNotesExpanded((v) => !v)}>
+              {notesExpanded ? i18n.t("common.shell.updateHideNotes") : i18n.t("common.shell.updateShowNotes")}
+            </RhineButton>
+          )}
+          {!downloaded ? (
+            <RhineButton size="compact" variant="primary" disabled={downloading} onClick={() => void handleDownload()}>
+              {downloading ? "下载中..." : "一键下载"}
+            </RhineButton>
+          ) : (
+            <>
+              <RhineButton size="compact" variant="primary" onClick={() => void handleOpenInstaller()}>
+                {i18n.t("common.shell.updateInstallAndRestart")}
+              </RhineButton>
+              <RhineButton size="compact" onClick={() => void handleOpenDir()}>
+                {i18n.t("common.shell.updateOpenInstallerDir")}
+              </RhineButton>
+            </>
+          )}
+          {info.release_url && /^https:\/\//i.test(info.release_url) && (
+            <RhineButton size="compact" onClick={handleOpenRelease}>
+              打开 Release 页
+            </RhineButton>
+          )}
+          <RhineButton size="compact" variant="ghost" onClick={handleDismiss}>
+            忽略此版本
+          </RhineButton>
+          <button
+            type="button"
+            title="暂时关闭"
+            onClick={() => setHidden(true)}
+            className="w-5 h-5 flex items-center justify-center rounded-[2px] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
       </div>
+      {notesExpanded && info.release_notes && (
+        <div className="px-3 py-2 border-t border-[var(--border)]/60 bg-[var(--bg-surface)]">
+          <ReleaseNotesView notes={info.release_notes} maxHeightClass="max-h-56" />
+        </div>
+      )}
     </div>
   );
 };
