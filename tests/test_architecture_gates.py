@@ -178,6 +178,19 @@ def test_release_and_packaged_runtime_invariants() -> None:
     builder_yml = (REPO_ROOT / "desktop-electron" / "electron-builder.yml").read_text(encoding="utf-8")
     assert "nsis:" not in builder_yml, "desktop-electron/electron-builder.yml 禁止残留 nsis: 配置块"
 
+    import sys
+
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import bundle_python_sidecar as bundle_mod
+    import check_architecture
+
+    missing_layers = sorted(set(check_architecture.LAYERS) - set(bundle_mod.APP_DIRS))
+    assert not missing_layers, (
+        f"scripts/bundle_python_sidecar.py APP_DIRS 缺少架构分层目录: {missing_layers}，会导致打包后 ModuleNotFoundError"
+    )
+
 
 def test_no_native_select_in_web_src() -> None:
     """web/src/**/*.tsx 禁止直接使用原生 <select>，统一收口到 RhineSelect。"""

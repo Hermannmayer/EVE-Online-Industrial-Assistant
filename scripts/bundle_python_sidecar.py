@@ -26,13 +26,14 @@ DEFAULT_RELEASE_TAG = "20261215"
 RELEASE_TAG_ENV = "PYTHON_STANDALONE_TAG"
 TOKEN_ENVS = ("GITHUB_TOKEN", "GH_TOKEN")
 RELEASE_API = "https://api.github.com/repos/astral-sh/python-build-standalone/releases/tags/{tag}"
-APP_DIRS = ("api", "bootstrap", "core", "database", "domain", "services", "data")
+APP_DIRS = ("api", "bootstrap", "core", "database", "domain", "repositories", "services", "data")
 SKIP_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "backups", "logs"}
 SKIP_FILES = {
     "settings.json",
     "char_config.json",
     "score_settings.json",
     "ai_chat_history.json",
+    "ai_audit_undo.json",
     "sp_holdings_cost.json",
     "search_history.json",
     "trade_cart.json",
