@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 
 def resolve_discount(raw_discount: Any) -> float:
-    """将用户输入折扣百分比规整到 ``[0.0, 200.0]``，非法值回退 ``100.0``。"""
+    """将用户输入价格折扣倍率规整到 ``[0.01, 10.0]``，NaN/Inf/空值/非法值回退 ``1.0``。"""
+    if raw_discount is None or raw_discount == "" or isinstance(raw_discount, bool):
+        return 1.0
     try:
         val = float(raw_discount)
     except (TypeError, ValueError):
-        return 100.0
-    if val < 0.0:
-        return 0.0
-    if val > 200.0:
-        return 200.0
-    return val
+        return 1.0
+    if not math.isfinite(val):
+        return 1.0
+    return max(0.01, min(10.0, val))
 
 
 def build_estimate_totals(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -50,11 +51,11 @@ def build_estimate_totals(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def empty_estimate_response(hub: str, discount_pct: float = 100.0) -> dict[str, Any]:
+def empty_estimate_response(hub: str, discount: float = 1.0) -> dict[str, Any]:
     """构造空输入的标准化估价响应对象。"""
     return {
         "hub": hub,
-        "discount_pct": resolve_discount(discount_pct),
+        "discount": resolve_discount(discount),
         "rows": [],
         "unknown": [],
         "totals": build_estimate_totals([]),

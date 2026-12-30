@@ -375,7 +375,7 @@ def detect_local_providers(timeout: float = 0.5) -> list[dict[str, Any]]:
     for pid, name, probe_url, base_url in probes:
         req = urllib.request.Request(probe_url, method="GET")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with outbound_http.open_local_url(req, timeout=timeout) as resp:
                 payload = json.loads(resp.read(1024 * 512).decode("utf-8", errors="replace"))
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
             continue

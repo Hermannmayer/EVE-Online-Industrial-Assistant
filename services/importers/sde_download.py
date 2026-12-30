@@ -87,10 +87,10 @@ def _resolve_sde_zip_url_sync() -> tuple[str, int | None]:
         return override, None
     if _mod.sde_source() == _mod.SDE_SOURCE_LEGACY:
         return _mod.SDE_ZIP_URL, None
-    import urllib.request
+    from core.outbound_http import OutboundPolicy, open_url
 
     try:
-        with urllib.request.urlopen(_mod.SDE_LATEST_URL, timeout=15) as resp:  # 固定官方 HTTPS 常量
+        with open_url(_mod.SDE_LATEST_URL, policy=OutboundPolicy.OFFICIAL_SIGNED_ASSET, timeout=15) as resp:
             raw = resp.read().decode("utf-8")
     except OSError as e:
         raise RuntimeError(

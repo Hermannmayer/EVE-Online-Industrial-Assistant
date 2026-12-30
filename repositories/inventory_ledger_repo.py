@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 
+from core.cache import TtlLRUCache
 from domain.inventory_ledger import (
     TERMINAL_ORDER_EVENTS,
     InventoryPosition,
@@ -14,6 +16,50 @@ from domain.inventory_ledger import (
     replay_ledger,
 )
 from repositories.uow import UnitOfWork
+
+_LEDGER_POSITIONS_CACHE = TtlLRUCache(max_size=256, ttl_seconds=60)
+_LEDGER_CACHE_LOCK = threading.Lock()
+
+
+def invalidate_ledger_cache(hangar_id: int | None = None) -> None:
+    """写路径提交后失效账本持仓重放缓存（传 None 全清）。"""
+    with _LEDGER_CACHE_LOCK:
+        _LEDGER_POSITIONS_CACHE.invalidate()
+
+
+def ensure_ledger_table(conn: sqlite3.Connection) -> None:
+    """确保当前连接存在 ``inventory_ledger`` 表与重放复合索引。"""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS inventory_ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            hangar_id INTEGER NOT NULL,
+            type_id INTEGER NOT NULL,
+            event_type TEXT NOT NULL,
+            qty_delta INTEGER NOT NULL DEFAULT 0,
+            frozen_delta INTEGER NOT NULL DEFAULT 0,
+            unit_cost REAL NOT NULL DEFAULT 0,
+            sale_price REAL NOT NULL DEFAULT 0,
+            realized_profit REAL NOT NULL DEFAULT 0,
+            order_id INTEGER,
+            char_id INTEGER NOT NULL DEFAULT 0,
+            source TEXT NOT NULL DEFAULT 'esi',
+            note TEXT NOT NULL DEFAULT '',
+            occurred_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_inv_ledger_hangar_type_id ON inventory_ledger(hangar_id, type_id, id)")
+
+
+def append_ledger_entry_on_conn(conn: sqlite3.Connection, entry: LedgerEntry) -> bool:
+    """在现有事务连接上幂等追加单条账本条目并失效重放缓存。"""
+    ensure_ledger_table(conn)
+    cur = conn.execute(_INSERT_LEDGER_SQL, _entry_to_params(entry))
+    inserted = cur.rowcount == 1
+    if inserted:
+        invalidate_ledger_cache(entry.hangar_id)
+    return inserted
+
 
 _INSERT_LEDGER_SQL = """
 INSERT OR IGNORE INTO inventory_ledger (
@@ -152,5 +198,15 @@ class InventoryLedgerRepository:
         *,
         conn: sqlite3.Connection | None = None,
     ) -> dict[tuple[int, int], InventoryPosition]:
-        """重放账本事件计算守恒持仓快照。"""
-        return replay_ledger(self.list_entries(hangar_id=hangar_id, conn=conn))
+        """重放账本事件计算守恒持仓快照（无外部连接时复用 60s 写失效缓存）。"""
+        if conn is not None:
+            return replay_ledger(self.list_entries(hangar_id=hangar_id, conn=conn))
+        cache_key = f"{self._db_path}|{hangar_id if hangar_id is not None else '*'}"
+        with _LEDGER_CACHE_LOCK:
+            cached = _LEDGER_POSITIONS_CACHE.get(cache_key)
+            if isinstance(cached, dict):
+                return dict(cached)
+        positions = replay_ledger(self.list_entries(hangar_id=hangar_id))
+        with _LEDGER_CACHE_LOCK:
+            _LEDGER_POSITIONS_CACHE.set(cache_key, positions)
+        return dict(positions)

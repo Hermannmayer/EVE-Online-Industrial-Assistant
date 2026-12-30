@@ -251,3 +251,67 @@ def test_industry_reconcile_dedup_buckets_and_capacity_lines() -> None:
     assert counts["bound_jobs"] == 1
     assert counts["unbound_jobs"] == 1
     assert counts["unbound_plans"] == 1
+
+
+def test_migrate_user_v30_to_v31_backfills_opening_balance_idempotently(tmp_path: Path) -> None:
+    """v30->v31 迁移为存量 inventory_items 幂等补写期初流水，重跑迁移不重复记账且与原存量守恒。"""
+    import sqlite3
+
+    from services.infra.schema_migrations_user_late import _migrate_user_v30_to_v31
+
+    db_path = tmp_path / "user.db"
+    init_fresh_user_db(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("INSERT INTO hangars (id, name) VALUES (1, 'H1')")
+        conn.execute("INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price) VALUES (1, 34, 250, 12.5)")
+        conn.commit()
+
+    msg1 = _migrate_user_v30_to_v31(str(db_path))
+    msg2 = _migrate_user_v30_to_v31(str(db_path))
+    assert "1 条" in msg1
+    assert "0 条" in msg2
+
+    repo = InventoryLedgerRepository(db_path)
+    pos = repo.compute_positions(hangar_id=1)[(1, 34)]
+    assert pos.available_qty == 250
+    assert pos.avg_unit_cost == pytest.approx(12.5)
+
+
+def test_inventory_ops_and_queries_conserve_via_ledger_single_source_of_truth(tmp_path: Path) -> None:
+    """经过 add_item -> deduct_item -> move_items 后，查询侧从账本重放读出的数量与加权成本严格守恒。"""
+    import sqlite3
+    from contextlib import contextmanager
+
+    from services.storage import inventory_ops, inventory_queries
+
+    db_path = tmp_path / "user.db"
+    init_fresh_user_db(db_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("INSERT INTO hangars (id, name) VALUES (1, 'Src'), (2, 'Dst')")
+        conn.commit()
+
+    class _LocalDb:
+        @contextmanager
+        def connect(self, _name: str):
+            c = sqlite3.connect(db_path)
+            try:
+                yield c
+                c.commit()
+            finally:
+                c.close()
+
+    db = _LocalDb()
+
+    item_id = inventory_ops.add_item(1, 34, 100, 10.0, _db=db)  # type: ignore[arg-type]
+    inventory_ops.add_item(1, 34, 100, 20.0, _db=db)  # type: ignore[arg-type]
+    assert inventory_queries.get_hangar_stock(1, _db=db) == {34: 200}  # type: ignore[arg-type]
+    assert inventory_queries.get_hangar_cost_map(1, _db=db)[34] == pytest.approx(15.0)  # type: ignore[arg-type]
+
+    deducted = inventory_ops.deduct_item(1, 34, 80, _db=db)  # type: ignore[arg-type]
+    assert deducted == 80
+    assert inventory_queries.get_hangar_stock(1, _db=db) == {34: 120}  # type: ignore[arg-type]
+
+    inventory_ops.move_items([item_id], 2, _db=db)  # type: ignore[arg-type]
+    assert inventory_queries.get_hangar_stock(1, _db=db) == {}  # type: ignore[arg-type]
+    assert inventory_queries.get_hangar_stock(2, _db=db) == {34: 120}  # type: ignore[arg-type]
+    assert inventory_queries.get_hangar_cost_map(2, _db=db)[34] == pytest.approx(15.0)  # type: ignore[arg-type]

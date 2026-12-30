@@ -249,7 +249,7 @@ def isolated_web_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generat
     monkeypatch.setattr(database_manager, "_db_manager", fresh_db)
     mig_res = ensure_schema("user")
     assert not mig_res.get("failed"), f"临时 user.db 迁移失败: {mig_res}"
-    from services.repositories.plan_repository import PlanRepository
+    from repositories.plan_repository import PlanRepository
 
     PlanRepository(fresh_db).ensure_table()
     monkeypatch.setattr(user_settings, "SETTINGS_PATH", str(data_dir / "settings.json"))

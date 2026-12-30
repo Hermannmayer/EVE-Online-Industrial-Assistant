@@ -24,7 +24,7 @@ def bp_attempt_short(plan_id: int | None, *, container: Any = None) -> int:
     db = getattr(c, "db", None)
     if db is None:
         return 0
-    from services.repositories.plan_repository import PlanRepository
+    from repositories.plan_repository import PlanRepository
 
     return PlanRepository(db).get_bp_attempt_short(int(plan_id))
 

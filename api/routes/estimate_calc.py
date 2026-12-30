@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import threading
 from typing import Any
 
@@ -122,12 +121,10 @@ def _resolve_hub_and_region(payload: dict[str, Any]) -> tuple[str, int]:
 
 
 def _resolve_discount(payload: dict[str, Any]) -> float:
-    """解析价格折扣乘数，约束到 `[0.01, 10.0]`（默认 `1.0`）。"""
-    raw_disc = payload.get("discount")
-    disc = _parse_float(raw_disc, 1.0) if raw_disc is not None and raw_disc != "" else 1.0
-    if not math.isfinite(disc):
-        disc = 1.0
-    return max(0.01, min(10.0, disc))
+    """解析价格折扣乘数，统一委托给 `domain.estimate_parser.resolve_discount`。"""
+    from domain.estimate_parser import resolve_discount
+
+    return resolve_discount(payload.get("discount"))
 
 
 def _resolve_char_skills(char_name_raw: Any) -> tuple[str, list[str], dict[str, int]]:

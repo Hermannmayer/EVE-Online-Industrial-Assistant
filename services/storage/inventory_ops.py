@@ -3,11 +3,47 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from datetime import UTC, datetime
 
 from core.container import get_container
 from core.sql_utils import chunked, in_placeholders
+from domain.inventory_ledger import LedgerEntry, LedgerEventType, make_idempotency_key
+from repositories.inventory_ledger_repo import append_ledger_entry_on_conn
 from services.infra.database_manager import DatabaseManager
+
+
+def _record_ledger(
+    conn: sqlite3.Connection,
+    hangar_id: int,
+    type_id: int,
+    event_type: LedgerEventType,
+    qty_delta: int,
+    unit_cost: float = 0.0,
+    *,
+    source: str = "inventory_ops",
+    note: str = "",
+) -> None:
+    """在同一事务内追加一条库存账本事件并失效持仓重放缓存。"""
+    entry = LedgerEntry(
+        idempotency_key=make_idempotency_key(
+            source,
+            event_type.value,
+            int(hangar_id),
+            int(type_id),
+            int(qty_delta),
+            time.time_ns(),
+        ),
+        hangar_id=int(hangar_id),
+        type_id=int(type_id),
+        event_type=event_type,
+        qty_delta=int(qty_delta),
+        unit_cost=max(0.0, float(unit_cost)),
+        source=source,
+        note=note,
+        occurred_at=datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"),
+    )
+    append_ledger_entry_on_conn(conn, entry)
 
 
 def _resolve_db(_db: DatabaseManager | None) -> DatabaseManager:
@@ -43,12 +79,14 @@ def add_item(
                 "UPDATE inventory_items SET quantity = ?, cost_price = ?, created_at = ? WHERE id = ?",
                 (total_qty, round(avg_cost, 2), now, item_id),
             )
+            _record_ledger(c, hangar_id, type_id, LedgerEventType.STOCK_IN, quantity, cost_price, note="add_item")
             return int(item_id)
         cur = c.execute(
             """INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price, created_at)
                      VALUES (?, ?, ?, ?, ?)""",
             (hangar_id, type_id, quantity, cost_price, now),
         )
+        _record_ledger(c, hangar_id, type_id, LedgerEventType.STOCK_IN, quantity, cost_price, note="add_item")
         return cur.lastrowid or 0
 
     if conn is not None:
@@ -77,7 +115,10 @@ def set_item_quantity(
         ).fetchone()
         if quantity == 0:
             if row:
+                old_qty = int(row[1] or 0)
                 c.execute("DELETE FROM inventory_items WHERE id = ?", (row[0],))
+                if old_qty > 0:
+                    _record_ledger(c, hangar_id, type_id, LedgerEventType.STOCK_ADJUST, -old_qty, 0.0, note="set_zero")
                 return int(row[0])
             return 0
         now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
@@ -99,6 +140,9 @@ def set_item_quantity(
                 "UPDATE inventory_items SET quantity = ?, cost_price = ?, created_at = ? WHERE id = ?",
                 (quantity, round(new_cost, 2), now, row[0]),
             )
+            _record_ledger(
+                c, hangar_id, type_id, LedgerEventType.STOCK_ADJUST, quantity - old_qty, new_cost, note="set_qty"
+            )
             return int(row[0])
         new_cost = float(cost_price) if cost_price is not None else 0.0
         cur = c.execute(
@@ -106,6 +150,7 @@ def set_item_quantity(
                      VALUES (?, ?, ?, ?, ?)""",
             (hangar_id, type_id, quantity, new_cost, now),
         )
+        _record_ledger(c, hangar_id, type_id, LedgerEventType.STOCK_IN, quantity, new_cost, note="set_qty_init")
         return cur.lastrowid or 0
 
     if conn is not None:
@@ -140,6 +185,8 @@ def deduct_item(
             c.execute("DELETE FROM inventory_items WHERE id = ?", (item_id,))
         else:
             c.execute("UPDATE inventory_items SET quantity = ? WHERE id = ?", (remaining, item_id))
+        if deducted > 0:
+            _record_ledger(c, hangar_id, type_id, LedgerEventType.STOCK_OUT, -deducted, 0.0, note="deduct_item")
         return deducted
 
     if conn is not None:
@@ -157,7 +204,7 @@ def move_items(item_ids: list[int], to_hangar_id: int, *, _db: DatabaseManager |
         return
     with _resolve_db(_db).connect("user") as conn:
         c = conn.cursor()
-        src_rows: list[tuple[int, int, int, float]] = []
+        src_rows: list[tuple[int, int, int, int, float]] = []
         for batch in chunked(clean_ids):
             ph = in_placeholders(len(batch))
             c.execute(
@@ -167,13 +214,13 @@ def move_items(item_ids: list[int], to_hangar_id: int, *, _db: DatabaseManager |
             for rid, hangar_id, type_id, qty, cost in c.fetchall():
                 if int(hangar_id) == int(to_hangar_id):
                     continue
-                src_rows.append((int(rid), int(type_id), int(qty or 0), float(cost or 0.0)))
+                src_rows.append((int(rid), int(hangar_id), int(type_id), int(qty or 0), float(cost or 0.0)))
 
         if not src_rows:
             return
 
-        delete_params = [(rid,) for rid, _tid, _qty, _cost in src_rows]
-        move_type_ids = list(dict.fromkeys(tid for _rid, tid, _qty, _cost in src_rows))
+        delete_params = [(rid,) for rid, _hid, _tid, _qty, _cost in src_rows]
+        move_type_ids = list(dict.fromkeys(tid for _rid, _hid, tid, _qty, _cost in src_rows))
 
         existing_map: dict[int, tuple[int, int, float]] = {}
         for batch in chunked(move_type_ids):
@@ -187,7 +234,10 @@ def move_items(item_ids: list[int], to_hangar_id: int, *, _db: DatabaseManager |
 
         merged_existing: dict[int, tuple[int, int, float]] = dict(existing_map)
         new_items: dict[int, tuple[int, float]] = {}
-        for _rid, tid, qty, cost in src_rows:
+        for _rid, src_hid, tid, qty, cost in src_rows:
+            if qty > 0:
+                _record_ledger(conn, src_hid, tid, LedgerEventType.TRANSFER_OUT, -qty, cost, note="move_items")
+                _record_ledger(conn, to_hangar_id, tid, LedgerEventType.TRANSFER_IN, qty, cost, note="move_items")
             if tid in merged_existing:
                 eid, old_q, old_c = merged_existing[tid]
                 total_q = old_q + qty
@@ -260,6 +310,8 @@ def _move_item_row(
         "DELETE FROM inventory_items WHERE hangar_id = ? AND type_id = ?",
         (src_hangar, type_id),
     )
+    _record_ledger(conn, src_hangar, type_id, LedgerEventType.TRANSFER_OUT, -qty, cost, note="move_hangar")
+    _record_ledger(conn, target_hangar, type_id, LedgerEventType.TRANSFER_IN, qty, cost, note="move_hangar")
     existing = conn.execute(
         "SELECT quantity, cost_price FROM inventory_items WHERE hangar_id = ? AND type_id = ?",
         (target_hangar, type_id),

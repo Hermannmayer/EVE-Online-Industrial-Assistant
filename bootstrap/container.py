@@ -59,7 +59,7 @@ class AppContainer:
         if self._item_repo is None:
             with self._lock:
                 if self._item_repo is None:
-                    from services.repositories.item_repository import ItemRepository
+                    from repositories.item_repository import ItemRepository
 
                     self._item_repo = ItemRepository(self.db)
         return self._item_repo
@@ -69,7 +69,7 @@ class AppContainer:
         if self._market_repo is None:
             with self._lock:
                 if self._market_repo is None:
-                    from services.repositories.market_repository import MarketRepository
+                    from repositories.market_repository import MarketRepository
 
                     self._market_repo = MarketRepository(self.db)
         return self._market_repo
@@ -79,7 +79,7 @@ class AppContainer:
         if self._blueprint_repo is None:
             with self._lock:
                 if self._blueprint_repo is None:
-                    from services.repositories.blueprint_repository import BlueprintRepository
+                    from repositories.blueprint_repository import BlueprintRepository
 
                     self._blueprint_repo = BlueprintRepository(self.db)
         return self._blueprint_repo
@@ -89,7 +89,7 @@ class AppContainer:
         if self._plan_repo is None:
             with self._lock:
                 if self._plan_repo is None:
-                    from services.repositories.plan_repository import PlanRepository
+                    from repositories.plan_repository import PlanRepository
 
                     self._plan_repo = PlanRepository(self.db)
         return self._plan_repo

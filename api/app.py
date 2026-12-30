@@ -98,6 +98,76 @@ def _attach_deferred_loader(app: FastAPI) -> Any:
     return ensure_deferred_routes
 
 
+def _build_default_warmup_tasks() -> list[tuple[str, Any]]:
+    """构建冷启动后台错峰预热任务清单（由 api 装配层注入给 startup_warmup）。"""
+
+    def _warm_plans() -> object:
+        from api.routes.industry.plans import list_plans
+
+        return list_plans(status="全部", category="")
+
+    def _warm_query_dashboard() -> object:
+        from api.routes.query.dashboard import get_dashboard
+
+        return get_dashboard(range_key="month", corp_wallet=None)
+
+    def _warm_pulse_macro() -> object:
+        from api.routes.pulse.macro_mer import pulse_macro
+
+        return pulse_macro(
+            region_id=10000002,
+            include_components=False,
+            sort_by="chg_7d",
+            sort_desc=True,
+        )
+
+    def _warm_pulse_plex() -> object:
+        from api.routes.pulse.plex_sp import pulse_plex
+
+        return pulse_plex(
+            region_id=10000002,
+            days=365,
+            remap_mode="mapped",
+            implant_bonus=4,
+            biology_level=5,
+            sp_tier="5to50m",
+            accounting_level=5,
+            broker_level=5,
+            monthly_plex=500.0,
+            use_accounting_tax=True,
+        )
+
+    def _warm_pulse_lp() -> object:
+        from api.routes.pulse.lp_store import pulse_lp
+
+        return pulse_lp(
+            region_id=10000002,
+            limit=200,
+            faction="",
+            corp_id=0,
+            q="",
+            price_basis="sell",
+            offer_type="all",
+            min_daily_isk=0.0,
+            min_liquidity=0.0,
+            min_profit=-1e18,
+            sort_by="isk_per_lp",
+            fav_only=False,
+            favorite_corps="",
+            accounting_level=5,
+            broker_level=5,
+            solar_system_id=None,
+        )
+
+    return [
+        ("/api/industry/plans", _warm_plans),
+        ("/api/query/dashboard", _warm_query_dashboard),
+        ("/api/pulse/macro", _warm_pulse_macro),
+        ("/api/pulse/plex", _warm_pulse_plex),
+        ("/api/pulse/lp", _warm_pulse_lp),
+    ]
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     import anyio
@@ -108,8 +178,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     ensure_deferred = getattr(app.state, "ensure_deferred_routes", None)
     if callable(ensure_deferred):
         threading.Thread(target=ensure_deferred, daemon=True, name="eve-deferred-routes").start()
-    from services.infra.startup_warmup import start_background_warmup
+    from services.infra.startup_warmup import register_warmup_tasks, start_background_warmup
 
+    register_warmup_tasks(_build_default_warmup_tasks())
     start_background_warmup()
     try:
         yield

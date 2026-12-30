@@ -12,7 +12,7 @@ def _build_dbs(db_manager):
     `production_plans` 也建出来：`decompose_plan` 现在按落库同一条口径读既有子项的
     `parallels`（见 `plan_decompose._existing_parallels`），真库一定有这张表。
     """
-    from services.repositories.plan_repository import PlanRepository
+    from repositories.plan_repository import PlanRepository
 
     with db_manager.connect("bp") as conn:
         conn.execute(
@@ -113,8 +113,8 @@ class TestPreviewMatchesRebuild:
     """
 
     def test_preview_matches_landed_runs_and_parallels(self, db_manager, monkeypatch):
+        from repositories.plan_repository import PlanRepository
         from services.industry import plan_rebuild
-        from services.repositories.plan_repository import PlanRepository
 
         _build_dbs(db_manager)
         _patch(db_manager, monkeypatch)

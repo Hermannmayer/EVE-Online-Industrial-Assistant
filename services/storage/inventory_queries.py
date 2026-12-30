@@ -164,8 +164,31 @@ def get_item_price(type_id: int, *, _db: DatabaseManager | None = None) -> float
         return r[0] if r else None
 
 
+def _ledger_positions_if_populated(conn, hangar_id: int | None = None):
+    """若 ``inventory_ledger`` 表存在且包含记录，则重放账本作为单一真相源；否则返回 None 以兼容裸插夹具。"""
+    has_tbl = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inventory_ledger'").fetchone()
+    if not has_tbl:
+        return None
+    if hangar_id is None:
+        has_row = conn.execute("SELECT 1 FROM inventory_ledger LIMIT 1").fetchone()
+    else:
+        has_row = conn.execute("SELECT 1 FROM inventory_ledger WHERE hangar_id = ? LIMIT 1", (hangar_id,)).fetchone()
+    if not has_row:
+        return None
+    from repositories.inventory_ledger_repo import InventoryLedgerRepository
+
+    db_file = ""
+    try:
+        db_row = conn.execute("PRAGMA database_list").fetchone()
+        if db_row and len(db_row) >= 3:
+            db_file = str(db_row[2] or "")
+    except Exception:
+        db_file = ""
+    return InventoryLedgerRepository(db_file).compute_positions(hangar_id=hangar_id, conn=conn)
+
+
 def get_inventory_cost_map(_db: DatabaseManager | None = None) -> dict[int, tuple[int, float]]:
-    """跨机库汇总各物品库存数量与加权平均成本（成本按数量加权）。
+    """跨机库汇总各物品库存数量与加权平均成本（优先重放 inventory_ledger 单一真相源）。
 
     零成本库存（cost_price 为 0 或 NULL）也计入库存，加权成本按 0 处理；
     quantity <= 0 的行不计入（视为无库存）。
@@ -178,6 +201,15 @@ def get_inventory_cost_map(_db: DatabaseManager | None = None) -> dict[int, tupl
     """
     result: dict[int, tuple[int, float]] = {}
     with _resolve_db(_db).connect("user") as conn:
+        positions = _ledger_positions_if_populated(conn)
+        if positions is not None:
+            totals: dict[int, tuple[int, float]] = {}
+            for (_hid, tid), pos in positions.items():
+                if pos.available_qty <= 0:
+                    continue
+                old_q, old_val = totals.get(tid, (0, 0.0))
+                totals[tid] = (old_q + pos.available_qty, old_val + pos.available_qty * pos.avg_unit_cost)
+            return {tid: (qty, val / qty) for tid, (qty, val) in totals.items() if qty > 0}
         c = conn.cursor()
         c.execute(
             """
@@ -195,12 +227,15 @@ def get_inventory_cost_map(_db: DatabaseManager | None = None) -> dict[int, tupl
 
 
 def get_hangar_stock(hangar_id: int, *, _db: DatabaseManager | None = None) -> dict[int, int]:
-    """单机库库存快照 {type_id: quantity}（quantity > 0 才计入）。
+    """单机库库存快照 {type_id: quantity}（优先重放 inventory_ledger；quantity > 0 才计入）。
 
     供「启动生产计划」材料校验/扣减使用。
     """
     result: dict[int, int] = {}
     with _resolve_db(_db).connect("user") as conn:
+        positions = _ledger_positions_if_populated(conn, hangar_id=hangar_id)
+        if positions is not None:
+            return {tid: pos.available_qty for (_hid, tid), pos in positions.items() if pos.available_qty > 0}
         c = conn.cursor()
         c.execute(
             "SELECT type_id, quantity FROM inventory_items WHERE hangar_id = ? AND quantity > 0",
@@ -212,12 +247,15 @@ def get_hangar_stock(hangar_id: int, *, _db: DatabaseManager | None = None) -> d
 
 
 def get_hangar_cost_map(hangar_id: int, *, _db: DatabaseManager | None = None) -> dict[int, float]:
-    """单机库物品成本快照 {type_id: 加权平均成本}。
+    """单机库物品成本快照 {type_id: 加权平均成本}（优先重放 inventory_ledger）。
 
     轻量单查询（不走 get_items 的 N+1），供撤销启动返还时按原成本回补、避免稀释。
     """
     result: dict[int, float] = {}
     with _resolve_db(_db).connect("user") as conn:
+        positions = _ledger_positions_if_populated(conn, hangar_id=hangar_id)
+        if positions is not None:
+            return {tid: pos.avg_unit_cost for (_hid, tid), pos in positions.items() if pos.available_qty > 0}
         rows = conn.execute(
             "SELECT type_id, cost_price FROM inventory_items WHERE hangar_id = ?",
             (hangar_id,),

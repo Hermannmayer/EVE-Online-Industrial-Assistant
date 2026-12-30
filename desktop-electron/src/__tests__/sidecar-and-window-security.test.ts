@@ -155,12 +155,14 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
   });
 
   it("hides reusable tool windows on close, reuses them on reopen, and destroys all on exit", () => {
+    let draining = false;
     const wm = new WindowManager({
       pageUrl: "http://127.0.0.1:18888/",
       apiBaseUrl: "http://127.0.0.1:18888",
       token: "secret-tok",
       preload: "/tmp/preload.js",
       stateFile: "/tmp/nonexistent-window-state.json",
+      isDrainingOrTerminated: () => draining,
     });
 
     const first = wm.openToolWindow("procurement", "/window/procurement", "Procurement") as {
@@ -183,6 +185,7 @@ describe("WindowManager security boundaries & preload bridge contract", () => {
     expect(reopened.reused).toBe(true);
     expect(toolWin.show).toHaveBeenCalledTimes(1);
 
+    draining = true;
     wm.prepareQuit();
     const closePrevent = vi.fn();
     const closeCb = toolWin.on.mock.calls.find(([ev]: [string]) => ev === "close")?.[1] as

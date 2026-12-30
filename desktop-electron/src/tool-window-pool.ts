@@ -23,6 +23,20 @@ export class ToolWindowPool {
   constructor(private readonly store: WindowStateStore, private readonly cb: ToolWindowPoolCallbacks) {}
 
   get entries(): Map<string, ToolEntry> { return this.tools; }
+
+  private applyOnTop(key: string, win: BrowserWindow, top: boolean): void {
+    if (top && key === "appraisal") win.setAlwaysOnTop(true, "screen-saver");
+    else win.setAlwaysOnTop(Boolean(top));
+  }
+
+  private persistToolOnTop(key: string, win: BrowserWindow, onTop: boolean): void {
+    const saved = this.store.getToolState(key);
+    const bounds = saved && Number.isFinite(saved.width) && Number.isFinite(saved.height)
+      ? { x: saved.x ?? 0, y: saved.y ?? 0, width: saved.width, height: saved.height }
+      : win.getBounds();
+    this.store.updateToolBounds(key, bounds, onTop);
+    this.cb.saveState();
+  }
   getAllWindows(): BrowserWindow[] { return Array.from(this.tools.values(), (e) => e.window); }
   getOpenToolKeys(): string[] {
     return Array.from(this.tools.entries()).filter(([, e]) => !e.window.isDestroyed() && e.window.isVisible()).map(([k]) => k);
@@ -42,10 +56,7 @@ export class ToolWindowPool {
     const target = new URL(rawPath.startsWith("/") ? rawPath : `/${rawPath}`, base);
     if (safeOrigin(target.toString()) !== safeOrigin(base.toString())) return { ok: false, error: "禁止打开站外工具地址" };
     const url = target.toString();
-    const applyOnTop = (win: BrowserWindow, top: boolean): void => {
-      if (top && key === "appraisal") win.setAlwaysOnTop(true, "screen-saver");
-      else win.setAlwaysOnTop(Boolean(top));
-    };
+    const applyOnTop = (win: BrowserWindow, top: boolean): void => this.applyOnTop(key, win, top);
     const showWin = (win: BrowserWindow): void => { if (options?.showInactive) win.showInactive(); else { win.show(); win.focus(); } };
     const existing = this.tools.get(key);
     if (existing && !existing.window.isDestroyed()) {
@@ -100,10 +111,8 @@ export class ToolWindowPool {
     for (const [k, e] of this.tools.entries()) {
       if (e.window !== win) continue;
       e.onTop = Boolean(onTop);
-      const p = this.store.getToolState(k);
-      const b = p && Number.isFinite(p.width) && Number.isFinite(p.height) ? { x: p.x ?? 0, y: p.y ?? 0, width: p.width, height: p.height } : win.getBounds();
-      this.store.updateToolBounds(k, b, e.onTop);
-      this.cb.saveState();
+      this.applyOnTop(k, win, e.onTop);
+      this.persistToolOnTop(k, win, e.onTop);
     }
   }
 
@@ -120,8 +129,9 @@ export class ToolWindowPool {
   setToolOnTop(key: string, onTop: boolean): object {
     const e = this.tools.get(key);
     if (!e || e.window.isDestroyed()) return { ok: false, key, on_top: false };
-    e.window.setAlwaysOnTop(Boolean(onTop));
     e.onTop = Boolean(onTop);
+    this.applyOnTop(key, e.window, e.onTop);
+    this.persistToolOnTop(key, e.window, e.onTop);
     return { ok: true, key, on_top: e.onTop };
   }
 

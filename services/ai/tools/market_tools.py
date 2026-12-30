@@ -321,15 +321,15 @@ def _h_market_orders_live(args: dict[str, Any]) -> dict[str, Any]:
         import asyncio
         from concurrent.futures import ThreadPoolExecutor
 
-        from api.routes.query import _fetch_live_orders_async
+        from services.market.live_orders_service import fetch_live_orders_async
 
         def _run_live() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
-                return asyncio.run(_fetch_live_orders_async(type_id, region_id))
+                return asyncio.run(fetch_live_orders_async(type_id, region_id))
             with ThreadPoolExecutor(max_workers=1) as pool:
-                return pool.submit(asyncio.run, _fetch_live_orders_async(type_id, region_id)).result()
+                return pool.submit(asyncio.run, fetch_live_orders_async(type_id, region_id)).result()
 
         try:
             buy_orders, sell_orders = _run_live()

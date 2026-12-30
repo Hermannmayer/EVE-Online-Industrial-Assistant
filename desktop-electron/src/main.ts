@@ -62,6 +62,7 @@ if (!app.requestSingleInstanceLock()) {
     pageUrl: isDev ? DEV_WEB_URL : APP_URL, apiBaseUrl: info?.url ?? "", token: info?.token ?? "",
     preload: path.join(__dirname, "preload.js"), stateFile: path.join(app.getPath("userData"), "window-state.json"),
     userDataDir: app.getPath("userData"), icon: appIconPath() || undefined,
+    isDrainingOrTerminated: () => lifecycle.isDrainingOrTerminated(),
   });
 
   const showMainAndMarkReady = (): void => { lifecycle.markRestoredFromTray(); manager?.showMain(); };
@@ -114,6 +115,7 @@ if (!app.requestSingleInstanceLock()) {
     try {
       info = await sidecarPromise;
     } catch (error) {
+      lifecycle.markBootFailed();
       destroyTray();
       manager.destroyAll();
       await showCrashDialogAndRecover("启动失败", error instanceof Error ? error.message : String(error));
@@ -131,6 +133,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", (event) => lifecycle.handleBeforeQuit(event));
   app.on("will-quit", () => lifecycle.handleWillQuit());
   void boot().catch(async (error: unknown) => {
+    lifecycle.markBootFailed();
     await showCrashDialogAndRecover("Electron 桌面壳启动失败", error instanceof Error ? error.message : String(error));
     lifecycle.requestShutdown("boot_failed");
   });

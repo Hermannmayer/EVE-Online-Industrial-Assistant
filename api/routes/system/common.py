@@ -171,17 +171,19 @@ def _invalidate_scoring_caches() -> None:
 
 
 def _probe_esi_status(timeout_s: float = 3.0) -> tuple[bool, str]:
+    from core.outbound_http import OutboundPolicy, open_url
+
     req = urllib.request.Request(
         "https://esi.evetech.net/status/",
         headers={"User-Agent": "EVE-Industrial-Assistant/init-probe"},
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with open_url(req, policy=OutboundPolicy.TRUSTED_API, timeout=timeout_s, max_retries=0) as resp:
             if resp.status == 200:
                 return True, t("ESI 连接正常", "ESI connection OK")
             return False, t(f"ESI 返回 HTTP {resp.status}", f"ESI returned HTTP {resp.status}")
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         log.debug("ESI 连通探测失败", exc_info=True)
         return False, t(f"ESI 不可达：{exc}", f"ESI unreachable: {exc}")
 

@@ -325,10 +325,24 @@ def set_item_quantity(
 
 
 def update_cost_price(item_id: int, cost_price: float) -> bool:
-    """直接覆盖该库存行的单位成本价（参数化 UPDATE，返回是否命中）。"""
+    """直接覆盖该库存行的单位成本价（参数化 UPDATE + 账本调整，返回是否命中）。"""
+    from domain.inventory_ledger import LedgerEventType
+
+    rounded = round(cost_price, 2)
     with _default_db().connect("user") as conn:
         c = conn.cursor()
-        c.execute("UPDATE inventory_items SET cost_price = ? WHERE id = ?", (round(cost_price, 2), item_id))
+        row = c.execute("SELECT hangar_id, type_id FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
+        c.execute("UPDATE inventory_items SET cost_price = ? WHERE id = ?", (rounded, item_id))
+        if c.rowcount > 0 and row:
+            _ops._record_ledger(
+                c.connection,
+                int(row[0]),
+                int(row[1]),
+                LedgerEventType.STOCK_ADJUST,
+                0,
+                rounded,
+                note="update_cost_price",
+            )
         return c.rowcount > 0
 
 
@@ -338,23 +352,55 @@ def deduct_item(hangar_id: int, type_id: int, quantity: int, *, conn=None) -> in
 
 
 def remove_item(item_id: int) -> bool:
-    """删除指定库存行，返回是否命中删除。"""
+    """删除指定库存行并记账 STOCK_OUT，返回是否命中删除。"""
+    from domain.inventory_ledger import LedgerEventType
+
     with _default_db().connect("user") as conn:
         c = conn.cursor()
+        row = c.execute("SELECT hangar_id, type_id, quantity FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
         c.execute("DELETE FROM inventory_items WHERE id = ?", (item_id,))
+        if c.rowcount > 0 and row and int(row[2] or 0) > 0:
+            _ops._record_ledger(
+                c.connection,
+                int(row[0]),
+                int(row[1]),
+                LedgerEventType.STOCK_OUT,
+                -int(row[2]),
+                0.0,
+                note="remove_item",
+            )
         return c.rowcount > 0
 
 
 def update_quantity(item_id: int, quantity: int) -> bool:
-    """更新指定库存行数量；quantity == 0 时删除该行，负数返回 False。"""
+    """更新指定库存行数量并记账 STOCK_ADJUST；quantity == 0 时删除该行，负数返回 False。"""
     if quantity < 0:
         return False
+    from domain.inventory_ledger import LedgerEventType
+
     with _default_db().connect("user") as conn:
         c = conn.cursor()
+        row = c.execute(
+            "SELECT hangar_id, type_id, quantity, cost_price FROM inventory_items WHERE id = ?",
+            (item_id,),
+        ).fetchone()
         if quantity == 0:
             c.execute("DELETE FROM inventory_items WHERE id = ?", (item_id,))
         else:
             c.execute("UPDATE inventory_items SET quantity = ? WHERE id = ?", (quantity, item_id))
+        if c.rowcount > 0 and row:
+            old_qty = int(row[2] or 0)
+            delta = int(quantity) - old_qty
+            if delta != 0:
+                _ops._record_ledger(
+                    c.connection,
+                    int(row[0]),
+                    int(row[1]),
+                    LedgerEventType.STOCK_ADJUST,
+                    delta,
+                    float(row[3] or 0.0),
+                    note="update_quantity",
+                )
         return c.rowcount > 0
 
 

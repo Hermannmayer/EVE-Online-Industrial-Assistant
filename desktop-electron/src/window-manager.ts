@@ -8,17 +8,19 @@ import { WindowStateStore, clampMainBounds } from "./window-state";
 export interface WindowManagerOptions {
   pageUrl: string; apiBaseUrl: string; token: string; preload: string; stateFile: string;
   userDataDir?: string; icon?: string;
+  isDrainingOrTerminated?: () => boolean;
 }
 
 export class WindowManager {
   private main: BrowserWindow | null = null;
   private readonly store: WindowStateStore;
   private readonly toolPool: ToolWindowPool;
-  private destroying = false;
+  private readonly isDrainingFn: () => boolean;
   private bootBg = "#0d1015";
 
   constructor(private readonly options: WindowManagerOptions) {
     this.store = new WindowStateStore(options.stateFile);
+    this.isDrainingFn = options.isDrainingOrTerminated ?? (() => false);
     if (options.userDataDir) this.bootBg = readThemeStyle(options.userDataDir).bg;
     this.toolPool = new ToolWindowPool(this.store, {
       pageUrl: options.pageUrl, icon: options.icon,
@@ -26,7 +28,7 @@ export class WindowManager {
       guardNavigation: (win) => this.guardNavigation(win),
       saveState: () => this.saveState(),
       broadcastEvent: (ch, payload, exclude) => this.broadcastEvent(ch, payload, exclude),
-      isDestroying: () => this.destroying,
+      isDestroying: () => this.isDrainingFn(),
     });
   }
 
@@ -149,9 +151,8 @@ export class WindowManager {
     return { ok: true };
   }
 
-  prepareQuit(): void { this.destroying = true; }
+  prepareQuit(): void { /* draining 状态由 LifecycleCoordinator 统一维护 */ }
   destroyAll(): void {
-    this.destroying = true;
     const snap = this.main && !this.main.isDestroyed() ? { ...this.main.getBounds(), maximized: this.main.isMaximized(), onTop: this.main.isAlwaysOnTop() } : null;
     this.store.flush(snap);
     if (this.main && !this.main.isDestroyed()) this.main.destroy();

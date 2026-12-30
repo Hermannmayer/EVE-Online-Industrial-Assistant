@@ -183,51 +183,13 @@ def upsert_jobs_and_mark_delivered(jobs: list[dict[str, Any]], *, scope: str) ->
     """持久化本次抓取到的活跃产线，并将此前 active/ready 但未再出现的同范围记录标为 `delivered`。"""
     now_iso = datetime.now(UTC).isoformat()
     live_ids = {int(j["job_id"]) for j in jobs if int(j.get("job_id") or 0) > 0}
+    from core.paths import USR_DB_PATH
+    from repositories.industry_write_repo import IndustryWriteRepository
+
+    repo = IndustryWriteRepository(USR_DB_PATH)
     with get_container().db.connect("user") as conn:
         ensure_tables(conn)
-        for j in jobs:
-            conn.execute(
-                """INSERT INTO esi_industry_jobs
-                   (job_id, source, character_id, installer_id, installer_name, corporation_id,
-                    activity_id, blueprint_id, blueprint_type_id, product_type_id, runs, status,
-                    start_date, end_date, facility_id, cost, synced_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(job_id) DO UPDATE SET
-                     source=excluded.source,
-                     installer_id=excluded.installer_id,
-                     installer_name=excluded.installer_name,
-                     corporation_id=excluded.corporation_id,
-                     activity_id=excluded.activity_id,
-                     blueprint_id=excluded.blueprint_id,
-                     blueprint_type_id=excluded.blueprint_type_id,
-                     product_type_id=excluded.product_type_id,
-                     runs=excluded.runs,
-                     status=excluded.status,
-                     start_date=excluded.start_date,
-                     end_date=excluded.end_date,
-                     facility_id=excluded.facility_id,
-                     cost=excluded.cost,
-                     synced_at=excluded.synced_at""",
-                (
-                    int(j["job_id"]),
-                    str(j.get("source") or "personal"),
-                    j.get("character_id"),
-                    j.get("installer_id"),
-                    str(j.get("installer_name") or ""),
-                    j.get("corporation_id"),
-                    int(j.get("activity_id") or 0),
-                    j.get("blueprint_id"),
-                    int(j.get("blueprint_type_id") or 0),
-                    int(j.get("product_type_id") or 0),
-                    int(j.get("runs") or 1),
-                    str(j.get("status") or "active"),
-                    j.get("start_date"),
-                    j.get("end_date"),
-                    j.get("facility_id"),
-                    j.get("cost"),
-                    now_iso,
-                ),
-            )
+        repo.upsert_jobs(jobs, source="personal" if scope == "all" else scope, fetch_ok=True, conn=conn)
         src_filter = "" if scope == "all" else "AND source = ?"
         params: tuple[Any, ...] = (now_iso,) if scope == "all" else (now_iso, scope)
         if live_ids:

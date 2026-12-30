@@ -28,6 +28,7 @@ __all__ = [
     "is_blocked_ip",
     "is_fake_ip",
     "is_github_asset_url",
+    "open_local_url",
     "open_url",
     "validate_https_url_syntax",
     "validate_official_asset_url",
@@ -404,6 +405,21 @@ def open_url(
         raise RuntimeError("出站请求未能完成")
 
     raise ValueError("USER_SUPPLIED_URL 请通过带 IP 固定的传输层发起请求")
+
+
+def open_local_url(
+    req: urllib.request.Request | str,
+    *,
+    timeout: float = 0.5,
+) -> Any:
+    """仅允许访问本机回环地址（127.0.0.1/localhost/::1）的探活请求。"""
+    request = urllib.request.Request(req) if isinstance(req, str) else req
+    parsed = urllib.parse.urlsplit(request.full_url)
+    host = (parsed.hostname or "").strip().lower()
+    if host not in LOOPBACK_HOSTS:
+        raise ValueError(f"open_local_url 仅允许回环地址，拒绝访问: {host}")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return opener.open(request, timeout=timeout)
 
 
 def fetch_json(

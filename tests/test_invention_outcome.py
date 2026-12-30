@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
+from repositories.plan_repository import PlanRepository
 from services.industry import plan_execution
-from services.repositories.plan_repository import PlanRepository
 
 T1_BP = 821  # 被发明的 T1 蓝图（输入）
 T2_BP = 2890  # 发明产出的 T2 蓝图（产物）

@@ -279,7 +279,7 @@ def _create_user_v14(db_path):
     注：另一个 `_create_user_v12`（科研列那条线）由本文件后半段定义，用途不同，
     故本夹具改名为 v14 以免重名互相覆盖。
     """
-    from services.repositories.plan_repository import PlanRepository
+    from repositories.plan_repository import PlanRepository
 
     line = "        material_cost_snapshot TEXT DEFAULT '',\n"
     assert line in PlanRepository.SCHEMA, "建表 DDL 结构变了，请同步本夹具的剥离逻辑"

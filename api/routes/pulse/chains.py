@@ -49,7 +49,7 @@ def pulse_overview(
     cat_role = (catalog_role or "product").strip() or "product"
     cache_gen = 0
     try:
-        from services.esi.data_sync_service import get_cache_generation
+        from core.cache_generation import get_cache_generation
 
         cache_gen = int(get_cache_generation())
     except Exception:

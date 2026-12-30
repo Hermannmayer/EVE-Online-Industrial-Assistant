@@ -634,3 +634,44 @@ def _migrate_user_v29_to_v30(db_path: str, conn: sqlite3.Connection | None = Non
     finally:
         if own_conn:
             c.close()
+
+
+def _migrate_user_v30_to_v31(db_path: str, conn: sqlite3.Connection | None = None) -> str:
+    """v30→v31: 为存量 inventory_items 幂等补写期初账本流水并建立重放复合索引。"""
+    from domain.inventory_ledger import LedgerEventType, make_idempotency_key
+    from services.infra import schema_migrations as _sm
+
+    own_conn = conn is None
+    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    try:
+        c.execute(INVENTORY_LEDGER_DDL)
+        c.execute(
+            "CREATE INDEX IF NOT EXISTS idx_inv_ledger_hangar_type_id ON inventory_ledger(hangar_id, type_id, id)"
+        )
+        c.execute("CREATE INDEX IF NOT EXISTS idx_inv_ledger_order ON inventory_ledger(order_id)")
+        inserted = 0
+        has_inv = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inventory_items'").fetchone()
+        if has_inv:
+            rows = c.execute(
+                "SELECT hangar_id, type_id, quantity, cost_price, COALESCE(created_at, datetime('now')) "
+                "FROM inventory_items WHERE quantity > 0"
+            ).fetchall()
+            for hangar_id, type_id, qty, cost, created_at in rows:
+                hid, tid = int(hangar_id), int(type_id)
+                idem = make_idempotency_key("opening_balance", hid, tid)
+                cur = c.execute(
+                    """INSERT OR IGNORE INTO inventory_ledger (
+                        idempotency_key, hangar_id, type_id, event_type,
+                        qty_delta, frozen_delta, unit_cost, sale_price, realized_profit,
+                        order_id, char_id, source, note, occurred_at
+                    ) VALUES (?, ?, ?, ?, ?, 0, ?, 0, 0, NULL, 0, 'migration_v31', '期初存量导入', ?)""",
+                    (idem, hid, tid, LedgerEventType.STOCK_IN.value, int(qty), float(cost or 0.0), str(created_at)),
+                )
+                if cur.rowcount == 1:
+                    inserted += 1
+        if own_conn:
+            c.commit()
+        return f"补写存量期初账本流水 {inserted} 条并建立重放复合索引"
+    finally:
+        if own_conn:
+            c.close()

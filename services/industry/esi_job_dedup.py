@@ -51,13 +51,15 @@ def resolve_installer_names(installer_ids: set[int], known_map: dict[int, str] |
     try:
         import urllib.request
 
+        from core.outbound_http import OutboundPolicy, open_url
+
         req = urllib.request.Request(
             f"{esi_oauth_service.ESI_BASE.rstrip('/')}/universe/names/",
             data=json.dumps(missing[:500]).encode("utf-8"),
             headers={"Content-Type": "application/json", "User-Agent": "EVE-Industrial-Assistant"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=8.0) as resp:
+        with open_url(req, policy=OutboundPolicy.TRUSTED_API, timeout=8.0, max_retries=0) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         if isinstance(payload, list):
             with _CHAR_NAME_CACHE_LOCK:

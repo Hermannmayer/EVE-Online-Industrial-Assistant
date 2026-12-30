@@ -78,9 +78,11 @@ def parse_everef_csv_bytes(
 
 def _download_archive(url: str, *, timeout: float = 30.0) -> bytes | None:
     """下载单个 `.csv.bz2` 归档；404 返回 None，其他异常向上抛出。"""
+    from core.outbound_http import OutboundPolicy, open_url
+
     req = urllib.request.Request(url, headers={"User-Agent": EVEREF_USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open_url(req, policy=OutboundPolicy.TRUSTED_API, timeout=timeout, max_retries=1) as resp:
             return bytes(resp.read())
     except urllib.error.HTTPError as exc:
         if exc.code == 404:

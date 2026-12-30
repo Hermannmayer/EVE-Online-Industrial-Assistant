@@ -87,7 +87,7 @@ class _FakeRepo:
     """真 `MarketRepository` 的薄替身 —— 只实现被测代码用到的那个方法。"""
 
     def __init__(self, paths: dict[str, Path]):
-        from services.repositories.market_repository import MarketRepository
+        from repositories.market_repository import MarketRepository
 
         class _OneAlias:
             def __init__(self, p):

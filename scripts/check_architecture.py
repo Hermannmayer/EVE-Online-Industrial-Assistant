@@ -333,18 +333,75 @@ def collect_line_and_function_health(root: pathlib.Path = REPO_ROOT) -> dict[str
     }
 
 
+_RAW_URLOPEN_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "core/outbound_http.py",
+    }
+)
+
+
+def find_raw_urlopen_violations(root: pathlib.Path = REPO_ROOT) -> list[str]:
+    """检查生产代码中是否绕过 core/outbound_http.py 直接调用 urllib.request.urlopen。"""
+    violations: list[str] = []
+    for layer in LAYERS:
+        layer_dir = root / layer
+        if not layer_dir.exists():
+            continue
+        for py_file in sorted(layer_dir.rglob("*.py")):
+            rel = py_file.relative_to(root).as_posix()
+            if rel in _RAW_URLOPEN_ALLOWLIST:
+                continue
+            tree = ast.parse(py_file.read_text(encoding="utf-8", errors="ignore"), filename=rel)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                if (
+                    isinstance(func, ast.Attribute)
+                    and func.attr == "urlopen"
+                    and isinstance(func.value, ast.Attribute)
+                    and func.value.attr == "request"
+                ) or (isinstance(func, ast.Name) and func.id == "urlopen"):
+                    violations.append(f"{rel}:{node.lineno} raw urlopen()")
+    return violations
+
+
+def find_services_to_api_violations(root: pathlib.Path = REPO_ROOT) -> list[str]:
+    """检查 services/ 是否反向导入了 api/ 层模块（零容忍）。"""
+    services_dir = root / "services"
+    if not services_dir.exists():
+        return []
+    violations: list[str] = []
+    for py_file in sorted(services_dir.rglob("*.py")):
+        rel = py_file.relative_to(root).as_posix()
+        tree = ast.parse(py_file.read_text(encoding="utf-8", errors="ignore"), filename=rel)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "api" or alias.name.startswith("api."):
+                        violations.append(f"{rel}:{node.lineno} import {alias.name}")
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                if node.module == "api" or node.module.startswith("api."):
+                    violations.append(f"{rel}:{node.lineno} from {node.module} import ...")
+    return violations
+
+
 def main() -> int:
     """运行全部 AST 架构与健康门禁检查并输出汇总。"""
     sccs = find_import_cycles()
     unexpected_cycles = [sorted(c) for c in sccs if c not in CYCLE_TRANSITION_ALLOWLIST]
     domain_violations = find_domain_layer_violations()
     api_sqlite_violations = find_api_direct_sqlite_violations()
+    services_api_violations = find_services_to_api_violations()
+    raw_urlopen_violations = find_raw_urlopen_violations()
     health = collect_line_and_function_health()
 
     print(
         f"Architecture check: cycles={len(sccs)} (allowlist={len(CYCLE_TRANSITION_ALLOWLIST)}, "
         f"unexpected={len(unexpected_cycles)}), domain_violations={len(domain_violations)}, "
         f"api_sqlite_violations={len(api_sqlite_violations)}, "
+        f"services_to_api={len(services_api_violations)}, "
+        f"raw_urlopen={len(raw_urlopen_violations)}, "
         f"line_errors={len(health['hard_errors'])}, yellow_warnings={len(health['warnings'])}, "
         f"long_funcs(>120)={len(health['long_funcs'])}, electron_total={health['electron_total']}/1500"
     )
@@ -372,6 +429,16 @@ def main() -> int:
         failed = True
         print("[FAIL] api/ 层直接操作 sqlite3:", file=sys.stderr)
         for item in api_sqlite_violations:
+            print(f"  - {item}", file=sys.stderr)
+    if services_api_violations:
+        failed = True
+        print("[FAIL] services/ 层反向导入 api/:", file=sys.stderr)
+        for item in services_api_violations:
+            print(f"  - {item}", file=sys.stderr)
+    if raw_urlopen_violations:
+        failed = True
+        print("[FAIL] 发现绕过 core/outbound_http.py 的裸 urlopen 调用:", file=sys.stderr)
+        for item in raw_urlopen_violations:
             print(f"  - {item}", file=sys.stderr)
     if health["hard_errors"]:
         failed = True

@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 from core.container import get_container
+from repositories.plan_repository import PlanRepository
 from services.infra import user_settings
 from services.infra.database_manager import get_db
 from services.infra.event_bus import (
@@ -13,7 +14,6 @@ from services.infra.event_bus import (
     EVENT_WATCHLIST_CHANGED,
     get_event_bus,
 )
-from services.repositories.plan_repository import PlanRepository
 
 from ._common import (
     _LAST_APPLIED_ACTION,

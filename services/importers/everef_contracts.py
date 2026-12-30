@@ -177,8 +177,10 @@ def _ensure_tables(conn: sqlite3.Connection) -> None:
 
 def _head_remote_headers(url: str, *, timeout: float = 15.0) -> tuple[str, str]:
     """发送 HEAD 请求获取远程 Last-Modified 与 ETag。"""
+    from core.outbound_http import OutboundPolicy, open_url
+
     req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": EVEREF_USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with open_url(req, policy=OutboundPolicy.TRUSTED_API, timeout=timeout, max_retries=0) as resp:
         last_modified = str(resp.headers.get("Last-Modified") or "").strip()
         etag = str(resp.headers.get("ETag") or "").strip()
     return last_modified, etag
@@ -197,7 +199,9 @@ def _download_archive_to_temp(
     try:
         with tempfile.NamedTemporaryFile(prefix="everef_contracts_", suffix=".tar.bz2", delete=False) as tmp:
             tmp_path = tmp.name
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            from core.outbound_http import OutboundPolicy, open_url
+
+            with open_url(req, policy=OutboundPolicy.TRUSTED_API, timeout=timeout, max_retries=1) as resp:
                 last_modified = str(resp.headers.get("Last-Modified") or "").strip()
                 etag = str(resp.headers.get("ETag") or "").strip()
                 content_len = str(resp.headers.get("Content-Length") or "").strip()

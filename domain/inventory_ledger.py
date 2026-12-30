@@ -13,6 +13,10 @@ class LedgerEventType(StrEnum):
     """商业机库账本事件类型。"""
 
     STOCK_IN = "stock_in"
+    STOCK_OUT = "stock_out"
+    STOCK_ADJUST = "stock_adjust"
+    TRANSFER_OUT = "transfer_out"
+    TRANSFER_IN = "transfer_in"
     ORDER_FREEZE = "order_freeze"
     ORDER_PARTIAL_FILL = "order_partial_fill"
     ORDER_REPRICE = "order_reprice"
@@ -89,10 +93,22 @@ def apply_ledger_event(pos: InventoryPosition, entry: LedgerEntry) -> InventoryP
     realized = pos.realized_profit_total
     filled = pos.filled_qty_total
 
-    if et == LedgerEventType.STOCK_IN:
+    if et in (LedgerEventType.STOCK_IN, LedgerEventType.TRANSFER_IN):
         add_qty = max(0, int(entry.qty_delta))
         avg_cost = compute_weighted_avg_cost(avail + frozen, avg_cost, add_qty, entry.unit_cost)
         avail += add_qty
+    elif et in (LedgerEventType.STOCK_OUT, LedgerEventType.TRANSFER_OUT):
+        out_qty = max(0, -int(entry.qty_delta))
+        avail = max(0, avail - out_qty)
+    elif et == LedgerEventType.STOCK_ADJUST:
+        delta = int(entry.qty_delta)
+        if delta > 0:
+            avg_cost = compute_weighted_avg_cost(avail + frozen, avg_cost, delta, entry.unit_cost)
+            avail += delta
+        elif delta < 0:
+            avail = max(0, avail + delta)
+        elif entry.unit_cost > 0:
+            avg_cost = round(max(0.0, float(entry.unit_cost)), 4)
     elif et == LedgerEventType.ORDER_FREEZE:
         avail += int(entry.qty_delta)
         frozen += int(entry.frozen_delta)

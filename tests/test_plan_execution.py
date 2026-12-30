@@ -9,6 +9,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
+# 直接复用生产 schema，避免测试表与 PlanRepository.SCHEMA 漂移
+# （历史上手工维护的副本漏过列，导致迁移/新列在测试里静默不存在；
+#   本次合并也踩过同一坑：material_cost_snapshot 差点只在手写副本里缺失）
+from repositories.plan_repository import PlanRepository
 from services.industry import plan_execution
 from services.industry.plan_execution import (
     _auto_bind_blueprints,
@@ -37,11 +41,6 @@ from services.industry.plan_execution import (
     start_plan,
     start_plan_batch,
 )
-
-# 直接复用生产 schema，避免测试表与 PlanRepository.SCHEMA 漂移
-# （历史上手工维护的副本漏过列，导致迁移/新列在测试里静默不存在；
-#   本次合并也踩过同一坑：material_cost_snapshot 差点只在手写副本里缺失）
-from services.repositories.plan_repository import PlanRepository
 from services.storage import inventory_manager
 
 _PLAN_SCHEMA = PlanRepository.SCHEMA
@@ -105,6 +104,8 @@ def user_env(_module_user_db, monkeypatch):
         # 只清数据表，保留 hangars（init_db seed 的默认机库，inventory_items/user_blueprints 有 FK 引用）
         for t in ("production_plans", "plan_blueprint_bindings", "inventory_items", "user_blueprints"):
             conn.execute(f"DELETE FROM {t}")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inventory_ledger'").fetchone():
+            conn.execute("DELETE FROM inventory_ledger")
     scoring = MagicMock()
     container = SimpleNamespace(db=db, scoring_service=lambda: scoring, plan_repo=PlanRepository(db))
     monkeypatch.setattr(plan_execution, "_container", lambda: container)

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import math
 import threading
 from collections.abc import Sequence
 from typing import Any
@@ -197,58 +195,10 @@ async def _resolve_order_station_names(client: Any, location_ids: list[int]) -> 
 
 
 async def _fetch_live_orders_async(type_id: int, region_id: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    from services.esi.client import APIClient
+    from services.market.live_orders_service import fetch_live_orders_async
 
-    url = f"{_ESI_BASE_URL}/markets/{region_id}/orders/"
-    async with APIClient(timeout=20) as client:
-        (buy_status, buy_raw), (sell_status, sell_raw) = await asyncio.gather(
-            _fetch_esi_order_side(client, url, type_id, "buy"),
-            _fetch_esi_order_side(client, url, type_id, "sell"),
-        )
-        if buy_status is None or sell_status is None:
-            raise RuntimeError(text("ESI 订单拉取失败（网络/限流）", "ESI order fetch failed (network/rate limit)"))
-
-        def _order_price(o: dict[str, Any], fallback: float) -> float:
-            raw_p = o.get("price")
-            if raw_p is None or isinstance(raw_p, bool):
-                return fallback
-            try:
-                fv = float(raw_p)
-            except (TypeError, ValueError):
-                return fallback
-            return fv if math.isfinite(fv) else fallback
-
-        def _order_id(o: dict[str, Any]) -> int:
-            raw_id = o.get("order_id")
-            if raw_id is None or isinstance(raw_id, bool):
-                return 0
-            try:
-                return int(raw_id)
-            except (TypeError, ValueError, OverflowError):
-                return 0
-
-        buy_top = sorted(buy_raw, key=lambda o: (-_order_price(o, -math.inf), _order_id(o)))[:_ORDER_BOOK_ROWS]
-        sell_top = sorted(sell_raw, key=lambda o: (_order_price(o, math.inf), _order_id(o)))[:_ORDER_BOOK_ROWS]
-        loc_ids = list({int(o.get("location_id") or 0) for o in buy_top + sell_top if o.get("location_id")})
-        await _resolve_order_station_names(client, loc_ids)
-
-    def _fmt(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
-        for idx, o in enumerate(rows, start=1):
-            lid = int(o.get("location_id") or 0)
-            out.append(
-                {
-                    "rank": idx,
-                    "order_id": int(o.get("order_id") or 0),
-                    "price": float(o.get("price") or 0.0),
-                    "volume_remain": int(o.get("volume_remain") or 0),
-                    "volume_total": int(o.get("volume_total") or 0),
-                    "location_id": lid,
-                    "location_name": _station_name_cache.get(str(lid)) or str(lid),
-                    "issued": str(o.get("issued") or ""),
-                    "duration": int(o.get("duration") or 0),
-                }
-            )
-        return out
-
-    return _fmt(buy_top), _fmt(sell_top)
+    return await fetch_live_orders_async(
+        type_id,
+        region_id,
+        error_message=text("ESI 订单拉取失败（网络/限流）", "ESI order fetch failed (network/rate limit)"),
+    )

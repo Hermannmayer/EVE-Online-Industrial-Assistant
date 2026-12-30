@@ -14,6 +14,8 @@ import pytest
 from core import skill_keys
 from core.skill_keys import ALL_SKILL_KEYS
 from domain.formulas import DEFAULT_WASTEFACTOR
+from repositories.blueprint_repository import BlueprintRepository
+from repositories.item_repository import ItemRepository
 from services.esi.char_config_validator import _LEGACY_SKILL_KEYS, _migrate_legacy_skill_keys
 from services.esi.implant_loader import _implant_slot, _parse_implant_bonus
 from services.infra import name_resolver
@@ -27,8 +29,6 @@ from services.infra.item_kind import (
 from services.infra.name_resolver import search_item_type_id, search_item_type_ids_batch
 from services.infra.terminology import term
 from services.infra.ui_data_service import resolve_plan_blueprint_name
-from services.repositories.blueprint_repository import BlueprintRepository
-from services.repositories.item_repository import ItemRepository
 from services.storage.blueprint_reader import (
     get_blueprint_materials,
     get_blueprint_products,

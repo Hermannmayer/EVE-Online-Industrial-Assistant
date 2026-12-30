@@ -40,10 +40,10 @@
 
 | 模块 | 说明 |
 |------|------|
-| [`services.repositories.item_repository`](/api/services/repositories/item_repository) | 物品数据仓库 |
-| [`services.repositories.market_repository`](/api/services/repositories/market_repository) | 市场数据仓库 |
-| [`services.repositories.blueprint_repository`](/api/services/repositories/blueprint_repository) | 蓝图数据仓库 |
-| [`services.repositories.plan_repository`](/api/services/repositories/plan_repository) | 生产计划仓库 |
+| [`repositories.item_repository`](/api/services/repositories/item_repository) | 物品数据仓库 |
+| [`repositories.market_repository`](/api/services/repositories/market_repository) | 市场数据仓库 |
+| [`repositories.blueprint_repository`](/api/services/repositories/blueprint_repository) | 蓝图数据仓库 |
+| [`repositories.plan_repository`](/api/services/repositories/plan_repository) | 生产计划仓库 |
 
 ## 业务层 — 其他（services/）
 

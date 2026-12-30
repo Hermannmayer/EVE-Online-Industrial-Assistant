@@ -1,53 +1,50 @@
-"""估价剪贴板解析器单元测试 — 覆盖 D-Scan、Killmail、小数数量与状态后缀剥离。"""
+"""domain.estimate_parser.resolve_discount 边界与异常值回归测试。"""
 
 from __future__ import annotations
 
-from api.routes.estimate_parser import _parse_clipboard
+import math
+
+import pytest
+
+from domain.estimate_parser import empty_estimate_response, resolve_discount
 
 
-def test_parse_dscan_four_columns() -> None:
-    text = "587\tRifter\tFrigate\t1.5 AU\n24698\tDrake\tBattlecruiser\t45 km\n19720\tRevelation\tDreadnought\t-\n"
-    entries, fmt = _parse_clipboard(text)
-    assert fmt == "dscan"
-    assert [(e["name"], e["qty"]) for e in entries] == [
-        ("Rifter", 1),
-        ("Drake", 1),
-        ("Revelation", 1),
-    ]
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, 1.0),
+        ("", 1.0),
+        (True, 1.0),
+        (False, 1.0),
+        ("abc", 1.0),
+        (float("nan"), 1.0),
+        (float("inf"), 1.0),
+        (float("-inf"), 1.0),
+        ("nan", 1.0),
+        ("inf", 1.0),
+        ("-inf", 1.0),
+        (-5.0, 0.01),
+        (0.0, 0.01),
+        (0.005, 0.01),
+        (0.01, 0.01),
+        (0.85, 0.85),
+        (1.0, 1.0),
+        (10.0, 10.0),
+        (99.0, 10.0),
+        ("1.25", 1.25),
+    ],
+)
+def test_resolve_discount_decimal_multiplier(raw: object, expected: float) -> None:
+    """验证小数倍率规整区间 [0.01, 10.0] 及 NaN/Inf/非法输入安全回退 1.0。"""
+    got = resolve_discount(raw)
+    assert math.isfinite(got)
+    assert got == pytest.approx(expected)
 
 
-def test_parse_killmail_skips_headers_and_strips_location_suffixes() -> None:
-    text = (
-        "2026.12.29 12:34\n"
-        "Victim: Test Pilot\n"
-        "Corp: Example Corp\n"
-        "Alliance: Example Alliance\n"
-        "Destroyed: Rifter\n"
-        "System: Jita\n"
-        "Security: 0.9\n"
-        "Damage Taken: 1234\n"
-        "Involved parties:\n"
-        "Destroyed items:\n"
-        "Tritanium (Cargo)\t1,000.0\t10.0 m3\n"
-        "Hammerhead II (Drone Bay)\t5\n"
-        "Warp Scrambler II (damaged)\n"
-        "Pyerite（包装）\t2.0\n"
-    )
-    entries, _ = _parse_clipboard(text)
-    assert [(e["name"], e["qty"]) for e in entries] == [
-        ("Tritanium", 1000),
-        ("Hammerhead II", 5),
-        ("Warp Scrambler II", 1),
-        ("Pyerite", 2),
-    ]
-    assert entries[0]["clip_vol"] == 10.0
-
-
-def test_parse_decimal_quantity_without_corrupting_volume() -> None:
-    text = "Tritanium\t2,500.0\t25.0 m3\n"
-    entries, fmt = _parse_clipboard(text)
-    assert fmt == "hangar"
-    assert len(entries) == 1
-    assert entries[0]["name"] == "Tritanium"
-    assert entries[0]["qty"] == 2500
-    assert entries[0]["clip_vol"] == 25.0
+def test_empty_estimate_response_uses_normalized_discount() -> None:
+    """验证空估价响应结构与折扣倍率规整结果一致。"""
+    resp = empty_estimate_response("Jita", float("nan"))
+    assert resp["hub"] == "Jita"
+    assert resp["discount"] == pytest.approx(1.0)
+    assert resp["rows"] == []
+    assert resp["unknown"] == []

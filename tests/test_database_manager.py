@@ -11,13 +11,13 @@ from pathlib import Path
 import pytest
 
 from core import paths, single_instance
+from repositories.blueprint_repository import BlueprintRepository
+from repositories.plan_repository import PlanRepository
 from scripts import migrate_split_db as legacy_migrations
 from services.infra import database_manager as dm
 from services.infra import db_backup, db_locks, init_check, user_settings
 from services.infra import schema_migrations as sm
 from services.infra.database_manager import DB_PATH_MAP, DatabaseManager
-from services.repositories.blueprint_repository import BlueprintRepository
-from services.repositories.plan_repository import PlanRepository
 
 
 class TestConnectPrimary:

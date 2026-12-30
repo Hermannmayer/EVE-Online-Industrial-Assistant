@@ -30,6 +30,7 @@ export class LifecycleCoordinator {
   markHiddenToTray(): void { if (!this.isDrainingOrTerminated()) this.state = "HIDDEN_IN_TRAY"; }
   markRestoredFromTray(): void { if (!this.isDrainingOrTerminated()) this.state = "READY"; }
   markSidecarCrashed(): void { if (!this.isDrainingOrTerminated()) this.state = "SIDECAR_CRASHED"; }
+  markBootFailed(): void { if (!this.isDrainingOrTerminated()) { this.state = "SIDECAR_CRASHED"; this.lastReason = "boot_failed"; } }
   markSidecarRecovering(): void { if (!this.isDrainingOrTerminated()) this.state = "RECOVERING"; }
   markSidecarRecovered(): void { if (!this.isDrainingOrTerminated()) this.state = "READY"; }
 
