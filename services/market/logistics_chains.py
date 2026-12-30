@@ -63,7 +63,8 @@ def recommend_courier_chains(
     - 若指定 `return_to_start=True`：执行往返闭环模式，在最终汇总中计入返回起点的收尾跳数；
     - `max_approach_jumps` 仅约束首单取货距离 `start_system_id` 的跳数，不误杀回程单或沿途单。
     """
-    from . import logistics as _mod
+    from . import logistics_multi_route as _lmr
+    from . import logistics_routing as _mod
 
     t0 = time.perf_counter()
     opts = dict(route_opts or {})
@@ -153,7 +154,7 @@ def recommend_courier_chains(
                 "nearby_additions": [],
                 "error": f"未在候选中找到主单 #{aid}",
             }
-        base_plan = _mod.plan_multi_courier_route(
+        base_plan = _lmr.plan_multi_courier_route(
             start_sys,
             [anchor],
             ship_capacity_m3=cap,
@@ -184,7 +185,7 @@ def recommend_courier_chains(
         )
         additions: list[dict[str, Any]] = []
         for c in others[:40]:
-            new_plan = _mod.plan_multi_courier_route(
+            new_plan = _lmr.plan_multi_courier_route(
                 start_sys,
                 [anchor, c],
                 ship_capacity_m3=cap,
@@ -411,7 +412,7 @@ def recommend_courier_chains(
     for seed_idx, (_seed_ipj, _seed_app, seed) in enumerate(seed_items, start=1):
         chosen: list[dict[str, Any]] = [seed]
         chosen_ids: set[int] = {int(seed.get("contract_id") or 0)}
-        cur_plan = _mod.plan_multi_courier_route(
+        cur_plan = _lmr.plan_multi_courier_route(
             start_sys,
             chosen,
             ship_capacity_m3=cap,
@@ -469,7 +470,7 @@ def recommend_courier_chains(
             best_eff_ipj = 0.0
             best_score = -1.0
             for cand in rem[:24]:
-                trial_plan = _mod.plan_multi_courier_route(
+                trial_plan = _lmr.plan_multi_courier_route(
                     start_sys,
                     [*chosen, cand],
                     ship_capacity_m3=cap,
@@ -548,7 +549,7 @@ def recommend_courier_chains(
             continue
         seen_sets.add(key_set)
 
-        final_plan = _mod.plan_multi_courier_route(
+        final_plan = _lmr.plan_multi_courier_route(
             start_sys,
             chosen,
             ship_capacity_m3=cap,
@@ -639,7 +640,7 @@ def recommend_courier_chains(
             strategy_label = "顺路拼单"
 
         route_label, end_sys_name = _build_route_label(start_name, final_steps, dest_name=dest_name)
-        reward_str = _mod._format_isk_short(total_reward)
+        reward_str = _format_isk_short(total_reward)
         detail_parts: list[str] = []
         if is_corridor and out_corridor_detour is not None:
             detail_parts.append(f"绕 {out_corridor_detour} 跳")

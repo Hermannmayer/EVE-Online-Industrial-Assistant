@@ -19,7 +19,7 @@ def plan_multi_courier_route(
 
     对 ≤10 单优先运行分枝定界精确求解；超时 `timeout_ms` ms 自动回退至贪心 + 2-opt 可行解。
     """
-    from . import logistics as _mod
+    from . import logistics_routing as _mod
 
     t0 = time.perf_counter()
     opts = route_opts or {}

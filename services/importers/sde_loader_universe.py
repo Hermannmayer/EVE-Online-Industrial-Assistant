@@ -5,17 +5,53 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 
 import aiosqlite
 
 from core.logger import log
+from core.paths import reference_db_path
+from services.importers.sde_cache import (
+    SDE_ZIP_PATH,
+    ensure_sde_zip,
+    ensure_universe_cache,
+    load_universe_geo,
+    load_yaml_async,
+)
+from services.infra.db_locks import get_db_write_lock
+
+DATABASE_PATH = reference_db_path()
+BATCH_SIZE = 500
+REGION_TABLE_DDL = "CREATE TABLE IF NOT EXISTS region (region_id INTEGER PRIMARY KEY, region_name TEXT, zh_name TEXT)"
+SOLAR_SYSTEM_TABLE_DDL = (
+    "CREATE TABLE IF NOT EXISTS solar_system ("
+    "solar_system_id INTEGER PRIMARY KEY, solar_system_name TEXT, "
+    "region_id INTEGER, constellation_id INTEGER, security REAL)"
+)
+STARGATE_TABLE_DDL = (
+    "CREATE TABLE IF NOT EXISTS stargate ("
+    "stargate_id INTEGER PRIMARY KEY, solar_system_id INTEGER, destination_system_id INTEGER)"
+)
 
 
-def _facade():
-    """延迟引用 Facade 模块，确保测试对 sde_loader 属性的 monkeypatch 生效。"""
-    from services.importers import sde_loader
+@asynccontextmanager
+async def _ref_db():
+    """reference.db 写库上下文：per-DB 写锁 + 连接。"""
+    async with get_db_write_lock("ref"):
+        async with aiosqlite.connect(DATABASE_PATH, timeout=30) as db:
+            yield db
 
-    return sde_loader
+
+def _ensure_dict(data):
+    """Normalize BSD YAML data (list or dict) to dict keyed by ID."""
+    if isinstance(data, list):
+        result = {}
+        for item in data:
+            key = item.get("_id")
+            if key is not None:
+                result[key] = item
+        return result
+    return data or {}
 
 
 def _station_rows(sta_raw) -> list[tuple]:
@@ -66,8 +102,7 @@ def _station_rows(sta_raw) -> list[tuple]:
 
 async def write_stations():
     """写入 station + station_operation + station_operation_service + station_service 表"""
-    sl = _facade()
-    async with sl._ref_db() as db:
+    async with _ref_db() as db:
         c = await db.execute("SELECT COUNT(*) FROM station")
         station_count = (await c.fetchone())[0]
         c = await db.execute("SELECT COUNT(*) FROM station_operation")
@@ -80,7 +115,7 @@ async def write_stations():
             log.info("station 相关表已就绪，跳过")
             return
 
-    ss_data = sl._ensure_dict(await sl.load_yaml_async("stationServices.yaml"))
+    ss_data = _ensure_dict(await load_yaml_async("stationServices.yaml"))
     if ss_data:
         ss_rows = []
         for sid_str, sd in ss_data.items():
@@ -91,16 +126,16 @@ async def write_stations():
             service_name = str(raw_service_name)
             ss_rows.append((service_id, service_name))
         if ss_rows:
-            async with sl._ref_db() as db:
-                for i in range(0, len(ss_rows), sl.BATCH_SIZE):
+            async with _ref_db() as db:
+                for i in range(0, len(ss_rows), BATCH_SIZE):
                     await db.executemany(
                         "INSERT OR REPLACE INTO station_service (service_id, service_name) VALUES (?, ?)",
-                        ss_rows[i : i + sl.BATCH_SIZE],
+                        ss_rows[i : i + BATCH_SIZE],
                     )
                 await db.commit()
             log.info(f"station_service 写入完成 ({len(ss_rows)} 条)")
 
-    so_data = sl._ensure_dict(await sl.load_yaml_async("stationOperations.yaml"))
+    so_data = _ensure_dict(await load_yaml_async("stationOperations.yaml"))
     if so_data:
         so_rows = []
         for oid_str, od in so_data.items():
@@ -110,11 +145,11 @@ async def write_stations():
             zh = (nd.get("zh") or "") if isinstance(nd, dict) else ""
             so_rows.append((op_id, en, zh))
         if so_rows:
-            async with sl._ref_db() as db:
-                for i in range(0, len(so_rows), sl.BATCH_SIZE):
+            async with _ref_db() as db:
+                for i in range(0, len(so_rows), BATCH_SIZE):
                     await db.executemany(
                         "INSERT OR REPLACE INTO station_operation (operation_id, en_name, zh_name) VALUES (?, ?, ?)",
-                        so_rows[i : i + sl.BATCH_SIZE],
+                        so_rows[i : i + BATCH_SIZE],
                     )
                 await db.commit()
             log.info(f"station_operation 写入完成 ({len(so_rows)} 条)")
@@ -126,20 +161,20 @@ async def write_stations():
             if svc is not None:
                 sos_rows.append((op_id, int(svc)))
     if sos_rows:
-        async with sl._ref_db() as db:
-            for i in range(0, len(sos_rows), sl.BATCH_SIZE):
+        async with _ref_db() as db:
+            for i in range(0, len(sos_rows), BATCH_SIZE):
                 await db.executemany(
                     "INSERT OR REPLACE INTO station_operation_service (operation_id, service_id) VALUES (?, ?)",
-                    sos_rows[i : i + sl.BATCH_SIZE],
+                    sos_rows[i : i + BATCH_SIZE],
                 )
             await db.commit()
         log.info(f"station_operation_service 写入完成 ({len(sos_rows)} 条)")
 
-    sta_raw = await sl.load_yaml_async("staStations.yaml")
+    sta_raw = await load_yaml_async("staStations.yaml")
     sta_rows = _station_rows(sta_raw)
     if sta_rows:
-        async with sl._ref_db() as db:
-            for i in range(0, len(sta_rows), sl.BATCH_SIZE):
+        async with _ref_db() as db:
+            for i in range(0, len(sta_rows), BATCH_SIZE):
                 await db.executemany(
                     "INSERT INTO station "
                     "(station_id, station_name, solar_system_id, operation_id, station_type_id, corporation_id) "
@@ -150,7 +185,7 @@ async def write_stations():
                     "  operation_id = COALESCE(excluded.operation_id, station.operation_id), "
                     "  station_type_id = COALESCE(excluded.station_type_id, station.station_type_id), "
                     "  corporation_id = COALESCE(excluded.corporation_id, station.corporation_id)",
-                    sta_rows[i : i + sl.BATCH_SIZE],
+                    sta_rows[i : i + BATCH_SIZE],
                 )
             await db.commit()
         unnamed = sum(1 for row in sta_rows if not row[1])
@@ -178,9 +213,8 @@ async def _ensure_region_zh_column(db: aiosqlite.Connection) -> bool:
 
 async def write_region_names(progress_cb: Callable[[int, str], None] | None = None) -> int:
     """补齐 `region.zh_name`（CCP 官方中文星域名），返回写入条数。"""
-    sl = _facade()
-    async with sl._ref_db() as db:
-        await db.execute(sl.REGION_TABLE_DDL)
+    async with _ref_db() as db:
+        await db.execute(REGION_TABLE_DDL)
         await _ensure_region_zh_column(db)
         cur = await db.execute("SELECT region_id FROM region WHERE zh_name IS NULL OR zh_name = ''")
         missing = [int(r[0]) for r in await cur.fetchall()]
@@ -199,7 +233,7 @@ async def write_region_names(progress_cb: Callable[[int, str], None] | None = No
             name = (data or {}).get("name")
             if not name:
                 continue
-            async with sl._ref_db() as db:
+            async with _ref_db() as db:
                 await db.execute("UPDATE region SET zh_name = ? WHERE region_id = ?", (name, region_id))
                 await db.commit()
             written += 1
@@ -239,10 +273,9 @@ def _region_backfill_rows(
 
 async def _backfill_universe_region_ids(progress_cb=None) -> int:
     """历史库增量回填 `solar_system.region_id/constellation_id`（只补 NULL，不重导其它表）。"""
-    sl = _facade()
     t0 = time.time()
-    await sl.ensure_sde_zip()
-    async with sl._ref_db() as db:
+    await ensure_sde_zip()
+    async with _ref_db() as db:
         columns = await _solar_system_columns(db)
         has_constellation = "constellation_id" in columns
         select_sql = (
@@ -254,7 +287,7 @@ async def _backfill_universe_region_ids(progress_cb=None) -> int:
         existing = await cursor.fetchall()
         before = (await (await db.execute("SELECT COUNT(*) FROM solar_system WHERE region_id IS NULL")).fetchone())[0]
     name_to_id = {str(row[1] or ""): int(row[0]) for row in existing if row[1]}
-    geo = await asyncio.to_thread(sl.load_universe_geo, sl.SDE_ZIP_PATH, name_to_id)
+    geo = await asyncio.to_thread(load_universe_geo, SDE_ZIP_PATH, name_to_id)
     candidates = _region_backfill_rows([(int(r[0]), r[2], r[3]) for r in existing], geo)
     if progress_cb:
         progress_cb(60, f"回填星系区域归属 {len(candidates)} 条")
@@ -263,11 +296,11 @@ async def _backfill_universe_region_ids(progress_cb=None) -> int:
         params = (
             candidates if has_constellation else [(region_id, system_id) for region_id, _cid, system_id in candidates]
         )
-        async with sl._ref_db() as db:
-            for i in range(0, len(params), sl.BATCH_SIZE):
-                await db.executemany(sql, params[i : i + sl.BATCH_SIZE])
+        async with _ref_db() as db:
+            for i in range(0, len(params), BATCH_SIZE):
+                await db.executemany(sql, params[i : i + BATCH_SIZE])
             await db.commit()
-    async with sl._ref_db() as db:
+    async with _ref_db() as db:
         after = (await (await db.execute("SELECT COUNT(*) FROM solar_system WHERE region_id IS NULL")).fetchone())[0]
     log.info(
         "solar_system 区域归属增量回填：更新 %s 行（region_id NULL %s → %s，耗时 %.1fs）",
@@ -281,12 +314,11 @@ async def _backfill_universe_region_ids(progress_cb=None) -> int:
 
 async def write_universe(progress_cb=None):
     """写入 solar_system / region / stargate 表（星系名、安全等级、区域归属与星门图）。"""
-    sl = _facade()
     has_region_table = False
     has_stargate_table = False
     region_count = 0
     stargate_count = 0
-    async with sl._ref_db() as db:
+    async with _ref_db() as db:
         columns = await _solar_system_columns(db)
         c = await db.execute(
             "SELECT COUNT(*) FROM solar_system WHERE solar_system_name IS NOT NULL AND solar_system_name != ''"
@@ -326,7 +358,7 @@ async def write_universe(progress_cb=None):
         await _backfill_universe_region_ids(progress_cb)
         return
 
-    regions, _, systems, stargates = await sl.ensure_universe_cache(progress_cb)
+    regions, _, systems, stargates = await ensure_universe_cache(progress_cb)
     if not systems and not regions and not stargates:
         log.warning("universe 数据为空，跳过")
         return
@@ -359,28 +391,28 @@ async def write_universe(progress_cb=None):
         for sg in (stargates or [])
         if sg.get("stargate_id") and sg.get("solar_system_id") and sg.get("destination_system_id")
     ]
-    async with sl._ref_db() as db:
+    async with _ref_db() as db:
         if r_rows:
-            await db.execute(sl.REGION_TABLE_DDL)
-            for i in range(0, len(r_rows), sl.BATCH_SIZE):
+            await db.execute(REGION_TABLE_DDL)
+            for i in range(0, len(r_rows), BATCH_SIZE):
                 await db.executemany(
                     "INSERT OR REPLACE INTO region (region_id, region_name) VALUES (?, ?)",
-                    r_rows[i : i + sl.BATCH_SIZE],
+                    r_rows[i : i + BATCH_SIZE],
                 )
             log.info(f"region 写入完成 ({len(r_rows)} 条)")
         if s_rows:
-            for i in range(0, len(s_rows), sl.BATCH_SIZE):
+            for i in range(0, len(s_rows), BATCH_SIZE):
                 await db.executemany(
                     "INSERT OR REPLACE INTO solar_system (solar_system_id, solar_system_name, region_id, constellation_id, security) VALUES (?, ?, ?, ?, ?)",
-                    s_rows[i : i + sl.BATCH_SIZE],
+                    s_rows[i : i + BATCH_SIZE],
                 )
             log.info(f"solar_system 写入完成 ({len(s_rows)} 条)")
         if sg_rows:
-            await db.execute(sl.STARGATE_TABLE_DDL)
-            for i in range(0, len(sg_rows), sl.BATCH_SIZE):
+            await db.execute(STARGATE_TABLE_DDL)
+            for i in range(0, len(sg_rows), BATCH_SIZE):
                 await db.executemany(
                     "INSERT OR REPLACE INTO stargate (stargate_id, solar_system_id, destination_system_id) VALUES (?, ?, ?)",
-                    sg_rows[i : i + sl.BATCH_SIZE],
+                    sg_rows[i : i + BATCH_SIZE],
                 )
             log.info(f"stargate 写入完成 ({len(sg_rows)} 条)")
         await db.commit()
@@ -392,8 +424,7 @@ async def write_universe(progress_cb=None):
 
 async def write_research():
     """写入 research_agent + npc_corporation + agent 表"""
-    sl = _facade()
-    async with sl._ref_db() as db:
+    async with _ref_db() as db:
         c = await db.execute("SELECT COUNT(*) FROM research_agent")
         research_count = (await c.fetchone())[0]
         c = await db.execute("SELECT COUNT(*) FROM npc_corporation")
@@ -404,7 +435,7 @@ async def write_research():
             log.info("research 相关表已就绪，跳过")
             return
 
-    ra_data = sl._ensure_dict(await sl.load_yaml_async("researchAgents.yaml"))
+    ra_data = _ensure_dict(await load_yaml_async("researchAgents.yaml"))
     if not ra_data:
         log.warning(
             "researchAgents.yaml 缺失（新扁平发布源已不发布该文件）—— research_agent 表保持原状，"
@@ -426,16 +457,16 @@ async def write_research():
                 )
             )
         if ra_rows:
-            async with sl._ref_db() as db:
-                for i in range(0, len(ra_rows), sl.BATCH_SIZE):
+            async with _ref_db() as db:
+                for i in range(0, len(ra_rows), BATCH_SIZE):
                     await db.executemany(
                         "INSERT OR REPLACE INTO research_agent (agent_id, corporation_id, skill_type_id, research_cost_modifier) VALUES (?, ?, ?, ?)",
-                        ra_rows[i : i + sl.BATCH_SIZE],
+                        ra_rows[i : i + BATCH_SIZE],
                     )
                 await db.commit()
             log.info(f"research_agent 写入完成 ({len(ra_rows)} 条)")
 
-    nc_data = sl._ensure_dict(await sl.load_yaml_async("npcCorporations.yaml"))
+    nc_data = _ensure_dict(await load_yaml_async("npcCorporations.yaml"))
     if nc_data:
         nc_rows = []
         for cid_str, cd in nc_data.items():
@@ -445,16 +476,16 @@ async def write_research():
             zh = (nd.get("zh") or "") if isinstance(nd, dict) else ""
             nc_rows.append((corp_id, en, zh))
         if nc_rows:
-            async with sl._ref_db() as db:
-                for i in range(0, len(nc_rows), sl.BATCH_SIZE):
+            async with _ref_db() as db:
+                for i in range(0, len(nc_rows), BATCH_SIZE):
                     await db.executemany(
                         "INSERT OR REPLACE INTO npc_corporation (corporation_id, en_name, zh_name) VALUES (?, ?, ?)",
-                        nc_rows[i : i + sl.BATCH_SIZE],
+                        nc_rows[i : i + BATCH_SIZE],
                     )
                 await db.commit()
             log.info(f"npc_corporation 写入完成 ({len(nc_rows)} 条)")
 
-    ag_data = sl._ensure_dict(await sl.load_yaml_async("agents.yaml"))
+    ag_data = _ensure_dict(await load_yaml_async("agents.yaml"))
     if not ag_data:
         log.warning("agents.yaml 缺失（新扁平发布源已不发布该文件）—— agent 表保持原状（沿用旧库数据）")
     if ag_data:
@@ -477,11 +508,11 @@ async def write_research():
                 )
             )
         if ag_rows:
-            async with sl._ref_db() as db:
-                for i in range(0, len(ag_rows), sl.BATCH_SIZE):
+            async with _ref_db() as db:
+                for i in range(0, len(ag_rows), BATCH_SIZE):
                     await db.executemany(
                         "INSERT OR REPLACE INTO agent (agent_id, corporation_id, division_id, level, location_id, quality) VALUES (?, ?, ?, ?, ?, ?)",
-                        ag_rows[i : i + sl.BATCH_SIZE],
+                        ag_rows[i : i + BATCH_SIZE],
                     )
                 await db.commit()
             log.info(f"agent 写入完成 ({len(ag_rows)} 条)")

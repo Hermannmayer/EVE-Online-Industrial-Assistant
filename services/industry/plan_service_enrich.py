@@ -4,15 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.container import get_container as _get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
-
-
-def _get_container():
-    """延迟通过 plan_service 读取容器，确保测试 monkeypatch plan_service.get_container 生效。"""
-    from services.industry import plan_service as _plan_service
-
-    return _plan_service.get_container()
 
 
 def enrich_plan_hangar_names(rows: list[dict], hangar_names: dict[int, str]) -> list[dict]:

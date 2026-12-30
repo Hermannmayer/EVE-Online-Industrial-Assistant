@@ -245,7 +245,9 @@ def test_get_total_value_buy_never_calls_sell_price_reliable(inventory_db, monke
     def _boom(_row):
         raise AssertionError("buy 估值不应调用以 sell_volume 为准的 sell_price_reliable")
 
-    monkeypatch.setattr(im, "sell_price_reliable", _boom)
+    import services.storage.inventory_queries as iq
+
+    monkeypatch.setattr(iq, "_sell_price_reliable", _boom)
     assert im.get_total_value(hid, price_type="buy")["market_total"] == 1272.0
     with pytest.raises(AssertionError):
         im.get_total_value(hid, price_type="sell")

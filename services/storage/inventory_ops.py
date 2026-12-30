@@ -5,24 +5,14 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 
+from core.container import get_container
 from core.sql_utils import chunked, in_placeholders
 from services.infra.database_manager import DatabaseManager
 
 
-def _im():
-    """延迟读取 inventory_manager 模块，确保测试 monkeypatch inventory_manager.* 生效。"""
-    from services.storage import inventory_manager
-
-    return inventory_manager
-
-
 def _resolve_db(_db: DatabaseManager | None) -> DatabaseManager:
-    """优先使用注入的 _db，否则延迟读取 inventory_manager._default_db()。"""
-    if _db is not None:
-        return _db
-    from services.storage import inventory_manager
-
-    return inventory_manager._default_db()
+    """优先使用注入的 _db，否则从容器获取默认 DatabaseManager。"""
+    return _db if _db is not None else get_container().db
 
 
 def add_item(
@@ -309,7 +299,6 @@ def apply_inventory_import(
     clear_missing: full 模式的反向差集（目标机库有、剪贴板没有），一律清零删行；
         与 ``targets`` 撞车时以 ``targets`` 为准。
     """
-    im = _im()
     added = 0
     moved = 0
     with _resolve_db(_db).connect("user") as conn:
@@ -322,18 +311,18 @@ def apply_inventory_import(
                 final_qty = (targets or {}).get(type_id)
                 if final_qty is None:
                     continue
-                if im.set_item_quantity(hangar_id, type_id, final_qty, price, conn=conn):
+                if set_item_quantity(hangar_id, type_id, final_qty, price, conn=conn):
                     added += 1
             else:
                 if delta <= 0:
                     continue
-                rid = im.add_item(hangar_id, type_id, delta, price, conn=conn)
+                rid = add_item(hangar_id, type_id, delta, price, conn=conn)
                 if rid != -1:
                     added += 1
         if mode == "full" and clear_missing:
             for type_id in clear_missing:
                 if targets and type_id in targets:
                     continue
-                if im.set_item_quantity(hangar_id, int(type_id), 0, None, conn=conn):
+                if set_item_quantity(hangar_id, int(type_id), 0, None, conn=conn):
                     added += 1
     return added, moved

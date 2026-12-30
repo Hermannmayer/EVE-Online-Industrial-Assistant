@@ -41,8 +41,6 @@ from services.infra.update_download import (
     _validate_download_url,
     _validate_https_host_and_dns,
     get_download_status,
-    open_installer_or_dir,
-    start_download,
 )
 
 __all__ = [
@@ -367,6 +365,31 @@ def _enrich_sha256_from_official_manifest(result: dict[str, Any]) -> None:
         preferred["sha256"] = sha_by_name[pref_name]
 
 
+def start_download(
+    url: str | None = None,
+    *,
+    sha256: str | None = None,
+    filename: str | None = None,
+    mirror: str | None = None,
+    version: str | None = None,
+) -> dict[str, Any]:
+    """启动更新安装包后台多线路下载（显式注入 check_for_update 与 downloads_dir）。"""
+    return _ud.start_download(
+        url=url,
+        sha256=sha256,
+        filename=filename,
+        mirror=mirror,
+        version=version,
+        check_fn=check_for_update,
+        downloads_dir_fn=downloads_dir,
+    )
+
+
+def open_installer_or_dir(*, dir_only: bool = False, silent: bool = False) -> dict[str, Any]:
+    """打开已校验安装包或所在目录（显式注入 downloads_dir）。"""
+    return _ud.open_installer_or_dir(dir_only=dir_only, silent=silent, downloads_dir_fn=downloads_dir)
+
+
 def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[str, Any]:
     """双源检测更新（含国内镜像 update.json 兜底），内置 12 小时内存节流缓存。"""
     global _LAST_CHECK_TS, _LAST_CHECK_MIRROR, _LAST_CHECK_RESULT
@@ -419,9 +442,12 @@ def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[
             errors.append(f"github: {exc}")
 
     if result is None:
-        from services.infra.update_mirror_fallback import try_check_via_mirror_manifest
-
-        result = try_check_via_mirror_manifest(current_version=current_version, mirror_prefix=mirror_prefix)
+        result = _umf.try_check_via_mirror_manifest(
+            current_version=current_version,
+            mirror_prefix=mirror_prefix,
+            fetch_json_fn=_fetch_json,
+            parse_manifest_fn=_parse_manifest_payload,
+        )
 
     if result is None:
         result = {

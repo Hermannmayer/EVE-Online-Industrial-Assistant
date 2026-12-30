@@ -17,20 +17,99 @@ from services.industry.bom_cost_engine import (
     _resolve_system_cost_index,
     batch_load_blueprint_materials,
 )
+from services.infra.database_manager import get_db
 from services.infra.name_resolver import resolve_item_names_batch
 
+DEFAULT_SALES_TAX_RATE = 0.036
+DEFAULT_BROKER_FEE_RATE = 0.03
 
-def _facade():
-    """延迟引用 Facade 模块，确保测试对 getlpstore 属性的 monkeypatch 生效。"""
-    from services.importers import getlpstore
+DEFAULT_LP_CORPS: dict[int, str] = {
+    1000035: "加达里海军 (Caldari Navy)",
+    1000180: "合众国护卫军 (State Protectorate)",
+    1000037: "加达里建设 (Caldari Constructions)",
+    1000036: "加达里商务 (Caldari Provisions)",
+    1000084: "帝国海军 (Imperial Navy)",
+    1000179: "第24帝国远征军 (24th Imperial Crusade)",
+    1000086: "艾玛建设 (Amarr Constructions)",
+    1000072: "卡多尔家族 (Carthum Conglomerate)",
+    1000120: "联邦海军 (Federation Navy)",
+    1000181: "联邦防御联盟 (Federal Defense Union)",
+    1000107: "联邦情报局 (Federal Intelligence Office)",
+    1000112: "杜沃尔实验室 (Duvolle Laboratories)",
+    1000051: "共和国舰队 (Republic Fleet)",
+    1000182: "部族解放力量 (Tribal Liberation Force)",
+    1000049: "布鲁托部族 (Brutor Tribe)",
+    1000050: "赛比斯托部族 (Sebiestor Tribe)",
+    1000130: "姐妹会 (Sisters of EVE)",
+    1000125: "统合部 (CONCORD)",
+    1000137: "莫德团 (Mordu's Legion)",
+    1000177: "联合矿业 (ORE)",
+    1000127: "古斯塔斯 (Guristas)",
+    1000135: "天蛇 (Serpentis)",
+    1000161: "天使企业联合体 (Angel Cartel)",
+    1000162: "血袭者同盟 (Blood Raiders)",
+    1000132: "萨沙共和国 (Sansha's Nation)",
+}
 
-    return getlpstore
+CORP_FACTION_MAP: dict[int, str] = {
+    1000035: "加达里合众国",
+    1000180: "加达里合众国",
+    1000037: "加达里合众国",
+    1000036: "加达里合众国",
+    1000084: "艾玛帝国",
+    1000179: "艾玛帝国",
+    1000086: "艾玛帝国",
+    1000072: "艾玛帝国",
+    1000120: "盖伦特联邦",
+    1000181: "盖伦特联邦",
+    1000107: "盖伦特联邦",
+    1000112: "盖伦特联邦",
+    1000051: "米玛塔尔共和国",
+    1000182: "米玛塔尔共和国",
+    1000049: "米玛塔尔共和国",
+    1000050: "米玛塔尔共和国",
+    1000130: "姐妹会与中立",
+    1000125: "姐妹会与中立",
+    1000137: "姐妹会与中立",
+    1000177: "姐妹会与中立",
+    1000127: "海盗势力",
+    1000135: "海盗势力",
+    1000161: "海盗势力",
+    1000162: "海盗势力",
+    1000132: "海盗势力",
+}
+
+_FACTION_LABELS_EN: dict[str, str] = {
+    "加达里合众国": "Caldari State",
+    "艾玛帝国": "Amarr Empire",
+    "盖伦特联邦": "Gallente Federation",
+    "米玛塔尔共和国": "Minmatar Republic",
+    "姐妹会与中立": "Sisters of EVE and neutral",
+    "海盗势力": "Pirate factions",
+    "其他势力": "Other factions",
+}
+
+
+def _faction_label(corp_id: int) -> str:
+    """军团所属阵营的显示名；en-US 返回英文阵营名。"""
+    from services.infra.ui_text import is_english
+
+    faction = CORP_FACTION_MAP.get(corp_id, "其他势力")
+    return _FACTION_LABELS_EN.get(faction, faction) if is_english() else faction
+
+
+def _table_exists(conn: sqlite3.Connection, table: str, schema: str = "main") -> bool:
+    """检查指定库 schema 中是否存在目标表。"""
+    row = conn.execute(
+        f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name=? LIMIT 1",
+        (table,),
+    ).fetchone()
+    return row is not None
 
 
 def _load_latest_prices(conn: sqlite3.Connection, region_id: int) -> dict[int, dict[str, Any]]:
     """读取指定星域最新 `market_prices` 行（只读，含 EIV 用 adjusted_price）。"""
-    gl = _facade()
-    if not gl._table_exists(conn, "market_prices"):
+    if not _table_exists(conn, "market_prices"):
         return {}
     cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(market_prices)").fetchall()}
     adj_col = "adjusted_price" if "adjusted_price" in cols else "0.0"
@@ -52,8 +131,7 @@ def _load_latest_prices(conn: sqlite3.Connection, region_id: int) -> dict[int, d
 
 def _load_daily_stats_30d(conn: sqlite3.Connection, region_id: int) -> dict[int, tuple[float, float]]:
     """计算最近 30 天（按最新日期向前 30 天）各物品的 `(日均ISK成交额, 日均成交量)`。"""
-    gl = _facade()
-    if not gl._table_exists(conn, "price_history"):
+    if not _table_exists(conn, "price_history"):
         return {}
     row = conn.execute("SELECT MAX(date) FROM price_history WHERE region_id = ?", (region_id,)).fetchone()
     if not row or not row[0]:
@@ -146,7 +224,6 @@ def get_lp_exchange_rates(
     - `order_isk_per_lp`：挂卖单出货（扣销售税 + 经纪人费）
     - `liquidity_score`：`max(0.0, order_isk_per_lp) * log10(max(1.0, daily_isk_30d))`（若日成交额 ≤ 0 则为 0.0）
     """
-    gl = _facade()
     top = max(0, int(limit))
     mode = "buy" if str(price_mode or "").strip().lower() == "buy" else "sell"
     faction_filter = str(faction or "").strip()
@@ -155,14 +232,14 @@ def get_lp_exchange_rates(
     type_filter = str(offer_type or "all").strip().lower()
     if type_filter not in ("all", "item", "bpc"):
         type_filter = "all"
-    tax_rate = gl.DEFAULT_SALES_TAX_RATE if sales_tax_pct is None else max(0.0, float(sales_tax_pct)) / 100.0
-    broker_rate = gl.DEFAULT_BROKER_FEE_RATE if broker_fee_pct is None else max(0.0, float(broker_fee_pct)) / 100.0
+    tax_rate = DEFAULT_SALES_TAX_RATE if sales_tax_pct is None else max(0.0, float(sales_tax_pct)) / 100.0
+    broker_rate = DEFAULT_BROKER_FEE_RATE if broker_fee_pct is None else max(0.0, float(broker_fee_pct)) / 100.0
 
-    conn_mgr = _db or gl.get_db()
+    conn_mgr = _db or get_db()
     from services.infra.ui_text import language
 
     with conn_mgr.connect("mkt", "ref") as conn:
-        if not gl._table_exists(conn, "lp_store_offers"):
+        if not _table_exists(conn, "lp_store_offers"):
             return {"synced": False, "updated_at": None, "rows": [], "factions": []}
 
         meta = conn.execute("SELECT COUNT(*), MAX(updated_at) FROM lp_store_offers").fetchone()
@@ -224,7 +301,7 @@ def get_lp_exchange_rates(
 
         offer_tids = sorted({int(r[2]) for r in raw_offers if r[2]})
         blueprint_cat_ids: set[int] = set()
-        if offer_tids and gl._table_exists(conn, "item", schema="ref"):
+        if offer_tids and _table_exists(conn, "item", schema="ref"):
             try:
                 cols = {str(r[1]) for r in conn.execute("PRAGMA ref.table_info(item)").fetchall()}
                 if "category_id" in cols:
@@ -253,7 +330,7 @@ def get_lp_exchange_rates(
         if offer_tids:
             try:
                 with conn_mgr.connect("bp") as bconn:
-                    if gl._table_exists(bconn, "blueprint_products"):
+                    if _table_exists(bconn, "blueprint_products"):
                         for start in range(0, len(offer_tids), 900):
                             chunk = offer_tids[start : start + 900]
                             ph = ",".join("?" * len(chunk))
@@ -378,7 +455,7 @@ def get_lp_exchange_rates(
             liquidity_score = capped_lp_val * ((daily_isk / 1e8) ** 0.35) if daily_isk > 0 else 0.0
 
             reliable = sell_price_reliable(price_row)
-            fac = gl._faction_label(cid)
+            fac = _faction_label(cid)
 
             f_entry = faction_agg.setdefault(fac, {"faction": fac, "offer_count": 0, "best_isk_per_lp": isk_per_lp})
             f_entry["offer_count"] += 1
@@ -389,7 +466,7 @@ def get_lp_exchange_rates(
                 cid,
                 {
                     "corp_id": cid,
-                    "corp_name": gl.DEFAULT_LP_CORPS.get(cid, str(cid)),
+                    "corp_name": DEFAULT_LP_CORPS.get(cid, str(cid)),
                     "faction": fac,
                     "offer_count": 0,
                     "best_isk_per_lp": isk_per_lp,
@@ -402,7 +479,7 @@ def get_lp_exchange_rates(
             all_valid.append(
                 {
                     "corp_id": cid,
-                    "corp_name": gl.DEFAULT_LP_CORPS.get(cid, str(cid)),
+                    "corp_name": DEFAULT_LP_CORPS.get(cid, str(cid)),
                     "faction": fac,
                     "offer_id": int(offer_id),
                     "type_id": tid,
@@ -513,7 +590,6 @@ def get_lp_exchange_rates(
 
 def _attach_lp_names_inplace(conn_mgr, rows: list[dict[str, Any]]) -> None:
     """用 ref 为主库的连接批量填充中英文名及 BPC 产物名，避免 `no such table: item`。"""
-    gl = _facade()
     tids = sorted(
         {int(r["type_id"]) for r in rows}
         | {int(r["product_type_id"]) for r in rows if int(r.get("product_type_id") or 0) > 0}
@@ -525,7 +601,7 @@ def _attach_lp_names_inplace(conn_mgr, rows: list[dict[str, Any]]) -> None:
     try:
         with conn_mgr.connect("ref") as rconn:
             zh_names = resolve_item_names_batch(rconn, tids)
-            if gl._table_exists(rconn, "item"):
+            if _table_exists(rconn, "item"):
                 cols = {str(r[1]) for r in rconn.execute("PRAGMA table_info(item)").fetchall()}
                 if "en_name" in cols:
                     for start in range(0, len(tids), 900):

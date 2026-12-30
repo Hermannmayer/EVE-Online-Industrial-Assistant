@@ -26,7 +26,7 @@ def test_courier_recommend_chains_empty_candidates_returns_empty(monkeypatch: py
 
 def test_courier_recommend_chains_filters_private_403_and_respects_detour(monkeypatch: pytest.MonkeyPatch) -> None:
     """structure_private_403 合同应被过滤，且推荐链应返回 elapsed_ms（不依赖本地参考库）。"""
-    from services.market import logistics
+    from services.market import logistics_routing as logistics
 
     monkeypatch.setattr(logistics, "get_system_name", lambda sid: str(sid))
     candidates = [
@@ -342,7 +342,8 @@ def test_line_value_proportional_dedup(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_plan_multi_route_reports_collateral_bottleneck(monkeypatch: pytest.MonkeyPatch) -> None:
     """货舱未满但抵押接近上限时，plan_multi_courier_route 应报告 collateral_bottleneck=True。"""
-    from services.market import logistics, logistics_multi_route
+    from services.market import logistics_multi_route
+    from services.market import logistics_routing as logistics
 
     monkeypatch.setattr(logistics, "_load_gate_graph", lambda: ({1: {2}, 2: {1}}, {1: 0.9, 2: 0.9}))
     monkeypatch.setattr(logistics, "_GATE_NAMES", {1: "Jita", 2: "Perimeter"})
@@ -369,7 +370,7 @@ def test_plan_multi_route_reports_collateral_bottleneck(monkeypatch: pytest.Monk
 
 def test_recommend_chains_large_freighter_aggregates_same_route_and_exceeds_10(monkeypatch: pytest.MonkeyPatch) -> None:
     """大货仓在存在 >40 笔高单价分散单时，仍能通过同路线聚合打包突破前 40 截断并拼出 >10 单。"""
-    from services.market import logistics
+    from services.market import logistics_routing as logistics
 
     monkeypatch.setattr(logistics, "_load_gate_graph", lambda: ({1: {2, 3}, 2: {1}, 3: {1}}, {1: 0.9, 2: 0.9, 3: 0.9}))
     monkeypatch.setattr(logistics, "_GATE_NAMES", {1: "Jita", 2: "Perimeter", 3: "Amarr"})
@@ -444,7 +445,7 @@ def test_recommend_chains_roundtrip_respects_first_pickup_approach_without_dropp
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """return_to_start=True 且 max_approach_jumps=0 时，首单必须从起点出发，同时能吸收回程单形成真闭环。"""
-    from services.market import logistics
+    from services.market import logistics_routing as logistics
 
     monkeypatch.setattr(logistics, "_load_gate_graph", lambda: ({1: {2}, 2: {1}}, {1: 0.9, 2: 0.9}))
     monkeypatch.setattr(logistics, "_GATE_NAMES", {1: "Jita", 2: "Amarr"})
@@ -559,20 +560,26 @@ def test_scan_courier_direction_filter(monkeypatch: pytest.MonkeyPatch) -> None:
             ]
 
     monkeypatch.setattr(courier_scanner_service, "get_db", lambda: _FakeDB())
-    from services.market import logistics
+    from services.market import logistics, logistics_routing
 
-    monkeypatch.setattr(
-        logistics,
-        "compute_safe_routes_batch",
-        lambda pairs, **kw: {
-            p: {"jumps": 1, "path": list(p), "high_risk_systems": [], "lowsec_systems": []} for p in pairs
-        },
-    )
-    monkeypatch.setattr(
-        logistics,
-        "compute_safe_route",
-        lambda a, b, **kw: {"jumps": 0 if a == b else 1, "path": [a, b], "high_risk_systems": [], "lowsec_systems": []},
-    )
+    for mod in (logistics_routing, logistics):
+        monkeypatch.setattr(
+            mod,
+            "compute_safe_routes_batch",
+            lambda pairs, **kw: {
+                p: {"jumps": 1, "path": list(p), "high_risk_systems": [], "lowsec_systems": []} for p in pairs
+            },
+        )
+        monkeypatch.setattr(
+            mod,
+            "compute_safe_route",
+            lambda a, b, **kw: {
+                "jumps": 0 if a == b else 1,
+                "path": [a, b],
+                "high_risk_systems": [],
+                "lowsec_systems": [],
+            },
+        )
 
     out_res = courier_scanner_service.scan_courier_contracts(start_system_id=1, direction="outbound", npc_only=True)
     assert [x["contract_id"] for x in out_res["items"]] == [1]

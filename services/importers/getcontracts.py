@@ -22,25 +22,18 @@ from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from core.paths import market_db_path
 from services.esi.client import GLOBAL_ESI_LIMITER, APIClient
+from services.importers import getcontracts_fetch as _gcf
 from services.importers.getcontracts_fetch import (
     _ITEMS_WRITE_BATCH,
     _NAMES_CHUNK,
     _SQL_VAR_CHUNK,
-    _fetch_and_save_list,
     _fetch_auction_bids_async,
     _fetch_contract_items_detailed,
     _fetch_contract_pages_detailed,
-    _fetch_issuer_names_async,
-    _fetch_single_contract_items_async,
-    _fill_items_async,
     _parse_x_pages,
     fetch_auction_bids,
     fetch_contract_items,
     fetch_contract_pages,
-    fetch_single_contract_items,
-    run_contract_update,
-    run_issuer_name_fill,
-    run_items_fill,
 )
 
 DATABASE_PATH = market_db_path()
@@ -439,3 +432,75 @@ __all__ = [
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+
+async def _fetch_issuer_names_async(ids: list[int], should_stop=None) -> int:
+    """委托 getcontracts_fetch 并显式注入 init_db 与 _save_issuer_names。"""
+    return await _gcf._fetch_issuer_names_async(
+        ids,
+        should_stop,
+        init_db_fn=init_db,
+        save_names_fn=_save_issuer_names,
+    )
+
+
+def run_issuer_name_fill(ids: list[int], should_stop=None) -> int:
+    """同步入口：批量补齐合同发布者名称。"""
+    return _gcf.run_issuer_name_fill(
+        ids,
+        should_stop,
+        init_db_fn=init_db,
+        save_names_fn=_save_issuer_names,
+    )
+
+
+async def _fetch_single_contract_items_async(contract_id: int) -> list[dict]:
+    """实时拉取单份公开合同物品详情并落库。"""
+    return await _gcf._fetch_single_contract_items_async(contract_id, save_items_batch_fn=save_items_batch)
+
+
+def fetch_single_contract_items(contract_id: int) -> list[dict]:
+    """同步入口：实时拉取单份公开合同物品详情并落库。"""
+    return _gcf.fetch_single_contract_items(contract_id, save_items_batch_fn=save_items_batch)
+
+
+async def _fill_items_async(contract_ids: list[int], progress_cb=None, should_stop=None) -> int:
+    """分批拉取合同物品并落库。"""
+    return await _gcf._fill_items_async(
+        contract_ids,
+        progress_cb,
+        should_stop,
+        init_db_fn=init_db,
+        save_items_batch_fn=save_items_batch,
+    )
+
+
+def run_items_fill(contract_ids: list[int], progress_cb=None, should_stop=None) -> int:
+    """同步入口：分批补齐合同物品明细。"""
+    return _gcf.run_items_fill(
+        contract_ids,
+        progress_cb,
+        should_stop,
+        init_db_fn=init_db,
+        save_items_batch_fn=save_items_batch,
+    )
+
+
+async def _fetch_and_save_list(region_ids: list[int], progress_cb=None) -> dict[int, int]:
+    """阶段 A：只拉取合同列表并按星域落库。"""
+    return await _gcf._fetch_and_save_list(
+        region_ids,
+        progress_cb,
+        init_db_fn=init_db,
+        save_contract_list_fn=save_contract_list,
+    )
+
+
+def run_contract_update(region_ids: list[int] | None = None, progress_cb=None) -> dict[int, int]:
+    """拉取公开合同列表（不含物品）。"""
+    return _gcf.run_contract_update(
+        region_ids,
+        progress_cb,
+        init_db_fn=init_db,
+        save_contract_list_fn=save_contract_list,
+    )

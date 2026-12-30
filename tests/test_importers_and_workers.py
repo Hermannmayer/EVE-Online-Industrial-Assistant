@@ -261,7 +261,9 @@ class TestSdeLoaderAndRegion:
 
         with (
             patch("services.importers.sde_loader.DATABASE_PATH", db_path),
+            patch("services.importers.sde_loader_universe.DATABASE_PATH", db_path),
             patch("services.importers.sde_loader.load_yaml_async", side_effect=fake_load),
+            patch("services.importers.sde_loader_universe.load_yaml_async", side_effect=fake_load),
         ):
             await init_sde_db()
             await write_meta_groups()
@@ -317,8 +319,10 @@ class TestSdeLoaderAndRegion:
             [],
         )
         with (
-            patch("services.importers.sde_loader.DATABASE_PATH", db_path),
-            patch("services.importers.sde_loader.ensure_universe_cache", new=AsyncMock(return_value=fake)) as m,
+            patch("services.importers.sde_loader_universe.DATABASE_PATH", db_path),
+            patch(
+                "services.importers.sde_loader_universe.ensure_universe_cache", new=AsyncMock(return_value=fake)
+            ) as m,
         ):
             await write_universe()
             await write_universe()  # 第二次已有名字 → 跳过
@@ -683,7 +687,7 @@ class TestContractsAndPrices:
 
         with (
             patch("services.importers.getcontracts.DATABASE_PATH", db_path),
-            patch("services.importers.getcontracts.APIClient", MagicMock(return_value=session)),
+            patch("services.importers.getcontracts_fetch.APIClient", MagicMock(return_value=session)),
         ):
             await init_contracts_db()
             written = await _fetch_issuer_names_async([11, 12])

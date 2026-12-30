@@ -15,8 +15,6 @@ CYCLE_TRANSITION_ALLOWLIST: frozenset[frozenset[str]] = frozenset(
     {
         frozenset({"api", "api.app"}),
         frozenset({"domain.contract_analysis", "domain.contract_arbitrage"}),
-        frozenset({"services.importers.getcontracts", "services.importers.getcontracts_fetch"}),
-        frozenset({"services.importers.sde_loader", "services.importers.sde_loader_universe"}),
         frozenset(
             {"services.importers.sde_cache", "services.importers.sde_download", "services.importers.sde_universe"}
         ),
@@ -25,28 +23,6 @@ CYCLE_TRANSITION_ALLOWLIST: frozenset[frozenset[str]] = frozenset(
                 "services.industry.industry_dialog_queries",
                 "services.industry.plan_decompose",
                 "services.industry.plan_rebuild",
-            }
-        ),
-        frozenset(
-            {
-                "services.infra.update_download",
-                "services.infra.update_mirror_fallback",
-                "services.infra.update_service",
-            }
-        ),
-        frozenset(
-            {
-                "services.storage.inventory_manager",
-                "services.storage.inventory_ops",
-                "services.storage.inventory_queries",
-            }
-        ),
-        frozenset(
-            {
-                "services.market.logistics",
-                "services.market.logistics_chains",
-                "services.market.logistics_multi_route",
-                "services.market.logistics_routing",
             }
         ),
         frozenset(

@@ -3,25 +3,56 @@
 from __future__ import annotations
 
 import heapq
+import threading
 from collections import deque
 from typing import Any
 
 from core.constants import TRADE_HUB_SYSTEM_IDS
+from core.container import get_container
 from core.logger import log
+
+HIGHSEC_MIN_SECURITY = 0.45
+TRADE_HUB_DISTANCES: dict[tuple[str, str], int] = {
+    ("Jita", "Amarr"): 72,
+    ("Jita", "Dodixie"): 12,
+    ("Jita", "Rens"): 18,
+    ("Amarr", "Dodixie"): 62,
+    ("Amarr", "Rens"): 60,
+    ("Dodixie", "Rens"): 30,
+    ("Hek", "Amarr"): 76,
+    ("Hek", "Dodixie"): 28,
+    ("Hek", "Jita"): 21,
+    ("Hek", "Rens"): 5,
+}
+for (_a, _b), _d in list(TRADE_HUB_DISTANCES.items()):
+    TRADE_HUB_DISTANCES[(_b, _a)] = _d
+
+_GATE_GRAPH: dict[int, set[int]] | None = None
+_GATE_SECURITY: dict[int, float] = {}
+_GATE_NAMES: dict[int, str] = {}
+_JUMP_CACHE: dict[tuple[int, int, str, float | None], int | None] = {}
+_CACHE_LOCK = threading.Lock()
+_SAFE_SHORTCUT_LOWSEC_PENALTY = 0.35
+_VALID_ROUTE_MODES = ("highsec", "safe_shortcut", "shortest")
+
+
+def _default_db():
+    """惰性获取 DatabaseManager（经容器）。"""
+    return get_container().db
 
 
 def clear_gate_cache() -> None:
     """清空进程内星门邻接表、安等表、星系名表与跳数缓存。"""
-    from . import logistics as _mod
-
-    with _mod._CACHE_LOCK:
-        _mod._GATE_GRAPH = None
-        _mod._GATE_SECURITY = {}
-        _mod._GATE_NAMES = {}
-        _mod._JUMP_CACHE.clear()
+    global _GATE_GRAPH, _GATE_SECURITY, _GATE_NAMES
+    with _CACHE_LOCK:
+        _GATE_GRAPH = None
+        _GATE_SECURITY = {}
+        _GATE_NAMES = {}
+        _JUMP_CACHE.clear()
 
 
 def _load_gate_graph() -> tuple[dict[int, set[int]], dict[int, float]]:
+    global _GATE_GRAPH, _GATE_SECURITY, _GATE_NAMES
     """从 reference.db 建星系邻接表 + 安全等级表。
 
     ⚠️ `stargate.destination_system_id` 这个列名是**骗人的**：实测 13,776 行里它存的
@@ -36,16 +67,15 @@ def _load_gate_graph() -> tuple[dict[int, set[int]], dict[int, float]]:
     且两者都是整体替换引用 —— 读侧只要看到 graph 非 None，security 必已完整。
     首建并发时可能重复建图（结果同源），不做去重，避免把 DB I/O 塞进锁里。
     """
-    from . import logistics as _mod
 
-    graph, security = _mod._GATE_GRAPH, _mod._GATE_SECURITY
+    graph, security = _GATE_GRAPH, _GATE_SECURITY
     if graph is not None:  # 快路径：发布顺序保证「graph 可见 ⇒ security/names 已完整」
         return graph, security
 
     graph = {}
     security = {}
     names: dict[int, str] = {}
-    with _mod._default_db().connect("ref") as conn:
+    with _default_db().connect("ref") as conn:
         for sys_id, sec in conn.execute("SELECT solar_system_id, security FROM solar_system"):
             sid = int(sys_id)
             security[sid] = float(sec or 0.0)
@@ -70,10 +100,10 @@ def _load_gate_graph() -> tuple[dict[int, set[int]], dict[int, float]]:
     # 发布顺序：**先 security/names、后 graph**（graph 是「已就绪」标志）。两件事都写成
     # 「整体替换引用」而不是原地 clear/update —— 旧写法先发布 graph 再清空 security，
     # 窗口期的并发读会拿到空安全表（highsec 跳数变 None）且被 _JUMP_CACHE 固化。
-    with _mod._CACHE_LOCK:
-        _mod._GATE_SECURITY = security
-        _mod._GATE_NAMES = names
-        _mod._GATE_GRAPH = graph
+    with _CACHE_LOCK:
+        _GATE_SECURITY = security
+        _GATE_NAMES = names
+        _GATE_GRAPH = graph
     return graph, security
 
 
@@ -92,7 +122,6 @@ def compute_jumps(
 
     起点星系不参与安全过滤（合同从哪儿发是既成事实）。
     """
-    from . import logistics as _mod
 
     if not origin_system_id or not destination_system_id:
         return None
@@ -100,17 +129,17 @@ def compute_jumps(
         return 0
 
     key = (origin_system_id, destination_system_id, mode, min_security)
-    with _mod._CACHE_LOCK:
-        if key in _mod._JUMP_CACHE:
-            return _mod._JUMP_CACHE[key]
+    with _CACHE_LOCK:
+        if key in _JUMP_CACHE:
+            return _JUMP_CACHE[key]
 
-    graph, security = _mod._load_gate_graph()
+    graph, security = _load_gate_graph()
     if not graph:
-        with _mod._CACHE_LOCK:
-            _mod._JUMP_CACHE[key] = None
+        with _CACHE_LOCK:
+            _JUMP_CACHE[key] = None
         return None
 
-    floor = _mod.HIGHSEC_MIN_SECURITY if mode == "highsec" else (min_security if mode == "custom" else None)
+    floor = HIGHSEC_MIN_SECURITY if mode == "highsec" else (min_security if mode == "custom" else None)
 
     def passable(sys_id: int) -> bool:
         return floor is None or security.get(sys_id, 0.0) >= floor
@@ -131,10 +160,10 @@ def compute_jumps(
                 seen.add(nxt)
                 queue.append((nxt, dist + 1))
 
-    with _mod._CACHE_LOCK:
-        if len(_mod._JUMP_CACHE) >= 50000:
-            _mod._JUMP_CACHE.pop(next(iter(_mod._JUMP_CACHE)), None)
-        _mod._JUMP_CACHE[key] = jumps
+    with _CACHE_LOCK:
+        if len(_JUMP_CACHE) >= 50000:
+            _JUMP_CACHE.pop(next(iter(_JUMP_CACHE)), None)
+        _JUMP_CACHE[key] = jumps
     return jumps
 
 
@@ -143,47 +172,43 @@ def get_distance_jumps(source: str, destination: str) -> int | None:
 
     星门图不可用时回退到内置距离表。未知贸易中心返回 None。
     """
-    from . import logistics as _mod
 
     src_sys = TRADE_HUB_SYSTEM_IDS.get(source)
     dst_sys = TRADE_HUB_SYSTEM_IDS.get(destination)
     if src_sys and dst_sys:
-        jumps = _mod.compute_jumps(src_sys, dst_sys, mode="highsec")
+        jumps = compute_jumps(src_sys, dst_sys, mode="highsec")
         if jumps is not None:
             return jumps
-    return _mod.TRADE_HUB_DISTANCES.get((source, destination))
+    return TRADE_HUB_DISTANCES.get((source, destination))
 
 
 def list_trade_hub_distances() -> list[dict]:
     """返回所有贸易中心对的跳跃距离（走高安路线），供 UI 使用。"""
-    from . import logistics as _mod
 
     seen = set()
     result = []
-    for a, b in _mod.TRADE_HUB_DISTANCES:
+    for a, b in TRADE_HUB_DISTANCES:
         key = tuple(sorted([a, b]))
         if key in seen:
             continue
         seen.add(key)
-        result.append({"from": a, "to": b, "jumps": _mod.get_distance_jumps(a, b)})
+        result.append({"from": a, "to": b, "jumps": get_distance_jumps(a, b)})
     return result
 
 
 def get_system_name(system_id: int) -> str:
     """从常驻内存的星门图缓存返回星系英文名。"""
-    from . import logistics as _mod
 
-    _mod._load_gate_graph()
-    return _mod._GATE_NAMES.get(int(system_id), str(system_id))
+    _load_gate_graph()
+    return _GATE_NAMES.get(int(system_id), str(system_id))
 
 
 def _resolve_route_mode(route_mode: str | None, highsec_only: bool = True) -> str:
     """将可选 `route_mode` 与旧版 `highsec_only` 统一归一化为三档之一。"""
-    from . import logistics as _mod
 
     if route_mode:
         mode = str(route_mode).strip().lower()
-        if mode in _mod._VALID_ROUTE_MODES:
+        if mode in _VALID_ROUTE_MODES:
             return mode
     return "highsec" if highsec_only else "shortest"
 
@@ -203,11 +228,10 @@ def _dijkstra_targets(
     gank_penalty: float,
 ) -> dict[int, dict[str, Any]]:
     """从 `src` 执行单次带权 Dijkstra，求解到所有 `targets` 的避险路线与低安/高危星系元数据。"""
-    from . import logistics as _mod
 
-    highsec_min_sec = _mod.HIGHSEC_MIN_SECURITY
-    shortcut_lowsec_penalty = _mod._SAFE_SHORTCUT_LOWSEC_PENALTY
-    gate_names = _mod._GATE_NAMES
+    highsec_min_sec = HIGHSEC_MIN_SECURITY
+    shortcut_lowsec_penalty = _SAFE_SHORTCUT_LOWSEC_PENALTY
+    gate_names = _GATE_NAMES
 
     results: dict[int, dict[str, Any]] = {}
     empty_base: dict[str, Any] = {
@@ -357,9 +381,8 @@ def compute_safe_route(
     返回 `{"jumps": int | None, "path": list[int], "high_risk_systems": list[dict],
     "lowsec_systems": list[dict], "route_mode": str}`。
     """
-    from . import logistics as _mod
 
-    effective_mode = _mod._resolve_route_mode(route_mode, highsec_only)
+    effective_mode = _resolve_route_mode(route_mode, highsec_only)
     src = int(src_sys or 0)
     dst = int(dst_sys or 0)
     if not src or not dst:
@@ -367,12 +390,12 @@ def compute_safe_route(
     if src == dst:
         return {"jumps": 0, "path": [src], "high_risk_systems": [], "lowsec_systems": [], "route_mode": effective_mode}
 
-    graph, security = _mod._load_gate_graph()
+    graph, security = _load_gate_graph()
     if not graph:
         hub_by_sys = {int(v): k for k, v in TRADE_HUB_SYSTEM_IDS.items()}
         src_name, dst_name = hub_by_sys.get(src), hub_by_sys.get(dst)
         if src_name and dst_name:
-            fallback_jumps = _mod.TRADE_HUB_DISTANCES.get((src_name, dst_name))
+            fallback_jumps = TRADE_HUB_DISTANCES.get((src_name, dst_name))
             if fallback_jumps is not None:
                 return {
                     "jumps": int(fallback_jumps),
@@ -388,7 +411,7 @@ def compute_safe_route(
     whitelist = {int(x) for x in (safe_whitelist or set())}
     kills = kill_map or {}
 
-    res_map = _mod._dijkstra_targets(
+    res_map = _dijkstra_targets(
         src,
         {dst},
         graph,
@@ -417,18 +440,17 @@ def compute_safe_routes_batch(
     shortcut_max_kills: int = 1,
 ) -> dict[tuple[int, int], dict[str, Any]]:
     """按起点分组批量执行带权避险 Dijkstra，与逐对调用 `compute_safe_route` 结果严格等价。"""
-    from . import logistics as _mod
 
-    effective_mode = _mod._resolve_route_mode(route_mode, highsec_only)
+    effective_mode = _resolve_route_mode(route_mode, highsec_only)
     unique_pairs = [(int(s or 0), int(d or 0)) for s, d in dict.fromkeys(pairs)]
     out: dict[tuple[int, int], dict[str, Any]] = {}
     if not unique_pairs:
         return out
 
-    graph, security = _mod._load_gate_graph()
+    graph, security = _load_gate_graph()
     if not graph:
         for src, dst in unique_pairs:
-            out[(src, dst)] = _mod.compute_safe_route(
+            out[(src, dst)] = compute_safe_route(
                 src,
                 dst,
                 highsec_only=highsec_only,
@@ -447,7 +469,7 @@ def compute_safe_routes_batch(
     kills = kill_map or {}
     gank_thr = int(gank_kill_threshold)
     sc_max_kills = max(0, int(shortcut_max_kills))
-    highsec_min_sec = _mod.HIGHSEC_MIN_SECURITY
+    highsec_min_sec = HIGHSEC_MIN_SECURITY
 
     grouped: dict[int, set[int]] = {}
     for src, dst in unique_pairs:
@@ -485,7 +507,7 @@ def compute_safe_routes_batch(
                 single_dsts.append(dst)
 
         if batch_dsts:
-            res_map = _mod._dijkstra_targets(
+            res_map = _dijkstra_targets(
                 src,
                 batch_dsts,
                 graph,
@@ -502,7 +524,7 @@ def compute_safe_routes_batch(
                 out[(src, dst)] = info
 
         for dst in single_dsts:
-            out[(src, dst)] = _mod.compute_safe_route(
+            out[(src, dst)] = compute_safe_route(
                 src,
                 dst,
                 highsec_only=highsec_only,

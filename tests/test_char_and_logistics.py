@@ -172,10 +172,12 @@ class _BlockingSecurity(dict):
 
 
 def _reset_logistics(monkeypatch: pytest.MonkeyPatch, db: _FakeDb) -> None:
-    monkeypatch.setattr(logistics, "_default_db", lambda: db)
-    monkeypatch.setattr(logistics, "_GATE_GRAPH", None)
-    monkeypatch.setattr(logistics, "_GATE_SECURITY", {})
-    monkeypatch.setattr(logistics, "_JUMP_CACHE", {})
+    from services.market import logistics_routing as lr
+
+    monkeypatch.setattr(lr, "_default_db", lambda: db)
+    monkeypatch.setattr(lr, "_GATE_GRAPH", None)
+    monkeypatch.setattr(lr, "_GATE_SECURITY", {})
+    monkeypatch.setattr(lr, "_JUMP_CACHE", {})
 
 
 # ════════════════════════════════════════════════════════════════
@@ -609,7 +611,9 @@ def test_concurrent_first_build_publishes_complete_graph(monkeypatch):
     db = _FakeDb()
     _reset_logistics(monkeypatch, db)
     slow = _BlockingSecurity()
-    monkeypatch.setattr(logistics, "_GATE_SECURITY", slow)
+    from services.market import logistics_routing as lr
+
+    monkeypatch.setattr(lr, "_GATE_SECURITY", slow)
     builder_result: dict[str, int | None] = {}
 
     def build() -> None:

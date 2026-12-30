@@ -9,15 +9,12 @@ from datetime import UTC, datetime
 
 import aiohttp
 
+from core.constants import TRADE_HUB_IDS
 from core.logger import log
-from services.esi.client import APIClient
+from services.esi.client import GLOBAL_ESI_LIMITER, APIClient
 
-
-def _facade():
-    """延迟引用 Facade 模块，确保测试对 getcontracts 属性的 monkeypatch 生效。"""
-    from services.importers import getcontracts
-
-    return getcontracts
+ESI_BASE_URL = "https://esi.evetech.net/latest"
+TRADE_REGIONS = list(TRADE_HUB_IDS.items())
 
 
 def _parse_x_pages(headers: object) -> int:
@@ -40,10 +37,9 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
     Returns:
         (contracts, complete)：complete=False 表示列表拉取不完整。
     """
-    gc = _facade()
     all_contracts: list[dict] = []
     complete = True
-    url = f"{gc.ESI_BASE_URL}/contracts/public/{region_id}/"
+    url = f"{ESI_BASE_URL}/contracts/public/{region_id}/"
     has_fetch_state = isinstance(session, APIClient) or inspect.iscoroutinefunction(
         getattr(session, "fetch_state", None)
     )
@@ -64,7 +60,7 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
         total_pages = _parse_x_pages(headers)
         data = await session.fetch_raw(f"{url}?page=1")
     else:
-        await gc.GLOBAL_ESI_LIMITER.acquire()
+        await GLOBAL_ESI_LIMITER.acquire()
         async with session.get(url, params={"page": 1}) as resp:
             if resp.status != 200:
                 log.warning(f"  区域 {region_id} 合同请求失败: HTTP {resp.status}")
@@ -87,7 +83,7 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
                 if is_api_client:
                     data = await session.fetch_raw(f"{url}?page={p}")
                 else:
-                    await gc.GLOBAL_ESI_LIMITER.acquire()
+                    await GLOBAL_ESI_LIMITER.acquire()
                     async with session.get(url, params={"page": p}) as resp:
                         data = await resp.json() if resp.status == 200 else None
                 if isinstance(data, list):
@@ -122,14 +118,13 @@ async def _fetch_contract_items_detailed(session, contract_ids: list[int]) -> tu
     Returns:
         (items, failed_ids)：failed_ids 为拉取失败的 contract_id。
     """
-    gc = _facade()
     is_api_client = hasattr(session, "fetch_raw")
     sem = asyncio.Semaphore(20)
     result: dict[int, list[dict]] = {}
     failed_ids: set[int] = set()
 
     async def get_items(cid: int):
-        url = f"{gc.ESI_BASE_URL}/contracts/public/items/{cid}/"
+        url = f"{ESI_BASE_URL}/contracts/public/items/{cid}/"
         async with sem:
             try:
                 if is_api_client:
@@ -140,7 +135,7 @@ async def _fetch_contract_items_detailed(session, contract_ids: list[int]) -> tu
                     else:
                         result[cid] = data
                     return
-                await gc.GLOBAL_ESI_LIMITER.acquire()
+                await GLOBAL_ESI_LIMITER.acquire()
                 async with session.get(url) as resp:
                     if resp.status == 200:
                         data = await resp.json()
@@ -176,6 +171,9 @@ _SQL_VAR_CHUNK = 500
 async def _fetch_issuer_names_async(
     ids: list[int],
     should_stop: Callable[[], bool] | None = None,
+    *,
+    init_db_fn: Callable | None = None,
+    save_names_fn: Callable | None = None,
 ) -> int:
     """批量取名并落库。
 
@@ -184,21 +182,22 @@ async def _fetch_issuer_names_async(
     """
     if not ids:
         return 0
+    if init_db_fn is None or save_names_fn is None:
+        raise ValueError("_fetch_issuer_names_async 需要显式注入 init_db_fn 与 save_names_fn")
 
-    gc = _facade()
-    await gc.init_db()
+    await init_db_fn()
     written = 0
 
     async def _resolve_chunk(session, sub_chunk: list[int]) -> int:
         if not sub_chunk or (should_stop is not None and should_stop()):
             return 0
         try:
-            data = await session.post(f"{gc.ESI_BASE_URL}/universe/names/", json=sub_chunk)
+            data = await session.post(f"{ESI_BASE_URL}/universe/names/", json=sub_chunk)
         except Exception:
             log.exception("发布者批量取名失败，跳过本批 %d 个", len(sub_chunk))
             return 0
         if isinstance(data, list):
-            return int(await gc._save_issuer_names(data))
+            return int(await save_names_fn(data))
         if len(sub_chunk) == 1:
             return 0
         mid = len(sub_chunk) // 2
@@ -206,7 +205,7 @@ async def _fetch_issuer_names_async(
         right_written = await _resolve_chunk(session, sub_chunk[mid:])
         return left_written + right_written
 
-    async with gc.APIClient(timeout=60) as session:
+    async with APIClient(timeout=60) as session:
         for start in range(0, len(ids), _NAMES_CHUNK):
             if should_stop is not None and should_stop():
                 break
@@ -218,10 +217,15 @@ async def _fetch_issuer_names_async(
 def run_issuer_name_fill(
     ids: list[int],
     should_stop: Callable[[], bool] | None = None,
+    *,
+    init_db_fn: Callable | None = None,
+    save_names_fn: Callable | None = None,
 ) -> int:
     """同步入口（供 QThread worker 调用）。返回写入的名字条数。"""
     try:
-        return asyncio.run(_fetch_issuer_names_async(ids, should_stop))
+        return asyncio.run(
+            _fetch_issuer_names_async(ids, should_stop, init_db_fn=init_db_fn, save_names_fn=save_names_fn)
+        )
     except KeyboardInterrupt:
         log.warning("发布者取名被中断")
         return 0
@@ -229,11 +233,10 @@ def run_issuer_name_fill(
 
 async def _fetch_auction_bids_async(contract_id: int) -> dict[str, object]:
     """调用 ESI `/contracts/public/bids/{contract_id}/` 读取拍卖最新出价列表。"""
-    gc = _facade()
     cid = int(contract_id)
-    url = f"{gc.ESI_BASE_URL}/contracts/public/bids/{cid}/"
+    url = f"{ESI_BASE_URL}/contracts/public/bids/{cid}/"
     try:
-        async with gc.APIClient(timeout=20) as session:
+        async with APIClient(timeout=20) as session:
             data = await session.fetch_raw(url)
         if data is None:
             raise RuntimeError("ESI auction bids request failed or returned empty response")
@@ -285,26 +288,30 @@ def fetch_auction_bids(contract_id: int) -> dict[str, object]:
     return asyncio.run(_fetch_auction_bids_async(contract_id))
 
 
-async def _fetch_single_contract_items_async(contract_id: int) -> list[dict]:
+async def _fetch_single_contract_items_async(
+    contract_id: int,
+    *,
+    save_items_batch_fn: Callable | None = None,
+) -> list[dict]:
     """实时拉取单份公开合同的物品列表，成功时立即落库并返回列表，失败返回空列表且不写 fetched 标记。"""
-    gc = _facade()
     cid = int(contract_id)
-    url = f"{gc.ESI_BASE_URL}/contracts/public/items/{cid}/"
+    url = f"{ESI_BASE_URL}/contracts/public/items/{cid}/"
     try:
-        async with gc.APIClient(timeout=15) as session:
+        async with APIClient(timeout=15) as session:
             data = await session.fetch_raw(url)
     except Exception as exc:
         log.warning("实时拉取合同 #%d 物品失败: %s", cid, exc)
         return []
     if not isinstance(data, list):
         return []
-    await gc.save_items_batch({cid: data}, datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"))
+    if save_items_batch_fn is not None:
+        await save_items_batch_fn({cid: data}, datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"))
     return data
 
 
-def fetch_single_contract_items(contract_id: int) -> list[dict]:
+def fetch_single_contract_items(contract_id: int, *, save_items_batch_fn: Callable | None = None) -> list[dict]:
     """同步入口：实时拉取单份公开合同的物品详情并落库。"""
-    return asyncio.run(_fetch_single_contract_items_async(contract_id))
+    return asyncio.run(_fetch_single_contract_items_async(contract_id, save_items_batch_fn=save_items_batch_fn))
 
 
 #: 回写批大小 —— 它同时是停止延迟。
@@ -315,18 +322,22 @@ async def _fill_items_async(
     contract_ids: list[int],
     progress_cb: Callable[[int, int], None] | None,
     should_stop: Callable[[], bool] | None,
+    *,
+    init_db_fn: Callable | None = None,
+    save_items_batch_fn: Callable | None = None,
 ) -> int:
     """分批拉物品 + 分批回写。返回写入的物品行数。"""
     if not contract_ids:
         return 0
+    if init_db_fn is None or save_items_batch_fn is None:
+        raise ValueError("_fill_items_async 需要显式注入 init_db_fn 与 save_items_batch_fn")
 
-    gc = _facade()
-    await gc.init_db()
+    await init_db_fn()
     written = 0
     total = len(contract_ids)
     done = 0
 
-    async with gc.APIClient(timeout=60) as session:
+    async with APIClient(timeout=60) as session:
         for i in range(0, total, _ITEMS_WRITE_BATCH):
             if should_stop is not None and should_stop():
                 log.info("  物品补齐被用户中断，已完成 %d/%d", done, total)
@@ -335,7 +346,7 @@ async def _fill_items_async(
             items, failed = await _fetch_contract_items_detailed(session, batch)
             ok_items = {cid: its for cid, its in items.items() if cid not in failed}
             if ok_items:
-                written += await gc.save_items_batch(ok_items, datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"))
+                written += await save_items_batch_fn(ok_items, datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"))
             done += len(batch)
             if progress_cb is not None:
                 progress_cb(done, total)
@@ -347,10 +358,21 @@ def run_items_fill(
     contract_ids: list[int],
     progress_cb: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    *,
+    init_db_fn: Callable | None = None,
+    save_items_batch_fn: Callable | None = None,
 ) -> int:
     """同步入口（供 QThread worker 调用）。"""
     try:
-        return asyncio.run(_fill_items_async(contract_ids, progress_cb, should_stop))
+        return asyncio.run(
+            _fill_items_async(
+                contract_ids,
+                progress_cb,
+                should_stop,
+                init_db_fn=init_db_fn,
+                save_items_batch_fn=save_items_batch_fn,
+            )
+        )
     except KeyboardInterrupt:
         log.warning("物品补齐被中断")
         return 0
@@ -359,20 +381,24 @@ def run_items_fill(
 async def _fetch_and_save_list(
     region_ids: list[int],
     progress_cb: Callable[[int, str], None] | None = None,
+    *,
+    init_db_fn: Callable | None = None,
+    save_contract_list_fn: Callable | None = None,
 ) -> dict[int, int]:
     """阶段 A：只拉合同列表，每个星域拉完立刻落库，不等物品。"""
-    gc = _facade()
-    await gc.init_db()
+    if init_db_fn is None or save_contract_list_fn is None:
+        raise ValueError("_fetch_and_save_list 需要显式注入 init_db_fn 与 save_contract_list_fn")
+    await init_db_fn()
     fetch_time = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")
     counts: dict[int, int] = {}
 
-    async with gc.APIClient(timeout=120) as session:
+    async with APIClient(timeout=120) as session:
         for idx, rid in enumerate(region_ids):
             if progress_cb is not None:
                 progress_cb(idx, f"拉取星域 {rid} 的合同列表...")
             log.info("  拉取星域 %s 的公开合同...", rid)
             contracts, ok = await _fetch_contract_pages_detailed(session, rid)
-            counts[rid] = await gc.save_contract_list(rid, contracts, ok, fetch_time)
+            counts[rid] = await save_contract_list_fn(rid, contracts, ok, fetch_time)
             log.info("    星域 %s: 落库 %d 条", rid, counts[rid])
             if progress_cb is not None:
                 progress_cb(idx + 1, f"星域 {rid} 完成")
@@ -383,6 +409,9 @@ async def _fetch_and_save_list(
 def run_contract_update(
     region_ids: list[int] | None = None,
     progress_cb: Callable[[int, str], None] | None = None,
+    *,
+    init_db_fn: Callable | None = None,
+    save_contract_list_fn: Callable | None = None,
 ) -> dict[int, int]:
     """拉取合同列表（不含物品）—— UI 的「拉取合同」按钮走这条。
 
@@ -390,10 +419,16 @@ def run_contract_update(
         region_ids: 要拉取的星域 id 列表；None 则拉全部贸易中心。
         progress_cb: `(已完成的星域数, 阶段文案)`
     """
-    gc = _facade()
-    ids = region_ids or [rid for _, rid in gc.TRADE_REGIONS]
+    ids = region_ids or [rid for _, rid in TRADE_REGIONS]
     try:
-        return asyncio.run(_fetch_and_save_list(ids, progress_cb))
+        return asyncio.run(
+            _fetch_and_save_list(
+                ids,
+                progress_cb,
+                init_db_fn=init_db_fn,
+                save_contract_list_fn=save_contract_list_fn,
+            )
+        )
     except KeyboardInterrupt:
         log.warning("用户中断")
         return {}

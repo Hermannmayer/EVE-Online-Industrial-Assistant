@@ -58,7 +58,9 @@ def _create_bp_db(path: Path, *, products: int = 1200) -> None:
 def test_compute_safe_route_falls_back_to_hub_distances_when_gate_graph_empty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(logistics, "_load_gate_graph", lambda: ({}, {}))
+    from services.market import logistics_routing as lr
+
+    monkeypatch.setattr(lr, "_load_gate_graph", lambda: ({}, {}))
     res = logistics.compute_safe_route(TRADE_HUB_SYSTEM_IDS["Jita"], TRADE_HUB_SYSTEM_IDS["Amarr"], highsec_only=True)
     assert res["jumps"] == logistics.TRADE_HUB_DISTANCES[("Jita", "Amarr")]
     assert res["jumps"] is not None and res["jumps"] > 0
@@ -155,8 +157,10 @@ def test_ensure_universe_cache_and_write_universe_persist_regions_and_stargates(
             )
             yield conn
 
-    monkeypatch.setattr(sde_loader, "_ref_db", _fake_ref_db)
-    monkeypatch.setattr(sde_loader, "ensure_universe_cache", sde_cache.ensure_universe_cache)
+    from services.importers import sde_loader_universe
+
+    monkeypatch.setattr(sde_loader_universe, "_ref_db", _fake_ref_db)
+    monkeypatch.setattr(sde_loader_universe, "ensure_universe_cache", sde_cache.ensure_universe_cache)
 
     regions, _const, systems, stargates = asyncio.run(sde_cache.ensure_universe_cache())
     assert len(regions) == 1 and regions[0]["region_id"] == 10000002

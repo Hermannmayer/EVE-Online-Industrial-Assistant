@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -18,9 +17,12 @@ from typing import Any
 
 from core import outbound_http
 from core.logger import log
+from services.infra import update_common as _uc
+from services.infra import update_mirror_fallback as _umf
+from services.infra import user_settings
 
 _TRUSTED_DOWNLOAD_HOSTS = outbound_http.TRUSTED_DOWNLOAD_HOSTS
-_ALLOWED_INSTALLER_EXTENSIONS = frozenset({".exe", ".msi", ".dmg", ".appimage", ".zip"})
+_ALLOWED_INSTALLER_EXTENSIONS = _uc.ALLOWED_INSTALLER_EXTENSIONS
 _LINK_LOCAL_NET = outbound_http.LINK_LOCAL_NET
 _BENCHMARK_FAKEIP_NET = outbound_http.FAKE_IP_V4_NET
 
@@ -69,35 +71,11 @@ def _is_github_asset_url(url: str) -> bool:
 
 
 def _parse_mirror_templates(mirror_spec: str) -> list[str]:
-    us = _us()
-    spec = str(mirror_spec or "").strip()
-    if spec.lower() in ("none", "direct", "off"):
-        return []
-    raw_items: list[str] = []
-    if spec:
-        raw_items.extend(re.split(r"[,;\s]+", spec))
-    raw_items.extend(us.DEFAULT_DOWNLOAD_MIRRORS)
-    templates: list[str] = []
-    seen: set[str] = set()
-    for item in raw_items:
-        tpl = item.strip()
-        if not tpl:
-            continue
-        parsed = urllib.parse.urlsplit(tpl)
-        if parsed.scheme.lower() != "https" or not parsed.hostname:
-            continue
-        if "{url}" not in tpl and "{version}" not in tpl and "{file}" not in tpl:
-            tpl = tpl if tpl.endswith("/") else tpl + "/"
-            tpl = f"{tpl}{{url}}"
-        if tpl not in seen:
-            seen.add(tpl)
-            templates.append(tpl)
-    return templates
+    return _uc.parse_mirror_templates(mirror_spec)
 
 
 def _apply_mirror_template(template: str, asset_url: str, *, version: str = "", filename: str = "") -> str:
-    safe_file = urllib.parse.quote(filename or "", safe="")
-    return template.replace("{url}", asset_url).replace("{version}", version or "").replace("{file}", safe_file)
+    return _uc.apply_mirror_template(template, asset_url, version=version, filename=filename)
 
 
 def _resolve_candidate_urls(
@@ -107,31 +85,11 @@ def _resolve_candidate_urls(
     filename: str = "",
     mirror_spec: str = "",
 ) -> list[str]:
-    raw_url = str(asset_url or "").strip()
-    if not raw_url:
-        return []
-    if not _is_github_asset_url(raw_url):
-        return [raw_url]
-    out: list[str] = []
-    seen: set[str] = set()
-    for tpl in _parse_mirror_templates(mirror_spec):
-        cand = _apply_mirror_template(tpl, raw_url, version=version, filename=filename)
-        if cand and cand not in seen:
-            seen.add(cand)
-            out.append(cand)
-    if raw_url not in seen:
-        out.append(raw_url)
-    return out
+    return _uc.resolve_candidate_urls(asset_url, version=version, filename=filename, mirror_spec=mirror_spec)
 
 
 def _mirror_label(url: str) -> str:
-    raw = str(url or "").strip()
-    if not raw:
-        return "未知线路"
-    if _is_github_asset_url(raw):
-        return "GitHub 直连"
-    parsed = urllib.parse.urlsplit(raw)
-    return (parsed.hostname or "").strip().lower() or "镜像"
+    return _uc.mirror_label(url)
 
 
 def _validate_download_url(url: str, *, mirror_prefix: str = "", check_dns: bool = True) -> tuple[bool, str]:
@@ -175,13 +133,6 @@ _DL_STATE: dict[str, Any] = {
 }
 
 
-def _us():
-    """延迟读取 update_service 模块，确保测试 monkeypatch update_service.* 属性生效。"""
-    from services.infra import update_service
-
-    return update_service
-
-
 def get_download_status() -> dict[str, Any]:
     """返回当前安装包下载任务状态快照。"""
     with _DL_LOCK:
@@ -202,7 +153,6 @@ def _download_worker(
     mirror_spec: str,
 ) -> None:
     """后台线程按优先级多线路自动切换流式下载安装包，并校验大小与 SHA-256。"""
-    us = _us()
     part_path = target_path.with_suffix(target_path.suffix + ".part")
     errors: list[str] = []
     tried_mirrors: list[str] = []
@@ -210,7 +160,7 @@ def _download_worker(
 
     target_path.parent.mkdir(parents=True, exist_ok=True)
     for idx, cand_url in enumerate(candidate_urls, start=1):
-        label = us._mirror_label(cand_url)
+        label = _mirror_label(cand_url)
         tried_mirrors.append(label)
         _update_dl_state(
             url=cand_url,
@@ -223,7 +173,7 @@ def _download_worker(
             progress_pct=0.0,
             error="",
         )
-        url_ok, url_reason = us._validate_download_url(cand_url, mirror_prefix=mirror_spec)
+        url_ok, url_reason = _validate_download_url(cand_url, mirror_prefix=mirror_spec)
         if not url_ok:
             log.warning("跳过无效更新线路 [%s]: %s", label, url_reason)
             errors.append(f"{label}: {url_reason}")
@@ -238,8 +188,8 @@ def _download_worker(
             log.debug("清理旧临时安装包失败: %s", part_path, exc_info=True)
 
         try:
-            req = urllib.request.Request(cand_url, headers={"User-Agent": us._USER_AGENT})
-            with us._umf.safe_urlopen(req, timeout=us._DOWNLOAD_TIMEOUT_SECONDS) as resp:
+            req = urllib.request.Request(cand_url, headers={"User-Agent": _uc.USER_AGENT})
+            with _umf.safe_urlopen(req, timeout=_uc.DOWNLOAD_TIMEOUT_SECONDS) as resp:
                 content_type = str(resp.headers.get("Content-Type") or "").lower()
                 if "text/html" in content_type:
                     raise ValueError("代理返回了 HTML 错误页")
@@ -250,7 +200,7 @@ def _download_worker(
 
                 with part_path.open("wb") as fh:
                     while True:
-                        chunk = resp.read(us._DOWNLOAD_CHUNK_SIZE)
+                        chunk = resp.read(_uc.DOWNLOAD_CHUNK_SIZE)
                         if not chunk:
                             break
                         fh.write(chunk)
@@ -304,6 +254,8 @@ def start_download(
     filename: str | None = None,
     mirror: str | None = None,
     version: str | None = None,
+    check_fn: Any | None = None,
+    downloads_dir_fn: Any | None = None,
 ) -> dict[str, Any]:
     """启动后台线程多线路自动切换下载更新安装包到项目 ``downloads/`` 目录。
 
@@ -312,7 +264,6 @@ def start_download(
     """
     global _DL_THREAD
     _ = (sha256, version)
-    us = _us()
 
     with _DL_LOCK:
         if _DL_STATE["status"] == "downloading" and _DL_THREAD is not None and _DL_THREAD.is_alive():
@@ -325,9 +276,11 @@ def start_download(
                 "already_running": True,
             }
 
-    settings = us.user_settings.load_settings()
+    settings = user_settings.load_settings()
     effective_mirror = str(mirror if mirror is not None else settings.get("update_mirror_prefix") or "").strip()
-    info = us.check_for_update(force=False, mirror=effective_mirror or None)
+    if check_fn is None:
+        raise ValueError("start_download 必须由上层传入 check_fn")
+    info = check_fn(force=False, mirror=effective_mirror or None)
     cached_assets_raw = info.get("assets")
     cached_assets: list[dict[str, Any]] = (
         [a for a in cached_assets_raw if isinstance(a, dict) and (a.get("raw_url") or a.get("url"))]
@@ -375,21 +328,17 @@ def start_download(
             "error": url_reason,
         }
 
-    expected_sha = us._extract_sha256(selected_asset.get("sha256"))
+    expected_sha = _uc.extract_sha256(selected_asset.get("sha256"))
     expected_size = max(0, int(selected_asset.get("size") or 0))
     target_name = str(selected_asset.get("name") or "").strip()
     parsed = urllib.parse.urlparse(raw_asset_url)
     safe_name = Path(target_name or Path(parsed.path).name or "EVE-Industrial-Assistant-Setup.exe").name
-    if (
-        not safe_name
-        or safe_name in (".", "..")
-        or Path(safe_name).suffix.lower() not in us._ALLOWED_INSTALLER_EXTENSIONS
-    ):
+    if not safe_name or safe_name in (".", "..") or Path(safe_name).suffix.lower() not in _ALLOWED_INSTALLER_EXTENSIONS:
         safe_name = "EVE-Industrial-Assistant-Setup.exe"
-    target_path = us.downloads_dir() / safe_name
+    target_path = (downloads_dir_fn() if downloads_dir_fn is not None else _uc.downloads_dir()) / safe_name
 
     latest_ver = str(info.get("latest_version") or version or "").strip()
-    candidate_urls = us._resolve_candidate_urls(
+    candidate_urls = _resolve_candidate_urls(
         raw_asset_url,
         version=latest_ver,
         filename=safe_name,
@@ -409,7 +358,7 @@ def start_download(
         sha256_expected=expected_sha,
         sha256_actual="",
         sha256_verified=None,
-        mirror_label=us._mirror_label(candidate_urls[0]),
+        mirror_label=_mirror_label(candidate_urls[0]),
         attempt=1,
         total_attempts=len(candidate_urls),
         tried_mirrors=[],
@@ -471,17 +420,21 @@ def _launch_silent_installer(target: Path) -> None:
     _open_path(target)
 
 
-def open_installer_or_dir(*, dir_only: bool = False, silent: bool = False) -> dict[str, Any]:
+def open_installer_or_dir(
+    *,
+    dir_only: bool = False,
+    silent: bool = False,
+    downloads_dir_fn: Any | None = None,
+) -> dict[str, Any]:
     """打开已通过 SHA256 校验的安装包或仅打开 ``downloads/`` 目录。
 
     参数:
         dir_only: 为 True 时仅打开下载目录，绝不执行任何文件。
         silent: 为 True 时使用 Inno Setup 静默升级并在完成后自动重启新版。
     """
-    us = _us()
     state = get_download_status()
     file_path = Path(state["file_path"]) if state.get("file_path") else None
-    dl_dir = us.downloads_dir()
+    dl_dir = downloads_dir_fn() if downloads_dir_fn is not None else _uc.downloads_dir()
     dl_dir.mkdir(parents=True, exist_ok=True)
 
     if dir_only:
@@ -491,7 +444,7 @@ def open_installer_or_dir(*, dir_only: bool = False, silent: bool = False) -> di
     unverified = False
     message = ""
     if state.get("status") == "completed" and file_path is not None and file_path.is_file():
-        ext_ok = file_path.suffix.lower() in us._ALLOWED_INSTALLER_EXTENSIONS
+        ext_ok = file_path.suffix.lower() in _ALLOWED_INSTALLER_EXTENSIONS
         verified_ok = state.get("sha256_verified") is True
         if ext_ok and verified_ok:
             if silent:

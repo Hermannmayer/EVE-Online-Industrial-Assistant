@@ -5,26 +5,22 @@ from __future__ import annotations
 import sqlite3
 
 from core.constants import PLAN_LOCKED_STATUSES
+from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
+from domain.market_depth import sell_price_reliable as _domain_sell_price_reliable
 from services.infra.database_manager import DatabaseManager
 from services.infra.terminology import term
 
 
 def _sell_price_reliable(row: dict) -> bool | None:
-    """延迟通过 inventory_manager 读取 sell_price_reliable，兼容测试 monkeypatch。"""
-    from services.storage import inventory_manager as _im
-
-    return _im.sell_price_reliable(row)
+    """直接调用 domain.market_depth.sell_price_reliable。"""
+    return _domain_sell_price_reliable(row)
 
 
 def _resolve_db(_db: DatabaseManager | None) -> DatabaseManager:
-    """优先使用注入的 _db，否则延迟读取 inventory_manager._default_db() 以兼容 monkeypatch。"""
-    if _db is not None:
-        return _db
-    from services.storage import inventory_manager as _im
-
-    return _im._default_db()
+    """优先使用注入的 _db，否则从容器获取默认 DatabaseManager。"""
+    return _db if _db is not None else get_container().db
 
 
 def get_items(

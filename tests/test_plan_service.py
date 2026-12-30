@@ -68,7 +68,10 @@ def _patch_container(db_manager, monkeypatch, scoring=None):
         plan_repo=PlanRepository(db_manager),
         scoring_service=lambda: scoring or _StubScoring(),
     )
+    from services.industry import plan_service_enrich
+
     monkeypatch.setattr(plan_service, "get_container", lambda: container)
+    monkeypatch.setattr(plan_service_enrich, "_get_container", lambda: container)
     # insert_plan/insert_plans_batch 内部自动绑定走 plan_execution._container，也指向临时库
     monkeypatch.setattr(plan_execution, "_container", lambda: container)
 
