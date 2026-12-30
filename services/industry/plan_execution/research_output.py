@@ -55,7 +55,6 @@ def _deposit_research_output(
     发明产出的 T2 BPC 同时记录期望单流程成本（`cost_per_run`，制造评分按它计入利润）。
     """
     from domain.research import get_decryptor, invention_output_me_te
-    from services.industry import plan_execution
     from services.infra.ui_text import text as t
     from services.storage import inventory_manager
 
@@ -92,7 +91,7 @@ def _deposit_research_output(
         me, te = _input_blueprint_me_te(conn, plan_id)
         out_qty = max(1, int(parallels))
 
-    cost_per_run = plan_execution._expected_bpc_cost_per_run(int(product_type_id)) if activity == "invention" else 0.0
+    cost_per_run = _expected_bpc_cost_per_run(int(product_type_id)) if activity == "invention" else 0.0
 
     existing = conn.execute(
         "SELECT id, quantity, COALESCE(cost_per_run, 0) FROM user_blueprints "

@@ -282,7 +282,7 @@ def _science_material_requirements(plan: dict) -> list[dict]:
     以前采购聚合对科研行整行跳过，于是「计划表报材料不足（缺数据核心/解码器），
     采购小助手却一份都不要」（用户 2026-10-06 报）。
     """
-    from services.industry.plan_execution import material_requirements
+    from services.industry.plan_start_gate import material_requirements
 
     return material_requirements(plan)
 

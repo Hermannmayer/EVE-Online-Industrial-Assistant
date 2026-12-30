@@ -6,9 +6,12 @@ import asyncio
 import time
 from datetime import UTC, datetime
 
+import aiosqlite
+
 from core.logger import log
 from domain.market_depth import BUY, SELL, depth_price
 from services.esi.client import APIClient
+from services.importers import getprices_constants as _gp_const
 
 _PAGE_CACHE: dict[str, int] = {}
 _PAGE_CACHE_TIME: dict[str, float] = {}
@@ -24,10 +27,9 @@ async def fetch_baseline_prices() -> dict[int, dict]:
     （`domain.market_depth.sell_price_reliable` / 估值 / 价差）会把「有价」误判成「无价」。
     真实卖价仍由区域订单簿覆盖；PLEX 由 `fetch_plex_global_book` 用全域盘口覆盖。
     """
-    from . import getprices as _mod
 
-    async with _mod.APIClient(timeout=60) as client:
-        data = await client.fetch_raw(f"{_mod.ESI_BASE_URL}/markets/prices/")
+    async with APIClient(timeout=60) as client:
+        data = await client.fetch_raw(f"{_gp_const.ESI_BASE_URL}/markets/prices/")
     if data is None:
         log.warning("基准价格拉取失败（网络/限流），本次价格更新将缺少兜底数据")
         return {}
@@ -45,7 +47,7 @@ async def fetch_baseline_prices() -> dict[int, dict]:
 
 
 async def fetch_plex_global_book() -> dict[int, dict]:
-    """用 Global PLEX Market（region `_mod.PLEX_REGION_ID`）的真实盘口覆盖 PLEX 兜底价。
+    """用 Global PLEX Market（region `_gp_const.PLEX_REGION_ID`）的真实盘口覆盖 PLEX 兜底价。
 
     区域市场对 PLEX 的 orders/history 都是 `[]`（2025-07-07 起全服统一交易），真盘口在
     19000001。这里取 `order_type=all` 的全部页（实测 X-Pages=2），用统一深度价函数
@@ -56,10 +58,9 @@ async def fetch_plex_global_book() -> dict[int, dict]:
         `{44992: {buy_price, sell_price, buy_volume, sell_volume}}`；
         任一页失败/空盘口 → 返回 `{}`（宁可不覆盖，也不写残缺值）。
     """
-    from . import getprices as _mod
 
-    base = f"{_mod.ESI_BASE_URL}/markets/{_mod.PLEX_REGION_ID}/orders/?order_type=all"
-    async with _mod.APIClient(timeout=120) as client:
+    base = f"{_gp_const.ESI_BASE_URL}/markets/{_gp_const.PLEX_REGION_ID}/orders/?order_type=all"
+    async with APIClient(timeout=120) as client:
         headers = await client.get_headers(f"{base}&page=1")
         if headers is None:
             log.warning("PLEX 全域盘口页数探测失败，保留 baseline 兜底价")
@@ -85,7 +86,7 @@ async def fetch_plex_global_book() -> dict[int, dict]:
     if not sell_levels and not buy_levels:
         return {}
     return {
-        _mod.PLEX_TYPE_ID: {
+        _gp_const.PLEX_TYPE_ID: {
             "buy_price": depth_price(buy_levels, BUY) or 0.0,
             "sell_price": depth_price(sell_levels, SELL) or 0.0,
             "buy_volume": sum(v for _, v in buy_levels),
@@ -102,7 +103,6 @@ async def _fetch_order_pages_detailed(
     Returns:
         (all_data, complete)：complete=False 表示存在页面失败，调用方不应替换旧数据。
     """
-    from . import getprices as _mod
 
     all_data = []
     failed = False
@@ -110,7 +110,7 @@ async def _fetch_order_pages_detailed(
 
     async def get_page(p: int):
         nonlocal failed
-        url = f"{_mod.ESI_BASE_URL}/markets/{region_id}/orders/?order_type={order_type}&page={p}"
+        url = f"{_gp_const.ESI_BASE_URL}/markets/{region_id}/orders/?order_type={order_type}&page={p}"
         async with sem:
             try:
                 data = await client.fetch_raw(url)
@@ -142,19 +142,20 @@ async def fetch_order_pages(client: APIClient, region_id: int, order_type: str, 
 
 async def discover_pages(client: APIClient, targets: list[tuple[str, int]] | None = None) -> dict:
     """并发获取所有流的总页数（8次请求）"""
-    from . import getprices as _mod
 
-    targets = targets or _mod.TRADE_REGIONS
+    targets = targets or _gp_const.TRADE_REGIONS
     keys = {}
     tasks = []
 
     async def discover(rid: int, ot: str):
         cache_key = f"{rid}_{ot}"
         cached_ts = _PAGE_CACHE_TIME.get(cache_key)
-        if cache_key in _PAGE_CACHE and (cached_ts is None or time.time() - cached_ts < _mod._PAGE_CACHE_TTL_SECONDS):
+        if cache_key in _PAGE_CACHE and (
+            cached_ts is None or time.time() - cached_ts < _gp_const._PAGE_CACHE_TTL_SECONDS
+        ):
             keys[cache_key] = _PAGE_CACHE[cache_key]
             return
-        url = f"{_mod.ESI_BASE_URL}/markets/{rid}/orders/?order_type={ot}&page=1"
+        url = f"{_gp_const.ESI_BASE_URL}/markets/{rid}/orders/?order_type={ot}&page=1"
         headers = await client.get_headers(url)
         if headers is None:
             log.warning("页数发现失败（非 200/限流）: %s", url)
@@ -184,14 +185,13 @@ async def fetch_orders_detailed(
         ({region_id: {type_id: {...}}}, complete_regions)
         complete_regions 仅包含买卖两个方向所有页面都成功的区域。
     """
-    from . import getprices as _mod
 
-    targets = regions or _mod.TRADE_REGIONS
+    targets = regions or _gp_const.TRADE_REGIONS
     log.info("发现订单页数...")
-    async with _mod.APIClient(timeout=120) as client:
-        # 必须把 targets 传下去：不传会退回 _mod.TRADE_REGIONS，自定义区域（如 02-04 的 PLEX 全域
+    async with APIClient(timeout=120) as client:
+        # 必须把 targets 传下去：不传会退回 _gp_const.TRADE_REGIONS，自定义区域（如 02-04 的 PLEX 全域
         # 19000001）拿不到 X-Pages → page_map 全空 → 该区域被当成「完整但零数据」。
-        page_map = await _mod.discover_pages(client, targets)
+        page_map = await discover_pages(client, targets)
 
         total_reqs = sum(p for p in page_map.values() if p > 0)
         log.info("  共 %s 页，开始拉取...", total_reqs)
@@ -209,7 +209,7 @@ async def fetch_orders_detailed(
                     continue
                 if not pages:
                     continue
-                data, ok = await _mod._fetch_order_pages_detailed(client, rid, ot, pages)
+                data, ok = await _fetch_order_pages_detailed(client, rid, ot, pages)
                 if not ok:
                     region_complete = False
 
@@ -263,10 +263,9 @@ def _complete_regions_only(
 
 async def save_snapshot(all_regions: dict[int, dict[int, dict]]):
     """保存各区域当日成交量快照"""
-    from . import getprices as _mod
 
     today = datetime.now(UTC).strftime("%Y-%m-%d")
-    async with _mod.aiosqlite.connect(_mod._db_path(), timeout=30) as db:
+    async with aiosqlite.connect(_gp_const.get_market_db_path(), timeout=30) as db:
         await db.execute("PRAGMA busy_timeout=30000")
         records = []
         for region_id, items in all_regions.items():
@@ -307,9 +306,8 @@ async def save_prices(
     失败保护：只有完整拉取成功（complete_regions）的区域才允许替换旧数据；
     拉取失败/部分失败的区域跳过删除与插入，保留旧价格。
     """
-    from . import getprices as _mod
 
-    async with _mod.aiosqlite.connect(_mod._db_path(), timeout=30) as db:
+    async with aiosqlite.connect(_gp_const.get_market_db_path(), timeout=30) as db:
         await db.execute("PRAGMA busy_timeout=30000")
         # 确定本次实际成功的区域（order_prices 中存在且有数据）
         target_regions = region_ids or list(order_prices.keys())

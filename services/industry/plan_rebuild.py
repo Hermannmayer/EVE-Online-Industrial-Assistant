@@ -18,7 +18,7 @@ from core.container import get_container
 from core.logger import log
 from domain.formulas import calc_material_for_runs
 from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
-from services.industry.plan_decompose import best_inventory_blueprint
+from services.industry.plan_bp_select import best_inventory_blueprint
 from services.storage import inventory_manager
 
 # 迭代收敛上限：跨层共享的组件需求在 2-3 轮内稳定，留足余量。
@@ -477,9 +477,10 @@ def rebuild_children(*, create: bool = False, prune: bool = False, mother_ids: s
 
 
 def _resolve_name(type_id: int) -> str:
-    from services.industry.industry_dialog_queries import get_item_name
+    from services.infra.name_resolver import resolve_item_name
 
-    return get_item_name(get_container().db, type_id)
+    with get_container().db.connect("ref") as conn:
+        return resolve_item_name(conn, int(type_id)) or str(type_id)
 
 
 def _field_diff(row: dict, fields: dict) -> dict:

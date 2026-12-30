@@ -10,7 +10,7 @@ from core.logger import log
 from domain.formulas import FACILITY_TAX_NPC, calc_eiv, calc_job_cost_fees, calc_material_for_runs
 from services.esi.char_config_resolver import resolve_char_config
 from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
-from services.industry.plan_decompose import best_inventory_blueprint
+from services.industry.plan_bp_select import best_inventory_blueprint
 from services.infra import user_settings
 from services.market import item_valuation_service, tiered_pricing
 

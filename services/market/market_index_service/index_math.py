@@ -6,8 +6,6 @@ from collections.abc import Hashable, Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from typing import NamedTuple
 
-from services.market import market_index_service as _pkg
-
 from .constants import (
     BASE_VALUE,
     MIN_COVERED_DAYS,
@@ -121,7 +119,7 @@ def _build_index(obs: Mapping[int, Sequence[tuple[str, float, int]]], members: I
         for i in range(1, len(rows)):
             gap_ok = ords[i] - ords[i - 1] <= RETURN_GAP_DAYS
             base = avgs[i - 1]
-            member_returns.append(_pkg.clamp_return(avgs[i] / base - 1.0) if gap_ok and base > 0 else None)
+            member_returns.append(clamp_return(avgs[i] / base - 1.0) if gap_ok and base > 0 else None)
 
         # 每行的「往前 REBALANCE_DAYS 个日历天（含当日）」成交额与覆盖天数：双指针 + 前缀和
         prefix = [0.0]
@@ -172,10 +170,10 @@ def _build_index(obs: Mapping[int, Sequence[tuple[str, float, int]]], members: I
             day_returns[tid] = ret
             raw_weights[tid] = win_turn[i]
 
-        weights = _pkg.cap_weights(raw_weights)
+        weights = cap_weights(raw_weights)
         if not weights:
             continue
-        aggregate = _pkg.weighted_median(
+        aggregate = weighted_median(
             [day_returns[tid] for tid in weights],
             [weight for weight, _capped in weights.values()],
         )
@@ -249,7 +247,7 @@ def _weights_at(
             turnover += float(average) * float(volume)
         if turnover > MIN_TURNOVER_ISK and covered >= MIN_COVERED_DAYS:
             raw[tid] = turnover
-    return _pkg.cap_weights(raw)
+    return cap_weights(raw)
 
 
 def _append_missing_days(
@@ -313,7 +311,7 @@ def _append_missing_days(
                 continue
             ret: float | None = None
             if i > 0 and ords[i] - ords[i - 1] <= RETURN_GAP_DAYS and avgs[i - 1] > 0:
-                ret = _pkg.clamp_return(avgs[i] / avgs[i - 1] - 1.0)
+                ret = clamp_return(avgs[i] / avgs[i - 1] - 1.0)
             day_rows.setdefault(row[0], []).append(
                 (tid, turns_w[i], ret, prefix[i + 1] - prefix[left], i + 1 - left, price_only)
             )
@@ -335,10 +333,10 @@ def _append_missing_days(
             if win_turn > MIN_TURNOVER_ISK and win_cov >= MIN_COVERED_DAYS:
                 day_returns[tid] = ret
                 raw_weights[tid] = win_turn
-        weights = _pkg.cap_weights(raw_weights)
+        weights = cap_weights(raw_weights)
         if not weights:
             continue
-        aggregate = _pkg.weighted_median(
+        aggregate = weighted_median(
             [day_returns[tid] for tid in weights],
             [weight for weight, _capped in weights.values()],
         )

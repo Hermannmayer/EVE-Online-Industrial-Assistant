@@ -12,7 +12,6 @@ import hashlib
 import json
 from typing import Any
 
-import services.market.scoring_service as _ss
 from core.constants import TRADE_HUB_IDS
 from core.logger import log
 from domain.formulas import BP_TIME_SKILL_TYPE_IDS
@@ -21,7 +20,13 @@ from domain.scoring import calc_manufacturing_score as _pure_calc
 from domain.scoring import calc_reaction_score as _pure_reaction
 from domain.scoring import calc_trade_score as _pure_trade
 from repositories.market_repository import MarketRepository
-from services.storage.blueprint_reader import get_blueprint_products
+from services.infra.name_resolver import resolve_item_name
+from services.storage.blueprint_reader import get_blueprint_materials, get_blueprint_products
+
+
+def _cache_key(type_id: int, mode: str, hub: str, char_name: str) -> str:
+    """生成评分缓存键。"""
+    return f"{type_id}|{mode}|{hub}|{char_name}"
 
 
 class _DbPriceProvider:
@@ -40,20 +45,32 @@ class _DbPriceProvider:
         hit = self._preloaded.get((type_id, price_type))
         if hit is not None:
             return hit
-        return _ss.get_price(type_id, price_type, hub, _db=self._db)
+        return MarketRepository(self._db).get_price(type_id, price_type, hub)
 
     def get_volume(self, type_id: int, vol_type: str = "total", hub: str | None = None) -> int:
-        return _ss.get_volume(type_id, vol_type, hub, _db=self._db)
+        return MarketRepository(self._db).get_volume(type_id, vol_type, hub)
 
     def get_system_cost_index(self, system_id: int | None, activity: str = "manufacturing", hub: str = "Jita") -> float:
-        return _ss.get_system_cost_index(system_id, activity, _db=self._db, hub=hub)
+        return MarketRepository(self._db).get_system_cost_index(system_id, activity, hub=hub)
 
     def get_adjusted_price(self, type_id: int) -> float | None:
         if (type_id, "adjusted") in self._preloaded:
-            # 可能是 None：批量查询已确认该 type 没有可用值，不必再查一次
             value = self._preloaded[(type_id, "adjusted")]
             return float(value) if value is not None else None
-        return _ss.get_adjusted_price(type_id, _db=self._db)
+        return MarketRepository(self._db).get_adjusted_price(type_id)
+
+
+def _research_cost_for_item(db, type_id: int, *, solar_system_id: int | None = None) -> float:
+    """按 type_id + 设施星系计算研究成本（无反向依赖 scoring_service）。"""
+    try:
+        from services.industry.research_calculator import research_cost_for_item
+
+        with db.connect("bp") as conn:
+            cost = research_cost_for_item(conn, type_id, solar_system_id=solar_system_id)
+        return float(cost) if cost is not None else 0.0
+    except Exception:
+        log.warning("研究成本计算失败，按 0 处理: type_id=%s", type_id, exc_info=True)
+        return 0.0
 
 
 def _preload_material_prices(
@@ -153,7 +170,7 @@ def calc_manufacturing_score(
     # 非正数回落到 1.0（settings.json 可手改，不能信）
     mat_price_mult = mat_price_mult if mat_price_mult and mat_price_mult > 0 else 1.0
     prod_price_mult = prod_price_mult if prod_price_mult and prod_price_mult > 0 else 1.0
-    cache_k = _ss.cache_key(
+    cache_k = _cache_key(
         type_id,
         f"mfg|{mat_source_hub}|{sell_hub}|{bp_me}|{bp_te}|{price_type_mat}|{price_type_prod}|{system_id or ''}"
         f"|{structure_bonus}|{structure_time_mod}|{structure_mat_saving}|{facility_tax_pct}|{int(is_alpha)}"
@@ -190,14 +207,14 @@ def calc_manufacturing_score(
         bp_id, prod_qty, base_time = bp_row
         prod_qty = prod_qty or 1
 
-        prod_price = _ss.get_price(type_id, price_type_prod, sell_hub, _db=db)
+        prod_price = MarketRepository(db).get_price(type_id, price_type_prod, sell_hub)
         if not prod_price:
             result["status"] = "no_price"
             return result
         prod_price *= prod_price_mult  # 成品倍率：与材料倍率对称，作用于成品单价
 
         # 用 blueprint_reader 获取材料（含 wastefactor）
-        mat_rows = _ss.get_blueprint_materials(conn, bp_id)
+        mat_rows = get_blueprint_materials(conn, bp_id)
         if not mat_rows:
             result["status"] = "no_materials"
             return result
@@ -247,7 +264,7 @@ def calc_manufacturing_score(
         research_cost = (
             (research_costs.get(type_id) or 0.0)
             if research_costs is not None
-            else _ss._research_cost_cached(db, type_id, solar_system_id=system_id)
+            else _research_cost_for_item(db, type_id, solar_system_id=system_id)
         )
 
         result = _pure_calc(
@@ -292,7 +309,7 @@ def calc_trade_score(
 ) -> dict[str, Any]:
     """贸易评分用例：编排 DB 读取 + 领域纯函数 + 缓存。"""
     char_name = (char_config.get("name") or char_config.get("char_name") or "default") if char_config else "default"
-    cache_k = _ss.cache_key(
+    cache_k = _cache_key(
         type_id,
         f"trade|{buy_hub}|{sell_hub}|{buy_price_type}|{sell_price_type}|{quantity}"
         f"|{_char_config_fingerprint(char_config)}",
@@ -313,8 +330,8 @@ def calc_trade_score(
         "status": "",
     }
 
-    buy_price = _ss.get_price(type_id, buy_price_type, buy_hub, _db=db)
-    sell_price = _ss.get_price(type_id, sell_price_type, sell_hub, _db=db)
+    buy_price = MarketRepository(db).get_price(type_id, buy_price_type, buy_hub)
+    sell_price = MarketRepository(db).get_price(type_id, sell_price_type, sell_hub)
     if not buy_price or not sell_price:
         result["status"] = "no_price"
         return result
@@ -392,7 +409,7 @@ def calc_reaction_score(
         bp_id, prod_qty, base_time = bp_row
         prod_qty = prod_qty or 1
 
-        prod_price = _ss.get_price(type_id, price_type_prod, sell_hub, _db=db)
+        prod_price = MarketRepository(db).get_price(type_id, price_type_prod, sell_hub)
         if not prod_price:
             result["status"] = "no_price"
             return result
@@ -410,7 +427,7 @@ def calc_reaction_score(
             result["status"] = "no_materials"
             return result
 
-        materials = tuple((mat_id, _ss.resolve_item_name(conn, mat_id), mat_qty) for mat_id, mat_qty in mat_rows)
+        materials = tuple((mat_id, resolve_item_name(conn, mat_id), mat_qty) for mat_id, mat_qty in mat_rows)
 
         result = _pure_reaction(
             product_type_id=type_id,

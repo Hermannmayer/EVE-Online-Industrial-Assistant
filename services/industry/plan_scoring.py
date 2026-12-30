@@ -325,6 +325,7 @@ def calculate_plan_metrics(
                 fac_tax=fac_tax,
                 runs=runs,
                 parallels=parallels,
+                mfg_calc_fn=calculate_plan_metrics,
             )
 
         if activity == "reaction":

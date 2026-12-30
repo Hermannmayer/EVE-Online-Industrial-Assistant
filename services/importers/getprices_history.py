@@ -10,13 +10,14 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import aiohttp
+import aiosqlite
 
+from core.container import get_container
 from core.logger import log
 from services.esi.client import APIClient
-from services.market.price_history import (
-    PRICE_HISTORY_DDL,
-    PRICE_HISTORY_INDEX_DDL,
-)
+from services.importers import getprices_constants as _gp_const
+from services.market.price_history import fetch_history
+from services.market.price_history_ddl import PRICE_HISTORY_DDL, PRICE_HISTORY_INDEX_DDL
 
 
 def _history_is_fresh(fetched_at: str | None, cutoff: datetime) -> bool:
@@ -39,11 +40,10 @@ async def _pending_history_tasks(
 
     完整说明见 docs/dev/module-notes.md 的 services/importers/getprices.py :: _pending_history_tasks 一节。
     """
-    from . import getprices as _mod
 
     pending: list[tuple[int, int, str | None]] = []
     filtered_out = 0
-    async with _mod.aiosqlite.connect(_mod._db_path(), timeout=30) as db:
+    async with aiosqlite.connect(_gp_const.get_market_db_path(), timeout=30) as db:
         await db.execute("PRAGMA busy_timeout=30000")
         await db.execute(PRICE_HISTORY_DDL)
         await db.execute(PRICE_HISTORY_INDEX_DDL)
@@ -95,16 +95,15 @@ async def _fetch_history_with_limit(
 ) -> tuple[list[dict] | None | object, str | None]:
     """经 `GLOBAL_ESI_LIMITER` 拉单条市场历史（带 ETag 条件请求，02-07）。
 
-    `price_history._mod.fetch_history(session=…)` 走的是 APIClient 的底层 session，**本身不过限流器**，
+    `price_history.fetch_history(session=…)` 走的是 APIClient 的底层 session，**本身不过限流器**，
     所以这里显式 `limiter.acquire()`，并复用 `_mod.APIClient(concurrency=…)` 的并发闸。
     返回 `(data | NOT_MODIFIED | None, 本轮响应头里的新 ETag)`。
     """
-    from . import getprices as _mod
 
     await client.limiter.acquire()
     async with client.semaphore:  # type: ignore[union-attr]
         holder: list = []
-        result = await _mod.fetch_history(
+        result = await fetch_history(
             type_id,
             region_id,
             session=client.session,
@@ -118,15 +117,14 @@ async def _fetch_history_with_limit(
 async def _save_histories(entries: dict[tuple[int, int], tuple[list[tuple], str | None]], date_cutoff: str) -> int:
     """批量写入历史：先按 `(type_id, region_id)` 裁掉 `date_cutoff` 之前的行，再 `INSERT OR REPLACE`。
 
-    裁剪放在插入前（`date < ?` 严格小于），把每个产物的历史限制在 `_mod.HISTORY_KEEP_DAYS` 窗口内。
+    裁剪放在插入前（`date < ?` 严格小于），把每个产物的历史限制在 `_gp_const.HISTORY_KEEP_DAYS` 窗口内。
     entries 的值是 `(rows, etag)`；etag 写进每行，供下一轮 304 条件请求（02-07）。
     """
-    from . import getprices as _mod
 
     if not entries:
         return 0
     written = 0
-    async with _mod.aiosqlite.connect(_mod._db_path(), timeout=30) as db:
+    async with aiosqlite.connect(_gp_const.get_market_db_path(), timeout=30) as db:
         await db.execute("PRAGMA busy_timeout=30000")
         for (type_id, region_id), (rows, etag) in entries.items():
             await db.execute(
@@ -152,11 +150,10 @@ async def _save_histories(entries: dict[tuple[int, int], tuple[list[tuple], str 
 
 async def _touch_histories(pairs: list[tuple[int, int]], fetched_at: str) -> int:
     """304 命中时只把 `fetched_at` 续到本轮 —— 不重写 410 行行情（省 43KB/条，02-07）。"""
-    from . import getprices as _mod
 
     if not pairs:
         return 0
-    async with _mod.aiosqlite.connect(_mod._db_path(), timeout=30) as db:
+    async with aiosqlite.connect(_gp_const.get_market_db_path(), timeout=30) as db:
         await db.execute("PRAGMA busy_timeout=30000")
         for type_id, region_id in pairs:
             await db.execute(
@@ -200,7 +197,6 @@ def parse_everef_history_csv(bz2_bytes: bytes, target_regions: set[int]) -> list
 
 async def _missing_everef_dates(region_ids: list[int], days_back: int) -> list[str]:
     """找出最近 `days_back` 天里 `price_history` 覆盖稀疏或缺失的 UTC 日期（升序）。"""
-    from . import getprices as _mod
 
     now = datetime.now(UTC)
     max_offset = 1 if now.hour < 12 else 0
@@ -208,9 +204,9 @@ async def _missing_everef_dates(region_ids: list[int], days_back: int) -> list[s
         (now - timedelta(days=offset)).strftime("%Y-%m-%d")
         for offset in range(max_offset, max(1, int(days_back)) + max_offset)
     ]
-    normal_rids = [rid for rid in region_ids if rid != _mod.PLEX_REGION_ID]
+    normal_rids = [rid for rid in region_ids if rid != _gp_const.PLEX_REGION_ID]
     missing: list[str] = []
-    async with _mod.aiosqlite.connect(_mod._db_path(), timeout=30) as db:
+    async with aiosqlite.connect(_gp_const.get_market_db_path(), timeout=30) as db:
         await db.execute("PRAGMA busy_timeout=30000")
         await db.execute(PRICE_HISTORY_DDL)
         await db.execute(PRICE_HISTORY_INDEX_DDL)
@@ -227,10 +223,10 @@ async def _missing_everef_dates(region_ids: list[int], days_back: int) -> list[s
                 if int(row[0] if row else 0) < 100:
                     sparse = True
                     break
-            if not sparse and _mod.PLEX_REGION_ID in region_ids:
+            if not sparse and _gp_const.PLEX_REGION_ID in region_ids:
                 cur = await db.execute(
                     "SELECT COUNT(*) FROM price_history WHERE region_id = ? AND date = ?",
-                    (_mod.PLEX_REGION_ID, day),
+                    (_gp_const.PLEX_REGION_ID, day),
                 )
                 row = await cur.fetchone()
                 await cur.close()
@@ -251,7 +247,6 @@ async def fetch_history_from_everef(
 
     任何网络错误只记 warning 并返回 0，绝不抛出，确保 ESI 兜底路径接管。
     """
-    from . import getprices as _mod
 
     if not region_ids:
         return 0
@@ -270,11 +265,11 @@ async def fetch_history_from_everef(
     fetched_at = datetime.now(UTC).isoformat()
     sem = asyncio.Semaphore(4)
     timeout = aiohttp.ClientTimeout(total=20)
-    headers = {"User-Agent": _mod.EVEREF_USER_AGENT}
+    headers = {"User-Agent": _gp_const.EVEREF_USER_AGENT}
 
     async def _download_one(session: aiohttp.ClientSession, day: str) -> tuple[str, bytes | None]:
         year = day[:4]
-        url = _mod.EVEREF_HISTORY_URL.format(year=year, date=day)
+        url = _gp_const.EVEREF_HISTORY_URL.format(year=year, date=day)
         async with sem:
             try:
                 async with session.get(url, headers=headers, timeout=timeout) as resp:
@@ -301,7 +296,7 @@ async def fetch_history_from_everef(
                         log.warning("EVE Ref 解析失败 day=%s: %s", day, exc)
                         parsed = []
                     if parsed:
-                        async with _mod.aiosqlite.connect(_mod._db_path(), timeout=30) as db:
+                        async with aiosqlite.connect(_gp_const.get_market_db_path(), timeout=30) as db:
                             await db.execute("PRAGMA busy_timeout=30000")
                             await db.executemany(
                                 """
@@ -327,37 +322,36 @@ async def fetch_history_from_everef(
 
 def _core_priority_type_ids(region_ids: list[int], all_type_ids: set[int]) -> set[int]:
     """构建 Core Priority Pool（<= 300 个 type）：自选/活跃计划/高成交额/PLEX 锚点。"""
-    from . import getprices as _mod
 
     priority: list[int] = [
-        _mod.SKILL_EXTRACTOR_TYPE_ID,
-        _mod.SKILL_INJECTOR_TYPE_ID,
-        _mod.SMALL_INJECTOR_TYPE_ID,
-        _mod.ALPHA_INJECTOR_TYPE_ID,
+        _gp_const.SKILL_EXTRACTOR_TYPE_ID,
+        _gp_const.SKILL_INJECTOR_TYPE_ID,
+        _gp_const.SMALL_INJECTOR_TYPE_ID,
+        _gp_const.ALPHA_INJECTOR_TYPE_ID,
     ]
     seen: set[int] = set(priority)
 
     def _add(tid: int | None) -> None:
-        if not tid or len(priority) >= _mod._CORE_POOL_LIMIT:
+        if not tid or len(priority) >= _gp_const._CORE_POOL_LIMIT:
             return
         t = int(tid)
-        if t == _mod.PLEX_TYPE_ID or t in seen:
+        if t == _gp_const.PLEX_TYPE_ID or t in seen:
             return
         if (
             not all_type_ids
             or t in all_type_ids
             or t
             in (
-                _mod.SKILL_EXTRACTOR_TYPE_ID,
-                _mod.SKILL_INJECTOR_TYPE_ID,
-                _mod.SMALL_INJECTOR_TYPE_ID,
-                _mod.ALPHA_INJECTOR_TYPE_ID,
+                _gp_const.SKILL_EXTRACTOR_TYPE_ID,
+                _gp_const.SKILL_INJECTOR_TYPE_ID,
+                _gp_const.SMALL_INJECTOR_TYPE_ID,
+                _gp_const.ALPHA_INJECTOR_TYPE_ID,
             )
         ):
             seen.add(t)
             priority.append(t)
 
-    db_mgr = _mod.get_container().db
+    db_mgr = get_container().db
     try:
         with db_mgr.connect("user", "bp") as conn:
             watch_tbl = (
@@ -408,7 +402,7 @@ def _core_priority_type_ids(region_ids: list[int], all_type_ids: set[int]) -> se
     except Exception as exc:
         log.debug("读取核心优先级池 user/bp 失败，降级使用 market_prices: %s", exc)
 
-    if len(priority) < _mod._CORE_POOL_LIMIT and region_ids:
+    if len(priority) < _gp_const._CORE_POOL_LIMIT and region_ids:
         try:
             with db_mgr.connect("mkt") as mconn:
                 ph = ",".join("?" * len(region_ids))
@@ -419,16 +413,16 @@ def _core_priority_type_ids(region_ids: list[int], all_type_ids: set[int]) -> se
                         GROUP BY type_id
                         ORDER BY est_val DESC
                         LIMIT ?""",
-                    (*region_ids, _mod._CORE_POOL_LIMIT * 2),
+                    (*region_ids, _gp_const._CORE_POOL_LIMIT * 2),
                 ).fetchall()
                 for tid, _val in rows:
-                    if len(priority) >= _mod._CORE_POOL_LIMIT:
+                    if len(priority) >= _gp_const._CORE_POOL_LIMIT:
                         break
                     _add(tid)
         except Exception as exc:
             log.debug("读取 market_prices 高成交额物品失败: %s", exc)
 
-    return set(priority[: _mod._CORE_POOL_LIMIT])
+    return set(priority[: _gp_const._CORE_POOL_LIMIT])
 
 
 def _material_type_ids() -> set[int]:
@@ -438,9 +432,8 @@ def _material_type_ids() -> set[int]:
     而「大盘指数 / 材料走势」要的正是它们的历史。一条 `DISTINCT` 查询即可
     （结果只有千余行，不需要用 `IN (...)` 分批）。
     """
-    from . import getprices as _mod
 
-    with _mod.get_container().db.connect("bp") as conn:
+    with get_container().db.connect("bp") as conn:
         rows = conn.execute(
             "SELECT DISTINCT material_type_id FROM blueprint_materials WHERE activity IN ('manufacturing', 'reaction')"
         ).fetchall()

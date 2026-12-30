@@ -196,7 +196,7 @@ def get_contracts_task_status() -> dict[str, Any]:
 @router.post("/contracts/smart-sync")
 def start_contracts_smart_sync(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """一键智能同步：优先走 EVE Ref 全服快照（支持 `force`），失败或指定 `esi` 时回退 ESI 并同时补齐交换与拍卖。"""
-    from . import contracts as _facade
+    import api.routes.contract_trade._contracts_common as _facade
 
     def _safe_int(val: Any, name: str) -> int:
         if isinstance(val, bool):
@@ -411,7 +411,7 @@ def start_contracts_smart_sync(payload: dict[str, Any] | None = None) -> dict[st
 @router.post("/contracts/fetch")
 def start_contracts_fetch(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     """启动 ESI 公共合同列表抓取后台任务（按星域逐一落库，可取消）。"""
-    from . import contracts as _facade
+    import api.routes.contract_trade._contracts_common as _facade
 
     body = payload or {}
     raw_ids = body.get("region_ids")
@@ -504,7 +504,7 @@ def start_contracts_fetch(payload: dict[str, Any] | None = None) -> dict[str, An
 @router.post("/contracts/fill-items")
 def start_contracts_fill_items(payload: dict[str, Any]) -> dict[str, Any]:
     """启动合同发布者名字与物品明细后台补齐任务（协作式可取消）。"""
-    from . import contracts as _facade
+    import api.routes.contract_trade._contracts_common as _facade
 
     try:
         raw_rid = payload.get("region_id")

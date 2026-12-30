@@ -50,9 +50,13 @@ def fake_keyring(monkeypatch):
 
 @pytest.fixture
 def fake_db(monkeypatch):
+    from services.esi import esi_oauth_tokens
+
     db = _FakeDB()
     monkeypatch.setattr(esi_oauth_service, "_ensure_tokens_table", lambda: None)
+    monkeypatch.setattr(esi_oauth_tokens, "_ensure_tokens_table", lambda: None)
     monkeypatch.setattr(esi_oauth_service, "get_db", lambda: db)
+    monkeypatch.setattr(esi_oauth_tokens, "get_db", lambda: db)
     return db
 
 

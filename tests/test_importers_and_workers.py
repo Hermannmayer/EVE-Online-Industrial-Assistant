@@ -109,8 +109,10 @@ def _mini_geo_zip(tmp_path) -> str:
 class TestSdeCache:
     def test_yaml_memory_and_disk_cache(self, tmp_path, monkeypatch):
         (tmp_path / "test.yaml").write_text("key: value", encoding="utf-8")
-        monkeypatch.setattr("services.importers.sde_cache.cache_path", lambda name: str(tmp_path / name))
-        monkeypatch.setattr("services.importers.sde_cache._DISK_CACHE_SIZE_THRESHOLD", 0)
+        from services.importers import sde_constants
+
+        monkeypatch.setattr(sde_constants, "cache_path", lambda name: str(tmp_path / name))
+        monkeypatch.setattr(sde_constants, "_DISK_CACHE_SIZE_THRESHOLD", 0)
         clear_yaml_cache()
         assert load_yaml("nonexistent.yaml") == {}
 
@@ -121,7 +123,7 @@ class TestSdeCache:
             calls["n"] += 1
             return real_load(stream, Loader=Loader)
 
-        with patch("services.importers.sde_cache.yaml.load", side_effect=counting_load):
+        with patch("services.importers.sde_constants.yaml.load", side_effect=counting_load):
             first = load_yaml("test.yaml")
             second = load_yaml("test.yaml")
             assert first is second and calls["n"] == 1
@@ -171,21 +173,23 @@ class TestSdeCache:
             ),
             encoding="utf-8",
         )
-        monkeypatch.setattr("services.importers.sde_cache.UNIVERSE_CACHE_PATH", str(cache_file))
-        monkeypatch.setattr("services.importers.sde_cache.SDE_ZIP_PATH", str(zip_path))
-        monkeypatch.setattr("services.importers.sde_cache.ensure_sde_cache", AsyncMock(return_value=None))
+        monkeypatch.setattr("services.importers.sde_constants.UNIVERSE_CACHE_PATH", str(cache_file))
+        monkeypatch.setattr("services.importers.sde_constants.SDE_ZIP_PATH", str(zip_path))
+        monkeypatch.setattr("services.importers.sde_download.ensure_sde_cache", AsyncMock(return_value=None))
         _, _, systems_healed, _ = asyncio.run(ensure_universe_cache())
         assert [s for s in systems_healed if s["solar_system_id"] == 30000142][0]["solar_system_name"] == "Jita"
 
     def test_manifest_and_source_selection(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(sde_cache, "CACHE_DIR", str(tmp_path))
-        monkeypatch.setattr(sde_cache, "cache_path", lambda name: str(tmp_path / name))
-        monkeypatch.setattr(sde_cache, "MANIFEST_PATH", str(tmp_path / "manifest.json"))
+        from services.importers import sde_constants
+
+        monkeypatch.setattr(sde_constants, "CACHE_DIR", str(tmp_path))
+        monkeypatch.setattr(sde_constants, "cache_path", lambda name: str(tmp_path / name))
+        monkeypatch.setattr(sde_constants, "MANIFEST_PATH", str(tmp_path / "manifest.json"))
         zip_path = tmp_path / "sde.zip"
         with zipfile.ZipFile(zip_path, "w") as zf:
             for fname in sde_cache.YAML_FILES:
                 zf.writestr(f"fsd/{sde_cache.ZIP_LOOKUP.get(fname, fname)}", "key: value")
-        monkeypatch.setattr(sde_cache, "SDE_ZIP_PATH", str(zip_path))
+        monkeypatch.setattr(sde_constants, "SDE_ZIP_PATH", str(zip_path))
 
         for fname in sde_cache.YAML_FILES:
             (tmp_path / fname).write_text("key: value", encoding="utf-8")
@@ -713,14 +717,14 @@ class TestContractsAndPrices:
         client = MagicMock()
         with (
             patch(
-                "services.importers.getprices.discover_pages",
+                "services.importers.getprices_orders.discover_pages",
                 AsyncMock(return_value={"10000002_buy": 1, "10000002_sell": 1}),
             ),
             patch(
-                "services.importers.getprices._fetch_order_pages_detailed",
+                "services.importers.getprices_orders._fetch_order_pages_detailed",
                 AsyncMock(side_effect=lambda c, r, ot, tp: (buy_data if ot == "buy" else sell_data, True)),
             ),
-            patch("services.importers.getprices.APIClient") as mock_api,
+            patch("services.importers.getprices_orders.APIClient") as mock_api,
         ):
             mock_api.return_value.__aenter__ = AsyncMock(return_value=client)
             mock_api.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -730,7 +734,10 @@ class TestContractsAndPrices:
 
         # save_prices: 失败区域与空数据区域不删除旧数据
         db_path = str(tmp_path / "prices.db")
-        with patch("services.importers.getprices.DATABASE_PATH", db_path):
+        with (
+            patch("services.importers.getprices.DATABASE_PATH", db_path),
+            patch("services.importers.getprices_constants.DATABASE_PATH", db_path),
+        ):
             await getprices.init_db()
             conn = sqlite3.connect(db_path)
             conn.execute("INSERT INTO market_prices VALUES (1, 10000043, 9.0, 10.0, 9.5, 1, 1, 'old')")
@@ -807,9 +814,15 @@ class _HistoryHarness:
 
     def __enter__(self):
         self._stack.enter_context(patch("services.importers.getprices.aiosqlite.connect", return_value=self.cm))
+        self._stack.enter_context(patch("services.importers.getprices_history.aiosqlite.connect", return_value=self.cm))
         self._stack.enter_context(patch("services.importers.getprices.APIClient", self.api))
+        self._stack.enter_context(patch("services.importers.getprices_history.APIClient", self.api))
         self._stack.enter_context(patch("services.importers.getprices.fetch_history", self.fetch_history))
+        self._stack.enter_context(patch("services.importers.getprices_history.fetch_history", self.fetch_history))
         self._stack.enter_context(patch("services.importers.getprices.get_container", return_value=self.container))
+        self._stack.enter_context(
+            patch("services.importers.getprices_history.get_container", return_value=self.container)
+        )
         return self
 
     def __exit__(self, *exc):
@@ -887,8 +900,11 @@ class TestHistoryImport:
 
 @pytest.mark.asyncio
 async def test_save_prices_merges_fields_and_preserves_adjusted_price(tmp_path, monkeypatch):
+    from services.importers import getprices_constants
+
     db_path = str(tmp_path / "market.db")
     monkeypatch.setattr(getprices, "DATABASE_PATH", db_path)
+    monkeypatch.setattr(getprices_constants, "DATABASE_PATH", db_path)
     await getprices.init_db()
 
     baseline = {
@@ -923,8 +939,11 @@ async def test_save_prices_merges_fields_and_preserves_adjusted_price(tmp_path, 
 
 @pytest.mark.asyncio
 async def test_fetch_orders_detailed_marks_incomplete_when_discover_pages_fails(tmp_path, monkeypatch):
+    from services.importers import getprices_constants
+
     db_path = str(tmp_path / "market.db")
     monkeypatch.setattr(getprices, "DATABASE_PATH", db_path)
+    monkeypatch.setattr(getprices_constants, "DATABASE_PATH", db_path)
     await getprices.init_db()
 
     conn = sqlite3.connect(db_path)
@@ -937,8 +956,8 @@ async def test_fetch_orders_detailed_marks_incomplete_when_discover_pages_fails(
     client = MagicMock()
     client.fetch_raw = AsyncMock(return_value=[])
     with (
-        patch("services.importers.getprices.APIClient") as mock_api,
-        patch("services.importers.getprices.discover_pages", AsyncMock(return_value={})),
+        patch("services.importers.getprices_orders.APIClient") as mock_api,
+        patch("services.importers.getprices_orders.discover_pages", AsyncMock(return_value={})),
     ):
         mock_api.return_value.__aenter__ = AsyncMock(return_value=client)
         mock_api.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -978,8 +997,10 @@ def test_sde_cache_json_zip_validation_and_https_enforced(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="https://"):
         sde_cache._resolve_sde_zip_url_sync()
 
-    monkeypatch.setattr(sde_cache, "CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(sde_cache, "_DISK_CACHE_SIZE_THRESHOLD", 0)
+    from services.importers import sde_constants
+
+    monkeypatch.setattr(sde_constants, "CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(sde_constants, "_DISK_CACHE_SIZE_THRESHOLD", 0)
     sde_cache.clear_yaml_cache()
 
     yaml_file = tmp_path / "sample.yaml"
@@ -997,12 +1018,14 @@ def test_sde_cache_json_zip_validation_and_https_enforced(tmp_path, monkeypatch)
     with zipfile.ZipFile(bomb_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("blueprints.yaml", "A" * 200_000)
 
-    monkeypatch.setattr(sde_cache, "_MAX_ZIP_COMPRESSION_RATIO", 5)
+    from services.importers import sde_constants
+
+    monkeypatch.setattr(sde_constants, "_MAX_ZIP_COMPRESSION_RATIO", 5)
     with zipfile.ZipFile(bomb_zip, "r") as zf:
         with pytest.raises(ValueError, match="压缩比过高"):
             sde_cache.extract_zip_member_atomic(zf, "blueprints.yaml", str(tmp_path / "out.yaml"))
 
-    monkeypatch.setattr(sde_cache, "_MAX_ZIP_COMPRESSION_RATIO", 10000)
+    monkeypatch.setattr(sde_constants, "_MAX_ZIP_COMPRESSION_RATIO", 10000)
     monkeypatch.setattr(getblueprints, "SDE_ZIP_PATH", str(bomb_zip))
     monkeypatch.setattr(getblueprints, "CACHE_FILE", str(tmp_path / "bp.yaml"))
     out_path = getblueprints._extract_blueprints_yaml()

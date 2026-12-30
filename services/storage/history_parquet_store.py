@@ -580,6 +580,26 @@ def query_daily_weighted_index(
     ]
 
 
+def _build_rolling_sql(glob_path: str, ph: str, window: int, where_extra: str = "") -> str:
+    """构造滚动指标 DuckDB 窗口查询 SQL。"""
+    return f"""
+    WITH ranked AS (
+        SELECT type_id, date, average, volume, average * volume AS turnover,
+            ROW_NUMBER() OVER (PARTITION BY type_id ORDER BY date DESC) AS rn
+        FROM read_parquet('{glob_path}', hive_partitioning=true)
+        WHERE region_id = ? AND type_id IN ({ph}){where_extra}
+    ), scoped AS (SELECT * FROM ranked WHERE rn <= {window})
+    SELECT type_id,
+        MAX(CASE WHEN rn = 1 THEN date END) AS latest_date,
+        MAX(CASE WHEN rn = 1 THEN average END) AS latest_price,
+        AVG(CASE WHEN rn <= 7 THEN average END) AS avg_7d,
+        AVG(average) AS avg_window,
+        AVG(turnover) AS avg_daily_turnover,
+        MAX(CASE WHEN rn = 7 THEN average END) AS price_7d_ago
+    FROM scoped GROUP BY type_id
+    """
+
+
 def _list_year_month_dirs(root: Path) -> list[Path]:
     """返回目录下按字典序排列的 year_month=* 分区子目录。"""
     if not root.exists():
@@ -607,69 +627,19 @@ def query_rolling_item_metrics(
     lookback_days = max(window * 2, 60)
     cutoff_date = (date.today() - timedelta(days=lookback_days)).isoformat()
 
-    def _run_query(where_extra: str, extra_params: list[Any]) -> list[tuple[Any, ...]]:
-        sql = f"""
-        WITH ranked AS (
-            SELECT
-                type_id,
-                date,
-                average,
-                volume,
-                average * volume AS turnover,
-                ROW_NUMBER() OVER (PARTITION BY type_id ORDER BY date DESC) AS rn
-            FROM read_parquet('{glob_path}', hive_partitioning=true)
-            WHERE region_id = ? AND type_id IN ({ph}){where_extra}
-        ),
-        scoped AS (
-            SELECT * FROM ranked WHERE rn <= {window}
+    with _shared_read_duckdb() as con:
+        rows = list(
+            con.execute(
+                _build_rolling_sql(glob_path, ph, window, " AND date >= ?"), [int(region_id), *clean_ids, cutoff_date]
+            ).fetchall()
         )
-        SELECT
-            type_id,
-            MAX(CASE WHEN rn = 1 THEN date END) AS latest_date,
-            MAX(CASE WHEN rn = 1 THEN average END) AS latest_price,
-            AVG(CASE WHEN rn <= 7 THEN average END) AS avg_7d,
-            AVG(average) AS avg_window,
-            AVG(turnover) AS avg_daily_turnover,
-            MAX(CASE WHEN rn = 7 THEN average END) AS price_7d_ago
-        FROM scoped
-        GROUP BY type_id
-        """
-        with _shared_read_duckdb() as con:
-            return list(con.execute(sql, [int(region_id), *clean_ids, *extra_params]).fetchall())
-
-    rows = _run_query(" AND date >= ?", [cutoff_date])
-    found_ids = {int(r[0]) for r in rows}
-    missing_ids = [tid for tid in clean_ids if tid not in found_ids]
-    if missing_ids:
-        miss_ph = ",".join("?" for _ in missing_ids)
-        fb_sql = f"""
-        WITH ranked AS (
-            SELECT
-                type_id,
-                date,
-                average,
-                volume,
-                average * volume AS turnover,
-                ROW_NUMBER() OVER (PARTITION BY type_id ORDER BY date DESC) AS rn
-            FROM read_parquet('{glob_path}', hive_partitioning=true)
-            WHERE region_id = ? AND type_id IN ({miss_ph})
-        ),
-        scoped AS (
-            SELECT * FROM ranked WHERE rn <= {window}
-        )
-        SELECT
-            type_id,
-            MAX(CASE WHEN rn = 1 THEN date END) AS latest_date,
-            MAX(CASE WHEN rn = 1 THEN average END) AS latest_price,
-            AVG(CASE WHEN rn <= 7 THEN average END) AS avg_7d,
-            AVG(average) AS avg_window,
-            AVG(turnover) AS avg_daily_turnover,
-            MAX(CASE WHEN rn = 7 THEN average END) AS price_7d_ago
-        FROM scoped
-        GROUP BY type_id
-        """
-        with _shared_read_duckdb() as con:
-            rows.extend(con.execute(fb_sql, [int(region_id), *missing_ids]).fetchall())
+        found_ids = {int(r[0]) for r in rows}
+        missing_ids = [tid for tid in clean_ids if tid not in found_ids]
+        if missing_ids:
+            miss_ph = ",".join("?" for _ in missing_ids)
+            rows.extend(
+                con.execute(_build_rolling_sql(glob_path, miss_ph, window), [int(region_id), *missing_ids]).fetchall()
+            )
 
     out: dict[int, dict[str, Any]] = {}
     for r in rows:
@@ -709,7 +679,8 @@ def query_latest_history_date(
             return cached[2]
 
     def _query_glob(gpath: str) -> str | None:
-        sql = f"SELECT MAX(date) FROM read_parquet('{gpath}', hive_partitioning=true)"
+        safe_path = gpath.replace("'", "''")
+        sql = f"SELECT MAX(date) FROM read_parquet('{safe_path}', hive_partitioning=true)"
         params: list[Any] = []
         if region_id is not None:
             sql += " WHERE region_id = ?"

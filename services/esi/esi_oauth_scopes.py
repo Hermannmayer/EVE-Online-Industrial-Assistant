@@ -281,7 +281,6 @@ class EsiScopeMissing(RuntimeError):
 
 def get_active_client_id() -> str:
     """读取当前生效的 CCP OAuth Client ID：优先使用 settings.json 的 esi_client_id，空则回退内置值。"""
-    from . import esi_oauth_service as _svc
 
     try:
         from services.infra.user_settings import load_settings
@@ -291,7 +290,7 @@ def get_active_client_id() -> str:
             return custom
     except Exception:
         log.debug("读取自定义 esi_client_id 失败，回退内置 CLIENT_ID", exc_info=True)
-    return _svc.CLIENT_ID
+    return CLIENT_ID
 
 
 def _utc_now() -> str:
@@ -340,19 +339,18 @@ def _authorize_url(
     extra_scopes: tuple[str, ...] = (),
     requested_scopes: Sequence[str] | None = None,
 ) -> str:
-    from . import esi_oauth_service as _svc
 
     scopes = _resolve_requested_scopes(requested_scopes, extra_scopes)
     params = {
         "response_type": "code",
-        "client_id": _svc.get_active_client_id(),
-        "redirect_uri": _svc.CALLBACK_URL,
+        "client_id": get_active_client_id(),
+        "redirect_uri": CALLBACK_URL,
         "scope": " ".join(scopes),
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
         "state": state,
     }
-    return f"{_svc.AUTHORIZE_URL}?{urlencode(params)}"
+    return f"{AUTHORIZE_URL}?{urlencode(params)}"
 
 
 def _format_403_error(

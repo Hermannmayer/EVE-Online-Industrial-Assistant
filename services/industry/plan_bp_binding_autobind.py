@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from . import plan_bp_binding as _mod
+from core.container import get_container
+from services.industry.plan_bp_ops import (
+    bind_blueprints,
+    binding_line_need,
+    blueprint_line_capacity,
+    find_available_blueprints,
+    get_plan_binding_state,
+)
 
 
 def consume_bpc_runs(conn, bp_id: int, runs_used: int) -> dict:
@@ -109,13 +116,13 @@ def _available_blueprint_options(plan: dict) -> list[dict]:
     （`resync_plan_bindings`）必须连**本计划自己绑的那张**也看得见 —— 那种行也带
     `occupied`，滤掉就会把现有绑定当成「不可用」而误判成需要重挑。
     """
-    from services.industry.plan_aggregator import plan_input_blueprint_type_id
+    from services.industry.plan_aggregator_requirements import plan_input_blueprint_type_id
 
-    with _mod._container().db.connect("user", "bp", "ref") as conn:
+    with get_container().db.connect("user", "bp", "ref") as conn:
         target_bp = plan_input_blueprint_type_id(conn, plan)
         if not target_bp:
             return []
-        return _mod.find_available_blueprints(conn, int(target_bp))
+        return find_available_blueprints(conn, int(target_bp))
 
 
 def _blueprint_capable(option: dict, rule: str, runs: int) -> bool:
@@ -181,7 +188,7 @@ def _auto_bind_blueprints(plan: dict) -> list[int]:
     capacity = 0
     for option in picks:
         out.append(int(option["id"]))
-        capacity += min(_mod.blueprint_line_capacity(option.get("quantity")), parallels)
+        capacity += min(blueprint_line_capacity(option.get("quantity")), parallels)
         if capacity >= parallels:
             break
     return out
@@ -189,7 +196,7 @@ def _auto_bind_blueprints(plan: dict) -> list[int]:
 
 def _load_plan_binding_context(plan_id: int) -> dict | None:
     """加载自动绑定与重对齐共用的计划最小上下文。"""
-    with _mod._container().db.connect("user") as conn:
+    with get_container().db.connect("user") as conn:
         row = conn.execute(
             "SELECT product_type_id, blueprint_type_id, COALESCE(runs,1), COALESCE(parallels,1), COALESCE(activity,'') "
             "FROM production_plans WHERE id=?",
@@ -215,7 +222,7 @@ def ensure_plan_auto_bind(plan_id: int) -> bool:
     """
     if not plan_id or plan_id <= 0:
         return False
-    if _mod.get_plan_binding_state(plan_id)["bound"]:
+    if get_plan_binding_state(plan_id)["bound"]:
         return False
     plan = _load_plan_binding_context(plan_id)
     if plan is None:
@@ -223,7 +230,7 @@ def ensure_plan_auto_bind(plan_id: int) -> bool:
     picks = _auto_bind_blueprints(plan)
     if not picks:
         return False
-    _mod.bind_blueprints(plan_id, picks)
+    bind_blueprints(plan_id, picks)
     return True
 
 
@@ -248,8 +255,8 @@ def resync_plan_bindings(plan_id: int) -> bool:
     parallels = plan["parallels"]
     activity = plan["activity"]
     rule = input_blueprint_rule(activity)
-    target_lines = _mod.binding_line_need(activity, parallels)
-    current = _mod.get_plan_binding_state(plan_id)["bound"]
+    target_lines = binding_line_need(activity, parallels)
+    current = get_plan_binding_state(plan_id)["bound"]
 
     options = _available_blueprint_options(plan)
     by_id = {int(o["id"]): o for o in options}
@@ -258,7 +265,7 @@ def resync_plan_bindings(plan_id: int) -> bool:
         option = by_id.get(blueprint_id)
         if option is None:
             return 0
-        return min(_mod.blueprint_line_capacity(option.get("quantity")), target_lines)
+        return min(blueprint_line_capacity(option.get("quantity")), target_lines)
 
     keep: list[int] = []
     covered = 0
@@ -285,5 +292,5 @@ def resync_plan_bindings(plan_id: int) -> bool:
             break
     if set(final) == set(current):
         return False
-    _mod.bind_blueprints(plan_id, final)
+    bind_blueprints(plan_id, final)
     return True

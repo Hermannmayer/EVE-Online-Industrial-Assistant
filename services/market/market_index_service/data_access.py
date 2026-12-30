@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Sequence
 from datetime import date, timedelta
 from typing import Any
 
+from services.infra.database_manager import get_db
 from services.infra.name_resolver import pick_item_name
-from services.market import market_index_service as _pkg
+from services.market.market_index_service.basket import classify_official_basket
 
 from .constants import (
     _ANCHOR_LOOKBACK_DAYS,
@@ -20,6 +22,8 @@ from .constants import (
     PLEX_REGION_ID,
     PLEX_TYPE_ID,
 )
+
+log = logging.getLogger(__name__)
 
 
 def _table_has_column(conn, table: str, column: str) -> bool:
@@ -59,7 +63,7 @@ def _last_history_day(conn_mgr, region_id: int) -> date | None:
     """
     best: str | None = None
     with conn_mgr.connect("mkt") as conn:
-        if _pkg._table_exists(conn, "price_history"):
+        if _table_exists(conn, "price_history"):
             max_row = conn.execute(
                 "SELECT MAX(date) FROM price_history WHERE region_id = ?",
                 (region_id,),
@@ -109,17 +113,17 @@ def latest_price_day(region_id: int = JITA_RID, _db=None) -> str | None:
     出现新日期（哪怕尾部残缺日）就认为需要增量刷新一次。口径与 :func:`_last_day` 不同：
     这里要的是「有没有新行」而不是「指数锚定日」，所以故意取裸 MAX(date)。
     """
-    conn_mgr = _db or _pkg.get_db()
+    conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt") as conn:
         best: str | None = None
-        if _pkg._table_exists(conn, "price_history"):
+        if _table_exists(conn, "price_history"):
             row = conn.execute(
                 "SELECT MAX(date) FROM price_history WHERE region_id IN (?, ?)",
                 (region_id, PLEX_REGION_ID),
             ).fetchone()
             if row and row[0]:
                 best = str(row[0])
-        if _pkg._table_exists(conn, "global_price_daily"):
+        if _table_exists(conn, "global_price_daily"):
             row = conn.execute("SELECT MAX(date) FROM global_price_daily").fetchone()
             if row and row[0]:
                 best = max(best or "", str(row[0])) or None
@@ -128,9 +132,9 @@ def latest_price_day(region_id: int = JITA_RID, _db=None) -> str | None:
 
 def _last_plex_day(conn_mgr) -> date | None:
     """PLEX 指数的最新数据日：全域 PLEX 成交已补齐日与 `global_price_daily` 最新日取较晚者。"""
-    best = _pkg._last_history_day(conn_mgr, PLEX_REGION_ID)
+    best = _last_history_day(conn_mgr, PLEX_REGION_ID)
     with conn_mgr.connect("mkt") as conn:
-        if _pkg._table_exists(conn, "global_price_daily"):
+        if _table_exists(conn, "global_price_daily"):
             row = conn.execute("SELECT MAX(date) FROM global_price_daily").fetchone()
             if row and row[0]:
                 global_day = date.fromisoformat(str(row[0]))
@@ -141,12 +145,12 @@ def _last_plex_day(conn_mgr) -> date | None:
 
 def _split_anchors(conn_mgr, region_id: int) -> tuple[date | None, date | None]:
     """返回 `(区域成交锚定日, PLEX 锚定日)`。"""
-    return _pkg._last_history_day(conn_mgr, region_id), _pkg._last_plex_day(conn_mgr)
+    return _last_history_day(conn_mgr, region_id), _last_plex_day(conn_mgr)
 
 
 def _last_day(conn_mgr, region_id: int) -> date | None:
     """指数计算用的最新数据日：**区域成交**已补齐日与 **PLEX** 最新日取较晚者。"""
-    region_anchor, plex_anchor = _pkg._split_anchors(conn_mgr, region_id)
+    region_anchor, plex_anchor = _split_anchors(conn_mgr, region_id)
     if region_anchor is None:
         return plex_anchor
     if plex_anchor is None:
@@ -167,7 +171,7 @@ def _active_history_ids(conn, region_id: int) -> set[int]:
 
 def _global_price_type_ids(conn) -> set[int]:
     """`global_price_daily` 里有行的 type_id（只有 PLEX 这类全服统一价品种，表很小）。"""
-    if not _pkg._table_exists(conn, "global_price_daily"):
+    if not _table_exists(conn, "global_price_daily"):
         return set()
     return {int(row[0]) for row in conn.execute("SELECT DISTINCT type_id FROM global_price_daily")}
 
@@ -215,19 +219,19 @@ def _load_observations(
     if not ids:
         return out
     with conn_mgr.connect("mkt") as conn:
-        if _pkg._table_exists(conn, "price_history"):
-            active = _pkg._active_history_ids(conn, region_id)
-            active |= _pkg._global_price_type_ids(conn)
+        if _table_exists(conn, "price_history"):
+            active = _active_history_ids(conn, region_id)
+            active |= _global_price_type_ids(conn)
             if PLEX_TYPE_ID in ids:
                 active.add(PLEX_TYPE_ID)
             ids = [tid for tid in ids if tid in active]
             plex_ids = [PLEX_TYPE_ID] if PLEX_TYPE_ID in ids else []
             other_ids = [tid for tid in ids if tid != PLEX_TYPE_ID]
             if other_ids and effective_region_end is not None and start <= effective_region_end:
-                _pkg._read_region_history(conn, out, region_id, other_ids, start, min(end, effective_region_end))
+                _read_region_history(conn, out, region_id, other_ids, start, min(end, effective_region_end))
             if plex_ids:
-                _pkg._read_region_history(conn, out, PLEX_REGION_ID, plex_ids, start, end)
-        for tid, rows in _pkg._load_global_observations(conn, ids, start, end).items():
+                _read_region_history(conn, out, PLEX_REGION_ID, plex_ids, start, end)
+        for tid, rows in _load_global_observations(conn, ids, start, end).items():
             if not out.get(tid):
                 out[tid] = rows
     return out
@@ -247,7 +251,7 @@ def _load_global_observations(
     """
     ids = sorted({int(t) for t in type_ids})
     out: dict[int, list[tuple[str, float, int]]] = {}
-    if not ids or not _pkg._table_exists(conn, "global_price_daily"):
+    if not ids or not _table_exists(conn, "global_price_daily"):
         return out
     for offset in range(0, len(ids), _SQL_CHUNK):
         chunk = ids[offset : offset + _SQL_CHUNK]
@@ -269,7 +273,7 @@ def _load_names(conn_mgr, type_ids: Iterable[int]) -> dict[int, str]:
     if not ids:
         return out
     with conn_mgr.connect("ref") as conn:
-        if not _pkg._table_exists(conn, "item"):
+        if not _table_exists(conn, "item"):
             return out
         for offset in range(0, len(ids), _SQL_CHUNK):
             chunk = ids[offset : offset + _SQL_CHUNK]
@@ -292,17 +296,17 @@ def official_index_members(conn_mgr=None) -> dict[str, set[int]]:
     `reference.db` 缺 `item` 表或 `market_group_id` 列时，只返回固定 MPI、其余为空集并 warning
     —— 数据没导好时不拿旧启发式猜。
     """
-    conn_mgr = conn_mgr or _pkg.get_db()
+    conn_mgr = conn_mgr or get_db()
     out: dict[str, set[int]] = {"mpi": set(MPI_TYPES), "pppi": set(), "sppi": set(), "cpi": set()}
     with conn_mgr.connect("ref") as conn:
-        if not _pkg._table_exists(conn, "item"):
-            _pkg.log.warning("reference.db 缺 item 表，指数篮子退化为只剩固定篮子（MPI/PLEX）")
+        if not _table_exists(conn, "item"):
+            log.warning("reference.db 缺 item 表，指数篮子退化为只剩固定篮子（MPI/PLEX）")
             return out
-        if not _pkg._table_has_column(conn, "item", "market_group_id"):
-            _pkg.log.warning("reference.db.item 缺 market_group_id 列，官方篮子无法映射（只剩固定 MPI/PLEX）")
+        if not _table_has_column(conn, "item", "market_group_id"):
+            log.warning("reference.db.item 缺 market_group_id 列，官方篮子无法映射（只剩固定 MPI/PLEX）")
             return out
         for tid, mg in conn.execute("SELECT type_id, market_group_id FROM item"):
-            index = _pkg.classify_official_basket(int(tid), mg)
+            index = classify_official_basket(int(tid), mg)
             if index is not None:
                 out[index].add(int(tid))
     return out
@@ -310,7 +314,7 @@ def official_index_members(conn_mgr=None) -> dict[str, set[int]]:
 
 def _official_classes(conn_mgr) -> tuple[set[int], set[int]]:
     """官方 MER 篮子的 PPPI / SPPI 成员集合（= :func:`official_index_members` 的对应两项）。"""
-    sets = _pkg.official_index_members(conn_mgr)
+    sets = official_index_members(conn_mgr)
     return sets["pppi"], sets["sppi"]
 
 
@@ -324,12 +328,12 @@ def production_input_classes(db=None) -> tuple[set[int], set[int]]:
     异动榜（`services.market.market_movers_service`）复用本函数、不自己抄一份：
     两份口径一旦分叉，用户就会看到「同一件东西在指数篮子里、却在异动榜里标成另一个指数」。
     """
-    return _pkg._official_classes(db or _pkg.get_db())
+    return _official_classes(db or get_db())
 
 
 def production_inputs(db=None) -> set[int]:
     """生产投入品 = PPPI ∪ SPPI（见 :func:`production_input_classes`）。"""
-    pppi, sppi = _pkg.production_input_classes(db)
+    pppi, sppi = production_input_classes(db)
     return pppi | sppi
 
 
@@ -339,7 +343,7 @@ def _member_sets(conn_mgr, keys: Sequence[str]) -> dict[str, set[int]]:
     成员来自 :func:`official_index_members`：MPI 固定 8 矿、PLEX 固定 44992、
     PPPI/SPPI/CPI 取官方清单映射结果。候选成分**未**做准入过滤（准入在逐日权重里做）。
     """
-    official = _pkg.official_index_members(conn_mgr)
+    official = official_index_members(conn_mgr)
     out: dict[str, set[int]] = {}
     for key in keys:
         if key == "mpi":

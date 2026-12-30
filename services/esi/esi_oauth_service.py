@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import threading
 
+from services.esi.esi_oauth_state import ENSURED_PATHS as _ENSURED_PATHS  # noqa: F401
 from services.infra.database_manager import get_db  # noqa: F401
 
 _ENSURED_GUARD = threading.Lock()
-
-_ENSURED_PATHS: set[str] = set()
 
 _REFRESH_LOCKS_GUARD = threading.Lock()
 

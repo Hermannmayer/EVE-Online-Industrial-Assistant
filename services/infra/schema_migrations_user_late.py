@@ -151,12 +151,12 @@ def _migrate_user_v15_to_v16(db_path: str, conn: sqlite3.Connection | None = Non
     （现库命中 0 行），保证原图行的形态唯一。
     幂等：重复运行两条 UPDATE 各命中 0 行。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if not _sm._table_exists(c, "user_blueprints"):
+        if not _so.table_exists(c, "user_blueprints"):
             return "user_blueprints 表不存在，跳过"
         neg = c.execute("UPDATE user_blueprints SET is_bpo=1, runs=0 WHERE runs < 0").rowcount
         norm = c.execute("UPDATE user_blueprints SET runs=0 WHERE is_bpo=1 AND runs <> 0").rowcount
@@ -175,12 +175,12 @@ def _migrate_user_v16_to_v17(db_path: str, conn: sqlite3.Connection | None = Non
     挂单列表从游戏导出的本地订单文件导入。仅加表，不改既有列。
     幂等：CREATE TABLE IF NOT EXISTS，重复运行无变化。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        _sm._exec_statements(c, _USER_V17_TABLES_SQL)
+        _so.exec_statements(c, _USER_V17_TABLES_SQL)
         if own_conn:
             c.commit()
         return "新增 asset_snapshots / open_orders 表"
@@ -202,13 +202,13 @@ def _migrate_user_v17_to_v18(db_path: str, conn: sqlite3.Connection | None = Non
       **只做记录**，不参与任何计算 —— 钱包余额的增减是当次动作做的，台账是事后可查的凭据。
       ``order_id`` 不设外键：挂单随时会被清掉，台账要留得住。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        net = _sm._add_columns(db_path, "asset_snapshots", [("line_value", "REAL DEFAULT 0")], conn=c)
-        _sm._exec_statements(c, _ORDER_EVENTS_SQL)
+        net = _so.add_columns(db_path, "asset_snapshots", [("line_value", "REAL DEFAULT 0")], conn=c)
+        _so.exec_statements(c, _ORDER_EVENTS_SQL)
         if own_conn:
             c.commit()
         return f"asset_snapshots.line_value (新增 {net} 列) + order_events 表"
@@ -223,12 +223,12 @@ def _migrate_user_v18_to_v19(db_path: str, conn: sqlite3.Connection | None = Non
     每个角色一行，主键是 ESI 的 character_id。只加表，不改既有列。
     幂等：CREATE TABLE IF NOT EXISTS，重复运行无变化。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        _sm._exec_statements(c, ESI_TOKENS_SQL)
+        _so.exec_statements(c, ESI_TOKENS_SQL)
         if own_conn:
             c.commit()
         return "新增 esi_tokens 表"
@@ -248,12 +248,12 @@ def _migrate_user_v19_to_v20(db_path: str, conn: sqlite3.Connection | None = Non
     **漏报一次而不是误扣**；``order_id`` 是主键（``INSERT OR REPLACE``），第一遍
     导入就把它们改写成真值，第二遍起恢复正常。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        net = _sm._add_columns(
+        net = _so.add_columns(
             db_path,
             "open_orders",
             [("char_id", "INTEGER DEFAULT 0"), ("is_corp", "INTEGER DEFAULT 0")],
@@ -282,15 +282,15 @@ def _migrate_user_v20_to_v21(db_path: str, conn: sqlite3.Connection | None = Non
 
     幂等：只 UPDATE 与 SDE 真名不同的行；reference.db 缺失或查不到该 type_id 时跳过。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
-    ref_path = _sm._DB_PATH_MAP["ref"]
+    ref_path = _so.DB_PATH_MAP["ref"]
     if not os.path.exists(ref_path):
         return "reference.db 不存在，跳过"
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if not _sm._table_exists(c, "production_plans"):
+        if not _so.table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
         if c.in_transaction:
             c.commit()
@@ -335,14 +335,14 @@ def _migrate_user_v21_to_v22(db_path: str, conn: sqlite3.Connection | None = Non
     取不到价格时写 NULL 而不是 0 —— 0 会被读端当成「那时卖 0 ISK」，涨跌算成无穷大。
     幂等：已存在的列跳过，重复运行无变化。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if not _sm._table_exists(c, "watchlist_items"):
+        if not _so.table_exists(c, "watchlist_items"):
             return "watchlist_items 表不存在，跳过"
-        net = _sm._add_columns(db_path, "watchlist_items", [("added_price", "REAL DEFAULT NULL")], conn=c)
+        net = _so.add_columns(db_path, "watchlist_items", [("added_price", "REAL DEFAULT NULL")], conn=c)
         if own_conn:
             c.commit()
         return f"watchlist_items.added_price (新增 {net} 列)"
@@ -360,12 +360,12 @@ def _migrate_user_v22_to_v23(db_path: str, conn: sqlite3.Connection | None = Non
     **存量行一律 NULL**（= 无缺口/未发生），不误标历史计划。
     幂等：列已存在的库跳过（`_add_columns` 吞 duplicate）。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        net = _sm._add_columns(db_path, "production_plans", [("bp_attempt_short", "INTEGER DEFAULT NULL")], conn=c)
+        net = _so.add_columns(db_path, "production_plans", [("bp_attempt_short", "INTEGER DEFAULT NULL")], conn=c)
         if own_conn:
             c.commit()
         return f"production_plans.bp_attempt_short (新增 {net} 列)"
@@ -385,12 +385,12 @@ def _migrate_user_v23_to_v24(db_path: str, conn: sqlite3.Connection | None = Non
     **存量行留空串**（= 没发生过固化的老计划），读端按无 snapshot 处理。
     幂等：列已存在的库跳过（`_add_columns` 吞 duplicate）。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        net = _sm._add_columns(db_path, "production_plans", [("subitem_cost_snapshot", "TEXT DEFAULT ''")], conn=c)
+        net = _so.add_columns(db_path, "production_plans", [("subitem_cost_snapshot", "TEXT DEFAULT ''")], conn=c)
         if own_conn:
             c.commit()
         return f"production_plans.subitem_cost_snapshot (新增 {net} 列)"
@@ -406,21 +406,21 @@ def _migrate_user_v24_to_v25(db_path: str, conn: sqlite3.Connection | None = Non
     - 将此前分散在 ``watchlist_manager.py`` / ``inventory_manager.py`` / ``ai_bridge.py``
       的运行期建表收口到集中迁移（幂等 IF NOT EXISTS + 补齐可选列）。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
         c.execute("DROP INDEX IF EXISTS idx_prod_plans_bp")
-        if _sm._table_exists(c, "production_plans"):
+        if _so.table_exists(c, "production_plans"):
             plan_cols = {str(r[1]) for r in c.execute("PRAGMA table_info(production_plans)").fetchall()}
             if "assigned_blueprint_id" in plan_cols:
                 c.execute(
                     "CREATE INDEX IF NOT EXISTS idx_prod_plans_assigned_bp ON production_plans(assigned_blueprint_id)"
                 )
-        _sm._exec_statements(c, _USER_V25_TABLES_SQL)
+        _so.exec_statements(c, _USER_V25_TABLES_SQL)
         net = 0
-        net += _sm._add_columns(
+        net += _so.add_columns(
             db_path,
             "watchlist_items",
             [
@@ -438,7 +438,7 @@ def _migrate_user_v24_to_v25(db_path: str, conn: sqlite3.Connection | None = Non
                )"""
         )
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_type_region ON watchlist_items(type_id, region_id)")
-        net += _sm._add_columns(
+        net += _so.add_columns(
             db_path,
             "ai_brief_history",
             [
@@ -457,10 +457,10 @@ def _migrate_user_v24_to_v25(db_path: str, conn: sqlite3.Connection | None = Non
 
 def _migrate_user_v25_to_v26(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v25→v26: 新增 kv_settings 键值配置表。"""
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
         c.execute(
             """
@@ -481,13 +481,13 @@ def _migrate_user_v25_to_v26(db_path: str, conn: sqlite3.Connection | None = Non
 
 def _migrate_user_v26_to_v27(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v26→v27: 为 watchlist_items 增加 buy_trigger_mode 列（默认 'sell'，支持卖一/买一触发切换）。"""
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if _sm._table_exists(c, "watchlist_items"):
-            _sm._add_columns(
+        if _so.table_exists(c, "watchlist_items"):
+            _so.add_columns(
                 db_path,
                 "watchlist_items",
                 [("buy_trigger_mode", "TEXT DEFAULT 'sell'")],
@@ -536,13 +536,13 @@ CREATE TABLE IF NOT EXISTS plan_esi_job_bindings (
 
 def _migrate_user_v27_to_v28(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v27→v28: user_blueprints 补 esi_item_id/esi_source 列，新建 esi_industry_jobs 与 plan_esi_job_bindings 表。"""
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if _sm._table_exists(c, "user_blueprints"):
-            _sm._add_columns(
+        if _so.table_exists(c, "user_blueprints"):
+            _so.add_columns(
                 db_path,
                 "user_blueprints",
                 [("esi_item_id", "INTEGER"), ("esi_source", "TEXT")],
@@ -564,20 +564,20 @@ def _migrate_user_v27_to_v28(db_path: str, conn: sqlite3.Connection | None = Non
 
 def _migrate_user_v28_to_v29(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v28→v29: open_orders 补 unit_cost/escrow 列，order_events 补 type_id/char_id/unit_cost/source/realized_profit 列。"""
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if _sm._table_exists(c, "open_orders"):
-            _sm._add_columns(
+        if _so.table_exists(c, "open_orders"):
+            _so.add_columns(
                 db_path,
                 "open_orders",
                 [("unit_cost", "REAL DEFAULT 0"), ("escrow", "REAL DEFAULT 0")],
                 conn=c,
             )
-        if _sm._table_exists(c, "order_events"):
-            _sm._add_columns(
+        if _so.table_exists(c, "order_events"):
+            _so.add_columns(
                 db_path,
                 "order_events",
                 [
@@ -620,10 +620,10 @@ CREATE TABLE IF NOT EXISTS inventory_ledger (
 
 def _migrate_user_v29_to_v30(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v29→v30: 新增追加式幂等账本表 inventory_ledger 及查询索引。"""
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
         c.execute(INVENTORY_LEDGER_DDL)
         c.execute("CREATE INDEX IF NOT EXISTS idx_inv_ledger_hangar_type ON inventory_ledger(hangar_id, type_id)")
@@ -639,10 +639,10 @@ def _migrate_user_v29_to_v30(db_path: str, conn: sqlite3.Connection | None = Non
 def _migrate_user_v30_to_v31(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v30→v31: 为存量 inventory_items 幂等补写期初账本流水并建立重放复合索引。"""
     from domain.inventory_ledger import LedgerEventType, make_idempotency_key
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
         c.execute(INVENTORY_LEDGER_DDL)
         c.execute(

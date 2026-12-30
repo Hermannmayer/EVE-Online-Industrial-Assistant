@@ -578,12 +578,6 @@ from .estimate_calc import (
     _build_totals as _build_totals,
 )
 from .estimate_calc import (
-    _calc_blueprint_mfg_metrics as _calc_blueprint_mfg_metrics,
-)
-from .estimate_calc import (
-    _calc_row_refine as _calc_row_refine,
-)
-from .estimate_calc import (
     _compute_row_metrics as _compute_row_metrics,
 )
 from .estimate_calc import (
@@ -618,6 +612,12 @@ from .estimate_calc import (
 )
 from .estimate_calc import (
     _resolve_refine_params as _resolve_refine_params,
+)
+from .estimate_metrics import (
+    _calc_blueprint_mfg_metrics as _calc_blueprint_mfg_metrics,
+)
+from .estimate_metrics import (
+    _calc_row_refine as _calc_row_refine,
 )
 from .estimate_parser import (
     _BP_NAME_RE as _BP_NAME_RE,

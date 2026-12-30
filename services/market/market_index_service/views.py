@@ -7,7 +7,21 @@ from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any, cast
 
-from services.market import market_index_service as _pkg
+from services.infra.database_manager import get_db
+from services.market.market_index_service.data_access import (
+    _load_names,
+    _load_observations,
+    _member_sets,
+    _split_anchors,
+)
+from services.market.market_index_service.index_math import _last_price, _price_change, _weights_at
+from services.market.market_index_service.materialization import (
+    _anchor_key,
+    _cached_anchors,
+    _memo_lookup,
+    _memo_store,
+    _resolve_points,
+)
 
 from .constants import (
     CHG_WINDOWS,
@@ -65,9 +79,9 @@ def _cards_from_points(points_map: Mapping[str, Sequence[dict]]) -> list[dict]:
         if len(points) >= 2:
             last = float(points[-1]["value"])
             card["value"] = last
-            card["chg1"] = _pkg._pct(last, float(points[-2]["value"]))
+            card["chg1"] = _pct(last, float(points[-2]["value"]))
             for name, days in CHG_WINDOWS[1:]:
-                card[name] = _pkg._pct(last, _pkg._value_before(points, days))
+                card[name] = _pct(last, _value_before(points, days))
         cards.append(card)
     return cards
 
@@ -100,23 +114,21 @@ def _series_from_points(
         loaded: dict[int, list[tuple[str, float, int]]] = {}
         if anchors and union:
             end = max(anchors.values())
-            loaded = _pkg._load_observations(
-                conn_mgr, region_id, union, end - timedelta(days=LOAD_WINDOW_DAYS - 1), end
-            )
+            loaded = _load_observations(conn_mgr, region_id, union, end - timedelta(days=LOAD_WINDOW_DAYS - 1), end)
         obs = loaded
-    names = _pkg._load_names(conn_mgr, union)
+    names = _load_names(conn_mgr, union)
 
     out: list[dict] = []
     for key in keys:
         members_out: list[dict] = []
         anchor = anchors.get(key)
-        weights = _pkg._weights_at(obs, member_sets[key], anchor) if anchor is not None else {}
+        weights = _weights_at(obs, member_sets[key], anchor) if anchor is not None else {}
         for tid, (weight, capped) in sorted(weights.items(), key=lambda item: -item[1][0]):
-            members_out.append(_pkg._member_row(tid, weight, capped, names, obs, key, anchor))
+            members_out.append(_member_row(tid, weight, capped, names, obs, key, anchor))
         if MEMBER_SOURCES[key] == "fixed":
             listed = {row["typeId"] for row in members_out}
             for tid in sorted(member_sets[key] - listed):
-                members_out.append(_pkg._member_row(tid, 0.0, False, names, obs, key, anchor))
+                members_out.append(_member_row(tid, 0.0, False, names, obs, key, anchor))
         out.append(
             {
                 "key": key,
@@ -136,18 +148,18 @@ def get_index_cards(region_id: int = JITA_RID, _db=None) -> list[dict]:
     """
     from services.infra.ui_text import language
 
-    conn_mgr = _db or _pkg.get_db()
+    conn_mgr = _db or get_db()
     region_anchor, plex_anchor = (
-        _pkg._cached_anchors(conn_mgr, region_id) if _db is None else _pkg._split_anchors(conn_mgr, region_id)
+        _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
     )
     key: tuple[Any, ...] | None = None
     if _db is None:
-        key = ("cards", region_id, _pkg._anchor_key(region_anchor), _pkg._anchor_key(plex_anchor), language())
-        cached = _pkg._memo_lookup(key)
+        key = ("cards", region_id, _anchor_key(region_anchor), _anchor_key(plex_anchor), language())
+        cached = _memo_lookup(key)
         if cached is not _MEMO_MISS:
             return cast("list[dict[Any, Any]]", cached)
-    result = _pkg._cards_from_points(
-        _pkg._resolve_points(
+    result = _cards_from_points(
+        _resolve_points(
             conn_mgr,
             region_id,
             INDEX_KEYS,
@@ -156,7 +168,7 @@ def get_index_cards(region_id: int = JITA_RID, _db=None) -> list[dict]:
         )
     )
     if key is not None:
-        _pkg._memo_store(key, result)
+        _memo_store(key, result)
         return copy.deepcopy(result)
     return result
 
@@ -172,12 +184,12 @@ def get_index_series(keys: Sequence[str] | None = None, region_id: int = JITA_RI
     """
     from services.infra.ui_text import language
 
-    conn_mgr = _db or _pkg.get_db()
+    conn_mgr = _db or get_db()
     wanted = [key for key in (keys if keys is not None else INDEX_KEYS) if key in INDEX_LABELS]
     if not wanted:
         return []
     region_anchor, plex_anchor = (
-        _pkg._cached_anchors(conn_mgr, region_id) if _db is None else _pkg._split_anchors(conn_mgr, region_id)
+        _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
     )
     overall_end = max((d for d in (region_anchor, plex_anchor) if d is not None), default=None)
     key: tuple[Any, ...] | None = None
@@ -186,20 +198,20 @@ def get_index_series(keys: Sequence[str] | None = None, region_id: int = JITA_RI
             "series",
             region_id,
             tuple(wanted),
-            _pkg._anchor_key(region_anchor),
-            _pkg._anchor_key(plex_anchor),
+            _anchor_key(region_anchor),
+            _anchor_key(plex_anchor),
             language(),
         )
-        cached = _pkg._memo_lookup(key)
+        cached = _memo_lookup(key)
         if cached is not _MEMO_MISS:
             return cast("list[dict[Any, Any]]", cached)
-    member_sets = _pkg._member_sets(conn_mgr, wanted)
+    member_sets = _member_sets(conn_mgr, wanted)
     union: set[int] = set()
     for members in member_sets.values():
         union |= members
     obs: Mapping[int, Sequence[tuple[str, float, int]]] | None = None
     if overall_end is not None and union:
-        obs = _pkg._load_observations(
+        obs = _load_observations(
             conn_mgr,
             region_id,
             union,
@@ -207,7 +219,7 @@ def get_index_series(keys: Sequence[str] | None = None, region_id: int = JITA_RI
             overall_end,
             region_end=region_anchor,
         )
-    points_map = _pkg._resolve_points(
+    points_map = _resolve_points(
         conn_mgr,
         region_id,
         wanted,
@@ -217,9 +229,9 @@ def get_index_series(keys: Sequence[str] | None = None, region_id: int = JITA_RI
         region_anchor=region_anchor,
         plex_anchor=plex_anchor,
     )
-    result = _pkg._series_from_points(conn_mgr, region_id, wanted, points_map, member_sets, obs)
+    result = _series_from_points(conn_mgr, region_id, wanted, points_map, member_sets, obs)
     if key is not None:
-        _pkg._memo_store(key, result)
+        _memo_store(key, result)
         return copy.deepcopy(result)
     return result
 
@@ -235,9 +247,9 @@ def get_dashboard(region_id: int = JITA_RID, _db=None) -> dict:
     """
     from services.infra.ui_text import language
 
-    conn_mgr = _db or _pkg.get_db()
+    conn_mgr = _db or get_db()
     region_anchor, plex_anchor = (
-        _pkg._cached_anchors(conn_mgr, region_id) if _db is None else _pkg._split_anchors(conn_mgr, region_id)
+        _cached_anchors(conn_mgr, region_id) if _db is None else _split_anchors(conn_mgr, region_id)
     )
     overall_end = max((d for d in (region_anchor, plex_anchor) if d is not None), default=None)
     key: tuple[Any, ...] | None = None
@@ -245,20 +257,20 @@ def get_dashboard(region_id: int = JITA_RID, _db=None) -> dict:
         key = (
             "dashboard",
             region_id,
-            _pkg._anchor_key(region_anchor),
-            _pkg._anchor_key(plex_anchor),
+            _anchor_key(region_anchor),
+            _anchor_key(plex_anchor),
             language(),
         )
-        cached = _pkg._memo_lookup(key)
+        cached = _memo_lookup(key)
         if cached is not _MEMO_MISS:
             return cast("dict[Any, Any]", cached)
-    member_sets = _pkg._member_sets(conn_mgr, INDEX_KEYS)
+    member_sets = _member_sets(conn_mgr, INDEX_KEYS)
     union: set[int] = set()
     for members in member_sets.values():
         union |= members
     obs: Mapping[int, Sequence[tuple[str, float, int]]] | None = None
     if overall_end is not None and union:
-        obs = _pkg._load_observations(
+        obs = _load_observations(
             conn_mgr,
             region_id,
             union,
@@ -266,7 +278,7 @@ def get_dashboard(region_id: int = JITA_RID, _db=None) -> dict:
             overall_end,
             region_end=region_anchor,
         )
-    points_map = _pkg._resolve_points(
+    points_map = _resolve_points(
         conn_mgr,
         region_id,
         INDEX_KEYS,
@@ -277,11 +289,11 @@ def get_dashboard(region_id: int = JITA_RID, _db=None) -> dict:
         plex_anchor=plex_anchor,
     )
     result = {
-        "cards": _pkg._cards_from_points(points_map),
-        "series": _pkg._series_from_points(conn_mgr, region_id, INDEX_KEYS, points_map, member_sets, obs),
+        "cards": _cards_from_points(points_map),
+        "series": _series_from_points(conn_mgr, region_id, INDEX_KEYS, points_map, member_sets, obs),
     }
     if key is not None:
-        _pkg._memo_store(key, result)
+        _memo_store(key, result)
         return copy.deepcopy(result)
     return result
 
@@ -301,7 +313,7 @@ def _member_row(
         "name": names.get(tid, f"#{tid}"),
         "weight": weight,
         "capped": capped,
-        "price": _pkg._last_price(rows, anchor),
-        "chg30": _pkg._price_change(rows, REBALANCE_DAYS),
+        "price": _last_price(rows, anchor),
+        "chg30": _price_change(rows, REBALANCE_DAYS),
         "source": MEMBER_SOURCES[key],
     }

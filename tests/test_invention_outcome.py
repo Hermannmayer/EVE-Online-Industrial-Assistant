@@ -197,7 +197,9 @@ class TestDepositRecordsBpcCost:
     """
 
     def test_completed_invention_records_cost_per_run(self, research_env, monkeypatch):
-        monkeypatch.setattr(plan_execution, "_expected_bpc_cost_per_run", lambda bp_id: 1234.0)
+        from services.industry.plan_execution import research_output
+
+        monkeypatch.setattr(research_output, "_expected_bpc_cost_per_run", lambda bp_id: 1234.0)
         pid = _make_invention_plan(research_env, actual=9)
         res = plan_execution.complete_plan(_plan_row(research_env, pid))
         assert res["ok"] is True
@@ -211,7 +213,9 @@ class TestDepositRecordsBpcCost:
     def test_merge_uses_quantity_weighted_cost(self, research_env, monkeypatch):
         """同规格再次产出 → 成本按 quantity 加权平均（1×1234 + 1×2000）/ 2。"""
         values = iter([1234.0, 2000.0])
-        monkeypatch.setattr(plan_execution, "_expected_bpc_cost_per_run", lambda bp_id: next(values))
+        from services.industry.plan_execution import research_output
+
+        monkeypatch.setattr(research_output, "_expected_bpc_cost_per_run", lambda bp_id: next(values))
         pid1 = _make_invention_plan(research_env, actual=5)
         plan_execution.complete_plan(_plan_row(research_env, pid1))
         pid2 = _make_invention_plan(research_env, actual=5)

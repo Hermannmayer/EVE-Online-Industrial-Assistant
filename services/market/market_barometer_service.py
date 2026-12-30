@@ -14,6 +14,9 @@ from core.logger import log
 from services.infra.database_manager import get_db
 from services.infra.name_resolver import pick_item_name
 from services.market.market_barometer_recompute import (
+    _estimate_accelerator_specs,
+)
+from services.market.market_barometer_recompute import (
     recompute_economic_barometer_in_memory as recompute_economic_barometer_in_memory,
 )
 from services.market.market_chain_core import (
@@ -29,35 +32,6 @@ from services.market.market_chain_core import (
     _table_exists,
     _table_exists_in,
 )
-
-#: 脑部加速器属性加成与基础时长查找表（匹配项按顺序由高到低优先）
-_ACCELERATOR_SPECS: tuple[tuple[tuple[str, ...], int, float], ...] = (
-    (("天才", "genius"), 12, 24.0),
-    (("大师", "master-at-arms", "master at arms"), 10, 24.0),
-    (("专精", "specialist"), 10, 48.0),
-    (("专家", "expert"), 8, 48.0),
-    (("高级", "advanced"), 8, 24.0),
-    (("强效", "potent"), 6, 24.0),
-    (("延长", "extended"), 6, 48.0),
-    (("标准", "standard"), 4, 24.0),
-    (("基础", "basic"), 4, 24.0),
-    (("原型", "prototype"), 2, 24.0),
-)
-
-
-def _estimate_accelerator_specs(name: str) -> tuple[int, float] | None:
-    """估算脑部加速器的 `(属性加成, 基础持续小时)`；非加速器返回 None。"""
-    s = str(name or "").strip()
-    if not s:
-        return None
-    s_low = s.lower()
-    for markers, bonus, hours in _ACCELERATOR_SPECS:
-        if any((m in s) or (m in s_low) for m in markers):
-            return (bonus, hours)
-    if "脑部加速器" in s or "cerebral accelerator" in s_low:
-        return (4, 24.0)
-    return None
-
 
 _ACCEL_TYPE_LOCK = threading.Lock()
 _ACCEL_TYPE_CACHE: list[tuple[int, str, str]] | None = None

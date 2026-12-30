@@ -101,9 +101,9 @@ def test_p1_market_orders_live_inside_running_event_loop(monkeypatch: pytest.Mon
     async def _fake_live(tid: int, rid: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         return ([{"price": 100.0}], [{"price": 110.0}])
 
-    import api.routes.query as query_mod
+    from services.market import live_orders_service
 
-    monkeypatch.setattr(query_mod, "_fetch_live_orders_async", _fake_live)
+    monkeypatch.setattr(live_orders_service, "fetch_live_orders_async", _fake_live)
 
     class _FakeDB:
         def query_all(self, *args: Any, **kwargs: Any) -> list[Any]:

@@ -291,9 +291,9 @@ def _restore_user_db_locked(source: str, *, keep: int = BACKUP_KEEP_DEFAULT) -> 
             replace_db_with_wal_guard(tmp_restore, target)
 
         try:
-            from services.esi import esi_oauth_service
+            from services.esi.esi_oauth_state import clear_ensured_paths
 
-            esi_oauth_service._ENSURED_PATHS.clear()
+            clear_ensured_paths()
         except Exception:
             log.debug("清理 esi_oauth 表缓存失败", exc_info=True)
 

@@ -276,10 +276,13 @@ def get_contract_items(
     char_name: str = "",
 ) -> dict[str, Any]:
     """查询单份公共合同物品明细（含双口径估值、蓝图套利拆解与风险高亮）。"""
-    from . import contracts as _facade
+    import api.routes.contract_trade.contract_queries as _cq
+    import api.routes.contract_trade.schemas as _schemas
+    from services.infra import name_resolver
+    from services.infra.database_manager import get_db
 
-    norm_price_type = _facade._validate_side(price_type, "price_type")
-    if not _facade._table_exists("mkt", "contract_items"):
+    norm_price_type = _schemas._validate_side(price_type, "price_type")
+    if not _schemas._table_exists("mkt", "contract_items"):
         return {
             "contract_id": contract_id,
             "region_id": region_id,
@@ -289,10 +292,8 @@ def get_contract_items(
         }
 
     contract_row: dict[str, Any] | None = None
-    if _facade._table_exists("mkt", "public_contracts"):
-        found = _facade.get_db().query_one(
-            "mkt", "SELECT * FROM public_contracts WHERE contract_id = ?", (contract_id,)
-        )
+    if _schemas._table_exists("mkt", "public_contracts"):
+        found = get_db().query_one("mkt", "SELECT * FROM public_contracts WHERE contract_id = ?", (contract_id,))
         if found is not None:
             contract_row = dict(found)
 
@@ -301,7 +302,7 @@ def get_contract_items(
     elif contract_row and contract_row.get("region_id"):
         target_region_id = int(contract_row["region_id"])
     elif region.strip():
-        target_region_id = _facade._resolve_hub_region_id(region)
+        target_region_id = _schemas._resolve_hub_region_id(region)
     else:
         target_region_id = contract_service.FALLBACK_REGION_ID
 
@@ -327,9 +328,9 @@ def get_contract_items(
         }
 
     item_type_ids = {int(r["type_id"]) for r in rows if r.get("type_id")}
-    blueprint_ids = _facade._blueprint_type_ids(item_type_ids)
-    recipes = _facade._recipes_for(blueprint_ids) if blueprint_ids else {}
-    abyssal_ids = _facade._abyssal_type_ids(item_type_ids)
+    blueprint_ids = _cq._blueprint_type_ids(item_type_ids)
+    recipes = _cq._recipes_for(blueprint_ids) if blueprint_ids else {}
+    abyssal_ids = _cq._abyssal_type_ids(item_type_ids)
     needed_price_ids = set(item_type_ids)
     product_type_ids: set[int] = set()
     for recipe in recipes.values():
@@ -341,13 +342,13 @@ def get_contract_items(
     price_map = contract_service.price_map_for(needed_price_ids, target_region_id, norm_price_type)
     buy_price_map = contract_service.price_map_for(needed_price_ids, target_region_id, "buy")
     sell_price_map = contract_service.price_map_for(needed_price_ids, target_region_id, "sell")
-    history_stats = _facade._history_stats_for(item_type_ids, target_region_id)
-    tax_profile = _facade._resolve_tax_profile(target_region_id, char_name)
+    history_stats = _cq._history_stats_for(item_type_ids, target_region_id)
+    tax_profile = _resolve_tax_profile(target_region_id, char_name)
 
     meta: dict[int, dict[str, Any]] = {}
     meta_ids = sorted(item_type_ids | product_type_ids)
     if meta_ids:
-        meta_rows = _facade.get_db().query_by_ids(
+        meta_rows = get_db().query_by_ids(
             "ref",
             "SELECT type_id, zh_name, en_name, volume FROM item WHERE type_id IN ({placeholders})",
             meta_ids,
@@ -356,7 +357,7 @@ def get_contract_items(
 
     bid_info: tuple[float, int] | None = None
     if contract_row is not None and str(contract_row.get("type") or "") == "auction":
-        bid_info = _facade._latest_bids_for([int(contract_row["contract_id"])]).get(int(contract_row["contract_id"]))
+        bid_info = _cq._latest_bids_for([int(contract_row["contract_id"])]).get(int(contract_row["contract_id"]))
     current_bid_override = bid_info[0] if bid_info else None
 
     contract_summary: dict[str, Any] = {}
@@ -421,7 +422,7 @@ def get_contract_items(
     price_diff = contract_summary.get("price_diff")
     item_status = str(contract_summary.get("status") or "")
 
-    lang = _facade.name_resolver.current_item_language()
+    lang = name_resolver.current_item_language()
     for r in rows:
         tid = int(r.get("type_id") or 0)
         info = meta.get(tid, {})
@@ -462,11 +463,11 @@ def get_contract_items(
                 2,
             )
 
-        display = _facade.name_resolver.pick_item_name(zh, en, lang) or str(tid)
+        display = name_resolver.pick_item_name(zh, en, lang) or str(tid)
         r["name"] = display
         r["zh_name"] = display if lang == "en-US" else zh
         r["en_name"] = en
-        r["icon_url"] = _facade._icon_url(tid)
+        r["icon_url"] = _schemas._icon_url(tid)
         r["volume"] = float(info.get("volume") or 0.0)
         r["is_blueprint"] = 1 if is_bp else 0
         r["is_blueprint_copy"] = 1 if is_bpc else 0
@@ -485,7 +486,7 @@ def get_contract_items(
         if bp_breakdown is not None:
             pid = int(bp_breakdown["product_type_id"])
             pmeta = meta.get(pid, {})
-            pname = _facade.name_resolver.pick_item_name(pmeta.get("zh_name"), pmeta.get("en_name"), lang) or str(pid)
+            pname = name_resolver.pick_item_name(pmeta.get("zh_name"), pmeta.get("en_name"), lang) or str(pid)
             mfg_p_sell = float(bp_breakdown["mfg_profit_sell"]) * qty
             mfg_p_buy = float(bp_breakdown["mfg_profit_buy"]) * qty
             r["product_type_id"] = pid

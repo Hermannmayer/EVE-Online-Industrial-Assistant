@@ -23,7 +23,7 @@ from domain.formulas import calc_job_cost_fees
 from domain.research import ACTIVITY_RESEARCH_TE, research_level_time_seconds
 from domain.scoring import BlueprintRecipe, Material, calc_manufacturing_score, calc_reaction_score, calc_trade_score
 from services.market import market_index_service as mis
-from services.market.scoring_facade import _research_costs_fingerprint
+from services.market.scoring_calc import _research_costs_fingerprint
 from services.market.scoring_service import ScoringService
 
 DEFAULT_SKILLS = {"工业理论": 5, "高级工业理论": 5, "经纪人关系学": 5, "高级经纪人关系学": 5, "会计学": 5}
@@ -628,7 +628,7 @@ class TestManufacturingScore:
             conn.execute("UPDATE market_prices SET adjusted_price = 6.0 WHERE type_id = 1001")
 
         preloaded = self._score(temp_db)
-        with patch("services.market.scoring_facade._preload_material_prices", return_value={}):
+        with patch("services.market.scoring_calc._preload_material_prices", return_value={}):
             per_material = self._score(temp_db)
 
         assert per_material == preloaded
@@ -999,7 +999,7 @@ def _patch_module_stubs(stubs: dict):
 def _make_mfg_svc(cache):
     """构造 ScoringService 子类：桩掉数据访问，跑真实缓存逻辑
 
-    注意：材料价格走**批量预取**（scoring_facade._preload_material_prices 直接查
+    注意：材料价格走**批量预取**（scoring_calc._preload_material_prices 直接查
     market_prices），不会被下面 `_patch_module_stubs` 的桩拦住 —— 所以假库里必须
     放一行与桩同值的材料价格，否则这里会去查一张不存在的表。
     """

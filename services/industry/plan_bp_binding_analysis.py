@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from . import plan_bp_binding as _mod
+from core.container import get_container
+from core.logger import log
+from services.industry.plan_bp_ops import (
+    binding_line_need,
+    blueprint_line_capacity,
+    get_plan_binding_state,
+    get_plan_blueprints,
+)
 
 
 def _plan_activity(conn, plan_id: int, fallback: str = "") -> str:
@@ -66,7 +73,6 @@ def plan_blueprint_ready(plan: dict) -> bool:
 
     绑定集合优先取关联表（get_plan_blueprints），回退单值列。
     """
-    from core.logger import log
     from services.industry.plan_job_kinds import RULE_BPC_RUNS, RULE_BPO_ONLY, input_blueprint_rule
 
     rule = input_blueprint_rule(plan.get("activity"))
@@ -74,7 +80,7 @@ def plan_blueprint_ready(plan: dict) -> bool:
     bound: list[int] = []
     if plan_id:
         try:
-            bound = _mod.get_plan_blueprints(int(plan_id))
+            bound = get_plan_blueprints(int(plan_id))
         except Exception:
             log.debug("读取计划 %s 蓝图绑定失败", plan_id, exc_info=True)
     if not bound and plan.get("assigned_blueprint_id"):
@@ -86,7 +92,7 @@ def plan_blueprint_ready(plan: dict) -> bool:
     parallels = max(int(plan.get("parallels") or 1), 1)
     capacity = 0
     try:
-        with _mod._container().db.connect("user") as conn:
+        with get_container().db.connect("user") as conn:
             if _blueprint_kind_violation(conn, str(plan.get("activity") or ""), bound):
                 return False
             if rule == RULE_BPC_RUNS:
@@ -98,33 +104,6 @@ def plan_blueprint_ready(plan: dict) -> bool:
         log.debug("校验计划 %s 输入蓝图失败", plan_id, exc_info=True)
         return True
     return capacity >= parallels or rule == RULE_BPO_ONLY
-
-
-def binding_line_need(activity: str | None, parallels: int) -> int:
-    """绑定校验需要覆盖的**蓝图张数**（单一真源，启动/完成/重对齐/UI 共用）。
-
-    拷贝/研究的输入是「一个作业」：`parallels` 对它们是产出份数（拷贝）或恒 1（研究），
-    不是并行产线数 → 只要 1 张 BPO。制造/反应/发明按覆盖条数凑够 `parallels` 条线。
-    """
-    from services.industry.plan_job_kinds import RULE_BPO_ONLY, input_blueprint_rule
-
-    if input_blueprint_rule(activity) == RULE_BPO_ONLY:
-        return 1
-    return max(int(parallels or 1), 1)
-
-
-def blueprint_line_capacity(quantity: int | None) -> int:
-    """一条蓝图记录能覆盖**几条并行产线** = 该行**份数**（quantity）。
-
-    游戏规则：一张蓝图（BPO 还是 BPC 都一样）同一时刻只能进**一个**作业，所以并行 N 条线
-    就要 N 张蓝图。导入路径每张蓝图写一行、quantity=1；而发明/拷贝产出的 BPC 会按同规格
-    **合并成一行**（quantity=N）—— 那种堆必须能供 N 条线，否则「用发明出来的 T2 BPC 并行
-    造 T2 物品」会被误判成蓝图不足。
-
-    与 `_bp_available_runs` 的区别：那个算「还能喂多少**流程**」（BPO 视为无限，因为 BPO
-    不会被消耗）；这里算的是「能顶几条**产线**」。
-    """
-    return max(0, int(quantity or 0))
 
 
 def _binding_line_capacity(conn, bp_id: int) -> int:
@@ -333,7 +312,7 @@ def misplaced_bound_blueprints(plan_ids: list[int], mat_hangar_id: int | None) -
         return []
     from services.infra.name_resolver import resolve_item_names_batch
 
-    with _mod._container().db.connect("user", "bp", "ref") as conn:
+    with get_container().db.connect("user", "bp", "ref") as conn:
         placeholders = ",".join("?" for _ in plan_ids)
         rows = conn.execute(
             f"SELECT ub.id, ub.blueprint_type_id, ub.hangar_id, h.name "
@@ -372,10 +351,10 @@ def binding_shortfall(plan_id: int, *, mat_hangar_id: int | None = None) -> str 
     """
     if not plan_id:
         return None
-    state = _mod.get_plan_binding_state(plan_id)
+    state = get_plan_binding_state(plan_id)
     if not state["bound"]:
         return None
-    with _mod._container().db.connect("user") as conn:
+    with get_container().db.connect("user") as conn:
         return _binding_shortfall(
             conn,
             state["bound"],

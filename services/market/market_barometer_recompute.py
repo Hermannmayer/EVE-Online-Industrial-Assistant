@@ -8,6 +8,33 @@ from typing import Any
 
 from services.infra.name_resolver import pick_item_name
 
+_ACCELERATOR_SPECS: tuple[tuple[tuple[str, ...], int, float], ...] = (
+    (("天才", "genius"), 12, 24.0),
+    (("大师", "master-at-arms", "master at arms"), 10, 24.0),
+    (("专精", "specialist"), 10, 48.0),
+    (("专家", "expert"), 8, 48.0),
+    (("高级", "advanced"), 8, 24.0),
+    (("强效", "potent"), 6, 24.0),
+    (("延长", "extended"), 6, 48.0),
+    (("标准", "standard"), 4, 24.0),
+    (("基础", "basic"), 4, 24.0),
+    (("原型", "prototype"), 2, 24.0),
+)
+
+
+def _estimate_accelerator_specs(name: str) -> tuple[int, float] | None:
+    """估算脑部加速器的 `(属性加成, 基础持续小时)`；非加速器返回 None。"""
+    s = str(name or "").strip()
+    if not s:
+        return None
+    s_low = s.lower()
+    for markers, bonus, hours in _ACCELERATOR_SPECS:
+        if any((m in s) or (m in s_low) for m in markers):
+            return (bonus, hours)
+    if "脑部加速器" in s or "cerebral accelerator" in s_low:
+        return (4, 24.0)
+    return None
+
 
 def recompute_economic_barometer_in_memory(
     base: dict[str, Any],
@@ -27,7 +54,6 @@ def recompute_economic_barometer_in_memory(
     若 `base` 缺少缓存原始序列或请求天数超过已缓存窗口，返回 None 由调用方回退查库。
     """
     from services.infra.ui_text import text as t
-    from services.market.market_barometer_service import _estimate_accelerator_specs
 
     if not isinstance(base, dict) or not base:
         return None

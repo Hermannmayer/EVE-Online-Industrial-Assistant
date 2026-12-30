@@ -14,11 +14,11 @@ log = logging.getLogger(__name__)
 _CONTRACT_ESI_FILL_LIMIT = 150
 
 
-def _facade():
-    """延迟引用 Facade 模块，确保测试对 data_sync_service 属性的 monkeypatch 生效。"""
-    from services.esi import data_sync_service
-
-    return data_sync_service
+def _resolve_deps(deps: Any | None) -> Any:
+    """要求调用方显式注入或由 data_sync_service 传入协调器依赖对象（零反向依赖）。"""
+    if deps is None:
+        raise ValueError("run_data_sync 需要显式传入 deps（请通过 services.esi.data_sync_service.run_data_sync 调用）")
+    return deps
 
 
 def _sync_contracts_via_esi(
@@ -92,6 +92,7 @@ def run_data_sync(
     price_trigger: Callable[[], Any] | None = None,
     should_stop: Callable[[], bool] | None = None,
     _db=None,
+    deps: Any | None = None,
 ) -> dict[str, Any]:
     """统一执行指定领域的数据同步。
 
@@ -100,7 +101,7 @@ def run_data_sync(
     - `should_stop` 返回 True 时停止后续领域同步；
     - 完成后统一递增缓存版本号并清空 `services.market.market_chain_service` 进程级只读缓存。
     """
-    ds = _facade()
+    ds = _resolve_deps(deps)
     cfg = ds.get_sync_config()
     if domains is None:
         selected = [

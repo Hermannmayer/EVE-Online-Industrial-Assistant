@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
 from typing import Any
 
 import aiohttp
 
 from core.logger import log
+from services.esi import esi_oauth_scopes as _sc
+from services.esi import esi_oauth_tokens as _tk
+from services.infra.database_manager import get_db
 
 from .esi_oauth_scopes import _TIMEOUT, EsiAuthRevoked, EsiScopeMissing, _format_403_error
 
@@ -47,11 +49,10 @@ async def _get_json(client: Any, url: str, token: str, *, scope_hint: str = "技
 
 
 def _resolve_target_token_row(character_id: int | None = None) -> dict[str, Any] | None:
-    from . import esi_oauth_service as _svc
 
     if character_id is not None and int(character_id) > 0:
-        return _svc.load_token_row_by_id(int(character_id))
-    rows = _svc.list_token_rows()
+        return _tk.load_token_row_by_id(int(character_id))
+    rows = _tk.list_token_rows()
     return rows[0] if rows else None
 
 
@@ -173,11 +174,9 @@ async def _get_paged_json_async(
 async def _fetch_character_corp_id_async(session: aiohttp.ClientSession, char_id: int) -> int:
     from services.esi.client import GLOBAL_ESI_LIMITER
 
-    from . import esi_oauth_service as _svc
-
     try:
         await GLOBAL_ESI_LIMITER.acquire()
-        async with session.get(f"{_svc.ESI_BASE}/characters/{int(char_id)}/") as resp:
+        async with session.get(f"{_sc.ESI_BASE}/characters/{int(char_id)}/") as resp:
             if resp.status == 200:
                 data = await resp.json()
                 return int((data or {}).get("corporation_id") or 0)
@@ -215,7 +214,6 @@ async def _fetch_corp_divisions_map_async(
     warnings_out: list[str] | None = None,
 ) -> dict[str, str]:
     """解析军团 `CorpSAG1`~`CorpSAG7` 自定义分部名称；缺权限或失败时记录告警并返回默认中文名。"""
-    from . import esi_oauth_service as _svc
 
     defaults = {f"CorpSAG{i}": f"分部 {i}" for i in range(1, 8)}
     if granted_scopes is not None and "esi-corporations.read_divisions.v1" not in granted_scopes:
@@ -229,7 +227,7 @@ async def _fetch_corp_divisions_map_async(
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
         await GLOBAL_ESI_LIMITER.acquire()
-        async with session.get(f"{_svc.ESI_BASE}/corporations/{int(corp_id)}/divisions/", headers=headers) as resp:
+        async with session.get(f"{_sc.ESI_BASE}/corporations/{int(corp_id)}/divisions/", headers=headers) as resp:
             if resp.status != 200:
                 msg = f"读取军团分部名称失败（HTTP {resp.status}），已使用默认分部名称"
                 log.warning("军团 %s %s", corp_id, msg)
@@ -256,7 +254,6 @@ async def _fetch_esi_resource_async(
     is_corp: bool,
     character_id: int | None = None,
 ) -> dict[str, Any]:
-    from . import esi_oauth_service as _svc
 
     row = _resolve_target_token_row(character_id)
     if row is None:
@@ -267,16 +264,16 @@ async def _fetch_esi_resource_async(
         }
     cid = int(row["character_id"])
     try:
-        access_token, cid, char_name = await _svc.get_valid_access_token(cid)
+        access_token, cid, char_name = await _tk.get_valid_access_token(cid)
     except EsiAuthRevoked:
         return {"ok": False, "error_code": "auth_revoked", "error": "ESI 授权已失效，请重新授权角色。"}
     except Exception as exc:
         log.debug("获取有效授权令牌失败 character_id=%s kind=%s: %s", cid, kind, exc)
         return {"ok": False, "error_code": "not_authorized", "error": f"获取有效授权令牌失败: {exc}"}
 
-    granted = _svc._extract_granted_scopes(access_token)
+    granted = _tk._extract_granted_scopes(access_token)
     warnings: list[str] = []
-    base = _svc.ESI_BASE
+    base = _sc.ESI_BASE
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         corp_id = 0
         divisions: dict[str, str] = {}
@@ -357,7 +354,6 @@ async def _fetch_esi_resource_async(
 
 
 def _run_esi_fetch_sync(*, kind: str, is_corp: bool, character_id: int | None = None) -> dict[str, Any]:
-    from . import esi_oauth_service as _svc
 
     loop = asyncio.new_event_loop()
     try:
@@ -365,7 +361,7 @@ def _run_esi_fetch_sync(*, kind: str, is_corp: bool, character_id: int | None = 
     finally:
         loop.close()
         try:
-            _svc.get_db().close_thread_connections()
+            get_db().close_thread_connections()
         except Exception:
             log.debug("ESI 拉取回收线程 DB 连接失败", exc_info=True)
 
@@ -422,8 +418,6 @@ def fetch_character_corp_roles(character_id: int | None = None) -> dict[str, Any
     """读取角色军团职务列表（带 10 分钟缓存），缺 Scope 或失败时返回 `roles=[]` 不阻断主流程。"""
     import time
 
-    from . import esi_oauth_service as _svc
-
     row = _resolve_target_token_row(character_id)
     if row is None:
         return {"ok": False, "character_id": character_id, "roles": []}
@@ -438,12 +432,12 @@ def fetch_character_corp_roles(character_id: int | None = None) -> dict[str, Any
 
         char_name = str(row.get("character_name") or cid)
         async with APIClient(timeout=15) as client:
-            access, _resolved_cid, _resolved_name = await _svc._obtain_token(
+            access, _resolved_cid, _resolved_name = await _tk._obtain_token(
                 client, char_name, force_browser=False, allow_browser=False
             )
             data = await _get_json(
                 client,
-                f"{_svc.ESI_BASE.rstrip('/')}/characters/{cid}/roles/",
+                f"{_sc.ESI_BASE.rstrip('/')}/characters/{cid}/roles/",
                 access,
                 scope_hint="军团职务",
             )
@@ -466,8 +460,6 @@ def fetch_character_corp_roles(character_id: int | None = None) -> dict[str, Any
 def resolve_structure_names(character_id: int | None, structure_ids: set[int]) -> dict[int, str]:
     """批量解析玩家建筑名称（带正缓存 1h / 负缓存 10m），无权限时静默跳过。"""
     import time
-
-    from . import esi_oauth_service as _svc
 
     now = time.monotonic()
     out: dict[int, str] = {}
@@ -498,9 +490,9 @@ def resolve_structure_names(character_id: int | None, structure_ids: set[int]) -
         from services.esi.client import APIClient
 
         fetched: dict[int, str] = {}
-        base = _svc.ESI_BASE.rstrip("/")
+        base = _sc.ESI_BASE.rstrip("/")
         async with APIClient(timeout=15) as client:
-            access, _resolved_cid, _resolved_name = await _svc._obtain_token(
+            access, _resolved_cid, _resolved_name = await _tk._obtain_token(
                 client, char_name, force_browser=False, allow_browser=False
             )
             for sid in pending:
@@ -531,185 +523,16 @@ def resolve_structure_names(character_id: int | None, structure_ids: set[int]) -
     return out
 
 
-def _format_remaining_zh(seconds: int) -> str:
-    sec = max(0, int(seconds))
-    if sec <= 0:
-        return "即将完成"
-    days, rem = divmod(sec, 86400)
-    hours, rem = divmod(rem, 3600)
-    minutes = rem // 60
-    parts: list[str] = []
-    if days > 0:
-        parts.append(f"{days}天")
-    if hours > 0:
-        parts.append(f"{hours}小时")
-    if days == 0 and minutes > 0:
-        parts.append(f"{minutes}分钟")
-    return "".join(parts) if parts else "不足1分钟"
+from core.time_utils import parse_iso_utc as _parse_iso_utc  # noqa: E402, F401
+from services.esi.esi_skillqueue import (  # noqa: E402
+    _fetch_character_skillqueue_async,
+    _format_remaining_zh,
+    fetch_character_skillqueue,
+)
 
-
-def _parse_iso_utc(value: Any) -> datetime | None:
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        if text.endswith("Z"):
-            text = text[:-1] + "+00:00"
-        dt = datetime.fromisoformat(text)
-        return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
-    except ValueError:
-        return None
-
-
-async def _fetch_character_skillqueue_async(character_id: int | None = None) -> dict[str, Any]:
-    from . import esi_oauth_service as _svc
-
-    row = _resolve_target_token_row(character_id)
-    if row is None:
-        return {
-            "ok": False,
-            "error_code": "not_authorized",
-            "error": "尚未绑定任何 ESI 角色，请先在人物设置中完成授权。",
-        }
-    cid = int(row["character_id"])
-    try:
-        access_token, cid, char_name = await _svc.get_valid_access_token(cid)
-    except EsiAuthRevoked:
-        return {"ok": False, "error_code": "auth_revoked", "error": "ESI 授权已失效，请重新授权角色。"}
-    except Exception as exc:
-        log.debug("获取有效授权令牌失败 cid=%s: %s", cid, exc, exc_info=True)
-        return {"ok": False, "error_code": "not_authorized", "error": f"获取有效授权令牌失败: {exc}"}
-
-    granted = _svc._extract_granted_scopes(access_token)
-    url = f"{_svc.ESI_BASE}/characters/{cid}/skillqueue/"
-    from services.esi.client import GLOBAL_ESI_LIMITER
-
-    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
-        headers = {"Authorization": f"Bearer {access_token}"}
-        try:
-            await GLOBAL_ESI_LIMITER.acquire()
-            async with session.get(url, headers=headers) as resp:
-                if resp.status == 401:
-                    return {
-                        "ok": False,
-                        "character_id": cid,
-                        "character_name": char_name,
-                        "error_code": "auth_revoked",
-                        "error": "ESI 授权已失效，请重新授权角色。",
-                    }
-                if resp.status == 403:
-                    code, msg = _format_403_error(
-                        required_scope="esi-skills.read_skillqueue.v1",
-                        required_role="",
-                        granted_scopes=granted,
-                        label="技能队列",
-                    )
-                    return {
-                        "ok": False,
-                        "character_id": cid,
-                        "character_name": char_name,
-                        "error_code": code,
-                        "error": msg,
-                    }
-                if resp.status != 200:
-                    body = await resp.text()
-                    return {
-                        "ok": False,
-                        "character_id": cid,
-                        "character_name": char_name,
-                        "error_code": "esi_error",
-                        "error": f"拉取技能队列失败（HTTP {resp.status}）: {body[:160]}",
-                    }
-                raw_data = await resp.json()
-        except (TimeoutError, aiohttp.ClientError) as exc:
-            return {
-                "ok": False,
-                "character_id": cid,
-                "character_name": char_name,
-                "error_code": "network_error",
-                "error": f"拉取技能队列网络失败: {exc}",
-            }
-
-    queue = [e for e in (raw_data or []) if isinstance(e, dict)] if isinstance(raw_data, list) else []
-
-    def _queue_pos(e: dict[str, Any]) -> int:
-        qp = e.get("queue_position")
-        return int(qp) if qp is not None else 999999
-
-    queue.sort(key=_queue_pos)
-    now_dt = datetime.now(UTC)
-
-    active_entries: list[dict[str, Any]] = []
-    for entry in queue:
-        fin_dt = _parse_iso_utc(entry.get("finish_date"))
-        if fin_dt is not None and fin_dt <= now_dt:
-            continue
-        active_entries.append(entry)
-
-    queue_count = len(active_entries)
-    current = next((e for e in active_entries if _parse_iso_utc(e.get("start_date")) is not None), None)
-    if current is None and active_entries:
-        current = active_entries[0]
-
-    if current is None:
-        return {
-            "ok": True,
-            "character_id": cid,
-            "character_name": char_name,
-            "training": False,
-            "skill_id": 0,
-            "skill_name": "",
-            "finished_level": 0,
-            "finish_date": None,
-            "progress_pct": 0.0,
-            "remaining_seconds": 0,
-            "remaining_text": "队列空闲",
-            "queue_count": 0,
-        }
-
-    skill_id = int(current.get("skill_id") or 0)
-    names = _svc._resolve_skill_names([skill_id]) if skill_id > 0 else {}
-    skill_name = str(names.get(skill_id) or skill_id)
-    finished_level = int(current.get("finished_level") or 0)
-    start_dt = _parse_iso_utc(current.get("start_date"))
-    finish_dt = _parse_iso_utc(current.get("finish_date"))
-    finish_iso = str(current.get("finish_date") or "") or None
-
-    progress_pct = 0.0
-    remaining_seconds = 0
-    if start_dt is not None and finish_dt is not None and finish_dt > start_dt:
-        total_s = (finish_dt - start_dt).total_seconds()
-        elapsed_s = max(0.0, (now_dt - start_dt).total_seconds())
-        progress_pct = round(min(100.0, (elapsed_s / total_s) * 100.0), 1)
-    if finish_dt is not None:
-        remaining_seconds = max(0, int((finish_dt - now_dt).total_seconds()))
-
-    return {
-        "ok": True,
-        "character_id": cid,
-        "character_name": char_name,
-        "training": True,
-        "skill_id": skill_id,
-        "skill_name": skill_name,
-        "finished_level": finished_level,
-        "finish_date": finish_iso,
-        "progress_pct": progress_pct,
-        "remaining_seconds": remaining_seconds,
-        "remaining_text": _format_remaining_zh(remaining_seconds),
-        "queue_count": queue_count,
-    }
-
-
-def fetch_character_skillqueue(character_id: int | None = None) -> dict[str, Any]:
-    """拉取并解析角色当前技能训练队列（当前训练技能、进度百分比、剩余时间与队列数）。"""
-    from . import esi_oauth_service as _svc
-
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(_fetch_character_skillqueue_async(character_id))
-    finally:
-        loop.close()
-        try:
-            _svc.get_db().close_thread_connections()
-        except Exception:
-            log.debug("ESI 技能队列拉取回收线程 DB 连接失败", exc_info=True)
+__all__ = [
+    "_fetch_character_skillqueue_async",
+    "_format_remaining_zh",
+    "_parse_iso_utc",
+    "fetch_character_skillqueue",
+]

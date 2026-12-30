@@ -9,6 +9,11 @@ from datetime import UTC, date, datetime, timedelta
 import aiohttp
 
 from services.infra.database_manager import get_db
+from services.market.price_history_ddl import (
+    MARKET_PRICES_INDEX_DDL,
+    PRICE_HISTORY_DDL,
+    PRICE_HISTORY_INDEX_DDL,
+)
 
 ESI_BASE_URL = "https://esi.evetech.net/latest"
 REGION_ID = 10000002  # The Forge
@@ -29,37 +34,10 @@ CACHE_TTL_SECONDS = HISTORY_TTL_SECONDS
 #: 「200+[] 合法空」区分开，调用方据此只续 `fetched_at` 而不重写 410 行。
 NOT_MODIFIED = object()
 
+
 #: `price_history` 的建表语句 —— **单一来源**。
 #: 除了这里的 `_ensure_table`，「更新价格」流程（`services/importers/getprices.py`）也会
 #: 用 aiosqlite 直接写这张表，两边必须完全一致，所以 DDL 只留这一份。
-#: market.db 是可重建缓存，故不走 `schema_migrations`（克制条款第 3 条）。
-PRICE_HISTORY_DDL = """
-    CREATE TABLE IF NOT EXISTS price_history (
-        type_id INTEGER NOT NULL,
-        region_id INTEGER NOT NULL,
-        date TEXT NOT NULL,
-        average REAL NOT NULL,
-        highest REAL NOT NULL DEFAULT 0,
-        lowest REAL NOT NULL DEFAULT 0,
-        volume INTEGER NOT NULL DEFAULT 0,
-        order_count INTEGER NOT NULL DEFAULT 0,
-        fetched_at TEXT NOT NULL,
-        etag TEXT,
-        PRIMARY KEY (type_id, region_id, date)
-    )
-"""
-
-#: `(region_id, date)` 索引 —— **大盘页性能的关键**。
-#: 主键是 `(type_id, region_id, date)`，按 `region_id + date` 过滤（广度、日成交额、
-#: 指数装载窗口）**用不上主键前缀**，会全表扫 116 万行：实测（2026-10，真实库）
-#: `get_breadth` 2.04s、`_turnover_series` 0.67s、`get_index_series` 合计近 10s，
-#: 切到「市场监控」页一次性阻塞主线程 16 秒。加上本索引后这些范围扫描走索引。
-PRICE_HISTORY_INDEX_DDL = "CREATE INDEX IF NOT EXISTS idx_price_history_region_date ON price_history(region_id, date)"
-MARKET_PRICES_INDEX_DDL = (
-    "CREATE INDEX IF NOT EXISTS idx_market_prices_type_region ON market_prices(type_id, region_id)"
-)
-
-
 def _last_history_update(now: datetime) -> datetime:
     """最近一次 ESI 日更点（UTC naive）。
 

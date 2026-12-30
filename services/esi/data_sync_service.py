@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from core.cache_generation import (
@@ -31,7 +32,9 @@ from services.esi.data_sync_runner import (
     _CONTRACT_ESI_FILL_LIMIT,
     _invalidate_contract_route_cache,
     _sync_contracts_via_esi,
-    run_data_sync,
+)
+from services.esi.data_sync_runner import (
+    run_data_sync as _run_data_sync_impl,
 )
 from services.infra import user_settings
 from services.infra.database_manager import get_db
@@ -512,6 +515,44 @@ def get_sync_status(_db=None) -> list[dict[str, Any]]:
             }
         )
     return result
+
+
+def run_data_sync(
+    domains: list[str] | tuple[str, ...] | None = None,
+    *,
+    force: bool = False,
+    only_enabled: bool = False,
+    region_id: int = 10000002,
+    progress_cb: Callable[[str], None] | None = None,
+    price_trigger: Callable[[], Any] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+    _db=None,
+) -> dict[str, Any]:
+    """统一执行指定领域的数据同步（显式注入当前模块依赖给 data_sync_runner）。"""
+    deps = SimpleNamespace(
+        SYNC_DOMAINS=SYNC_DOMAINS,
+        _DOMAIN_MAP=_DOMAIN_MAP,
+        get_sync_config=get_sync_config,
+        get_sync_status=get_sync_status,
+        _record_sync_meta=_record_sync_meta,
+        _run_coro=_run_coro,
+        _table_exists=_table_exists,
+        get_db=get_db,
+        bump_cache_generation=bump_cache_generation,
+        get_cache_generation=get_cache_generation,
+        _emit_sync_event=_emit_sync_event,
+    )
+    return _run_data_sync_impl(
+        domains,
+        force=force,
+        only_enabled=only_enabled,
+        region_id=region_id,
+        progress_cb=progress_cb,
+        price_trigger=price_trigger,
+        should_stop=should_stop,
+        _db=_db,
+        deps=deps,
+    )
 
 
 def _record_sync_meta(domain: str, status: str, summary: str, *, _db=None) -> None:

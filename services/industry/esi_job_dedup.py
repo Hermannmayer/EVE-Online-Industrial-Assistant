@@ -28,7 +28,7 @@ def invalidate_installer_name_cache() -> None:
 
 def resolve_installer_names(installer_ids: set[int], known_map: dict[int, str] | None = None) -> dict[int, str]:
     """解析 `installer_id` 为角色名（优先本地授权表与 1h 缓存，再批量调 ESI `/universe/names/`）。"""
-    from services.esi import esi_oauth_service
+    from services.esi import esi_oauth_scopes
 
     out: dict[int, str] = {}
     now = time.monotonic()
@@ -54,7 +54,7 @@ def resolve_installer_names(installer_ids: set[int], known_map: dict[int, str] |
         from core.outbound_http import OutboundPolicy, open_url
 
         req = urllib.request.Request(
-            f"{esi_oauth_service.ESI_BASE.rstrip('/')}/universe/names/",
+            f"{esi_oauth_scopes.ESI_BASE.rstrip('/')}/universe/names/",
             data=json.dumps(missing[:500]).encode("utf-8"),
             headers={"Content-Type": "application/json", "User-Agent": "EVE-Industrial-Assistant"},
             method="POST",
@@ -160,9 +160,9 @@ def load_local_char_names_and_ids() -> tuple[set[str], set[int]]:
     names: set[str] = set()
     ids: set[int] = set()
     try:
-        from services.esi import esi_oauth_service
+        from services.esi import esi_oauth_tokens
 
-        for row in esi_oauth_service.list_token_rows():
+        for row in esi_oauth_tokens.list_token_rows():
             cid = int(row.get("character_id") or 0)
             cname = str(row.get("character_name") or "").strip().lower()
             if cid > 0:
@@ -346,7 +346,7 @@ def compute_esi_corrected_char_line_usage(
         max_lines_for_category,
     )
     from services.esi.char_config_resolver import get_character_list, load_all_data
-    from services.industry import esi_job_sync_service
+    from services.industry import esi_job_queries as esi_job_sync_service
 
     cfg = ownership_config if ownership_config is not None else get_ownership_config()
     eff_jobs = (
@@ -505,7 +505,7 @@ def sync_bound_plan_chars(
 
 def reconcile_dedup_plans() -> dict[str, Any]:
     """一键去重对齐：绑定待开工/匹配计划、清理被 ESI 覆盖的多余重复本地占位计划并修正角色。"""
-    from services.industry import esi_job_sync_service
+    from services.industry import esi_job_queries as esi_job_sync_service
 
     local_plans = esi_job_sync_service.load_local_plans_for_reconcile(include_pending=True)
     jobs = esi_job_sync_service.load_cached_esi_jobs_for_occupancy(include_corp=True)
@@ -612,7 +612,7 @@ def sync_char_assignments_from_esi() -> dict[str, Any]:
     """一键按 ESI 修正角色分配：先修正已绑定运行中计划，再将超员 pending 均衡分配到空闲角色。"""
     from services.esi.char_capacity import capacity_line_for_category
     from services.esi.char_config_resolver import get_character_list
-    from services.industry import esi_job_sync_service
+    from services.industry import esi_job_queries as esi_job_sync_service
 
     local_plans = esi_job_sync_service.load_local_plans_for_reconcile(include_pending=True)
     jobs = esi_job_sync_service.load_cached_esi_jobs_for_occupancy(include_corp=True)

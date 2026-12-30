@@ -10,8 +10,14 @@ from typing import Any
 
 from core.char_settings_common import apply_skill_queue_finished
 from core.logger import log
+from services.esi import esi_oauth_resources as _rs
+from services.esi import esi_oauth_scopes as _sc
+from services.esi import esi_oauth_tokens as _tk
+from services.infra.database_manager import get_db
 
 from .esi_oauth_scopes import _TIMEOUT, EsiAuthRevoked, EsiScopeMissing, _utc_now
+
+_get_json = _rs._get_json
 
 
 def _resolve_skill_names(skill_ids: list[int]) -> dict[int, str]:
@@ -19,9 +25,7 @@ def _resolve_skill_names(skill_ids: list[int]) -> dict[int, str]:
         return {}
     from services.infra.name_resolver import resolve_item_names_batch
 
-    from . import esi_oauth_service as _svc
-
-    conn = _svc.get_db().direct_connect("ref")
+    conn = get_db().direct_connect("ref")
     try:
         return resolve_item_names_batch(conn, skill_ids)
     finally:
@@ -39,10 +43,8 @@ async def _import_async(
 ) -> dict[str, Any]:
     from services.esi.client import APIClient
 
-    from . import esi_oauth_service as _svc
-
     async with APIClient(timeout=30) as client:
-        access, char_id, resolved_name = await _svc._obtain_token(
+        access, char_id, resolved_name = await _tk._obtain_token(
             client,
             character_name,
             force_browser=force_browser,
@@ -52,11 +54,11 @@ async def _import_async(
         )
         if on_stage is not None:
             on_stage("syncing_skills")
-        base = f"{_svc.ESI_BASE}/characters/{char_id}"
+        base = f"{_sc.ESI_BASE}/characters/{char_id}"
         try:
-            skills_raw = await _svc._get_json(client, f"{base}/skills/", access) or {}
-            queue_raw = await _svc._get_json(client, f"{base}/skillqueue/", access) or []
-            implants_raw = await _svc._get_json(client, f"{base}/implants/", access) or []
+            skills_raw = await _get_json(client, f"{base}/skills/", access) or {}
+            queue_raw = await _get_json(client, f"{base}/skillqueue/", access) or []
+            implants_raw = await _get_json(client, f"{base}/implants/", access) or []
         except Exception as exc:
             if not decouple_skills:
                 raise
@@ -80,7 +82,7 @@ async def _import_async(
     if isinstance(queue_raw, list):
         levels = apply_skill_queue_finished(levels, queue_raw, _utc_now())
 
-    names = _svc._resolve_skill_names(list(levels))
+    names = _resolve_skill_names(list(levels))
     esi_skills = {name: levels[sid] for sid, name in names.items() if not name.isdigit()}
     implants = [int(t) for t in implants_raw if isinstance(t, int)] if isinstance(implants_raw, list) else []
     return {
@@ -107,7 +109,6 @@ def import_character_esi_payload(
 
     返回 ``{character_id, character_name, skills: {中文技能名: 等级}, implants: [type_id]}``。
     """
-    from . import esi_oauth_service as _svc
 
     loop = asyncio.new_event_loop()
     try:
@@ -124,7 +125,7 @@ def import_character_esi_payload(
     finally:
         loop.close()
         try:
-            _svc.get_db().close_thread_connections()
+            get_db().close_thread_connections()
         except Exception:
             log.debug("ESI 导入回收线程 DB 连接失败", exc_info=True)
 
@@ -156,15 +157,13 @@ def _fill_order_names(records: list[dict[str, Any]]) -> None:
         return
     from services.infra.name_resolver import resolve_item_names_batch, resolve_stations_by_ids
 
-    from . import esi_oauth_service as _svc
-
     type_ids = sorted({int(r["type_id"]) for r in records if int(r.get("type_id") or 0) > 0})
     loc_ids = {int(r["location_id"]) for r in records if 0 < int(r.get("location_id") or 0) < 1_000_000_000_000}
 
     type_names: dict[int, str] = {}
     if type_ids:
         try:
-            conn = _svc.get_db().direct_connect("ref")
+            conn = get_db().direct_connect("ref")
             try:
                 type_names = resolve_item_names_batch(conn, type_ids)
             finally:
@@ -195,12 +194,10 @@ async def _sync_wallets_and_orders_async(
 ) -> dict[str, Any]:
     from services.esi.client import APIClient
 
-    from . import esi_oauth_service as _svc
-
     def _stopped() -> bool:
         return bool(should_stop and should_stop())
 
-    rows = _svc.list_token_rows()
+    rows = _tk.list_token_rows()
     if not rows:
         raise RuntimeError("还没有绑定任何角色 —— 请先在人物设置里「从 ESI 添加角色」")
 
@@ -213,7 +210,7 @@ async def _sync_wallets_and_orders_async(
     wallet_total = 0.0
     ok_chars = 0
     total = len(rows)
-    base = _svc.ESI_BASE
+    base = _sc.ESI_BASE
 
     async with APIClient(timeout=30) as client:
         for idx, row in enumerate(rows, start=1):
@@ -223,19 +220,19 @@ async def _sync_wallets_and_orders_async(
             if callable(progress_cb):
                 progress_cb(idx - 1, total, f"正在同步角色 ({idx}/{total}): {name}")
             try:
-                access, char_id, _char_name = await _svc._obtain_token(
+                access, char_id, _char_name = await _tk._obtain_token(
                     client,
                     name,
                     force_browser=False,
                     allow_browser=False,
                 )
-                wallet = await _svc._get_json(
+                wallet = await _get_json(
                     client,
                     f"{base}/characters/{int(char_id)}/wallet/",
                     access,
                     scope_hint="钱包",
                 )
-                char_orders = await _svc._get_json(
+                char_orders = await _get_json(
                     client,
                     f"{base}/characters/{int(char_id)}/orders/",
                     access,
@@ -258,11 +255,11 @@ async def _sync_wallets_and_orders_async(
             if not include_corp or _stopped():
                 continue
             try:
-                detail = await _svc._get_json(client, f"{base}/characters/{int(char_id)}/", access)
+                detail = await _get_json(client, f"{base}/characters/{int(char_id)}/", access)
                 corp_id = int((detail or {}).get("corporation_id") or 0)
                 if corp_id and corp_id not in corp_seen:
                     try:
-                        corp_rows = await _svc._get_json(
+                        corp_rows = await _get_json(
                             client,
                             f"{base}/corporations/{corp_id}/wallets/",
                             access,
@@ -391,18 +388,17 @@ def sync_all_characters_wallet_and_orders(
 
 async def _open_contract_in_game_async(character_id: int, contract_id: int) -> dict[str, Any]:
     """调用 ESI `POST /ui/openwindow/contract/` 远程在游戏客户端弹出指定合同窗口。"""
-    from . import esi_oauth_service as _svc
 
     cid = int(contract_id)
     try:
-        access_token, _, char_name = await _svc.get_valid_access_token(int(character_id))
+        access_token, _, char_name = await _tk.get_valid_access_token(int(character_id))
     except EsiAuthRevoked:
         return {"ok": False, "code": "auth_revoked", "message": "ESI 授权已失效，请重新授权"}
     except Exception as exc:
         log.debug("获取角色授权令牌失败 character_id=%s: %s", character_id, exc)
         return {"ok": False, "code": "not_authorized", "message": f"未找到可用授权: {exc}"}
 
-    url = f"{_svc.ESI_BASE}/ui/openwindow/contract/?contract_id={cid}"
+    url = f"{_sc.ESI_BASE}/ui/openwindow/contract/?contract_id={cid}"
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
         import aiohttp
@@ -454,11 +450,10 @@ def open_contract_in_game(character_id: int, contract_id: int) -> dict[str, Any]
 
 async def _open_market_in_game_async(character_id: int, type_id: int) -> dict[str, Any]:
     """调用 ESI `POST /ui/openwindow/marketdetails/` 远程在游戏客户端弹出指定物品市场窗口。"""
-    from . import esi_oauth_service as _svc
 
     tid = int(type_id)
     try:
-        access_token, _, char_name = await _svc.get_valid_access_token(int(character_id))
+        access_token, _, char_name = await _tk.get_valid_access_token(int(character_id))
     except EsiAuthRevoked:
         msg = "ESI 授权已失效，请重新授权"
         return {"ok": False, "code": "auth_revoked", "message": msg, "error": msg}
@@ -467,7 +462,7 @@ async def _open_market_in_game_async(character_id: int, type_id: int) -> dict[st
         msg = f"未找到可用授权: {exc}"
         return {"ok": False, "code": "not_authorized", "message": msg, "error": msg}
 
-    url = f"{_svc.ESI_BASE}/ui/openwindow/marketdetails/?type_id={tid}"
+    url = f"{_sc.ESI_BASE}/ui/openwindow/marketdetails/?type_id={tid}"
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
         import aiohttp
@@ -514,18 +509,17 @@ async def _set_autopilot_waypoint_async(
     clear_other_waypoints: bool = False,
 ) -> dict[str, Any]:
     """调用 ESI `POST /ui/autopilot/waypoint/` 远程设置角色自动驾驶航点。"""
-    from . import esi_oauth_service as _svc
 
     dst_id = int(destination_id)
     try:
-        access_token, _, char_name = await _svc.get_valid_access_token(int(character_id))
+        access_token, _, char_name = await _tk.get_valid_access_token(int(character_id))
     except EsiAuthRevoked:
         return {"ok": False, "code": "auth_revoked", "message": "ESI 授权已失效，请重新授权"}
     except Exception as exc:
         log.debug("获取角色授权令牌失败 character_id=%s: %s", character_id, exc)
         return {"ok": False, "code": "not_authorized", "message": f"未找到可用授权: {exc}"}
 
-    url = f"{_svc.ESI_BASE}/ui/autopilot/waypoint/"
+    url = f"{_sc.ESI_BASE}/ui/autopilot/waypoint/"
     params = {
         "destination_id": str(dst_id),
         "add_to_beginning": "true" if add_to_beginning else "false",
@@ -595,18 +589,17 @@ def set_autopilot_waypoint(
 
 async def _get_character_location_async(character_id: int) -> dict[str, Any]:
     """调用 ESI `GET /characters/{character_id}/location/` 获取角色当前所在星系并补全本地名称与安等。"""
-    from . import esi_oauth_service as _svc
 
     cid = int(character_id)
     try:
-        access_token, _, char_name = await _svc.get_valid_access_token(cid)
+        access_token, _, char_name = await _tk.get_valid_access_token(cid)
     except EsiAuthRevoked:
         return {"ok": False, "code": "auth_revoked", "message": "ESI 授权已失效，请重新授权"}
     except Exception as exc:
         log.debug("获取角色授权令牌失败 character_id=%s: %s", character_id, exc)
         return {"ok": False, "code": "not_authorized", "message": f"未找到可用授权: {exc}"}
 
-    url = f"{_svc.ESI_BASE}/characters/{cid}/location/"
+    url = f"{_sc.ESI_BASE}/characters/{cid}/location/"
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
         import aiohttp
@@ -622,7 +615,7 @@ async def _get_character_location_async(character_id: int) -> dict[str, Any]:
                     sys_name = str(sid)
                     sec: float | None = None
                     if sid > 0:
-                        row = _svc.get_db().query_one(
+                        row = get_db().query_one(
                             "ref",
                             "SELECT solar_system_name, security FROM solar_system WHERE solar_system_id = ?",
                             (sid,),

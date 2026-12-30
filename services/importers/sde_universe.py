@@ -12,6 +12,9 @@ import yaml
 
 from core.logger import log
 from core.paths import is_frozen
+from services.importers.sde_universe_parser import (
+    _parse_universe_chunk as _parse_universe_chunk_impl,
+)
 
 
 def _universe_cache_has_names(systems: list) -> bool:
@@ -44,13 +47,12 @@ def _flat_zip_systems(zf: zipfile.ZipFile) -> list[dict]:
     新源把星系/区域/星座信息内联（`mapSolarSystems.yaml` 每项含 name/regionID/
     constellationID/securityStatus/starID），不再有 `universe/` 目录树。
     """
-    from . import sde_cache as _mod
 
-    loader = getattr(_mod.yaml, "CSafeLoader", _mod.yaml.SafeLoader)
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     systems: list[dict] = []
     try:
         raw = zf.read("mapSolarSystems.yaml").decode("utf-8")
-        data = _mod.yaml.load(raw, Loader=loader) or {}
+        data = yaml.load(raw, Loader=loader) or {}
     except (KeyError, yaml.YAMLError, UnicodeDecodeError) as e:
         log.warning("新源 mapSolarSystems.yaml 解析失败，universe 数据为空: %s", e)
         return systems
@@ -85,12 +87,11 @@ def _flat_zip_systems(zf: zipfile.ZipFile) -> list[dict]:
 
 def _flat_zip_regions(zf: zipfile.ZipFile) -> list[dict]:
     """新源（扁平布局）`mapRegions.yaml` → regions 列表。"""
-    from . import sde_cache as _mod
 
-    loader = getattr(_mod.yaml, "CSafeLoader", _mod.yaml.SafeLoader)
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     regions: list[dict] = []
     try:
-        data = _mod.yaml.load(zf.read("mapRegions.yaml").decode("utf-8"), Loader=loader) or {}
+        data = yaml.load(zf.read("mapRegions.yaml").decode("utf-8"), Loader=loader) or {}
     except (KeyError, yaml.YAMLError, UnicodeDecodeError):
         return regions
     if not isinstance(data, dict):
@@ -108,12 +109,11 @@ def _flat_zip_regions(zf: zipfile.ZipFile) -> list[dict]:
 
 def _flat_zip_stargates(zf: zipfile.ZipFile) -> list[dict]:
     """新源（扁平布局）`mapStargates.yaml` → stargates 列表。"""
-    from . import sde_cache as _mod
 
-    loader = getattr(_mod.yaml, "CSafeLoader", _mod.yaml.SafeLoader)
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     stargates: list[dict] = []
     try:
-        data = _mod.yaml.load(zf.read("mapStargates.yaml").decode("utf-8"), Loader=loader) or {}
+        data = yaml.load(zf.read("mapStargates.yaml").decode("utf-8"), Loader=loader) or {}
     except (KeyError, yaml.YAMLError, UnicodeDecodeError):
         return stargates
     if not isinstance(data, dict):
@@ -144,13 +144,12 @@ def _flat_zip_stargates(zf: zipfile.ZipFile) -> list[dict]:
 
 def _flat_name_map(zf: zipfile.ZipFile) -> dict[int, str]:
     """新源：从 mapRegions/mapConstellations/mapSolarSystems 的名称内联字段建 `{id: en名}`。"""
-    from . import sde_cache as _mod
 
-    loader = getattr(_mod.yaml, "CSafeLoader", _mod.yaml.SafeLoader)
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     result: dict[int, str] = {}
     for member in ("mapRegions.yaml", "mapConstellations.yaml", "mapSolarSystems.yaml"):
         try:
-            data = _mod.yaml.load(zf.read(member).decode("utf-8"), Loader=loader) or {}
+            data = yaml.load(zf.read(member).decode("utf-8"), Loader=loader) or {}
         except (KeyError, yaml.YAMLError, UnicodeDecodeError):
             continue
         if not isinstance(data, dict):
@@ -168,7 +167,8 @@ def _flat_name_map(zf: zipfile.ZipFile) -> dict[int, str]:
 
 def _build_name_map(zip_path: str) -> dict[int, str]:
     """从 bsd/invNames.yaml 构建 {itemID: itemName} 映射（名称按 itemID 索引）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
+    from services.importers import sde_download as _sdl
 
     json_path = os.path.splitext(zip_path)[0] + "_invnames.json"
     try:
@@ -181,16 +181,16 @@ def _build_name_map(zip_path: str) -> dict[int, str]:
         log.debug("invNames 磁盘缓存读取失败，回退重新解析", exc_info=True)
 
     result: dict[int, str] = {}
-    _Loader = getattr(_mod.yaml, "CSafeLoader", _mod.yaml.SafeLoader)
+    _Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
-            if _mod._zip_layout_source(zf) == _mod.SDE_SOURCE_STATIC_DATA:
-                result = _mod._flat_name_map(zf)
+            if _sdl._zip_layout_source(zf) == _mod.SDE_SOURCE_STATIC_DATA:
+                result = _flat_name_map(zf)
             else:
                 info = zf.getinfo("bsd/invNames.yaml")
-                _mod.validate_zip_member(info)
+                _sdl.validate_zip_member(info)
                 with zf.open(info, "r") as f:
-                    rows = _mod.yaml.load(f, Loader=_Loader) or []
+                    rows = yaml.load(f, Loader=_Loader) or []
                 for row in rows:
                     if isinstance(row, dict) and row.get("itemName"):
                         try:
@@ -232,7 +232,7 @@ def _normalize_system_dir(name: str) -> str:
 
 def _universe_geo_maps(zf: zipfile.ZipFile) -> tuple[dict[tuple[str, str], int], dict[tuple[str, str, str], int]]:
     """只读 region.yaml + constellation.yaml，返回「路径目录 → ID」两张映射。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     region_file = _mod._UNIVERSE_REGION_FILE
     constellation_file = _mod._UNIVERSE_CONSTELLATION_FILE
@@ -242,7 +242,7 @@ def _universe_geo_maps(zf: zipfile.ZipFile) -> tuple[dict[tuple[str, str], int],
         parts = name.split("/")
         if len(parts) == 4 and parts[0] == "universe" and parts[3] == region_file:
             try:
-                data = _mod.yaml.safe_load(zf.read(name)) or {}
+                data = yaml.safe_load(zf.read(name)) or {}
                 region_id = data.get("regionID") if isinstance(data, dict) else None
                 if region_id is not None:
                     region_by_dir[(parts[1], parts[2])] = int(region_id)
@@ -250,7 +250,7 @@ def _universe_geo_maps(zf: zipfile.ZipFile) -> tuple[dict[tuple[str, str], int],
                 continue
         elif len(parts) == 5 and parts[0] == "universe" and parts[4] == constellation_file:
             try:
-                data = _mod.yaml.safe_load(zf.read(name)) or {}
+                data = yaml.safe_load(zf.read(name)) or {}
                 constellation_id = data.get("constellationID") if isinstance(data, dict) else None
                 if constellation_id is not None:
                     const_by_dir[(parts[1], parts[2], parts[3])] = int(constellation_id)
@@ -261,10 +261,9 @@ def _universe_geo_maps(zf: zipfile.ZipFile) -> tuple[dict[tuple[str, str], int],
 
 def load_universe_geo_maps(zip_path: str) -> tuple[dict[tuple[str, str], int], dict[tuple[str, str, str], int]]:
     """`_universe_geo_maps` 的路径版（供 `asyncio.to_thread` 在后台线程调用）。"""
-    from . import sde_cache as _mod
 
     with zipfile.ZipFile(zip_path) as zf:
-        return _mod._universe_geo_maps(zf)
+        return _universe_geo_maps(zf)
 
 
 def _universe_path_geo(
@@ -295,7 +294,8 @@ def load_universe_geo(
          YAML 的 `solarSystemID` 兜底（只多读个位数文件）。
     推不出 ID 或父级 ID 的项不进结果（调用方保留 NULL，不误写）。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
+    from services.importers import sde_download as _sdl
 
     normalized: dict[str, int] = {}
     for name, system_id in (name_to_id or {}).items():
@@ -304,14 +304,14 @@ def load_universe_geo(
             normalized.setdefault(key, int(system_id))
     geo: dict[int, tuple[int | None, int | None]] = {}
     with zipfile.ZipFile(zip_path) as zf:
-        if _mod._zip_layout_source(zf) == _mod.SDE_SOURCE_STATIC_DATA:
+        if _sdl._zip_layout_source(zf) == _mod.SDE_SOURCE_STATIC_DATA:
             # 新扁平包：mapSolarSystems.yaml 每项直接带 regionID/constellationID
-            for system in _mod._flat_zip_systems(zf):
+            for system in _flat_zip_systems(zf):
                 sid = system.get("solar_system_id")
                 if sid is not None:
                     geo[int(sid)] = (system.get("region_id"), system.get("constellation_id"))
             return geo
-        geo_maps = _mod._universe_geo_maps(zf)
+        geo_maps = _universe_geo_maps(zf)
         for path in zf.namelist():
             if not path.startswith("universe/") or not path.endswith(_mod._UNIVERSE_SYSTEM_SUFFIXES):
                 continue
@@ -326,7 +326,7 @@ def load_universe_geo(
                 # 目录名既不是数字、库内名称也匹配不上：只对这极少数目录读一次该星系
                 # YAML 拿权威 solarSystemID，避免留下永久 NULL（也避免每次启动重复回填）。
                 try:
-                    data = _mod.yaml.safe_load(zf.read(path)) or {}
+                    data = yaml.safe_load(zf.read(path)) or {}
                     raw_id = data.get("solarSystemID")
                 except (KeyError, TypeError, ValueError, yaml.YAMLError, UnicodeDecodeError):
                     continue
@@ -364,180 +364,14 @@ def _attach_universe_geo(systems: list[dict], geo: Mapping[int, tuple[int | None
     return filled
 
 
-def _fast_parse_solarsystem_yaml(raw: str, loader: object) -> dict[str, object]:
-    """极简逐行提取 solarsystem.yaml 所需的 4 个字段，跳过 planets/moons/position 大块数据。"""
-    from . import sde_cache as _mod
-
-    result: dict[str, object] = {}
-    stargates: dict[int, dict[str, int]] = {}
-    in_stargates = False
-    cur_sg_id: int | None = None
-
-    for line in raw.splitlines():
-        if not line or line.lstrip().startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip(" "))
-        stripped = line.strip()
-        if indent == 0:
-            in_stargates = False
-            cur_sg_id = None
-            if stripped.startswith("solarSystemID:"):
-                val = stripped.split(":", 1)[1].strip()
-                if val.lstrip("-").isdigit():
-                    result["solarSystemID"] = int(val)
-            elif stripped.startswith("security:"):
-                val = stripped.split(":", 1)[1].strip()
-                try:
-                    result["security"] = float(val)
-                except ValueError:
-                    pass
-            elif stripped.startswith("securityStatus:"):
-                val = stripped.split(":", 1)[1].strip()
-                try:
-                    result["securityStatus"] = float(val)
-                except ValueError:
-                    pass
-            elif stripped.startswith("solarSystemName:"):
-                val = stripped.split(":", 1)[1].strip().strip("'\"")
-                result["solarSystemName"] = val
-            elif stripped == "stargates:":
-                in_stargates = True
-        elif in_stargates:
-            if stripped.endswith(":") and stripped[:-1].isdigit():
-                cur_sg_id = int(stripped[:-1])
-            elif cur_sg_id is not None and stripped.startswith("destination:"):
-                val = stripped.split(":", 1)[1].strip()
-                if val.isdigit():
-                    stargates[cur_sg_id] = {"destination": int(val)}
-
-    if "solarSystemID" not in result:
-        return _mod.yaml.load(raw, Loader=loader) or {}
-    if stargates:
-        result["stargates"] = stargates
-    return result
-
-
 def _parse_universe_chunk(
     paths: list[str],
     zip_path: str,
     name_map: dict[int, str] | None = None,
     geo_maps: tuple[dict[tuple[str, str], int], dict[tuple[str, str, str], int]] | None = None,
 ) -> tuple[list, list, list, list]:
-    """在线程池/进程池 worker 中解析一批 universe YAML 文件（CSafeLoader）
-
-    兼容新旧两种 SDE 格式：
-      - 新格式：region/constellation/solarsystem.yaml 仅含 ID，名称走 name_map
-        （bsd/invNames.yaml 按 itemID 索引）；stargates 内嵌在 solarsystem.yaml（键 destination）
-      - 旧格式：system.yaml 内联 solarSystemName；stargates 独立目录（destinationID）
-
-    Args:
-        paths: 该 worker 负责的 universe YAML 路径列表
-        zip_path: SDE zip 路径
-        name_map: {itemID: itemName} 名称映射（可选，缺失时名称兜底空串）
-        geo_maps: `(区域目录→regionID, 星座目录→constellationID)`；星系 YAML 本身没有
-            区域归属，必须从**路径层级**推（见本节注释）。None → 不填（region_id=None）
-
-    Returns:
-        (regions, constellations, systems, stargates)
-    """
-    from . import sde_cache as _mod
-
-    _Loader = getattr(_mod.yaml, "CSafeLoader", _mod.yaml.SafeLoader)
-    name_map = name_map or {}
-    regions: list[dict] = []
-    constellations: list[dict] = []
-    systems: list[dict] = []
-    stargates: list[dict] = []
-
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        for path in paths:
-            try:
-                raw = zf.read(path).decode("utf-8")
-            except Exception:
-                # 吞的是 zip 成员读取/解码异常：单个坏文件不应中断整批解析
-                log.debug("universe YAML 成员读取失败，跳过该文件: %s", path, exc_info=True)
-                continue
-
-            try:
-                if path.endswith("solarsystem.yaml") or path.endswith("system.yaml"):
-                    data: dict = _fast_parse_solarsystem_yaml(raw, _Loader)
-                else:
-                    data = _mod.yaml.load(raw, Loader=_Loader) or {}
-            except Exception:
-                # 吞的是 YAML 语法/结构异常：跳过坏文件继续解析其余（缺星系会在日志可见）
-                log.warning("universe YAML 解析失败，跳过该文件: %s", path, exc_info=True)
-                continue
-
-            parts = path.split("/")
-
-            if "region.yaml" in path:
-                region_id = data.get("regionID")
-                if region_id is not None:
-                    rid = int(region_id)
-                    data["region_id"] = rid
-                    data["region_name"] = name_map.get(rid, data.get("regionName", ""))
-                    regions.append(data)
-
-            elif "constellation.yaml" in path:
-                cid = data.get("constellationID")
-                if cid is not None:
-                    cid = int(cid)
-                    data["constellation_id"] = cid
-                    data["constellation_name"] = name_map.get(cid, data.get("constellationName", ""))
-                    constellations.append(data)
-
-            elif path.endswith("solarsystem.yaml") or path.endswith("system.yaml"):
-                sid = data.get("solarSystemID")
-                if sid is not None:
-                    sid = int(sid)
-                    # 区域/星座归属只能从路径层级推（星系 YAML 里没有 regionID）
-                    region_id, constellation_id = _universe_path_geo(path, geo_maps)
-                    # 只保留业务字段（写入 solar_system 表用），避免把整个 YAML
-                    # （stargates/planets/position 等）塞进 JSON 缓存导致体积膨胀
-                    systems.append(
-                        {
-                            "solar_system_id": sid,
-                            "solar_system_name": name_map.get(sid, data.get("solarSystemName", "")),
-                            "security": data.get("security", data.get("securityStatus", 0.0)),
-                            # 兼容键：write_universe 走 solar_system_id/solarSystemID 等 or 读取
-                            "solarSystemID": sid,
-                            "solarSystemName": data.get("solarSystemName", ""),
-                            "region_id": region_id,
-                            "constellation_id": constellation_id,
-                            "regionID": region_id,
-                            "constellationID": constellation_id,
-                        }
-                    )
-                    # 新格式：stargates 内嵌（键为 stargate_id，值为 {"destination": system_id}）
-                    for sg_id, sg in (data.get("stargates") or {}).items():
-                        dest = sg.get("destination") if isinstance(sg, dict) else None
-                        if dest is not None:
-                            stargates.append(
-                                {
-                                    "stargate_id": int(sg_id),
-                                    "solar_system_id": sid,
-                                    "destination_system_id": int(dest),
-                                }
-                            )
-
-            elif "stargates/" in path:
-                # 旧格式：独立目录，destinationID
-                try:
-                    sg_id = int(parts[-1].replace(".yaml", ""))
-                    sys_id = int(parts[-3])
-                except (ValueError, IndexError):
-                    continue
-                dest_id = data.get("destinationID")
-                if sg_id and dest_id is not None:
-                    stargates.append(
-                        {
-                            "stargate_id": sg_id,
-                            "solar_system_id": sys_id,
-                            "destination_system_id": int(dest_id),
-                        }
-                    )
-
-    return regions, constellations, systems, stargates
+    """在线程池/进程池 worker 中解析一批 universe YAML 文件（委托 sde_universe_parser）。"""
+    return _parse_universe_chunk_impl(paths, zip_path, name_map, geo_maps, path_geo_fn=_universe_path_geo)
 
 
 def _parse_universe_chunk_with_names(
@@ -565,9 +399,10 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
           stargates 恒为空，systems 为星系 dict 列表（含 region_id / constellation_id，
           由路径层级 geo_maps 附带），供 sde_loader.write_universe 写入。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
+    from services.importers import sde_download as _sdl
 
-    await _mod.ensure_sde_cache(progress_cb)
+    await _sdl.ensure_sde_cache(progress_cb)
 
     sde_zip_path = _mod.SDE_ZIP_PATH
     universe_cache_path = _mod.UNIVERSE_CACHE_PATH
@@ -585,7 +420,7 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
             cached_regions = data.get("regions", [])
             cached_stargates = data.get("stargates", [])
             cached_source = data.get("source")
-            if cached_source not in (None, _mod.sde_source()) and cached_source != _mod.SDE_SOURCE_LEGACY:
+            if cached_source not in (None, _sdl.sde_source()) and cached_source != _mod.SDE_SOURCE_LEGACY:
                 # 换源（legacy ↔ static-data）→ 旧缓存不可复用（名称/归属口径可能不同）
                 log.info("universe 缓存来自其它发布源（%s），丢弃并重新解析", cached_source)
                 cached_systems = []
@@ -606,7 +441,7 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
                         if s.get("solar_system_name")
                     }
                     try:
-                        geo = await asyncio.to_thread(_mod.load_universe_geo, sde_zip_path, name_to_id)
+                        geo = await asyncio.to_thread(load_universe_geo, sde_zip_path, name_to_id)
                         filled = _attach_universe_geo(cached_systems, geo)
                         if filled:
                             log.info("universe 缓存已补区域归属: %s 个星系", filled)
@@ -632,8 +467,8 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
     # 新源（扁平 102 文件包）专用快速路径：直接读 mapSolarSystems.yaml（无需 universe/ 目录树）
     try:
         with zipfile.ZipFile(sde_zip_path, "r") as zf:
-            if _mod._zip_layout_source(zf) == _mod.SDE_SOURCE_STATIC_DATA:
-                flat_systems = _mod._flat_zip_systems(zf)
+            if _sdl._zip_layout_source(zf) == _mod.SDE_SOURCE_STATIC_DATA:
+                flat_systems = _flat_zip_systems(zf)
                 flat_regions = _flat_zip_regions(zf)
                 flat_stargates = _flat_zip_stargates(zf)
                 log.info(
@@ -668,12 +503,12 @@ async def ensure_universe_cache(progress_cb: Callable[[int, str], None] | None =
         progress_cb(10, "解析星系目录...")
     loop = asyncio.get_running_loop()
     # 星系归属只能从路径层级推：先读 113 个 region.yaml + 1,175 个 constellation.yaml（~1.3s）
-    geo_maps = await loop.run_in_executor(None, _mod.load_universe_geo_maps, sde_zip_path)
+    geo_maps = await loop.run_in_executor(None, load_universe_geo_maps, sde_zip_path)
     # 名称在 bsd/invNames.yaml（按 itemID 索引），解析前先确保主进程构建好
     # invnames.pkl（首次 ~28s，之后秒级；子进程 worker 各自从 pkl 加载）。
     # 同步解析会阻塞事件循环（进度停在 10% 的观感），移入默认线程池执行。
     # 返回值丢弃：主进程只需预热 invnames.pkl 缓存（子进程/线程从磁盘各加载各的）。
-    name_map = await loop.run_in_executor(None, _mod._build_name_map, sde_zip_path)
+    name_map = await loop.run_in_executor(None, _build_name_map, sde_zip_path)
     with zipfile.ZipFile(sde_zip_path, "r") as zf:
         # 只解析星系文件（stargates 无业务使用，跳过；region/constellation 已由
         # geo_maps 从路径层级读好，不单独解析为表）

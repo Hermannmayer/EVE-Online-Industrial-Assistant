@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from core.logger import log
 from domain.formulas import calc_eiv
 from domain.research import (
@@ -22,12 +24,13 @@ from domain.research import (
     science_job_time,
     te_percent_to_level,
 )
+from services.industry.invention_source import max_production_limit_column
 from services.industry.plan_metrics import (
     copying_plan_cost,
     invention_plan_cost,
     research_plan_cost,
 )
-from services.industry.research_plans import invention_base_runs, max_production_limit_column
+from services.industry.research_plans import invention_base_runs
 from services.infra.name_resolver import resolve_item_names_batch
 from services.storage.blueprint_reader import get_blueprint_type_for_product
 
@@ -138,10 +141,9 @@ def _estimate_downstream_t2_metrics(
     bpc_unit_cost: float,
     expected_runs: float,
     fac_tax: float,
+    mfg_calc_fn: Any = None,
 ) -> dict:
     """估算发明产出 T2 蓝图对应的下游单流程制造收益（已扣减本次发明分摊费）。"""
-    import services.market.scoring_service as _ss
-
     empty = {
         "downstream_available": False,
         "downstream_product_type_id": 0,
@@ -173,7 +175,9 @@ def _estimate_downstream_t2_metrics(
     prod_id = int(row[0])
     prod_name = str(row[1] or prod_id)
     try:
-        mfg = _ss.ScoringService.calculate_plan_metrics(
+        if mfg_calc_fn is None:
+            return empty
+        mfg = mfg_calc_fn(
             {
                 "product_type_id": prod_id,
                 "blueprint_type_id": int(t2_blueprint_type_id),
@@ -245,6 +249,7 @@ def calculate_research_metrics(
     fac_tax: float,
     runs: int,
     parallels: int,
+    mfg_calc_fn: Any = None,
 ) -> dict:
     """计算拷贝/发明/研究作业的计划指标（查蓝图/SDE 后调用 services.industry.plan_metrics 纯函数）。
 
@@ -255,8 +260,8 @@ def calculate_research_metrics(
         - parallels: 发明=并行作业数，拷贝=产出份数，其余按 1 计。
         - decryptor_type_id / success_rate / actual_output_runs 仅发明使用。
     """
-    import services.market.scoring_service as _ss
     from core.container import get_container
+    from repositories.market_repository import MarketRepository
 
     empty = _empty_plan_metrics()
     db = get_container().db
@@ -375,7 +380,7 @@ def calculate_research_metrics(
 
     sci = 0.0
     try:
-        sci = float(_ss.get_system_cost_index(system_id, activity, _db=db, hub=sell_hub) or 0.0)
+        sci = float(MarketRepository(db).get_system_cost_index(system_id, activity, hub=sell_hub) or 0.0)
     except Exception:
         log.debug("取 SCI 失败 activity=%s system=%s", activity, system_id, exc_info=True)
 
@@ -541,6 +546,7 @@ def calculate_research_metrics(
             bpc_unit_cost=unit_research_cost,
             expected_runs=exp_runs_f,
             fac_tax=fac_tax,
+            mfg_calc_fn=mfg_calc_fn,
         )
         if downstream.get("downstream_available"):
             revenue = round(float(downstream["downstream_revenue_per_run"]) * max(0.0, exp_runs_f), 2)

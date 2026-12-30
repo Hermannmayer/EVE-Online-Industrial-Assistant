@@ -150,7 +150,7 @@ def _science_input_blueprint(conn, plan: dict, pid: int) -> int | None:
     """
     act = normalize(plan.get("activity"))
     if act == ACTIVITY_INVENTION:
-        from services.industry.research_plans import resolve_invention_source
+        from services.industry.invention_source import resolve_invention_source
 
         src = resolve_invention_source(conn, pid)
         return int(src["t1_blueprint_type_id"]) if src else None

@@ -136,11 +136,13 @@ def test_ensure_universe_cache_and_write_universe_persist_regions_and_stargates(
     async def _noop_cache(_progress_cb=None) -> None:
         return None
 
-    monkeypatch.setattr(sde_cache, "SDE_ZIP_PATH", str(zip_path))
-    monkeypatch.setattr(sde_cache, "UNIVERSE_CACHE_PATH", str(cache_path))
-    monkeypatch.setattr(sde_cache, "ensure_sde_cache", _noop_cache)
+    from services.importers import sde_constants, sde_download, sde_universe
+
+    monkeypatch.setattr(sde_constants, "SDE_ZIP_PATH", str(zip_path))
+    monkeypatch.setattr(sde_constants, "UNIVERSE_CACHE_PATH", str(cache_path))
+    monkeypatch.setattr(sde_download, "ensure_sde_cache", _noop_cache)
     monkeypatch.setattr(
-        sde_cache,
+        sde_universe,
         "_build_name_map",
         lambda _p: {10000002: "The Forge", 30000142: "Jita", 30000144: "Perimeter"},
     )

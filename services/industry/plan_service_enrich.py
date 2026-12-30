@@ -47,7 +47,7 @@ def _load_enrich_data(conn):
     need_map: dict[int, int] = {}
     for pid, par in conn.execute("SELECT id, COALESCE(parallels,1) FROM production_plans").fetchall():
         need_map[int(pid)] = max(int(par), 1)
-    from services.industry.plan_execution import blueprint_line_capacity
+    from services.industry.plan_bp_binding import blueprint_line_capacity
 
     cap_map: dict[int, int] = {
         int(bid): blueprint_line_capacity(quantity)

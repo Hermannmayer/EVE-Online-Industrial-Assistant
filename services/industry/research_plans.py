@@ -17,63 +17,11 @@ from __future__ import annotations
 from typing import Any
 
 from core.logger import log
+from services.industry.invention_source import max_production_limit_column, resolve_invention_source
 
 # blueprint_activities 里研究活动的名字（活动表用 -ing 后缀，材料表不用）
 _ACT_COPYING = "copying"
 _ACT_INVENTION = "invention"
-
-
-def max_production_limit_column(conn) -> str:
-    """blueprint_activities 的 max_production_limit 取值表达式；旧蓝图缓存库缺该列时回退为 0。"""
-    columns = {str(r[1]) for r in conn.execute("PRAGMA table_info(blueprint_activities)")}
-    return "max_production_limit" if "max_production_limit" in columns else "0"
-
-
-def resolve_invention_source(conn, blueprint_type_id: int) -> dict[str, Any] | None:
-    """给定 T2/T3 蓝图，反查它的发明来源与全部可能的产物。
-
-    返回 {t1_blueprint_type_id, t1_name, outcomes: [{blueprint_type_id, name, base_probability}],
-          max_production_limit}；该蓝图不是发明产物 → None。
-    """
-    t1 = conn.execute(
-        "SELECT bp.blueprint_type_id FROM blueprint_products bp "
-        "JOIN blueprint_activities ba ON ba.blueprint_type_id = bp.blueprint_type_id "
-        "AND ba.activity = bp.activity "
-        "WHERE bp.activity = 'invention' AND bp.product_type_id = ? LIMIT 1",
-        (blueprint_type_id,),
-    ).fetchone()
-    if not t1:
-        return None
-    t1_bp = int(t1[0])
-    outcome_rows = conn.execute(
-        "SELECT product_type_id, probability FROM blueprint_products "
-        "WHERE activity = 'invention' AND blueprint_type_id = ? ORDER BY product_type_id",
-        (t1_bp,),
-    ).fetchall()
-    t1_row = conn.execute("SELECT zh_name FROM item WHERE type_id = ?", (t1_bp,)).fetchone()
-    t1_name = (t1_row[0] if t1_row else None) or str(t1_bp)
-    outcomes: list[dict[str, Any]] = []
-    for _bp, prob in outcome_rows:
-        bp_id = int(_bp)
-        row = conn.execute("SELECT zh_name FROM item WHERE type_id = ?", (bp_id,)).fetchone()
-        outcomes.append(
-            {
-                "blueprint_type_id": bp_id,
-                "name": (row[0] if row else None) or str(bp_id),
-                "base_probability": float(prob or 0.0),
-            }
-        )
-    limit = conn.execute(
-        f"SELECT {max_production_limit_column(conn)} FROM blueprint_activities "
-        "WHERE blueprint_type_id = ? AND activity = 'copying' LIMIT 1",
-        (t1_bp,),
-    ).fetchone()
-    return {
-        "t1_blueprint_type_id": t1_bp,
-        "t1_name": t1_name,
-        "outcomes": outcomes,
-        "t1_copy_limit": int(limit[0] or 0) if limit else 0,
-    }
 
 
 def invention_base_runs(conn, t2_blueprint_type_id: int, t1_blueprint_type_id: int) -> int:
@@ -111,15 +59,16 @@ def research_cost_per_run(
     返回 {kind, cost_per_run, outcomes: [{blueprint_type_id, name, cost_per_run, success_rate}]}；
     无拷贝/发明路径 → None。
     """
+    from repositories.market_repository import MarketRepository
     from services.industry.plan_metrics import copying_plan_cost, invention_plan_cost
-    from services.market.scoring_service import get_system_cost_index
 
     skills = (char_config or {}).get("skills", {}) or {}
+    market_repo = MarketRepository(db)
 
     with db.connect("bp", "ref", "mkt") as conn:
         src = resolve_invention_source(conn, blueprint_type_id)
         if src is not None:
-            sci = float(get_system_cost_index(solar_system_id, _ACT_INVENTION, _db=db) or 0.0)
+            sci = float(market_repo.get_system_cost_index(solar_system_id, _ACT_INVENTION) or 0.0)
             t1_bp = int(src["t1_blueprint_type_id"])
             # 材料/单次价格/技能对同一张 T1 蓝图的各产物都一样，循环外取一次
             mats = _materials(conn, t1_bp, _ACT_INVENTION)
@@ -171,7 +120,7 @@ def research_cost_per_run(
         limit = max(1, int(act[0] or 1))
         mats = _materials(conn, blueprint_type_id, _ACT_COPYING)
         prices = _prices(conn, [m for m, _q in mats])
-        sci = float(get_system_cost_index(solar_system_id, _ACT_COPYING, _db=db) or 0.0)
+        sci = float(market_repo.get_system_cost_index(solar_system_id, _ACT_COPYING) or 0.0)
         cost = copying_plan_cost(
             materials=mats,
             prices=prices,
@@ -359,7 +308,7 @@ def create_research_plan(
             )
             plan_id = int(cur.lastrowid or -1)
         if plan_id > 0:
-            from services.industry.plan_execution import ensure_plan_auto_bind
+            from services.industry.plan_bp_binding import ensure_plan_auto_bind
 
             try:
                 ensure_plan_auto_bind(plan_id)

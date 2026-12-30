@@ -45,7 +45,7 @@ def complete_plan(
     plan_id = plan.get("id")
     if not plan_id:
         return {"ok": False, "message": t("计划无 id", "Plan has no id"), "deposited": 0}
-    from services.industry import plan_execution
+    from services.industry.plan_bp_binding import consume_bpc_runs
     from services.industry.plan_job_kinds import OUTPUT_BPC, OUTPUT_IMPROVED_BPO, is_science, output_kind
     from services.storage import inventory_manager
 
@@ -313,7 +313,7 @@ def complete_plan(
                 if take <= 0:
                     continue
                 need_left -= take
-                res = plan_execution.consume_bpc_runs(conn, bid, take)
+                res = consume_bpc_runs(conn, bid, take)
                 if res.get("skipped"):
                     continue
                 if res.get("deleted"):
@@ -360,7 +360,7 @@ def complete_plan(
                 lines_left -= cover
                 raw_used = max(1, int(runs_map[bid]) if bid in runs_map else plan_runs)
                 use_runs = raw_used if (cover > 1 and raw_used > plan_runs) else raw_used * cover
-                res = plan_execution.consume_bpc_runs(conn, bid, use_runs)
+                res = consume_bpc_runs(conn, bid, use_runs)
                 if res.get("skipped"):
                     continue
                 if res.get("deleted"):

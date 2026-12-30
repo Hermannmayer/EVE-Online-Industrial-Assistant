@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from services.market import market_index_service as _pkg
+from services.infra.database_manager import get_db
+from services.market.market_index_service.data_access import _last_history_day, _table_exists
 
 from .constants import JITA_RID, RETURN_GAP_DAYS
 
@@ -14,17 +15,17 @@ def get_breadth(region_id: int = JITA_RID, _db=None) -> dict:
     没有数据 → 所有字段 `None`（不用 0 冒充）。
     """
     empty = {"date": None, "advancers": None, "decliners": None, "unchanged": None, "turnover": None}
-    conn_mgr = _db or _pkg.get_db()
+    conn_mgr = _db or get_db()
     # 用**已补齐的成交锚点日**（不是各 type 自己最新的那天）：ESI 的尾部残缺日只有几百个
     # type 有数据，按它统计会把涨跌家数从 2,300+ 掉到 399，量价背离也跟着假报
     # （见 `COVERAGE_RATIO`）。
-    anchor = _pkg._last_history_day(conn_mgr, region_id)
+    anchor = _last_history_day(conn_mgr, region_id)
     if anchor is None:
         return empty
     latest = anchor.isoformat()
 
     with conn_mgr.connect("mkt") as conn:
-        if not _pkg._table_exists(conn, "price_history"):
+        if not _table_exists(conn, "price_history"):
             return empty
         # ⚠️ 三个坑都踩过（实测真实库 116 万行）：
         # 1. `ROW_NUMBER() OVER (PARTITION BY type_id ...)`：加了 `(region_id, date)` 索引后改走

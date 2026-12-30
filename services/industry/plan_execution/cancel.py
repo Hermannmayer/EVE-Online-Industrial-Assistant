@@ -23,7 +23,7 @@ def cancel_plan(plan: dict) -> dict:
 
     Returns: {"ok": bool, "message": str, "returned": int, "returned_list": list[dict]}
     """
-    from services.industry import plan_execution
+    from services.industry.plan_start_gate import material_requirements
     from services.infra.ui_text import is_english
     from services.infra.ui_text import text as t
     from services.storage import inventory_manager
@@ -110,7 +110,7 @@ def cancel_plan(plan: dict) -> dict:
                         "mat_hangar_id": mat_hangar_id,
                     }
                 )
-                reqs = plan_execution.material_requirements(auth_plan)
+                reqs = material_requirements(auth_plan)
                 short: dict[int, int] = {}
                 raw = material_short or ""
                 if raw:

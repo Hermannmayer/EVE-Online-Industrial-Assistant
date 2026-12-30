@@ -12,10 +12,12 @@
 
 from __future__ import annotations
 
-from services.market.market_barometer_service import (
-    _ACCEL_TYPE_CACHE,
+from services.market.market_barometer_recompute import (
     _ACCELERATOR_SPECS,
     _estimate_accelerator_specs,
+)
+from services.market.market_barometer_service import (
+    _ACCEL_TYPE_CACHE,
     _get_cached_accelerator_types,
     clear_accel_type_cache,
     get_economic_barometer,

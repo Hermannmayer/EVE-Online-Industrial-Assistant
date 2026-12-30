@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import copy
+import logging
 import threading
 import time
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any, cast
 
-from services.market import market_index_service as _pkg
+from services.infra.database_manager import get_db
+from services.market.market_index_service.data_access import (
+    _load_observations,
+    _member_sets,
+    _split_anchors,
+    _table_exists,
+)
+from services.market.market_index_service.index_math import _append_missing_days, _build_index
 
 from .constants import (
     _UNSET_ANCHOR,
@@ -22,6 +30,8 @@ from .constants import (
 )
 from .index_math import _IndexPoints
 
+log = logging.getLogger(__name__)
+
 
 def _resolve_split_anchors(
     conn_mgr,
@@ -32,7 +42,7 @@ def _resolve_split_anchors(
 ) -> tuple[date | None, date | None]:
     if region_anchor is _UNSET_ANCHOR and plex_anchor is _UNSET_ANCHOR:
         if anchor is None:
-            return _pkg._split_anchors(conn_mgr, region_id)
+            return _split_anchors(conn_mgr, region_id)
         return anchor, anchor
     r_anc = anchor if region_anchor is _UNSET_ANCHOR else region_anchor
     p_anc = anchor if plex_anchor is _UNSET_ANCHOR else plex_anchor
@@ -55,17 +65,17 @@ def _build_for(
     四大区域指数严格受限于 ``region_anchor``，``plex`` 受限于 ``plex_anchor``。
     """
     empty = {key: _IndexPoints(points=[], weights={}) for key in keys}
-    r_anc, p_anc = _pkg._resolve_split_anchors(conn_mgr, region_id, anchor, region_anchor, plex_anchor)
+    r_anc, p_anc = _resolve_split_anchors(conn_mgr, region_id, anchor, region_anchor, plex_anchor)
     overall_end = max((d for d in (r_anc, p_anc) if d is not None), default=None)
     if overall_end is None:
         return empty
     if sets is None:
-        sets = _pkg._member_sets(conn_mgr, keys)
+        sets = _member_sets(conn_mgr, keys)
     if obs is None:
         union: set[int] = set()
         for key in keys:
             union |= sets[key]
-        obs = _pkg._load_observations(
+        obs = _load_observations(
             conn_mgr,
             region_id,
             union,
@@ -86,7 +96,7 @@ def _build_for(
             }
         else:
             key_obs = obs
-        out[key] = _pkg._build_index(key_obs, sets[key])
+        out[key] = _build_index(key_obs, sets[key])
     return out
 
 
@@ -96,7 +106,7 @@ def _read_materialized(conn_mgr, region_id: int, key: str) -> list[dict]:
     if tid is None:
         return []
     with conn_mgr.connect("mkt") as conn:
-        if not _pkg._table_exists(conn, "market_index_daily"):
+        if not _table_exists(conn, "market_index_daily"):
             return []
         rows = conn.execute(
             "SELECT date, price, volume FROM market_index_daily WHERE type_id = ? AND region_id = ? ORDER BY date",
@@ -136,7 +146,7 @@ def _persist_points(
 
 def read_materialized_index_daily(region_id: int, key: str, *, _db=None) -> list[dict]:
     """公开 API：读取 `market_index_daily` 物化表里某星域某指数的逐日点位。"""
-    return _pkg._read_materialized(_db or _pkg.get_db(), region_id, key)
+    return _read_materialized(_db or get_db(), region_id, key)
 
 
 def upsert_materialized_index_daily(
@@ -150,7 +160,7 @@ def upsert_materialized_index_daily(
     """公开 API：幂等写入/更新 `market_index_daily` 物化表点位，返回写入行数。"""
     if INDEX_TYPE_IDS.get(key) is None:
         return 0
-    _pkg._persist_points(_db or _pkg.get_db(), region_id, key, points, replace=replace)
+    _persist_points(_db or get_db(), region_id, key, points, replace=replace)
     return len(points)
 
 
@@ -169,14 +179,14 @@ def _resolve_points(
 
     四大区域指数严格受限于区域成交锚定日 ``region_anchor``，``plex`` 受限于 ``plex_anchor``。
     """
-    r_anc, p_anc = _pkg._resolve_split_anchors(conn_mgr, region_id, anchor, region_anchor, plex_anchor)
+    r_anc, p_anc = _resolve_split_anchors(conn_mgr, region_id, anchor, region_anchor, plex_anchor)
     overall_end = max((d for d in (r_anc, p_anc) if d is not None), default=None)
     out: dict[str, list[dict]] = {}
     rebuild: list[str] = []
     rebuild_replace: set[str] = set()
     to_append: list[tuple[str, list[dict], date]] = []
     for key in keys:
-        cached = _pkg._read_materialized(conn_mgr, region_id, key)
+        cached = _read_materialized(conn_mgr, region_id, key)
         out[key] = cached
         key_anchor = p_anc if key == "plex" else r_anc
         if key_anchor is None:
@@ -193,7 +203,7 @@ def _resolve_points(
                     rebuild.append(key)
                     rebuild_replace.add(key)
     if rebuild:
-        for key, built in _pkg._build_for(
+        for key, built in _build_for(
             conn_mgr,
             region_id,
             rebuild,
@@ -205,16 +215,16 @@ def _resolve_points(
         ).items():
             out[key] = built.points
             if built.points:
-                _pkg._persist_points(conn_mgr, region_id, key, built.points, replace=key in rebuild_replace)
+                _persist_points(conn_mgr, region_id, key, built.points, replace=key in rebuild_replace)
     if to_append and overall_end is not None:
         append_keys = [key for key, _cached, _ka in to_append]
         if sets is None:
-            sets = _pkg._member_sets(conn_mgr, append_keys)
+            sets = _member_sets(conn_mgr, append_keys)
         if obs is None:
             union: set[int] = set()
             for key in append_keys:
                 union |= sets[key]
-            obs = _pkg._load_observations(
+            obs = _load_observations(
                 conn_mgr,
                 region_id,
                 union,
@@ -223,8 +233,8 @@ def _resolve_points(
                 region_end=r_anc,
             )
         for key, cached, key_anchor in to_append:
-            out[key] = _pkg._append_missing_days(cached, obs, sets[key], key_anchor)
-            _pkg._persist_points(conn_mgr, region_id, key, out[key][len(cached) :])
+            out[key] = _append_missing_days(cached, obs, sets[key], key_anchor)
+            _persist_points(conn_mgr, region_id, key, out[key][len(cached) :])
     return out
 
 
@@ -242,17 +252,17 @@ def _anchor_key(anchor: date | None) -> str | None:
 def _cached_anchors(conn_mgr, region_id: int) -> tuple[date | None, date | None]:
     """分别缓存区域成交锚定日与 PLEX 锚定日，TTL 内复用。"""
     key = ("anchors", region_id)
-    cached = _pkg._memo_lookup(key)
+    cached = _memo_lookup(key)
     if cached is not _MEMO_MISS:
         return cast("tuple[date | None, date | None]", cached)
-    anchors = _pkg._split_anchors(conn_mgr, region_id)
-    _pkg._memo_store(key, anchors)
+    anchors = _split_anchors(conn_mgr, region_id)
+    _memo_store(key, anchors)
     return anchors
 
 
 def _cached_anchor(conn_mgr, region_id: int) -> date | None:
     """锚定日（`_last_day`）随指数结果一起缓存：TTL 内复用即可。"""
-    region_anchor, plex_anchor = _pkg._cached_anchors(conn_mgr, region_id)
+    region_anchor, plex_anchor = _cached_anchors(conn_mgr, region_id)
     if region_anchor is None:
         return plex_anchor
     if plex_anchor is None:
@@ -271,7 +281,7 @@ def _memo_lookup(key: tuple[Any, ...]) -> Any:
         if expires_at <= now:
             _INDEX_MEMO.pop(key, None)
             return _MEMO_MISS
-    _pkg.log.debug("大盘指数进程内缓存命中：%s", key)
+    log.debug("大盘指数进程内缓存命中：%s", key)
     # 深拷贝：调用方（桥/测试）可能原地改返回的 list/dict，不能让它污染缓存规范值。
     return copy.deepcopy(value)
 
@@ -297,11 +307,11 @@ def refresh_index_daily(region_id: int = JITA_RID) -> int:
 
     成功重建后清空进程内指数缓存：物化点位已换新，旧缓存必须立即失效（不能等 TTL）。
     """
-    conn_mgr = _pkg.get_db()
+    conn_mgr = get_db()
     with conn_mgr.connect("mkt") as conn:
         conn.execute(MARKET_INDEX_DDL)
 
-    built = _pkg._build_for(conn_mgr, region_id, INDEX_KEYS)
+    built = _build_for(conn_mgr, region_id, INDEX_KEYS)
     rows: list[tuple[int, int, str, float, int]] = []
     for key in INDEX_KEYS:
         tid = INDEX_TYPE_IDS[key]
@@ -316,10 +326,10 @@ def refresh_index_daily(region_id: int = JITA_RID) -> int:
                 "VALUES (?, ?, ?, ?, ?)",
                 rows,
             )
-    _pkg.clear_index_memory_cache()
+    clear_index_memory_cache()
     return len(rows)
 
 
 def rebuild_market_index_daily(region_id: int = JITA_RID) -> int:
     """公开 API：完整重建指定星域的 `market_index_daily` 物化表（委托 `refresh_index_daily`）。"""
-    return _pkg.refresh_index_daily(region_id=region_id)
+    return refresh_index_daily(region_id=region_id)

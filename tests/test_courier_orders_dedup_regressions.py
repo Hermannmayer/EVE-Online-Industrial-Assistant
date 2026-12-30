@@ -729,8 +729,11 @@ def test_reconcile_dedup_and_sync_char_assignments(monkeypatch: pytest.MonkeyPat
             finally:
                 c.close()
 
+    from services.industry import esi_job_queries
+
     monkeypatch.setattr(esi_job_dedup, "get_container", lambda: type("C", (), {"db": _LocalDB()})())
     monkeypatch.setattr(esi_job_sync_service, "get_container", lambda: type("C", (), {"db": _LocalDB()})())
+    monkeypatch.setattr(esi_job_queries, "get_container", lambda: type("C", (), {"db": _LocalDB()})())
     monkeypatch.setattr(esi_job_dedup, "load_local_char_names_and_ids", lambda: (set(), {1001, 1002}))
     monkeypatch.setattr(
         esi_job_dedup,
@@ -748,8 +751,10 @@ def test_reconcile_dedup_and_sync_char_assignments(monkeypatch: pytest.MonkeyPat
         },
     )
     monkeypatch.setattr(char_config_resolver, "get_character_list", lambda: ["1", "2"])
+    from services.industry import esi_job_queries
+
     monkeypatch.setattr(
-        esi_job_sync_service,
+        esi_job_queries,
         "load_local_plans_for_reconcile",
         lambda include_pending=True: [
             dict(r) for r in _LocalDB().query_all("user", "SELECT * FROM production_plans WHERE status != 'completed'")

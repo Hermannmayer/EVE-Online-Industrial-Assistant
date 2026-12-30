@@ -13,10 +13,10 @@ _TIME_FMT = "%Y-%m-%d %H:%M:%S"
 
 
 def _container():
-    """转发到包级 `_container`，使子模块随 `plan_execution._container` 的替换而变。"""
-    from services.industry import plan_execution
+    """返回全局容器实例（零反向依赖 plan_execution 包根）。"""
+    from core.container import get_container
 
-    return plan_execution._container()
+    return get_container()
 
 
 def parse_cost_snapshot(raw: str | None) -> dict:

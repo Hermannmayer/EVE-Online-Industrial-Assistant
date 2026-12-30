@@ -25,16 +25,16 @@ def _migrate_user_v4_to_v5(db_path: str, conn: sqlite3.Connection | None = None)
     facility_cost_mult 此前仅存在于 CREATE TABLE 路径，ALTER 迁移遗漏；
     老库在此一并补齐，避免成本计算读到 NULL。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if not _sm._table_exists(c, "hangars") and not _sm._table_exists(c, "production_plans"):
+        if not _so.table_exists(c, "hangars") and not _so.table_exists(c, "production_plans"):
             return "hangars/production_plans 表不存在，跳过"
         net = 0
-        net += _sm._add_columns(db_path, "hangars", [("solar_system_id", "INTEGER DEFAULT NULL")], conn=c)
-        net += _sm._add_columns(
+        net += _so.add_columns(db_path, "hangars", [("solar_system_id", "INTEGER DEFAULT NULL")], conn=c)
+        net += _so.add_columns(
             db_path,
             "production_plans",
             [
@@ -53,14 +53,14 @@ def _migrate_user_v4_to_v5(db_path: str, conn: sqlite3.Connection | None = None)
 
 def _migrate_user_v5_to_v6(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v5→v6: hangars 加设施类型/设施税/改件 JSON 列（机库级工业配置）"""
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if not _sm._table_exists(c, "hangars"):
+        if not _so.table_exists(c, "hangars"):
             return "hangars 表不存在，跳过"
-        net = _sm._add_columns(
+        net = _so.add_columns(
             db_path,
             "hangars",
             [
@@ -80,10 +80,10 @@ def _migrate_user_v5_to_v6(db_path: str, conn: sqlite3.Connection | None = None)
 
 def _migrate_user_v6_to_v7(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v6→v7: plan_blueprint_bindings 多蓝图绑定表（一条计划绑定多张库存蓝图）"""
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
         c.execute(
             "CREATE TABLE IF NOT EXISTS plan_blueprint_bindings ("
@@ -105,12 +105,12 @@ def _migrate_user_v7_to_v8(db_path: str, conn: sqlite3.Connection | None = None)
     只填补 solar_system_id 为空且有材料机库的计划；机库无星系/未绑定 → 保持 NULL。
     幂等：只 UPDATE 为 NULL 的行，重复运行不产生变化。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if not _sm._table_exists(c, "production_plans") or not _sm._table_exists(c, "hangars"):
+        if not _so.table_exists(c, "production_plans") or not _so.table_exists(c, "hangars"):
             return "production_plans/hangars 表不存在，跳过"
         cur = c.execute(
             """
@@ -141,14 +141,14 @@ def _migrate_user_v8_to_v9(db_path: str, conn: sqlite3.Connection | None = None)
     运行时报 no such column（倒计时补算 / 建计划 / 完成入库均受影响）。
     幂等：已存在的列跳过，重复运行无变化。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if not _sm._table_exists(c, "production_plans"):
+        if not _so.table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
-        net = _sm._add_columns(db_path, "production_plans", _PRODUCTION_PLANS_V2_EXT_COLUMNS, conn=c)
+        net = _so.add_columns(db_path, "production_plans", _PRODUCTION_PLANS_V2_EXT_COLUMNS, conn=c)
         if own_conn:
             c.commit()
         return f"production_plans 补齐 v2 扩展列 (新增 {net} 列)"
@@ -164,14 +164,14 @@ def _migrate_user_v9_to_v10(db_path: str, conn: sqlite3.Connection | None = None
     改为 start_plan 持久化实际扣减 {type_id: qty} JSON，cancel_plan 直接读快照。
     幂等：已存在的列跳过，重复运行无变化。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if not _sm._table_exists(c, "production_plans"):
+        if not _so.table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
-        net = _sm._add_columns(db_path, "production_plans", [("deducted_materials", "TEXT DEFAULT ''")], conn=c)
+        net = _so.add_columns(db_path, "production_plans", [("deducted_materials", "TEXT DEFAULT ''")], conn=c)
         if own_conn:
             c.commit()
         return f"production_plans 扣减快照列 (新增 {net} 列)"
@@ -185,10 +185,10 @@ def _migrate_user_v10_to_v11(db_path: str, conn: sqlite3.Connection | None = Non
 
     该表用于保存计划价格快照，此前由 IndustryPage.init_plan_db 直接创建。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
         c.execute(
             """
@@ -218,12 +218,12 @@ def _migrate_user_v11_to_v12(db_path: str, conn: sqlite3.Connection | None = Non
     - component_parent_type_id: 共享树内父组件 type_id（层级/级联删除/采购排除单表推导）。
     - demand: 全局聚合需求（跨所有引用母项）。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        added = _sm._add_columns(
+        added = _so.add_columns(
             db_path,
             "production_plans",
             [
@@ -253,12 +253,12 @@ def _migrate_user_v12_to_v13(db_path: str, conn: sqlite3.Connection | None = Non
     - actual_output_runs: 发明完成后手填的实际产出流程；
       NULL=未回填（按期望值估算），0=发明失败，>0=实际拿到的流程数。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        added = _sm._add_columns(
+        added = _so.add_columns(
             db_path,
             "production_plans",
             [
@@ -288,12 +288,12 @@ def _migrate_user_v13_to_v14(db_path: str, conn: sqlite3.Connection | None = Non
 
     本迁移幂等重放加列，并把可能为 NULL 的 activity 回填成 manufacturing。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        added = _sm._add_columns(
+        added = _so.add_columns(
             db_path,
             "production_plans",
             [
@@ -306,7 +306,7 @@ def _migrate_user_v13_to_v14(db_path: str, conn: sqlite3.Connection | None = Non
             conn=c,
         )
         backfilled = 0
-        if _sm._table_exists(c, "production_plans"):
+        if _so.table_exists(c, "production_plans"):
             cur = c.execute(
                 "UPDATE production_plans SET activity='manufacturing' WHERE activity IS NULL OR activity=''"
             )
@@ -334,14 +334,14 @@ def _migrate_user_v14_to_v15(db_path: str, conn: sqlite3.Connection | None = Non
     旧计划该列为空 → 完成/撤销回退原有逻辑（向后兼容）。
     幂等：已存在的列跳过，重复运行无变化。
     """
-    from services.infra import schema_migrations as _sm
+    from services.infra import sqlite_open as _so
 
     own_conn = conn is None
-    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
     try:
-        if not _sm._table_exists(c, "production_plans"):
+        if not _so.table_exists(c, "production_plans"):
             return "production_plans 表不存在，跳过"
-        net = _sm._add_columns(db_path, "production_plans", [("material_cost_snapshot", "TEXT DEFAULT ''")], conn=c)
+        net = _so.add_columns(db_path, "production_plans", [("material_cost_snapshot", "TEXT DEFAULT ''")], conn=c)
         if own_conn:
             c.commit()
         return f"production_plans 启动成本快照列 (新增 {net} 列)"

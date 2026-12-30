@@ -17,7 +17,7 @@ from core.logger import log
 
 def sde_source() -> str:
     """当前 SDE 发布源（`EVE_SDE_SOURCE`，非法值回退 legacy 并告警）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     raw = (os.environ.get(_mod.SDE_SOURCE_ENV) or "").strip().lower()
     if not raw:
@@ -35,9 +35,9 @@ def sde_source() -> str:
 
 def yaml_files_for(source: str | None = None) -> set[str]:
     """某发布源需要提取到 `data/` 的缓存文件集合（新源少了 agents/researchAgents）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
-    src = source or _mod.sde_source()
+    src = source or sde_source()
     if src == _mod.SDE_SOURCE_STATIC_DATA:
         return _mod.YAML_FILES - _mod.STATIC_DATA_UNAVAILABLE
     return set(_mod.YAML_FILES)
@@ -45,7 +45,7 @@ def yaml_files_for(source: str | None = None) -> set[str]:
 
 def _zip_member_name(zf: zipfile.ZipFile, cache_name: str, source: str) -> str | None:
     """缓存文件名 → zip 内成员名（兼容新旧两种布局；找不到 → None）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     names = zf.namelist()
     if source == _mod.SDE_SOURCE_STATIC_DATA:
@@ -62,7 +62,7 @@ def _zip_member_name(zf: zipfile.ZipFile, cache_name: str, source: str) -> str |
 
 def _zip_layout_source(zf: zipfile.ZipFile) -> str:
     """从 zip 中央目录判断布局来源：根目录有 types.yaml/_sde.yaml → 新扁平包。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     names = set(zf.namelist())
     if "types.yaml" in names or "_sde.yaml" in names or "npcStations.yaml" in names:
@@ -78,14 +78,14 @@ def _resolve_sde_zip_url_sync() -> tuple[str, int | None]:
     - static-data：请求 `latest.jsonl` 拿 build 再拼模板 URL；失败则抛错（opt-in 源不静默降级，
       否则会拿旧包当新源数据）。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     override = (os.environ.get(_mod.SDE_ZIP_URL_ENV) or "").strip()
     if override:
         if not override.lower().startswith("https://"):
             raise ValueError(f"{_mod.SDE_ZIP_URL_ENV} 必须使用 https:// 协议: {override!r}")
         return override, None
-    if _mod.sde_source() == _mod.SDE_SOURCE_LEGACY:
+    if sde_source() == _mod.SDE_SOURCE_LEGACY:
         return _mod.SDE_ZIP_URL, None
     from core.outbound_http import OutboundPolicy, open_url
 
@@ -117,7 +117,7 @@ def _all_cached() -> bool:
 
     标记缺失一律按未完成处理（升级兼容见 _backfill_manifest_from_zip）。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     try:
         with open(_mod.MANIFEST_PATH, encoding="utf-8") as f:
@@ -126,13 +126,13 @@ def _all_cached() -> bool:
         return False
     if manifest.get("version") != _mod.MANIFEST_VERSION:
         return False
-    source = _mod.sde_source()
-    if set(manifest.get("files") or ()) != _mod.yaml_files_for(source):
+    source = sde_source()
+    if set(manifest.get("files") or ()) != yaml_files_for(source):
         return False  # 本版/本源要求的 YAML 集合变了（新增/删除/换源）→ 重新提取
     # 旧 manifest（A 段之前）没记 source：只对 legacy 兼容；static-data 必须重新提取。
     if manifest.get("source") not in (None, source):
         return False
-    for fname in _mod.yaml_files_for(source):
+    for fname in yaml_files_for(source):
         path = _mod.cache_path(fname)
         if not os.path.exists(path) or os.path.getsize(path) == 0:
             return False
@@ -141,7 +141,7 @@ def _all_cached() -> bool:
 
 def validate_zip_member(info: zipfile.ZipInfo) -> None:
     """校验 Zip 成员大小与压缩比，防止 Zip Bomb 与路径穿越。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     norm = info.filename.replace("\\", "/")
     if norm.startswith("/") or ".." in norm.split("/"):
@@ -158,10 +158,9 @@ def validate_zip_member(info: zipfile.ZipInfo) -> None:
 
 def extract_zip_member_atomic(zf: zipfile.ZipFile, member_name: str, dest_path: str) -> int:
     """校验 Zip 成员并流式原子落盘，返回解压字节数。"""
-    from . import sde_cache as _mod
 
     info = zf.getinfo(member_name)
-    _mod.validate_zip_member(info)
+    validate_zip_member(info)
     parent = os.path.dirname(dest_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -183,7 +182,7 @@ def extract_zip_member_atomic(zf: zipfile.ZipFile, member_name: str, dest_path: 
 
 def _write_yaml_atomic(fname: str, raw: str) -> None:
     """写 <目标>.part 后原子替换 —— 中断只留 .part，目标文件不会是半写状态。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     dest = _mod.cache_path(fname)
     part = dest + ".part"
@@ -203,7 +202,7 @@ def _write_yaml_atomic(fname: str, raw: str) -> None:
 
 def _read_manifest() -> dict:
     """读完成标记；缺失/损坏/版本不符 → 空 dict。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     try:
         with open(_mod.MANIFEST_PATH, encoding="utf-8") as f:
@@ -215,9 +214,8 @@ def _read_manifest() -> dict:
 
 def cached_sde_build() -> int | None:
     """本地缓存对应的 SDE build 号；旧 manifest 没记过 → None（= 未知，视同过期）。"""
-    from . import sde_cache as _mod
 
-    build = _mod._read_manifest().get("build")
+    build = _read_manifest().get("build")
     try:
         return int(build) if build is not None else None
     except (TypeError, ValueError):
@@ -233,11 +231,10 @@ def is_sde_stale(remote_build: int | None, local_build: int | None) -> bool:
 
 def _zip_build_number(zf: zipfile.ZipFile) -> int | None:
     """从 zip 的 `_sde.yaml`（新发布源的 build 元数据）读 build 号；旧包没有 → None。"""
-    from . import sde_cache as _mod
 
     try:
         raw = zf.read("_sde.yaml")
-        data = _mod.yaml.safe_load(raw) or {}
+        data = yaml.safe_load(raw) or {}
         build = (data.get("sde") or {}).get("buildNumber") if isinstance(data, dict) else None
         return int(build) if build is not None else None
     except (KeyError, ValueError, TypeError, yaml.YAMLError):
@@ -250,16 +247,16 @@ def _write_manifest(build: int | None = None, source: str | None = None) -> None
     build = 产生这批 YAML 的 SDE build 号（旧冻结包没有 → None，读端视同未知）；
     source = 这批缓存的发布源（legacy / static-data，换源后 `_all_cached` 判否以触发重导）。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
-    src = source or _mod.sde_source()
+    src = source or sde_source()
     fd, tmp = tempfile.mkstemp(dir=_mod.CACHE_DIR, prefix=".manifest_", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(
                 {
                     "version": _mod.MANIFEST_VERSION,
-                    "files": sorted(_mod.yaml_files_for(src)),
+                    "files": sorted(yaml_files_for(src)),
                     "build": build,
                     "source": src,
                 },
@@ -281,7 +278,7 @@ def _backfill_manifest_from_zip() -> bool:
     `open(dest,"w")` 一次性写整个字符串，中途被杀必然留下尺寸不符的截断文件。
     已知残留漏洞：zip 已被清理时无法校验 → 返回 False，交回正常下载/提取路径。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     sde_zip_path = _mod.SDE_ZIP_PATH
     if not os.path.exists(sde_zip_path):
@@ -290,11 +287,11 @@ def _backfill_manifest_from_zip() -> bool:
     try:
         with zipfile.ZipFile(sde_zip_path) as zf:
             sizes = {info.filename: info.file_size for info in zf.infolist()}
-            build = _mod._zip_build_number(zf)
-            source = _mod._zip_layout_source(zf)
+            build = _zip_build_number(zf)
+            source = _zip_layout_source(zf)
     except (zipfile.BadZipFile, OSError):
         return False
-    for fname in _mod.yaml_files_for(source):
+    for fname in yaml_files_for(source):
         dest = _mod.cache_path(fname)
         if not os.path.exists(dest):
             return False
@@ -308,13 +305,13 @@ def _backfill_manifest_from_zip() -> bool:
             zip_name = matches[0] if matches else None
         if not zip_name or zip_name not in sizes or sizes[zip_name] != os.path.getsize(dest):
             return False
-    _mod._write_manifest(build=build, source=source)
+    _write_manifest(build=build, source=source)
     return True
 
 
 def _validate_and_finalize() -> None:
     """校验 zip 完整性并原子 rename；损坏则删 .part 抛错（下次从头下载）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     zip_part_path = _mod.ZIP_PART_PATH
     try:
@@ -329,7 +326,7 @@ def _validate_and_finalize() -> None:
 
 def _retry_after_seconds(resp: aiohttp.ClientResponse) -> float:
     """429/503 的等待时长：优先服务端 Retry-After（秒），缺失/非法则用默认退避。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     try:
         return max(0.0, float(resp.headers.get("Retry-After", "")))
@@ -344,9 +341,9 @@ async def _download_zip(progress_cb: Callable[[int, str], None] | None = None, u
     重试时重新计算 .part 大小与 Range 头，续传位置只前进不回退。
     `url` 省略时按当前源解析（见 `_resolve_sde_zip_url_sync`）。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
-    download_url = url or _mod._resolve_sde_zip_url_sync()[0]
+    download_url = url or _resolve_sde_zip_url_sync()[0]
     zip_part_path = _mod.ZIP_PART_PATH
     sde_zip_path = _mod.SDE_ZIP_PATH
     max_retries = _mod._DL_MAX_RETRIES
@@ -362,7 +359,7 @@ async def _download_zip(progress_cb: Callable[[int, str], None] | None = None, u
                             f"SDE 下载持续被限流（HTTP {resp.status}，已重试 {attempt} 次）；"
                             f"已保留断点文件，稍后重试即可续传: {zip_part_path}"
                         )
-                    wait = _mod._retry_after_seconds(resp)
+                    wait = _retry_after_seconds(resp)
                     log.warning(
                         "SDE 下载被限流（HTTP %s），%.0fs 后重试（第 %d/%d 次）",
                         resp.status,
@@ -403,7 +400,7 @@ async def _download_zip(progress_cb: Callable[[int, str], None] | None = None, u
                 elif resp.status == 416 and offset > 0:
                     # Range 不满足：.part 已完整（并发下载残留）→ 直接校验完成
                     log.info("SDE 包 Range 不满足（.part 已完整），直接校验...")
-                    _mod._validate_and_finalize()
+                    _validate_and_finalize()
                     return sde_zip_path
                 else:
                     resp.raise_for_status()
@@ -426,28 +423,28 @@ async def _download_zip(progress_cb: Callable[[int, str], None] | None = None, u
                                 f"SDE 包下载 {done // 1048576}/{total // 1048576} MB ({speed:.1f} MB/s)",
                             )
 
-        _mod._validate_and_finalize()
+        _validate_and_finalize()
         return sde_zip_path
     raise RuntimeError("SDE 下载重试耗尽")  # 循环内必 return 或 raise，此行只为类型收窄
 
 
 def _cached_zip_matches_source() -> bool:
     """本地 sde.zip 的**布局**是否与当前源一致（换源后必须重下，不能拿旧包当新源）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     sde_zip_path = _mod.SDE_ZIP_PATH
     if not os.path.exists(sde_zip_path):
         return False
     try:
         with zipfile.ZipFile(sde_zip_path) as zf:
-            return _mod._zip_layout_source(zf) == _mod.sde_source()
+            return _zip_layout_source(zf) == sde_source()
     except (zipfile.BadZipFile, OSError):
         return False
 
 
 def _drop_stale_zip() -> None:
     """换源时删掉与当前源布局不符的旧 zip/.part（可重下；不删已提取的 YAML）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     for path in (_mod.SDE_ZIP_PATH, _mod.ZIP_PART_PATH):
         try:
@@ -459,17 +456,17 @@ def _drop_stale_zip() -> None:
 
 def _sync_ensure_zip(progress_cb: Callable[[int, str], None] | None = None) -> str:
     """线程安全的 zip 下载（threading.Lock 串行，跨线程/事件循环安全）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     with _mod._zip_dl_lock:
         # 只有 opt-in 的新源才做「布局核对 + 换源清理」；legacy 默认路径保持原行为
         # （不多碰文件系统：既有测试按调用次数桩了 os.path.exists）。
-        if _mod.sde_source() == _mod.SDE_SOURCE_STATIC_DATA and not _mod._cached_zip_matches_source():
-            _mod._drop_stale_zip()
+        if sde_source() == _mod.SDE_SOURCE_STATIC_DATA and not _cached_zip_matches_source():
+            _drop_stale_zip()
         if os.path.exists(_mod.SDE_ZIP_PATH):
             return _mod.SDE_ZIP_PATH
-        url, _build = _mod._resolve_sde_zip_url_sync()
-        asyncio.run(_mod._download_zip(progress_cb, url))
+        url, _build = _resolve_sde_zip_url_sync()
+        asyncio.run(_download_zip(progress_cb, url))
         return _mod.SDE_ZIP_PATH
 
 
@@ -482,24 +479,24 @@ async def ensure_sde_zip(progress_cb: Callable[[int, str], None] | None = None) 
     - 下载在后台线程执行：asyncio.Lock 绑定事件循环，并行步骤及重试跨
       asyncio.run 时不可靠；threading.Lock 与线程/事件循环无关，只下载一次。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     loop = asyncio.get_running_loop()
-    await loop.run_in_executor(None, _mod._sync_ensure_zip, progress_cb)
+    await loop.run_in_executor(None, _sync_ensure_zip, progress_cb)
     return _mod.SDE_ZIP_PATH
 
 
 def _sync_ensure_sde_cache(progress_cb: Callable[[int, str], None] | None = None) -> None:
     """线程安全的下载+提取（threading.Lock 串行）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     with _mod._zip_dl_lock:
-        if _mod._all_cached():
+        if _all_cached():
             return
-        if _mod._backfill_manifest_from_zip():
+        if _backfill_manifest_from_zip():
             log.info("SDE YAML 缓存校验通过（无完成标记），已补写标记，无需重新提取")
             return
-        asyncio.run(_mod._download_and_extract(progress_cb))
+        asyncio.run(_download_and_extract(progress_cb))
 
 
 def _zip_is_usable() -> bool:
@@ -508,7 +505,7 @@ def _zip_is_usable() -> bool:
     损坏的包直接删掉（留着会让每次提取都失败）。没这个检查时，只要走到
     「需要重新提取」，`_download_zip` 就会因为只看 .part 而重下一遍 112MB。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     sde_zip_path = _mod.SDE_ZIP_PATH
     if not os.path.exists(sde_zip_path):
@@ -533,18 +530,18 @@ async def _download_and_extract(progress_cb: Callable[[int, str], None] | None =
     每个 YAML 先写 .part 再原子替换；全部到位后才写完成标记。
     缺任一文件则不写标记（下次启动重新提取），且不会删除 .part 之外的任何缓存。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
-    source = _mod.sde_source()
-    files = _mod.yaml_files_for(source)
-    if source == _mod.SDE_SOURCE_STATIC_DATA and not _mod._cached_zip_matches_source():
-        _mod._drop_stale_zip()
-    if _mod._zip_is_usable():
-        log.info("本地已有可用的 sde.zip（布局=%s），跳过下载，直接提取 YAML", _mod._zip_layout_source_quiet())
+    source = sde_source()
+    files = yaml_files_for(source)
+    if source == _mod.SDE_SOURCE_STATIC_DATA and not _cached_zip_matches_source():
+        _drop_stale_zip()
+    if _zip_is_usable():
+        log.info("本地已有可用的 sde.zip（布局=%s），跳过下载，直接提取 YAML", _zip_layout_source_quiet())
     else:
-        url, _build = _mod._resolve_sde_zip_url_sync()
+        url, _build = _resolve_sde_zip_url_sync()
         log.info("本地无 SDE 缓存，下载 SDE 数据包（源=%s）... URL: %s", source, url)
-        await _mod._download_zip(progress_cb, url)
+        await _download_zip(progress_cb, url)
     log.info("提取 YAML 文件（源=%s）...", source)
     # 清掉上一轮提取残留的 .part（不碰 ZIP_PART_PATH：那是下载断点）
     for fname in files:
@@ -558,9 +555,9 @@ async def _download_and_extract(progress_cb: Callable[[int, str], None] | None =
     missing: list[str] = []
     build: int | None = _mod._LAST_RESOLVED_BUILD
     with zipfile.ZipFile(_mod.SDE_ZIP_PATH) as zf:
-        build = _mod._zip_build_number(zf) or build
+        build = _zip_build_number(zf) or build
         for fname in sorted(files):
-            zip_name = _mod._zip_member_name(zf, fname, source)
+            zip_name = _zip_member_name(zf, fname, source)
             if zip_name is None:
                 log.warning(
                     "SDE 包中未找到 %s (→ %s, 源=%s)",
@@ -570,7 +567,7 @@ async def _download_and_extract(progress_cb: Callable[[int, str], None] | None =
                 )
                 missing.append(fname)
                 continue
-            size = _mod.extract_zip_member_atomic(zf, zip_name, _mod.cache_path(fname))
+            size = extract_zip_member_atomic(zf, zip_name, _mod.cache_path(fname))
             log.info("  已缓存: %s (%s) %.1f MB", fname, zip_name, size / 1024 / 1024)
 
     if missing:
@@ -587,17 +584,17 @@ async def _download_and_extract(progress_cb: Callable[[int, str], None] | None =
                     log.info("新源不发布 %s，已移除旧缓存（导入器将保留旧库数据并告警）", stale_name)
                 except OSError as e:
                     log.warning("移除旧源遗留缓存失败 %s: %s", stale_path, e)
-    _mod._write_manifest(build=build, source=source)
+    _write_manifest(build=build, source=source)
     log.info("SDE YAML 缓存完成（源=%s, build=%s）", source, build)
 
 
 def _zip_layout_source_quiet() -> str:
     """日志用：本地 zip 布局（读不到 → unknown）。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     try:
         with zipfile.ZipFile(_mod.SDE_ZIP_PATH) as zf:
-            return _mod._zip_layout_source(zf)
+            return _zip_layout_source(zf)
     except (zipfile.BadZipFile, OSError):
         return "unknown"
 
@@ -611,11 +608,11 @@ async def ensure_sde_cache(progress_cb: Callable[[int, str], None] | None = None
     下载+提取跨线程单飞（_zip_dl_lock）：items/sde_core/blueprints 等并行步骤
     同时进入时只执行一次，避免并发重复提取 148MB typeIDs.yaml。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     os.makedirs(_mod.CACHE_DIR, exist_ok=True)
 
-    if _mod._all_cached():
+    if _all_cached():
         sizes = ", ".join(
             f"{fname}={os.path.getsize(_mod.cache_path(fname)) / 1024 / 1024:.1f}MB"
             for fname in sorted(_mod.YAML_FILES)
@@ -625,12 +622,12 @@ async def ensure_sde_cache(progress_cb: Callable[[int, str], None] | None = None
         return
 
     loop = asyncio.get_running_loop()
-    await loop.run_in_executor(None, _mod._sync_ensure_sde_cache, progress_cb)
+    await loop.run_in_executor(None, _sync_ensure_sde_cache, progress_cb)
 
 
 async def fetch_latest_sde_build(timeout: int = 10) -> int | None:
     """官方 `latest.jsonl` 的当前 build 号（1 次小请求）。失败/离线 → None。"""
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     try:
         async with aiohttp.ClientSession(
@@ -664,18 +661,18 @@ async def warn_if_sde_stale() -> dict:
         `{"local_build": int|None, "remote_build": int|None, "stale": bool}`；
         网络失败时 `remote_build=None / stale=False`（离线可用，不误报）。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
-    local = _mod.cached_sde_build()
-    remote = await _mod.fetch_latest_sde_build()
-    stale = _mod.is_sde_stale(remote, local)
+    local = cached_sde_build()
+    remote = await fetch_latest_sde_build()
+    stale = is_sde_stale(remote, local)
     # 发布模式：整体替换引用（先 `clear()` 再 `update()` 会让并发读看到半空 dict）。
     # 读侧 `get_sde_freshness()` 先取全局引用再 `dict(...)` 快照 —— 要么旧完整 dict、要么新完整 dict。
     _mod._FRESHNESS = {
         "local_build": local,
         "remote_build": remote,
         "stale": stale,
-        "source": _mod.sde_source(),
+        "source": sde_source(),
     }
     if stale:
         log.warning(
@@ -685,7 +682,7 @@ async def warn_if_sde_stale() -> dict:
             local,
             remote,
         )
-    return _mod.get_sde_freshness()
+    return get_sde_freshness()
 
 
 def get_sde_freshness() -> dict:
@@ -694,7 +691,7 @@ def get_sde_freshness() -> dict:
     并发安全：写侧整体替换 `_FRESHNESS` 引用，这里先取引用再拷贝 —— 不会读到「已 clear
     未 update」的半空状态（06-9 同型缺陷；logistics 有同类端到端回归，这里按判定表不重复写）。
     """
-    from . import sde_cache as _mod
+    from services.importers import sde_constants as _mod
 
     snapshot = _mod._FRESHNESS
     return dict(snapshot)

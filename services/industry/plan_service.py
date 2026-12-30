@@ -182,7 +182,7 @@ def insert_plan(
         rowid = cur.lastrowid
         plan_id = int(rowid) if rowid is not None else -1
     if plan_id > 0:
-        from services.industry.plan_execution import ensure_plan_auto_bind
+        from services.industry.plan_bp_binding import ensure_plan_auto_bind
 
         try:
             ensure_plan_auto_bind(plan_id)
@@ -278,7 +278,7 @@ def insert_plans_batch(rows: list[dict], *, auto_bind: bool = True) -> list[int]
             rowid = cur.lastrowid
             ids.append(int(rowid) if rowid is not None else -1)
     if auto_bind:
-        from services.industry.plan_execution import ensure_plan_auto_bind
+        from services.industry.plan_bp_binding import ensure_plan_auto_bind
 
         for pid in ids:
             if pid <= 0:

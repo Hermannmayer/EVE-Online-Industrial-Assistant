@@ -487,8 +487,18 @@ def test_dashboard_memory_cache_hits_and_refresh_invalidates(db_manager, monkeyp
         loads["count"] += 1
         return real_load(*args, **kwargs)
 
+    from services.market.market_index_service import data_access as mis_data
+    from services.market.market_index_service import materialization as mis_mat
+    from services.market.market_index_service import views as mis_views
+
+    monkeypatch.setattr(mis_data, "_load_observations", counting_load)
+    monkeypatch.setattr(mis_views, "_load_observations", counting_load)
+    monkeypatch.setattr(mis_mat, "_load_observations", counting_load)
     monkeypatch.setattr(mis, "_load_observations", counting_load)
     # 缓存走 `_db is None` 的生产路径，`get_db()` 指向临时库；refresh 内部也走它。
+    monkeypatch.setattr(mis_data, "get_db", lambda: db_manager)
+    monkeypatch.setattr(mis_views, "get_db", lambda: db_manager)
+    monkeypatch.setattr(mis_mat, "get_db", lambda: db_manager)
     monkeypatch.setattr(mis, "get_db", lambda: db_manager)
     mis.clear_index_memory_cache()
     try:

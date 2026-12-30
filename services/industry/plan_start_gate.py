@@ -15,9 +15,9 @@ from services.industry.plan_bp_binding import (
 
 
 def _container():
-    from services.industry import plan_execution
+    from core.container import get_container
 
-    return plan_execution._container()
+    return get_container()
 
 
 class MaterialRequirementError(RuntimeError):
@@ -343,9 +343,10 @@ def preview_partial_start(plan_id: int, lines: int, mat_hangar_id: int | None) -
     **必须按 N 条口径算**：直接用计划字典会按整条线数报缺口，用户看到虚高的缺料，
     或在确认框里被不存在的阻塞拦下。这里把 `parallels` 与 `line_levels` 一起截到 N 条。
     """
-    from services.industry import plan_service
-
-    fresh = plan_service.load_plan(plan_id)
+    with _container().db.connect("user") as conn:
+        cur = conn.execute("SELECT * FROM production_plans WHERE id = ?", (int(plan_id),))
+        row = cur.fetchone()
+        fresh = dict(zip([d[0] for d in cur.description], row, strict=False)) if row else None
     if not fresh:
         return {"ok": False, "code": "no_id", "message": "计划不存在", "shortfalls": [], "bp_short": None}
     total = max(int(fresh.get("parallels") or 1), 1)

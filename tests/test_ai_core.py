@@ -138,8 +138,10 @@ def test_s05_names_chunks_by_500() -> None:
             chunk_sizes.append(len(params))
             return SimpleNamespace(fetchall=lambda: [(tid, f"Item {tid}") for tid in params])
 
+    import services.infra.database_manager as db_mgr
+
     fake_db = SimpleNamespace(connect=lambda name: _FakeConn())
-    with patch.object(ai_tools, "get_db", return_value=fake_db):
+    with patch.object(db_mgr, "get_db", return_value=fake_db):
         names = ai_tools._names(list(range(1, 1205)))
 
     assert chunk_sizes == [500, 500, 204]

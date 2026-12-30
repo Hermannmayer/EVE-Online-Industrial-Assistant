@@ -172,11 +172,15 @@ class TestContractItemsRoute:
             def query_by_ids(self, *_args):
                 return []
 
-        monkeypatch.setattr(route, "_table_exists", lambda *_a: True)
-        monkeypatch.setattr(route, "get_db", lambda: _Db())
+        import api.routes.contract_trade.contract_queries as cq
+        import api.routes.contract_trade.schemas as schemas
+        import services.infra.database_manager as db_mgr
+
+        monkeypatch.setattr(schemas, "_table_exists", lambda *_a: True)
+        monkeypatch.setattr(db_mgr, "get_db", lambda: _Db())
         monkeypatch.setattr(contract_service, "load_contract_items", lambda _cid: rows)
-        monkeypatch.setattr(route, "_blueprint_type_ids", lambda _ids: {_BP})
-        monkeypatch.setattr(route, "_recipes_for", lambda _ids: {_BP: _RECIPE})
+        monkeypatch.setattr(cq, "_blueprint_type_ids", lambda _ids: {_BP})
+        monkeypatch.setattr(cq, "_recipes_for", lambda _ids: {_BP: _RECIPE})
         monkeypatch.setattr(contract_service, "price_map_for", lambda *_a, **_k: dict(_PRICES))
         monkeypatch.setattr(route.name_resolver, "current_item_language", lambda: "zh-CN")
 
