@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-USER_BASELINE_VERSION = 29
+USER_BASELINE_VERSION = 30
 
 USER_BASELINE_DDL = """
 CREATE TABLE IF NOT EXISTS hangars (
@@ -240,7 +240,27 @@ CREATE TABLE IF NOT EXISTS plan_esi_job_bindings (
     created_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS inventory_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    hangar_id INTEGER NOT NULL,
+    type_id INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    qty_delta INTEGER NOT NULL DEFAULT 0,
+    frozen_delta INTEGER NOT NULL DEFAULT 0,
+    unit_cost REAL NOT NULL DEFAULT 0,
+    sale_price REAL NOT NULL DEFAULT 0,
+    realized_profit REAL NOT NULL DEFAULT 0,
+    order_id INTEGER,
+    char_id INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'esi',
+    note TEXT NOT NULL DEFAULT '',
+    occurred_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_item ON inventory_items(hangar_id, type_id);
+CREATE INDEX IF NOT EXISTS idx_inv_ledger_hangar_type ON inventory_ledger(hangar_id, type_id);
+CREATE INDEX IF NOT EXISTS idx_inv_ledger_order ON inventory_ledger(order_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_watchlist_type_region ON watchlist_items(type_id, region_id);
 CREATE INDEX IF NOT EXISTS idx_esi_jobs_bp ON esi_industry_jobs(blueprint_id);
 CREATE INDEX IF NOT EXISTS idx_esi_jobs_status ON esi_industry_jobs(status);

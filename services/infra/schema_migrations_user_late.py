@@ -595,3 +595,42 @@ def _migrate_user_v28_to_v29(db_path: str, conn: sqlite3.Connection | None = Non
     finally:
         if own_conn:
             c.close()
+
+
+INVENTORY_LEDGER_DDL = """
+CREATE TABLE IF NOT EXISTS inventory_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    hangar_id INTEGER NOT NULL,
+    type_id INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    qty_delta INTEGER NOT NULL DEFAULT 0,
+    frozen_delta INTEGER NOT NULL DEFAULT 0,
+    unit_cost REAL NOT NULL DEFAULT 0,
+    sale_price REAL NOT NULL DEFAULT 0,
+    realized_profit REAL NOT NULL DEFAULT 0,
+    order_id INTEGER,
+    char_id INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'esi',
+    note TEXT NOT NULL DEFAULT '',
+    occurred_at TEXT NOT NULL DEFAULT (datetime('now'))
+)
+"""
+
+
+def _migrate_user_v29_to_v30(db_path: str, conn: sqlite3.Connection | None = None) -> str:
+    """v29→v30: 新增追加式幂等账本表 inventory_ledger 及查询索引。"""
+    from services.infra import schema_migrations as _sm
+
+    own_conn = conn is None
+    c: sqlite3.Connection = _sm._open(db_path) if conn is None else conn
+    try:
+        c.execute(INVENTORY_LEDGER_DDL)
+        c.execute("CREATE INDEX IF NOT EXISTS idx_inv_ledger_hangar_type ON inventory_ledger(hangar_id, type_id)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_inv_ledger_order ON inventory_ledger(order_id)")
+        if own_conn:
+            c.commit()
+        return "新建追加式幂等账本表 inventory_ledger 及查询索引"
+    finally:
+        if own_conn:
+            c.close()

@@ -1465,6 +1465,7 @@ def test_fresh_user_baseline_initializes_v29_with_all_core_tables(tmp_user_db):
         "kv_settings",
         "esi_industry_jobs",
         "plan_esi_job_bindings",
+        "inventory_ledger",
     } <= tables
     assert "buy_trigger_mode" in watchlist_cols
     assert {"unit_cost", "escrow"} <= open_orders_cols
