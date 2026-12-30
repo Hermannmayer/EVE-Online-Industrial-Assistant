@@ -108,7 +108,7 @@ def clear_pulse_caches() -> None:
 
 def _pulse_cache_gen() -> int:
     try:
-        from services.esi.data_sync_service import get_cache_generation
+        from core.cache_generation import get_cache_generation
 
         return int(get_cache_generation())
     except Exception:
@@ -478,3 +478,8 @@ def _bom_nodes_flatten(tree: dict[str, Any] | None, max_depth: int = _BOM_MAX_DE
 
 
 _overview_cache = TtlLRUCache(max_size=32, ttl_seconds=30)
+
+
+from core.cache_generation import register_cache_invalidator as _register_cache_inv  # noqa: E402
+
+_register_cache_inv(clear_pulse_caches)

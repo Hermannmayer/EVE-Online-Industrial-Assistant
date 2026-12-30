@@ -4,22 +4,20 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiGet, apiSend, fmtNum } from "../../../lib/api";
+import { apiGet, apiSend } from "../../../lib/api";
 import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import i18n from "../../../i18n";
-import { copyToClipboard, dispatchAskAiFromToolWindow, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
+import { dispatchAskAiFromToolWindow, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
-import { useOnboardingStore } from "../../../stores/useOnboardingStore";
 import { ManufacturableDialogsHost, ManufacturableWorkspace } from "./ManufacturableTable";
+import { copyMfgRowTsv, submitMfgBatchPlans, submitMfgResearchPlan, submitMfgSinglePlan } from "./manufacturableUtils";
 import { buildMfgRowContextMenu } from "./mfgContextMenu";
 import { buildManufacturableColumns } from "./mfgColumns";
 import {
-  DASH,
   DEFAULT_CATEGORIES,
   DEFAULT_SALES_FILTERS,
   DEFAULT_STOCK_FILTERS,
   MFG_SETTINGS_KEY,
-  calcRunsForDuration,
   loadMfgPrefs,
 } from "./mfgModel";
 import {
@@ -431,59 +429,19 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
     }
   };
 
-  const addResearchPlan = async (row: MfgRow, activity: "copying" | "invention" | "research_material") => {
-    const label = row.zh_name || row.en_name || String(row.type_id);
-    const kindLabel =
-      activity === "copying"
-        ? t("windows.commerce.mfg.planKind.copying")
-        : activity === "invention"
-        ? t("windows.commerce.mfg.planKind.invention")
-        : t("windows.commerce.mfg.planKind.research");
-    try {
-      await apiSend("POST", "/api/industry/plans", {
-        product_type_id: row.type_id,
-        product_name: label,
-        activity,
-        runs: 1,
-        parallels: 1,
-        char_name: charName,
-        mat_hub: hub,
-        sell_hub: hub,
-      });
-      pushToast(t("windows.commerce.mfg.toast.addedToPlan", { kind: kindLabel }), label, "success");
-      onPlansAdded?.();
-    } catch (err) {
-      pushToast(t("windows.commerce.mfg.toast.addToPlanFailed", { kind: kindLabel }), String(err), "error");
-    }
-  };
+  const addResearchPlan = (row: MfgRow, activity: "copying" | "invention" | "research_material") =>
+    submitMfgResearchPlan(row, activity, { charName, hub, t, pushToast, onPlansAdded });
 
   const submitAddPlan = async () => {
     if (!addPlanTarget) return;
-    const { row, runs, parallels, me, te, planMode, targetHours, rounding, queryBpTe } = addPlanTarget;
-    const finalRuns =
-      planMode === "duration"
-        ? calcRunsForDuration(row.runs_per_day, targetHours ?? 24, queryBpTe ?? te, te, rounding ?? "floor").runs
-        : Math.max(1, runs);
-    const label = row.zh_name || row.en_name || String(row.type_id);
-    try {
-      await apiSend("POST", "/api/industry/plans", {
-        product_type_id: row.type_id,
-        product_name: label,
-        activity: "manufacturing",
-        runs: Math.max(1, finalRuns),
-        parallels: Math.max(1, parallels),
-        me_level: Math.max(0, Math.min(10, me)),
-        te_level: Math.max(0, Math.min(20, te)),
-        char_name: charName,
-        mat_hub: hub,
-        sell_hub: hub,
-      });
-      setAddPlanTarget(null);
-      pushToast(t("windows.commerce.mfg.toast.addedToManufacturing"), label, "success");
-      onPlansAdded?.();
-    } catch (err) {
-      pushToast(t("windows.commerce.mfg.toast.addToManufacturingFailed"), String(err), "error");
-    }
+    await submitMfgSinglePlan(addPlanTarget, {
+      charName,
+      hub,
+      t,
+      pushToast,
+      onDone: () => setAddPlanTarget(null),
+      onPlansAdded,
+    });
   };
 
   const toggleSelectRow = useCallback((typeId: number) => {
@@ -535,75 +493,25 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
 
   const submitBatchAddPlans = async () => {
     if (!batchAddTarget || batchSubmitting) return;
-    const { rows: chosen, runs, parallels, me, te, planMode, targetHours, rounding, queryBpTe } = batchAddTarget;
     setBatchSubmitting(true);
     try {
-      const results = await Promise.allSettled(
-        chosen.map((row) => {
-          const finalRuns =
-            planMode === "duration"
-              ? calcRunsForDuration(row.runs_per_day, targetHours ?? 24, queryBpTe ?? te, te, rounding ?? "floor").runs
-              : Math.max(1, runs);
-          return apiSend("POST", "/api/industry/plans", {
-            product_type_id: row.type_id,
-            product_name: row.zh_name || row.en_name || String(row.type_id),
-            activity: "manufacturing",
-            runs: Math.max(1, finalRuns),
-            parallels: Math.max(1, parallels),
-            me_level: Math.max(0, Math.min(10, me)),
-            te_level: Math.max(0, Math.min(20, te)),
-            char_name: charName,
-            mat_hub: hub,
-            sell_hub: hub,
-          });
-        })
-      );
-      const okCount = results.filter((r) => r.status === "fulfilled").length;
-      const failedCount = results.length - okCount;
-      setBatchAddTarget(null);
-      setSelectedIds(new Set());
-      if (failedCount === 0) {
-        pushToast(
-          t("windows.commerce.mfg.toast.batchAdded"),
-          t("windows.commerce.mfg.toast.batchAddedMsg", { ok: okCount }),
-          "success"
-        );
-      } else {
-        pushToast(
-          t("windows.commerce.mfg.toast.batchAdded"),
-          t("windows.commerce.mfg.toast.batchPartialMsg", { ok: okCount, failed: failedCount }),
-          okCount > 0 ? "warning" : "error"
-        );
-      }
-      if (okCount > 0) {
-        useOnboardingStore.getState().markStepCompleted("first_action");
-        onPlansAdded?.();
-      }
+      await submitMfgBatchPlans(batchAddTarget, {
+        charName,
+        hub,
+        t,
+        pushToast,
+        onDone: () => {
+          setBatchAddTarget(null);
+          setSelectedIds(new Set());
+        },
+        onPlansAdded,
+      });
     } finally {
       setBatchSubmitting(false);
     }
   };
 
-  const copyRowTsv = (row: MfgRow) => {
-    const parts = [
-      String(row.type_id),
-      row.zh_name || "",
-      row.en_name || "",
-      row.buy_price !== null ? String(row.buy_price) : DASH,
-      row.sell_price !== null ? String(row.sell_price) : DASH,
-      row.cost_per_unit !== null ? String(row.cost_per_unit) : DASH,
-      row.profit_per_unit !== null ? String(row.profit_per_unit) : DASH,
-      row.daily_profit !== null && row.daily_profit !== undefined ? String(row.daily_profit) : DASH,
-      row.isk_per_hour !== null && row.isk_per_hour !== undefined ? String(row.isk_per_hour) : DASH,
-      fmtNum(row.runs_per_day, 2),
-      row.daily_order_count !== null ? String(row.daily_order_count) : DASH,
-      row.daily_volume !== null ? String(row.daily_volume) : DASH,
-      row.status_text || "",
-      row.margin_pct !== null ? `${row.margin_pct.toFixed(1)}%` : DASH,
-    ];
-    void copyToClipboard(parts.join("\t"));
-    pushToast(t("windows.commerce.mfg.toast.rowCopied"), row.zh_name || row.en_name, "success");
-  };
+  const copyRowTsv = (row: MfgRow) => copyMfgRowTsv(row, t, pushToast);
 
   const columns = useMemo(
     () =>

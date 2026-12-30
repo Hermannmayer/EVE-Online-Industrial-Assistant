@@ -299,7 +299,9 @@ def _enrich_arbitrage_fields(
         c_items = items_map.get(cid, [])
         bid_info = bids_map.get(cid)
         current_bid_override = bid_info[0] if bid_info else None
-        arb = ca.evaluate_contract_arbitrage(
+        from domain.contract_arbitrage import evaluate_contract_arbitrage
+
+        arb = evaluate_contract_arbitrage(
             row,
             c_items,
             buy_maps.get(rid, {}),

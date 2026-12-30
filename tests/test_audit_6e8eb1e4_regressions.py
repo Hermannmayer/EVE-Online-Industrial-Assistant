@@ -13,7 +13,8 @@ from fastapi import HTTPException
 
 from api.routes.query._orders_helpers import _is_fresh_market_time
 from api.routes.query.prices import open_market_in_game_route
-from domain.contract_analysis import STATUS_NO_PRICE, STATUS_PARTIAL_PRICE, evaluate_contract_arbitrage
+from domain.contract_analysis import STATUS_NO_PRICE, STATUS_PARTIAL_PRICE
+from domain.contract_arbitrage import evaluate_contract_arbitrage
 from domain.scoring import calc_reaction_score
 from services.ai import ai_mcp, ai_settings
 from services.ai.ai_client.transport import _PinnedHTTPConnection

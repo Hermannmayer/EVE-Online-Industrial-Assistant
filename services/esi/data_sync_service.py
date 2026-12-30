@@ -16,6 +16,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from core.cache_generation import (
+    bump_cache_generation as _bump_core_gen,
+)
+from core.cache_generation import (
+    get_cache_generation as _get_core_gen,
+)
 from services.esi.data_sync_config import (
     _clamp_ttl,
     _legacy_sync_patch,
@@ -68,16 +74,13 @@ def _emit_sync_event(domains: list[str], generation: int) -> None:
 
 
 def get_cache_generation() -> int:
-    """返回当前进程内市场数据缓存版本号（每次成功同步后自增）。"""
-    return _CACHE_GENERATION
+    """返回当前进程内市场数据缓存版本号（委托 core.cache_generation）。"""
+    return _get_core_gen()
 
 
 def bump_cache_generation(*, _emit: bool = True) -> int:
     """递增并返回进程内市场数据缓存版本号，默认自动触发同步事件广播与空闲内存回收。"""
-    global _CACHE_GENERATION
-    with _SYNC_EVENT_LOCK:
-        _CACHE_GENERATION += 1
-        gen = _CACHE_GENERATION
+    gen = _bump_core_gen()
     try:
         from services.storage.history_parquet_store import release_idle_duckdb
 

@@ -40,10 +40,10 @@ def test_characters_esi_import_creates_and_merges_skills_and_implants(
             "implants": [999999999],
         }
 
-    from api.routes import system as system_route
+    from api.routes.system import esi_auth as system_esi_auth
 
     monkeypatch.setattr(
-        system_route,
+        system_esi_auth,
         "load_implants",
         lambda: [{"type_id": 27170, "slot": "A", "name": "测试工业增效体"}],
     )

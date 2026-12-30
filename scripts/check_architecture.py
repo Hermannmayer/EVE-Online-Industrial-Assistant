@@ -14,7 +14,16 @@ LAYERS = ("core", "domain", "repositories", "services", "api")
 CYCLE_TRANSITION_ALLOWLIST: frozenset[frozenset[str]] = frozenset(
     {
         frozenset({"api", "api.app"}),
-        frozenset({"domain.contract_analysis", "domain.contract_arbitrage"}),
+        frozenset({"services.esi.data_sync_runner", "services.esi.data_sync_service"}),
+        frozenset({"services.importers.everef_history", "services.market.price_history"}),
+        frozenset({"services.market.market_barometer_recompute", "services.market.market_barometer_service"}),
+        frozenset(
+            {
+                "services.importers.getprices",
+                "services.importers.getprices_history",
+                "services.importers.getprices_orders",
+            }
+        ),
         frozenset(
             {"services.importers.sde_cache", "services.importers.sde_download", "services.importers.sde_universe"}
         ),
@@ -23,6 +32,14 @@ CYCLE_TRANSITION_ALLOWLIST: frozenset[frozenset[str]] = frozenset(
                 "services.industry.industry_dialog_queries",
                 "services.industry.plan_decompose",
                 "services.industry.plan_rebuild",
+            }
+        ),
+        frozenset(
+            {
+                "api.routes.contract_trade",
+                "api.routes.contract_trade.contracts",
+                "api.routes.contract_trade.contracts_detail",
+                "api.routes.contract_trade.contracts_tasks",
             }
         ),
         frozenset(
@@ -87,40 +104,6 @@ CYCLE_TRANSITION_ALLOWLIST: frozenset[frozenset[str]] = frozenset(
                 "services.industry.research_scoring",
                 "services.market.scoring_facade",
                 "services.market.scoring_service",
-            }
-        ),
-        frozenset(
-            {
-                "api.routes.contract_trade",
-                "api.routes.contract_trade.contracts",
-                "api.routes.contract_trade.contracts_detail",
-                "api.routes.contract_trade.contracts_tasks",
-                "api.routes.contract_trade.courier",
-                "api.routes.contract_trade.hauling",
-                "api.routes.contract_trade.station_trading",
-                "api.routes.contract_trade.trade_arbitrage",
-                "api.routes.pulse.schemas",
-                "services.esi.data_sync_runner",
-                "services.esi.data_sync_service",
-                "services.importers.everef_history",
-                "services.importers.getlpstore",
-                "services.importers.getlpstore_rates",
-                "services.importers.getprices",
-                "services.importers.getprices_history",
-                "services.importers.getprices_orders",
-                "services.market.market_barometer_recompute",
-                "services.market.market_barometer_service",
-                "services.market.market_chain_core",
-                "services.market.market_chain_core.catalog",
-                "services.market.market_chain_core.chain_builder",
-                "services.market.market_chain_core.dynamic_chains",
-                "services.market.market_chain_core.eligibility",
-                "services.market.market_chain_service",
-                "services.market.market_macro_alerts",
-                "services.market.market_macro_movers",
-                "services.market.market_macro_sql",
-                "services.market.price_history",
-                "services.storage.history_parquet_store",
             }
         ),
     }

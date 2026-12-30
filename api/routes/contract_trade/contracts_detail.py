@@ -380,7 +380,9 @@ def get_contract_items(
                 else ca.exchange_metrics(contract_row, rows, price_map)
             )
             contract_summary["has_blueprint"] = has_bp
-        arb = ca.evaluate_contract_arbitrage(
+        from domain.contract_arbitrage import evaluate_contract_arbitrage
+
+        arb = evaluate_contract_arbitrage(
             contract_row,
             rows,
             buy_price_map,

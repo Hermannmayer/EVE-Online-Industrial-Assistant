@@ -161,7 +161,7 @@ _LP_CACHE: dict[tuple, tuple[float, list[dict[str, Any]], list[dict[str, Any]], 
 
 def _lp_cache_generation() -> int:
     try:
-        from services.esi.data_sync_service import get_cache_generation
+        from core.cache_generation import get_cache_generation
 
         return int(get_cache_generation())
     except Exception:

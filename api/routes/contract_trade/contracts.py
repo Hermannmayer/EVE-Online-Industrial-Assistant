@@ -631,3 +631,8 @@ __all__ = [
     "list_contracts",
     "get_contract_items",
 ]
+
+
+from core.cache_generation import register_cache_invalidator as _register_cache_inv  # noqa: E402
+
+_register_cache_inv(_invalidate_contract_cache)

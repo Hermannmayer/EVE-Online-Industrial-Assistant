@@ -9,6 +9,7 @@ import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
 import { CourierChainStrip } from "./CourierChainStrip";
+import { CourierContractList } from "./CourierContractList";
 import { CourierControlBar } from "./CourierControlBar";
 import { CourierSystemManagerModal, type ManagedSystem } from "./CourierSystemManagerModal";
 import { CourierTimelinePanel, type RoutePlanResp } from "./CourierTimelinePanel";
@@ -576,149 +577,20 @@ export const CourierTabPane: React.FC<CourierTabPaneProps> = ({
             <div className="text-center">操作</div>
           </div>
 
-          <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
-            {rows.length === 0 ? (
-              <div className="p-8 text-center text-[12px] text-[var(--text-secondary)]">
-                {loading
-                  ? "正在读取本地快照…"
-                  : "暂无公开快递合同，请点击顶部「数据同步中心」同步公开合同"}
-              </div>
-            ) : (
-              <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
-                {virtualizer.getVirtualItems().map((vi) => {
-                  const row = rows[vi.index]!;
-                  const checked = selectedIds.includes(row.contract_id);
-                  const privateBlocked = row.risk_flags.includes("structure_private_403");
-                  const isAnchor = anchorContractId === row.contract_id;
-                  const nearby = nearbyMap.get(row.contract_id);
-                  const shortcutSaved = row.shortcut_saved_jumps ?? 0;
-                  const detour = row.detour_jumps;
-
-                  return (
-                    <div
-                      key={row.contract_id}
-                      style={{
-                        position: "absolute",
-                        top: 0,
-                        left: 0,
-                        width: "100%",
-                        height: `${vi.size}px`,
-                        transform: `translateY(${vi.start}px)`,
-                      }}
-                      className={`${tableGrid} items-center px-2 text-[11px] border-b border-[var(--border)]/35 tabular-nums ${
-                        isAnchor
-                          ? "bg-[var(--accent-cyan)]/15"
-                          : nearby
-                            ? "bg-[var(--accent-green)]/10"
-                            : checked
-                              ? "bg-[var(--row-selected-bg)]"
-                              : "hover:bg-[var(--row-hover-bg)]"
-                      }`}
-                    >
-                      <div className="text-center">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={privateBlocked}
-                          onChange={() => toggleSelect(row.contract_id)}
-                          className="cursor-pointer accent-[var(--primary)]"
-                        />
-                      </div>
-                      <div className="min-w-0 pr-1.5">
-                        <div className="truncate font-medium">
-                          {row.start_is_structure && (
-                            <RhineBadge tone={privateBlocked ? "red" : "yellow"}>建筑</RhineBadge>
-                          )}{" "}
-                          {row.start_name}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-secondary)] truncate flex items-center gap-1">
-                          <span>
-                            {row.start_system_name} ({row.start_security.toFixed(1)})
-                          </span>
-                          {nearby && (
-                            <span className="text-[var(--accent-green)] font-semibold">
-                              +{nearby.extra_jumps}跳 · 增量{fmtNum(nearby.marginal_isk_per_jump, 0)}/跳
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="min-w-0 pr-1.5">
-                        <div className="truncate font-medium">
-                          {row.end_is_structure && (
-                            <RhineBadge tone={privateBlocked ? "red" : "yellow"}>建筑</RhineBadge>
-                          )}{" "}
-                          {row.end_name}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-secondary)] truncate">
-                          {row.end_system_name} ({row.end_security.toFixed(1)})
-                        </div>
-                      </div>
-                      <div className="text-right text-[var(--text-secondary)]">
-                        {row.approach_jumps ?? "—"}
-                      </div>
-                      {hasDest && (
-                        <div className="text-right">
-                          {detour === 0 ? (
-                            <RhineBadge tone="green">顺路</RhineBadge>
-                          ) : typeof detour === "number" ? (
-                            <span className="text-[var(--text-secondary)]">+{detour}跳</span>
-                          ) : (
-                            <span className="text-[var(--text-secondary)]">—</span>
-                          )}
-                        </div>
-                      )}
-                      <div className="text-right">{fmtNum(row.volume, 0)}</div>
-                      <div className="text-right">{fmtNum(row.collateral / 1_000_000, 1)}M</div>
-                      <div className="text-right text-[var(--accent-green)] font-semibold">
-                        {fmtNum(row.reward / 1_000_000, 2)}M
-                      </div>
-                      <div className="text-right">
-                        <span>{row.jumps ?? "—"}</span>
-                        {shortcutSaved > 0 && (
-                          <span className="text-[var(--accent-green)] text-[10px] ml-0.5">
-                            -{shortcutSaved}
-                          </span>
-                        )}
-                        {(row.high_risk_systems.length > 0 || (row.lowsec_systems?.length ?? 0) > 0) && (
-                          <span className="text-[var(--accent-yellow)] ml-0.5" title="途经低安/00或高危星系">
-                            ⚠
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-right font-semibold text-[var(--accent-cyan)]">
-                        {fmtNum(row.isk_per_jump, 0)}
-                      </div>
-                      <div className="text-center">
-                        {nearby ? (
-                          selectedIds.includes(row.contract_id) ? (
-                            <span className="text-[10px] text-[var(--accent-green)]">{t("contract.courierx.added")}</span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={privateBlocked}
-                              onClick={() => addNearbyToPlan(row.contract_id)}
-                              className="text-[10px] px-1.5 py-0.5 rounded-[2px] bg-[var(--accent-green)]/20 border border-[var(--accent-green)]/60 text-[var(--accent-green)] hover:bg-[var(--accent-green)]/30 cursor-pointer disabled:opacity-40"
-                            >
-                              加入拼单
-                            </button>
-                          )
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={privateBlocked}
-                            onClick={() => void enterAnchorMode(row.contract_id)}
-                            className="text-[10px] px-1.5 py-0.5 rounded-[2px] border border-[var(--border)] hover:border-[var(--accent-cyan)] hover:text-[var(--accent-cyan)] cursor-pointer disabled:opacity-40"
-                          >
-                            找顺路
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <CourierContractList
+            rows={rows}
+            tableGrid={tableGrid}
+            hasDest={hasDest}
+            loading={loading}
+            scrollRef={scrollRef}
+            virtualizer={virtualizer}
+            selectedIds={selectedIds}
+            anchorContractId={anchorContractId}
+            nearbyMap={nearbyMap}
+            onToggleSelect={toggleSelect}
+            onAddNearbyToPlan={addNearbyToPlan}
+            onEnterAnchorMode={(cid) => void enterAnchorMode(cid)}
+          />
           <div className="px-2.5 py-1 border-t border-[var(--border)] text-[11px] text-[var(--text-secondary)] tabular-nums shrink-0 flex items-center justify-between">
             <span>匹配 {totalMatched} 笔 · 读取耗时 {elapsedMs}ms · 起点 {startSystem.name}{destSystem ? ` → ${destSystem.name}` : ""}</span>
             {chainsElapsedMs > 0 && chains.length > 0 && <span>智能派单耗时 {chainsElapsedMs}ms</span>}

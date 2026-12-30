@@ -517,8 +517,3 @@ def blueprint_item_mfg_breakdown(
         "mfg_profit_buy": mfg_profit_buy,
         "has_complete_price": has_complete_price,
     }
-
-
-from .contract_arbitrage import evaluate_contract_arbitrage  # noqa: E402
-
-__all__ = ["evaluate_contract_arbitrage"]

@@ -76,12 +76,10 @@ def _sync_contracts_via_esi(
 
 
 def _invalidate_contract_route_cache() -> None:
-    try:
-        from api.routes.contract_trade.contracts import _invalidate_contract_cache
+    """触发已注册的缓存失效回调（解除 services -> api 逆向导入）。"""
+    from core.cache_generation import run_cache_invalidators
 
-        _invalidate_contract_cache()
-    except Exception:
-        log.debug("清理合同路由缓存失败", exc_info=True)
+    run_cache_invalidators()
 
 
 def run_data_sync(
@@ -343,11 +341,11 @@ def run_data_sync(
     if any_updated:
         gen = ds.bump_cache_generation(_emit=False)
         try:
-            from api.routes.pulse.schemas import clear_pulse_caches
+            from core.cache_generation import run_cache_invalidators
             from services.market.market_chain_service import clear_market_chain_caches
 
             clear_market_chain_caches()
-            clear_pulse_caches()
+            run_cache_invalidators()
         except Exception:
             log.debug("清理 market_chain 缓存失败", exc_info=True)
         if outcomes.get("history", {}).get("status") in ("ok", "partial"):

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from domain.contract_analysis import buyer_ask_value, evaluate_contract_arbitrage
+from domain.contract_analysis import buyer_ask_value
+from domain.contract_arbitrage import evaluate_contract_arbitrage
 
 
 def test_buyer_ask_scam_blocked_and_added_to_effective_cost() -> None:

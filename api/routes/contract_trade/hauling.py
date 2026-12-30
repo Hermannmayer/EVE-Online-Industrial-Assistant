@@ -134,7 +134,7 @@ async def scan_hauling(
 ) -> dict[str, Any]:
     """跨区跑商全品类扫描（绝不估算耗时，仅输出精确 jumps / ISK/跳 / ISK/(m³·跳)）。"""
     t0 = time.perf_counter()
-    from services.esi.data_sync_service import get_cache_generation
+    from core.cache_generation import get_cache_generation
 
     src_id = _resolve_hub_region_id(src_region)
     dst_id = _resolve_hub_region_id(dst_region)

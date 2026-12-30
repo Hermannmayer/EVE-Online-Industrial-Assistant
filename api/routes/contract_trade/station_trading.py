@@ -10,10 +10,10 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
+from core.cache_generation import get_cache_generation
 from core.logger import log
 from services.esi.character_trade_profile import resolve_character_trade_profile
 from services.esi.client import APIClient
-from services.esi.data_sync_service import get_cache_generation
 from services.esi.esi_oauth_service import ESI_BASE
 from services.infra import name_resolver
 from services.infra.database_manager import get_db
@@ -84,7 +84,7 @@ def get_region_7d_history_cached(region_id: int) -> dict[int, tuple[float, float
     避免非吉他中心（如艾玛/多迪谢）因近 7 天覆盖不足被大量误截断。
     返回 `{type_id: (avg_price, max_high, min_low, total_vol, total_orders, days_cnt)}`。
     """
-    from services.esi.data_sync_service import get_cache_generation
+    from core.cache_generation import get_cache_generation
 
     rid = int(region_id)
     gen = get_cache_generation()
@@ -255,7 +255,7 @@ async def scan_station_trading(
 ) -> dict[str, Any]:
     """纯本地蹲站做市扫描（强制 `manufacturable_only=False`，`< 100ms` 响应）。"""
     t0 = time.perf_counter()
-    from services.esi.data_sync_service import get_cache_generation
+    from core.cache_generation import get_cache_generation
 
     profile = await resolve_character_trade_profile(character_id=character_id, char_name=char_name, region_id=region_id)
     sales_tax = float(profile["sales_tax_rate"])

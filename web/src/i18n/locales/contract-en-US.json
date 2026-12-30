@@ -1,5 +1,16 @@
 {
   "contract": {
+    "courierList": {
+      "loading": "Loading local snapshot…",
+      "empty": "No public courier contracts. Sync public contracts from Data Sync Center.",
+      "structure": "Structure",
+      "nearbyDelta": "+{{extra}}j · +{{ipj}}/j",
+      "alongRoute": "On route",
+      "detourJumps": "+{{count}}j",
+      "riskTooltip": "Passes through low-sec/null-sec or high-risk systems",
+      "addNearby": "Add to route",
+      "findNearby": "Find nearby"
+    },
     "common": {
       "yes": "Yes",
       "no": "No"

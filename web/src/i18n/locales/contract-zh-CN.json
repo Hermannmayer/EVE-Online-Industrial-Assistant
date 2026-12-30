@@ -1,5 +1,16 @@
 {
   "contract": {
+    "courierList": {
+      "loading": "正在读取本地快照…",
+      "empty": "暂无公开快递合同，请点击顶部「数据同步中心」同步公开合同",
+      "structure": "建筑",
+      "nearbyDelta": "+{{extra}}跳 · 增量{{ipj}}/跳",
+      "alongRoute": "顺路",
+      "detourJumps": "+{{count}}跳",
+      "riskTooltip": "途经低安/00或高危星系",
+      "addNearby": "加入拼单",
+      "findNearby": "找顺路"
+    },
     "common": {
       "yes": "是",
       "no": "否"
