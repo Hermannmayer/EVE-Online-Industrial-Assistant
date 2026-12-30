@@ -6,6 +6,24 @@
 
 <!-- version list -->
 
+## v1.0.7 (2026-12-31)
+
+### Refactor & Architecture
+
+- **全仓架构解耦与零循环依赖**: 清零全部 12 个循环依赖与 `services -> api` 反向依赖，收口全部裸 `urlopen` 出站请求，拆解后端/前端热点模块并压清全部 Python/TS 黄线警告
+- **前端视图拆分与分组 Props 重构**: 消除前端循环依赖，`CourierTabPane` 拆出 `useCourierScanner`，8 个重型组件重构为分组 Props 对象并补齐 `contract` 双语键
+
+### Performance
+
+- **解除事件循环阻塞与 Parquet 分区剪枝**: 将跨区跑商与清算同步查询卸载至 `asyncio.to_thread`，为 `history_parquet_store` 增加时间窗口剪枝与最新 `year_month` 分区扫描
+- **消除 N+1 与前端表格分包优化**: 优化计划绑定分析与执行查询，补齐 `PRAGMA busy_timeout`，优化虚拟表格 `overscan` 与 Vite 分包
+
+### Bug Fixes
+
+- **账本单一真相源 (`user.db` v31)**: 补齐存量库存期初流水幂等回填与复合索引，全写路径统一入账本并失效缓存
+- **蓝图余量计算与市场库测试隔离**: 修复 `get_plan_binding_state` 归位后蓝图余量与 `runs_used` 计算，修复 `getprices_constants.get_market_db_path()` 忽略 monkeypatch 的问题并在 `conftest.py` 增设市场库防写穿隔离守卫
+- **CI 与文档站修复**: 统一 `schema_migrations._DB_PATH_MAP` 共享引用、补齐空库跳过守卫并修复文档站 `repositories/` 死链
+
 ## v1.0.6 (2026-12-30)
 
 ### Features
