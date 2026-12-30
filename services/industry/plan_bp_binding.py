@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from core.constants import PLAN_LOCKED_STATUSES, PLAN_TERMINAL_STATUSES
 from core.logger import log
+from services.industry.plan_bp_binding_analysis import (
+    get_plan_binding_state as get_plan_binding_state,
+)
 from services.industry.plan_bp_ops import (
     _container,
     _placeholders,
@@ -20,9 +23,6 @@ from services.industry.plan_bp_ops import (
 )
 from services.industry.plan_bp_ops import (
     find_available_blueprints as find_available_blueprints,
-)
-from services.industry.plan_bp_ops import (
-    get_plan_binding_state as get_plan_binding_state,
 )
 from services.industry.plan_bp_ops import (
     get_plan_blueprints as get_plan_blueprints,

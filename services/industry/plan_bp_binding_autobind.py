@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from core.container import get_container
+from services.industry.plan_bp_binding_analysis import get_plan_binding_state
 from services.industry.plan_bp_ops import (
     bind_blueprints,
     binding_line_need,
     blueprint_line_capacity,
     find_available_blueprints,
-    get_plan_binding_state,
 )
 
 
