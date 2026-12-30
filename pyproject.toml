@@ -96,6 +96,9 @@ addopts = "-v --tb=short"
 faulthandler_timeout = 120
 markers = [
     "fast: 纯计算/轻服务测试（-m fast）",
+    "unit: 单元测试（无外部网络/真实 DB）",
+    "integration: 集成测试（数据库/路由/跨模块协作）",
+    "slow: 耗时较长的测试（大数据/全量扫描）",
     "web_api: Web/FastAPI 专属测试",
     "xdist_group: 同组用例锁到同一个 xdist worker（剪贴板等系统级单例必须同组）",
 ]

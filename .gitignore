@@ -68,6 +68,9 @@ data/window_geometry.json
 data/search_history.json
 data/update_progress.json
 data/trade_cart.json
+data/ai_audit_undo.json
+data/ai_chat_history.json
+data/sp_holdings_cost.json
 services/data/update_progress.json
 
 # 数据库目录（本地运行时数据，不入库，含 WAL 日志）
