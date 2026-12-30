@@ -66,7 +66,7 @@
       "deselectRow": "取消勾选（不入库）",
       "selectRow": "勾选此行（纳入入库）",
       "copyName": "复制名称",
-      "copyTypeId": "复制 Type ID",
+      "copyTypeId": "复制物品 ID",
       "copyRowDetail": "复制单行明细",
       "deleteRow": "删除条目",
       "clearTable": "清空表格"

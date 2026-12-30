@@ -54,7 +54,7 @@ export const AppShellTitleBar: React.FC<AppShellTitleBarProps> = ({
           className="px-1 py-0.2 rounded-[2px] font-mono font-bold bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/50 shrink-0"
           style={{ fontSize: "calc(9px * var(--font-scale, 1))" }}
         >
-          PIN
+          {t("controls.pinShort")}
         </span>
       )}
       <span

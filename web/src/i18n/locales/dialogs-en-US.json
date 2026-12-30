@@ -17,7 +17,9 @@
         "loading": "Searching the item database...",
         "noResults": "No matching items found",
         "columnItemZh": "Item (Chinese)",
-        "columnEnglish": "English name"
+        "columnEnglish": "English name",
+        "columnItemId": "Item ID",
+        "hangarDivisionPlaceholder": "Select corp hangar division"
       },
       "orderChange": {
         "title": "Confirm order changes (Marketlogs diff)",
@@ -147,7 +149,7 @@
         "openInitWizard": "Open setup wizard",
         "hideAbout": "Hide about",
         "about": "About",
-        "aboutProduct": "EVE Industrial Assistant // RHINE LAB TERMINAL v2.0",
+        "aboutProduct": "EVE Industrial Assistant",
         "aboutArchitecture": "Architecture: React 19 + WebView2 / Browser + FastAPI + SQLite + DuckDB Parquet",
         "aboutDataSources": "Data sources: EVE SDE static data, ESI live market/industry/skills APIs, and local historical candlestick archive",
         "aboutUsage": "Note: Local data is read-only by default; all AI-proposed writes and hangar changes require explicit user confirmation."

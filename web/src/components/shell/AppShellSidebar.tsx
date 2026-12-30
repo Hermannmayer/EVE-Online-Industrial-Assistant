@@ -56,7 +56,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
       onClick={onLogoClick}
       onMouseEnter={() => onLogoHoverChange(true)}
       onMouseLeave={() => onLogoHoverChange(false)}
-      title="返回首页仪表盘"
+      title={t("shell.returnDashboard")}
       style={{ width: navCollapsed ? 44 : 132, height: navCollapsed ? 38 : 44 }}
       className="relative mx-auto mt-3 mb-3 flex items-center justify-center shrink-0 cursor-pointer bg-transparent border-0 p-0"
     >

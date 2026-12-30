@@ -406,7 +406,7 @@ export const HangarSettingsDialog: React.FC = () => {
                                         }
                                       }
                                       return [
-                                        { value: "", label: "请选择分部（CorpSAG1~7 / CorpDeliveries）" },
+                                        { value: "", label: t("dialogs.query.itemSearch.hangarDivisionPlaceholder") },
                                         ...Array.from(map.entries()).map(([value, label]) => ({
                                           value,
                                           label,

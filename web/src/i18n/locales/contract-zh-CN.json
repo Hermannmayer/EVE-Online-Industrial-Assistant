@@ -122,7 +122,7 @@
       "empty": "该合同暂无缓存物品明细",
       "selectPrompt": "请选择一份合同以查看物品明细",
       "copyItemName": "复制物品名",
-      "copyTypeId": "复制 Type ID",
+      "copyTypeId": "复制物品 ID",
       "batchAddToWatchlist": "批量加入关注列表 ({{count}} 项)",
       "addToWatchlist": "加入关注列表"
     },

@@ -50,7 +50,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ? `${formatAxisMoney(totalRow.latest)} ISK`
         : totalRow.value_text
       : "—";
-    const totalDeltaText = totalRow?.delta_text && totalRow.delta_text !== "—" ? totalRow.delta_text : "暂无基准";
+    const totalDeltaText = totalRow?.delta_text && totalRow.delta_text !== "—" ? totalRow.delta_text : t("query.occupancy.kpiNoBaseline");
     const totalDeltaClass =
       !totalRow || totalRow.delta_text === "—"
         ? "text-[var(--text-secondary)]"
@@ -174,12 +174,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <button
           type="button"
           onClick={() => setNav("storage")}
-          title="点击前往仓库管理查看资产"
-          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--primary)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
+          title={t("query.occupancy.kpiTotalAssetTitle")}
+          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--primary)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
         >
           <span className="text-[10px] text-[var(--text-secondary)] flex items-center justify-between gap-1">
-            <span>总净资产</span>
-            <span className="opacity-0 group-hover:opacity-100 text-[var(--primary)] transition-opacity">→ 仓库</span>
+            <span>{t("query.occupancy.kpiTotalAssetLabel")}</span>
+            <span className="opacity-0 group-hover:opacity-100 text-[var(--primary)] transition-opacity">{t("query.occupancy.kpiGoStorage")}</span>
           </span>
           <span
             className="text-[14px] font-semibold font-mono text-[var(--text-bright)] tabular-nums truncate"
@@ -195,12 +195,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <button
           type="button"
           onClick={() => setNav("industry")}
-          title="点击前往工业制造查看产线"
-          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent-orange)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
+          title={t("query.occupancy.kpiIndustryTitle")}
+          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent-orange)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
         >
           <span className="text-[10px] text-[var(--text-secondary)] flex items-center justify-between gap-1">
-            <span>工业产线</span>
-            <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-orange)] transition-opacity">→ 工业</span>
+            <span>{t("query.occupancy.kpiIndustryLabel")}</span>
+            <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-orange)] transition-opacity">{t("query.occupancy.kpiGoIndustry")}</span>
           </span>
           <span className="text-[14px] font-semibold font-mono text-[var(--text-bright)] tabular-nums truncate">
             {t("query.occupancy.kpiMfg", { active: kpi.mfgActive, max: kpi.mfgMax })}
@@ -223,40 +223,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <button
           type="button"
           onClick={handleFocusOpenOrders}
-          title="点击聚焦右侧在挂买卖单"
-          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent-green)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
+          title={t("query.occupancy.kpiOrdersTitle")}
+          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent-green)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
         >
           <span className="text-[10px] text-[var(--text-secondary)] flex items-center justify-between gap-1">
-            <span>在挂买卖单</span>
-            <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-green)] transition-opacity">↓ 聚焦</span>
+            <span>{t("query.occupancy.kpiOrdersLabel")}</span>
+            <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-green)] transition-opacity">{t("query.occupancy.kpiFocusOrders")}</span>
           </span>
           <span className="text-[14px] font-semibold font-mono text-[var(--text-bright)] tabular-nums truncate">
             {formatAxisMoney(kpi.sellTotal)} ISK
           </span>
           <span className="text-[10px] text-[var(--text-secondary)] tabular-nums truncate">
-            卖单 {kpi.sellCount} · 买单 {kpi.buyCount} 笔
+            {t("query.occupancy.kpiOrdersCount", { sell: kpi.sellCount, buy: kpi.buyCount })}
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setNav("watchlist")}
-          title="点击前往市场监控查看预警"
-          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent-cyan)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
+          title={t("query.occupancy.kpiAlertsTitle")}
+          className="group flex flex-col justify-between gap-0.5 px-2.5 py-1.5 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--accent-cyan)] hover:bg-[var(--bg-surface-light)] transition-colors text-left cursor-pointer min-w-0"
         >
           <span className="text-[10px] text-[var(--text-secondary)] flex items-center justify-between gap-1">
-            <span>市场监控预警</span>
-            <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-cyan)] transition-opacity">→ 监控</span>
+            <span>{t("query.occupancy.kpiAlertsLabel")}</span>
+            <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-cyan)] transition-opacity">{t("query.occupancy.kpiGoMonitor")}</span>
           </span>
           <span
             className={`text-[14px] font-semibold font-mono tabular-nums truncate ${
               aiAlertBadge > 0 ? "text-[var(--accent-orange)]" : "text-[var(--text-bright)]"
             }`}
           >
-            {aiAlertBadge} 条激活
+            {t("query.occupancy.kpiAlertsActive", { count: aiAlertBadge })}
           </span>
           <span className="text-[10px] text-[var(--text-secondary)] truncate">
-            {aiAlertBadge > 0 ? "存在待关注价格/盘口异动" : "当前暂无活跃告警"}
+            {aiAlertBadge > 0 ? t("query.occupancy.kpiAlertsHasPending") : t("query.occupancy.kpiAlertsNone")}
           </span>
         </button>
       </div>

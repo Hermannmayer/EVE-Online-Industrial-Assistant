@@ -1,7 +1,7 @@
 {
   "app": {
     "title": "EVE Industrial Assistant",
-    "subtitle": "// RHINE LAB TERMINAL"
+    "subtitle": "Industry & Market Workbench"
   },
   "nav": {
     "query": "Item Query",
@@ -71,6 +71,7 @@
     "restore": "Restore",
     "close": "Close",
     "logoStyle": "Switch logo style (Cell / Plate)",
+    "returnDashboard": "Return to dashboard",
     "collapseSidebar": "« Collapse sidebar",
     "expandSidebar": "»",
     "collapseTitle": "Collapse navigation to expand workspace",
@@ -886,6 +887,23 @@
       "dedupFailed": "Failed to dedup and align",
       "dupLocalBadge": "Deduped {{count}}",
       "kpiMfg": "Mfg {{active}}/{{max}}",
+      "kpiNoBaseline": "No baseline",
+      "kpiTotalAssetTitle": "Open Storage to view assets",
+      "kpiTotalAssetLabel": "Net Worth",
+      "kpiGoStorage": "→ Storage",
+      "kpiIndustryTitle": "Open Industry to view lines",
+      "kpiIndustryLabel": "Industry Lines",
+      "kpiGoIndustry": "→ Industry",
+      "kpiOrdersTitle": "Focus open buy/sell orders on the right",
+      "kpiOrdersLabel": "Open Orders",
+      "kpiFocusOrders": "↓ Focus",
+      "kpiOrdersCount": "Sell {{sell}} · Buy {{buy}}",
+      "kpiAlertsTitle": "Open Market Monitor to view alerts",
+      "kpiAlertsLabel": "Market Alerts",
+      "kpiGoMonitor": "→ Monitor",
+      "kpiAlertsActive": "{{count}} active",
+      "kpiAlertsHasPending": "Pending price or orderbook anomalies",
+      "kpiAlertsNone": "No active alerts",
       "kpiReady": "Ready {{count}}",
       "kpiResRea": "Res {{resActive}}/{{resMax}} · Rea {{reaActive}}/{{reaMax}}"
     },

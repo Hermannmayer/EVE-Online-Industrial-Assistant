@@ -97,10 +97,10 @@
     "table": {
       "addToTradeCart": "加入贸易购物车",
       "addToWatchlist": "加入关注列表",
-      "orderAdvice": "挂单建议 (1-tick)",
+      "orderAdvice": "挂单建议 （压一档）",
       "copyItemName": "复制物品名称",
       "copyEnglishName": "复制英文名称",
-      "copyTypeId": "复制 Type ID"
+      "copyTypeId": "复制物品 ID"
     },
     "cart": {
       "empty": "购物车为空",

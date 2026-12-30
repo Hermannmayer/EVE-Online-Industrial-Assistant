@@ -88,6 +88,17 @@
       "header": {
         "newSession": "New chat",
         "exportMarkdown": "Export Markdown",
+        "expandHistory": "Expand chat history",
+        "collapseHistory": "Collapse chat history",
+        "renameHint": "Double-click to rename conversation",
+        "modeGroupLabel": "Execution mode",
+        "modeConfirm": "Confirm",
+        "modeConfirmTip": "Generate proposal cards for write actions before executing",
+        "modeAuto": "Auto",
+        "modeAutoTip": "Allow AI to auto-execute low-risk write actions",
+        "toggleWidth": "Toggle sidebar width preset",
+        "popout": "Pop out window",
+        "dockBack": "Dock back to sidebar",
         "clearSession": "Clear current chat",
         "settings": "AI settings",
         "closeEsc": "Close (Esc)"

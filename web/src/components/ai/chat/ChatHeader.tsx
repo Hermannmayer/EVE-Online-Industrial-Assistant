@@ -71,7 +71,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
       >
         <button
           type="button"
-          title={drawerOpen ? "收起历史对话" : "展开历史对话"}
+          title={drawerOpen ? t("common.ai.header.collapseHistory") : t("common.ai.header.expandHistory")}
           onClick={onToggleDrawer}
           className={`w-6 h-6 shrink-0 inline-flex items-center justify-center rounded-[2px] border cursor-pointer transition-colors ${
             drawerOpen
@@ -109,7 +109,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         ) : (
           <span
             className="truncate cursor-text"
-            title="双击重命名当前对话"
+            title={t("common.ai.header.renameHint")}
             onDoubleClick={() => setEditing(true)}
           >
             {sessionTitle || t("shell.ai")}
@@ -121,11 +121,11 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         <div
           className="inline-flex items-center rounded-[2px] border border-[var(--border)] bg-[var(--bg-dark)] p-[1px] mr-1"
           role="group"
-          aria-label="执行模式"
+          aria-label={t("common.ai.header.modeGroupLabel")}
         >
           <button
             type="button"
-            title="写入操作生成提案卡片，确认后执行"
+            title={t("common.ai.header.modeConfirmTip")}
             onClick={() => onChangeExecutionMode("confirm")}
             className={`px-1.5 h-[19px] rounded-[1px] cursor-pointer transition-colors ${
               executionMode === "confirm"
@@ -134,11 +134,11 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             }`}
             style={{ fontSize: "10px" }}
           >
-            确认
+            {t("common.ai.header.modeConfirm")}
           </button>
           <button
             type="button"
-            title="AI 可自动执行低风险写入操作"
+            title={t("common.ai.header.modeAutoTip")}
             onClick={() => onChangeExecutionMode("auto")}
             className={`px-1.5 h-[19px] rounded-[1px] cursor-pointer transition-colors ${
               executionMode === "auto"
@@ -147,14 +147,14 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             }`}
             style={{ fontSize: "10px" }}
           >
-            自动
+            {t("common.ai.header.modeAuto")}
           </button>
         </div>
 
         {!standalone && onToggleWidthPreset && (
           <button
             type="button"
-            title="切换侧栏宽度档位"
+            title={t("common.ai.header.toggleWidth")}
             onClick={onToggleWidthPreset}
             className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
           >
@@ -167,7 +167,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         {!standalone && onPopout && (
           <button
             type="button"
-            title="弹出独立窗口"
+            title={t("common.ai.header.popout")}
             onClick={onPopout}
             className="p-1 text-[var(--text-secondary)] hover:text-[var(--accent-cyan)] cursor-pointer"
           >
@@ -180,7 +180,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         {standalone && onDockBack && (
           <button
             type="button"
-            title="回归侧栏"
+            title={t("common.ai.header.dockBack")}
             onClick={onDockBack}
             className="p-1 text-[var(--text-secondary)] hover:text-[var(--accent-cyan)] cursor-pointer"
           >

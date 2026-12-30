@@ -204,7 +204,7 @@ export const ItemSearchDialog: React.FC<{
                 <tr>
                   <th className="px-2.5 py-1.5 font-medium">{t("dialogs.query.itemSearch.columnItemZh")}</th>
                   <th className="px-2.5 py-1.5 font-medium">{t("dialogs.query.itemSearch.columnEnglish")}</th>
-                  <th className="px-2.5 py-1.5 font-medium text-right w-24">Type ID</th>
+                  <th className="px-2.5 py-1.5 font-medium text-right w-24">{t("dialogs.query.itemSearch.columnItemId")}</th>
                 </tr>
               </thead>
               <tbody>

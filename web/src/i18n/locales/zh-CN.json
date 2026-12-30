@@ -1,7 +1,7 @@
 {
   "app": {
     "title": "EVE 商人助手",
-    "subtitle": "// RHINE LAB TERMINAL"
+    "subtitle": "工业与市场工作台"
   },
   "nav": {
     "query": "物品查询",
@@ -70,7 +70,8 @@
     "maximize": "最大化",
     "restore": "还原",
     "close": "关闭",
-    "logoStyle": "点击切换 Logo 样式 (Cell / Plate)",
+    "logoStyle": "点击切换图标样式（细胞 / 铭牌）",
+    "returnDashboard": "返回首页仪表盘",
     "collapseSidebar": "« 收起侧栏",
     "expandSidebar": "»",
     "collapseTitle": "收起导航栏以扩大工作区",
@@ -468,9 +469,9 @@
       "costWindow": "独立核算窗口",
       "facility": "制造设施",
       "notes": "备注",
-      "parallels": "并行产线 (parallels)",
+      "parallels": "并行产线",
       "researchWindow": "研究费用测算",
-      "runs": "单线流程 (runs)",
+      "runs": "单线流程",
       "save": "保存参数",
       "saving": "保存中...",
       "windows": "专业独立窗口"
@@ -513,7 +514,7 @@
       "sellGroup": "拖卖单（非标/组件）",
       "sellLed": "卖单主导",
       "sellLedBadge": "卖单主导",
-      "sellListLabel": "卖单 Multibuy",
+      "sellListLabel": "卖单批量购买",
       "sellVolumeTip": "市场卖单挂量仅 {{volume}}",
       "sufficient": "已足"
     },
@@ -614,7 +615,7 @@
       "productMultiplierTip": "成品价格系数",
       "resetBroker": "恢复读角色",
       "savePrices": "保存价格快照",
-      "subtitle": "持久化到 settings.json，采购小助手、BOM 决策与「一键全部最优」共用",
+      "subtitle": "保存后全局生效，采购助手、物料决策与「一键全部最优」共用",
       "targetChildDuration": "子项目标工期上限",
       "title": "工业策略配置"
     },
@@ -886,6 +887,23 @@
       "dedupFailed": "去重对齐失败",
       "dupLocalBadge": "已去重 {{count}}",
       "kpiMfg": "制造 {{active}}/{{max}}",
+      "kpiNoBaseline": "暂无基准",
+      "kpiTotalAssetTitle": "点击前往仓库管理查看资产",
+      "kpiTotalAssetLabel": "总净资产",
+      "kpiGoStorage": "→ 仓库",
+      "kpiIndustryTitle": "点击前往工业制造查看产线",
+      "kpiIndustryLabel": "工业产线",
+      "kpiGoIndustry": "→ 工业",
+      "kpiOrdersTitle": "点击聚焦右侧在挂买卖单",
+      "kpiOrdersLabel": "在挂买卖单",
+      "kpiFocusOrders": "↓ 聚焦",
+      "kpiOrdersCount": "卖单 {{sell}} · 买单 {{buy}} 笔",
+      "kpiAlertsTitle": "点击前往市场监控查看预警",
+      "kpiAlertsLabel": "市场监控预警",
+      "kpiGoMonitor": "→ 监控",
+      "kpiAlertsActive": "{{count}} 条激活",
+      "kpiAlertsHasPending": "存在待关注价格/盘口异动",
+      "kpiAlertsNone": "当前暂无活跃告警",
       "kpiReady": "可交付 {{count}}",
       "kpiResRea": "科研 {{resActive}}/{{resMax}} · 反应 {{reaActive}}/{{reaMax}}"
     },
@@ -975,7 +993,7 @@
       "queryFailed": "查询失败"
     },
     "toolbar": {
-      "advice": "1-tick 市场建议",
+      "advice": "盘口挂单建议",
       "allItems": "全物品",
       "askAi": "问 AI",
       "back": "返回",
@@ -1011,8 +1029,8 @@
       "icon": "图标",
       "name": "名称",
       "type": "类型",
-      "meLevel": "材料等级",
-      "teLevel": "时间等级",
+      "meLevel": "材料效率 (ME)",
+      "teLevel": "时间效率 (TE)",
       "productName": "产物名称",
       "manufacturingTime": "制造时间",
       "runs": "流程数量",
@@ -1086,7 +1104,7 @@
       "bookCost": "账面总成本：<bold>{{value}} ISK</bold>"
     },
     "itemsTable": {
-      "searchPlaceholder": "搜索物品名称或 Type ID...",
+      "searchPlaceholder": "搜索物品名称或 物品 ID...",
       "loading": "加载机库数据中...",
       "empty": "暂无机库库存记录"
     },
@@ -1112,7 +1130,7 @@
       "hint": "右键蓝图可批量修改参数、移动机库、自动填充成本或加入规划"
     },
     "menus": {
-      "copyTypeId": "复制 Type ID",
+      "copyTypeId": "复制物品 ID",
       "item": {
         "moveTo": "移动到 ({{count}} 项)",
         "moveToSingle": "移动到",
@@ -1160,7 +1178,7 @@
       "coverage": {
         "title": "规划缺失材料",
         "subtitle": "{{hangar}} · 共 {{count}} 项存在缺口",
-        "copyMultibuy": "复制 Multibuy",
+        "copyMultibuy": "复制批量购买",
         "askAi": "问 AI 补货建议",
         "colName": "物品名称",
         "colStock": "库存",
@@ -1268,11 +1286,11 @@
       "blueprintImportDone": "蓝图导入完成",
       "blueprintImportDoneMsg": "已变动 {{count}} 张蓝图",
       "blueprintImportFailed": "蓝图导入失败",
-      "copiedTypeId": "已复制 Type ID",
+      "copiedTypeId": "已复制物品 ID",
       "viewDetailsMsg": "请在物品查询页查看 {{name}} ({{id}})",
       "copiedBlueprintNames": "已复制蓝图名称",
       "copiedBlueprintNamesMsg": "已复制 {{count}} 个蓝图名称",
-      "copiedMultibuy": "已复制 Multibuy",
+      "copiedMultibuy": "已复制批量购买",
       "copiedMultibuyMsg": "共 {{count}} 项缺口材料",
       "loadHangarsFailed": "加载机库列表失败",
       "loadItemsFailed": "加载机库物品失败",

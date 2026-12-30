@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import i18n from "../../../i18n";
 import {
   type EsiAccountStatus,
   type EsiAuthTabProps,
@@ -28,7 +29,7 @@ function formatUpdatedAt(iso: string): string {
   if (!iso) return "未知";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("zh-CN", {
+  return d.toLocaleString(i18n.language || "zh-CN", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
