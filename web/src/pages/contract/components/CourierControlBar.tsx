@@ -11,6 +11,8 @@ import {
   RhineSearchField,
   RhineSelect,
 } from "../../../components/ui/RhineControls";
+import { RhineIcon } from "../../../components/ui/RhineIcon";
+import { ToolbarDivider } from "../../../components/ui/ToolbarDivider";
 import type { ManagedSystem } from "./CourierSystemManagerModal";
 import { SystemPickerDropdown } from "./SystemPickerDropdown";
 import {
@@ -199,7 +201,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
             disabled={!destSystem}
             title="互换起点与目的地"
             aria-label="互换起点与目的地"
-            className="px-1.5 py-0.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] hover:border-[var(--primary)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="inline-flex items-center justify-center w-[26px] h-[26px] rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] hover:border-[var(--primary)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             ⇄
           </button>
@@ -216,7 +218,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
             <button
               type="button"
               onClick={onToggleReturnToStart}
-              className={`px-2 py-0.5 rounded-[2px] border text-[10px] cursor-pointer ${
+              className={`px-2 min-h-[24px] rounded-[var(--radius-control)] border text-[11px] cursor-pointer ${
                 returnToStart && !destSystem
                   ? "border-[var(--accent-green)] bg-[var(--accent-green)]/15 text-[var(--accent-green)] font-semibold"
                   : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -225,6 +227,8 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
               {t("contract.courierx.returnToStart")}
             </button>
           )}
+
+          <ToolbarDivider />
 
           <div className="flex items-center gap-1">
             {SHIP_PRESETS.map((preset) => {
@@ -237,7 +241,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                     onChangeShipCap(preset.cap);
                     onChangeMaxCol(preset.col);
                   }}
-                  className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] cursor-pointer ${
+                  className={`px-2 min-h-[24px] rounded-[var(--radius-control)] border text-[11px] cursor-pointer ${
                     active
                       ? "border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/15 text-[var(--accent-cyan)] font-semibold"
                       : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -255,7 +259,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
               type="number"
               value={shipCap}
               onChange={(e) => onChangeShipCap(Math.max(100, Number(e.target.value) || 62500))}
-              className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+              className="w-20 min-h-[24px] text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[var(--radius-control)] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
             />
           </label>
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
@@ -266,43 +270,9 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
               onChange={(e) =>
                 onChangeMaxCol(Math.max(10, Number(e.target.value) || 1500) * 1_000_000)
               }
-              className="w-16 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+              className="w-16 min-h-[24px] text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[var(--radius-control)] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
             />
           </label>
-          {onChangeMaxApproachJumps && (
-            <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" title={t("contract.courierx.maxApproachHint")}>
-              <span>{t("contract.audit.maxApproachLabel")}</span>
-              <input
-                type="number"
-                min={-1}
-                max={30}
-                value={maxApproachJumps}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === "" || raw === "-") {
-                    onChangeMaxApproachJumps(-1);
-                    return;
-                  }
-                  const n = parseInt(raw, 10);
-                  onChangeMaxApproachJumps(Number.isFinite(n) ? Math.max(-1, Math.min(30, n)) : -1);
-                }}
-                className="w-12 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
-              />
-            </label>
-          )}
-          {onChangeMinHoursLeft && (
-            <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" title={t("contract.audit.minHoursTitle")}>
-              <span>{t("contract.audit.minHoursLabel")}</span>
-              <input
-                type="number"
-                min={0}
-                max={720}
-                value={minHoursLeft}
-                onChange={(e) => onChangeMinHoursLeft(Math.max(0, Math.min(720, parseInt(e.target.value, 10) || 0)))}
-                className="w-12 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
-              />
-            </label>
-          )}
         </div>
       </div>
 
@@ -353,7 +323,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
       {/* 第二行：三档路线模式 + 规避管理 + 筛选排序 + 智能派单/设置 + 规划所选 */}
       <div className="flex items-center justify-between gap-2 flex-wrap border-t border-[var(--border)]/50 pt-1.5">
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex rounded-[2px] border border-[var(--border)] overflow-hidden">
+          <div className="inline-flex rounded-[var(--radius-control)] border border-[var(--border)] overflow-hidden">
             {ROUTE_MODES.map((m) => {
               const active = routeMode === m.value;
               return (
@@ -361,9 +331,9 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                   key={m.value}
                   type="button"
                   onClick={() => onChangeRouteMode(m.value)}
-                  className={`px-2 py-0.5 text-[10px] cursor-pointer transition-colors ${
+                  className={`px-2 min-h-[24px] text-[11px] cursor-pointer transition-colors ${
                     active
-                      ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
+                      ? "bg-[var(--primary)]/16 text-[var(--primary)] font-semibold"
                       : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -381,7 +351,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                 max={50}
                 value={shortcutMaxKills}
                 onChange={(e) => onChangeShortcutMaxKills(Math.max(0, Number(e.target.value) || 0))}
-                className="w-11 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+                className="w-11 min-h-[24px] text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[var(--radius-control)] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
               />
             </label>
           )}
@@ -389,10 +359,12 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
           <button
             type="button"
             onClick={onOpenManager}
-            className="px-2 py-0.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] text-[10px] cursor-pointer"
+            className="px-2 min-h-[24px] rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] text-[11px] cursor-pointer"
           >
             规避/白名单管理 (黑{avoidCount}/白{whitelistCount})
           </button>
+
+          <ToolbarDivider />
 
           <label className="inline-flex items-center gap-1 cursor-pointer" title={i18n.t("onboarding.tips.npcOnly")}>
             <input
@@ -416,7 +388,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
 
         <div className="flex items-center gap-1.5 flex-wrap">
           {onChangeDirection && (
-            <div className="inline-flex rounded-[2px] border border-[var(--border)] overflow-hidden">
+            <div className="inline-flex rounded-[var(--radius-control)] border border-[var(--border)] overflow-hidden">
               {(["all", "outbound", "inbound"] as CourierDirection[]).map((d) => {
                 const active = direction === d;
                 const labelKey =
@@ -430,7 +402,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                     key={d}
                     type="button"
                     onClick={() => onChangeDirection(d)}
-                    className={`px-2 py-0.5 text-[10px] cursor-pointer transition-colors ${
+                    className={`px-2 min-h-[24px] text-[11px] cursor-pointer transition-colors ${
                       active
                         ? "bg-[var(--accent-cyan)]/20 text-[var(--accent-cyan)] font-semibold"
                         : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -472,8 +444,10 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
               onClick={() => setDispatchMenuOpen((v) => !v)}
               aria-expanded={dispatchMenuOpen}
               aria-label="派单设置"
+              className="gap-1"
             >
-              ⚙ 派单设置
+              <RhineIcon name="gear-six" size={13} />
+              <span>派单设置</span>
             </RhineButton>
 
             {dispatchMenuOpen && (
@@ -573,6 +547,42 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                     className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
                   />
                 </label>
+
+                {onChangeMaxApproachJumps && (
+                  <label className="flex items-center justify-between gap-2" title={t("contract.courierx.maxApproachHint")}>
+                    <span className="text-[var(--text-secondary)]">{t("contract.audit.maxApproachLabel")}</span>
+                    <input
+                      type="number"
+                      min={-1}
+                      max={30}
+                      value={maxApproachJumps}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === "" || raw === "-") {
+                          onChangeMaxApproachJumps(-1);
+                          return;
+                        }
+                        const n = parseInt(raw, 10);
+                        onChangeMaxApproachJumps(Number.isFinite(n) ? Math.max(-1, Math.min(30, n)) : -1);
+                      }}
+                      className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
+                    />
+                  </label>
+                )}
+
+                {onChangeMinHoursLeft && (
+                  <label className="flex items-center justify-between gap-2" title={t("contract.audit.minHoursTitle")}>
+                    <span className="text-[var(--text-secondary)]">{t("contract.audit.minHoursLabel")}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={720}
+                      value={minHoursLeft}
+                      onChange={(e) => onChangeMinHoursLeft(Math.max(0, Math.min(720, parseInt(e.target.value, 10) || 0)))}
+                      className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
+                    />
+                  </label>
+                )}
 
                 <div className="pt-1 border-t border-[var(--border)]/60 flex justify-end gap-1.5">
                   <RhineButton size="compact" onClick={() => setDispatchMenuOpen(false)}>

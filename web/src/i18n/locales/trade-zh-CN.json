@@ -18,6 +18,14 @@
     }
   },
   "trade": {
+    "station": {
+      "buyRelistShort": "买单改",
+      "buyRelistTip": "买单预计改单次数",
+      "sellRelistShort": "卖单改",
+      "sellRelistTip": "卖单预计改单次数",
+      "anomalyHelp": "过滤操纵单规则",
+      "swapRoute": "一键换向查回程"
+    },
     "hubs": {
       "jita": "吉他 (Jita)",
       "amarr": "艾玛 (Amarr)",

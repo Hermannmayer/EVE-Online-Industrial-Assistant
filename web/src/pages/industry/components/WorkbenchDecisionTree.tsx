@@ -3,7 +3,8 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { fmtIsk, fmtNum } from "../../../lib/api";
-import { ItemIcon } from "../../../components/ui/RhineIcon";
+import { ItemIcon, RhineIcon } from "../../../components/ui/RhineIcon";
+import { ToolbarDivider } from "../../../components/ui/ToolbarDivider";
 import { fmtShortRem } from "../helpers";
 import { InlineBlueprintTray, InlineScheduleStrip } from "../InlinePlanControls";
 import type {
@@ -91,12 +92,13 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleCollapse(node.type_id)}
-                className="w-3.5 h-3.5 flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0"
+                aria-expanded={!isCollapsed}
+                className="w-6 h-6 -ml-1 flex items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-light)] cursor-pointer shrink-0"
               >
-                {isCollapsed ? "▸" : "▾"}
+                <RhineIcon name={isCollapsed ? "caret-right" : "caret-down"} size={12} />
               </button>
             ) : (
-              <span className="w-3.5 shrink-0" />
+              <span className="w-5 shrink-0" />
             )}
             <ItemIcon typeId={node.type_id} size={16} />
             <div className="min-w-0 flex-1">
@@ -252,12 +254,15 @@ export const WorkbenchDecisionTree: React.FC<WorkbenchDecisionTreeProps> = ({
               })()
             ) : null}
             {node.makeable && !isChild && (
+              <ToolbarDivider className="mx-0.5" />
+            )}
+            {node.makeable && !isChild && (
               <button
                 type="button"
                 onClick={() => onToggleDraftMake(node.type_id)}
-                className={`px-1.5 py-0.5 rounded-[2px] text-[10px] leading-none border cursor-pointer ${
+                className={`px-2 min-h-[22px] rounded-[var(--radius-control)] text-[11px] leading-none border cursor-pointer ${
                   isMake
-                    ? "bg-[var(--primary)]/20 text-[var(--primary)] border-[var(--primary)]/60"
+                    ? "bg-[var(--primary)]/16 text-[var(--primary)] border-[var(--primary)]/50"
                     : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-[var(--border)] hover:text-[var(--text-primary)]"
                 }`}
                 title={

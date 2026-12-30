@@ -66,20 +66,24 @@ export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active =
 
   return (
     <div className="flex flex-col w-full h-full min-h-0 bg-[var(--page-bg)] text-[var(--text-primary)]">
-      {/* 通栏等宽主分页栏 */}
-      <RhineTabs
-        variant="page"
-        value={subTab}
-        onChange={switchTab}
-        items={[
-          { key: "station", icon: "coins", label: "蹲站做市", subtitle: "同站买低卖高 · 收卖诊断", title: "同站买低卖高 · 收卖诊断" },
-          { key: "hauling", icon: "chart-line", label: "跨区跑商", subtitle: "Hub 套利 · 防操纵 · 拼船", title: "Hub 套利 · 防操纵 · 拼船" },
-        ]}
-      />
-      <div className="shrink-0 flex items-center justify-end gap-2 px-3 py-1.5 border-b border-[var(--border)] bg-[var(--bg-surface)]/70">
-        <RhineButton size="compact" variant="primary" icon="package" onClick={openCartWindow}>
-          交易购物车{cartPendingCount > 0 ? ` (${cartPendingCount})` : ""}
-        </RhineButton>
+      {/* 通栏等宽主分页栏 + 右侧购物车入口 */}
+      <div className="shrink-0 flex items-stretch border-b border-[var(--border)] bg-[var(--bg-surface)]">
+        <div className="flex-1 min-w-0">
+          <RhineTabs
+            variant="page"
+            value={subTab}
+            onChange={switchTab}
+            items={[
+              { key: "station", icon: "coins", label: "蹲站做市", subtitle: "同站买低卖高 · 收卖诊断", title: "同站买低卖高 · 收卖诊断" },
+              { key: "hauling", icon: "chart-line", label: "跨区跑商", subtitle: "Hub 套利 · 防操纵 · 拼船", title: "Hub 套利 · 防操纵 · 拼船" },
+            ]}
+          />
+        </div>
+        <div className="shrink-0 flex items-center px-3 border-l border-[var(--border)]/60">
+          <RhineButton size="compact" variant="soft" icon="package" onClick={openCartWindow}>
+            交易购物车{cartPendingCount > 0 ? ` (${cartPendingCount})` : ""}
+          </RhineButton>
+        </div>
       </div>
 
       {/* Keep-Alive 子页签内容区 */}

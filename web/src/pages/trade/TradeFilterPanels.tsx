@@ -6,7 +6,9 @@ import React from "react";
 import i18n from "../../i18n";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { MetaGroupFilter } from "../../components/commerce/MetaGroupFilter";
-import { RhineBadge, RhineButton, RhineSearchField, RhineSelect } from "../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../components/ui/RhineControls";
+import { HelpPopover } from "../../components/ui/HelpPopover";
+import { ToolbarDivider } from "../../components/ui/ToolbarDivider";
 
 export type StrategyId = "instant_flip" | "hub_seeding" | "slow_buy";
 export type TransportMode = "self" | "courier";
@@ -218,6 +220,8 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
             />
           )}
 
+          <ToolbarDivider />
+
           <div className="inline-flex items-center gap-1">
             <RhineSelect
               size="compact"
@@ -230,7 +234,8 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               type="button"
               onClick={() => onPatch({ srcRegion: filters.dstRegion, dstRegion: filters.srcRegion })}
               title="一键换向查回程"
-              className="px-1.5 py-0.5 border border-[var(--border)] rounded-[2px] text-[11px] hover:bg-[var(--row-hover-bg)] cursor-pointer"
+              aria-label={i18n.t("trade.station.swapRoute")}
+              className="inline-flex items-center justify-center w-[26px] h-[26px] border border-[var(--border)] rounded-[var(--radius-control)] text-[12px] hover:bg-[var(--row-hover-bg)] cursor-pointer"
             >
               ⇄
             </button>
@@ -248,16 +253,18 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
             <RhineBadge tone="red">高危: {highRisk.map((s) => s.name).join(", ")}</RhineBadge>
           )}
 
-          <div className="inline-flex border border-[var(--border)] rounded-[2px] overflow-hidden">
+          <ToolbarDivider />
+
+          <div className="inline-flex border border-[var(--border)] rounded-[var(--radius-control)] overflow-hidden">
             {STRATEGY_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 title={opt.tip}
                 onClick={() => onPatch({ strategy: opt.id })}
-                className={`px-2 py-1 text-[11px] cursor-pointer ${
+                className={`px-2 min-h-[24px] text-[11px] cursor-pointer ${
                   filters.strategy === opt.id
-                    ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
+                    ? "bg-[var(--primary)]/16 text-[var(--primary)] font-semibold"
                     : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -265,7 +272,9 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-[var(--text-secondary)]">{currentStrat.tip}</span>
+          <HelpPopover label={currentStrat.label}>
+            <div className="whitespace-pre-line text-[11px]">{currentStrat.tip}</div>
+          </HelpPopover>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -461,19 +470,18 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
             </>
           )}
 
-          <label
-            className="inline-flex items-center gap-1 text-[11px] cursor-pointer"
-            title={`防操纵规则（满足任一即剔除）：\n1. 终点卖一价高于近 7/30 日历史均价 > ${filters.maxPriceDeviationPct}%（防止扫空卖单挂天价钓鱼）\n2. 按终点历史均价计算卖出净利 ≤ 0（现价是临时虚高，回归均价即亏损）\n可在「更多筛选」调整偏离阈值`}
-          >
+          <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
             <input
               type="checkbox"
               checked={filters.filterAnomalies}
               onChange={(e) => onPatch({ filterAnomalies: e.target.checked })}
             />
             <span>过滤操纵单</span>
-            <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border border-[var(--border)] text-[9px] text-[var(--text-secondary)]">
-              ?
-            </span>
+            <HelpPopover label={i18n.t("trade.station.anomalyHelp")}>
+              <div className="whitespace-pre-line text-[11px]">
+                {`防操纵规则（满足任一即剔除）：\n1. 终点卖一价高于近 7/30 日历史均价 > ${filters.maxPriceDeviationPct}%（防止扫空卖单挂天价钓鱼）\n2. 按终点历史均价计算卖出净利 ≤ 0（现价是临时虚高，回归均价即亏损）\n可在「更多筛选」调整偏离阈值`}
+              </div>
+            </HelpPopover>
           </label>
 
           <RhineButton size="compact" onClick={onToggleMore}>
@@ -506,12 +514,12 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
         <div className="flex items-center gap-3 px-3 py-1.5 border-b border-[var(--border)]/60 bg-[var(--bg-surface)]/70 flex-wrap shrink-0 text-[11px] text-[var(--text-secondary)]">
           <label className="inline-flex items-center gap-1">
             <span>最低日成交量(件)</span>
-            <input
+            <RhineInput
               type="number"
               min={0}
               value={filters.minDstDailyVol}
               onChange={(e) => onPatch({ minDstDailyVol: Math.max(0, Number(e.target.value) || 0) })}
-              className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
+              className="w-[76px] text-right tabular-nums"
             />
           </label>
           <label className="inline-flex items-center gap-1">
@@ -531,39 +539,39 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
           </label>
           <label className="inline-flex items-center gap-1">
             <span>最低单趟净利(M)</span>
-            <input
+            <RhineInput
               type="number"
               min={0}
               step={1}
               value={filters.minTripProfit > 0 ? filters.minTripProfit / 1_000_000 : ""}
               placeholder="不限"
               onChange={(e) => onPatch({ minTripProfit: Math.max(0, Number(e.target.value) || 0) * 1_000_000 })}
-              className="w-16 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+              className="w-[68px] text-right tabular-nums"
             />
           </label>
           <label className="inline-flex items-center gap-1">
             <span>单件体积≤(m³)</span>
-            <input
+            <RhineInput
               type="number"
               min={0}
               value={filters.maxUnitVolume > 0 ? filters.maxUnitVolume : ""}
               placeholder="不限"
               onChange={(e) => onPatch({ maxUnitVolume: Math.max(0, Number(e.target.value) || 0) })}
-              className="w-16 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+              className="w-[68px] text-right tabular-nums"
             />
           </label>
           <label className="inline-flex items-center gap-1">
             <span>预算(M)</span>
-            <input
+            <RhineInput
               type="number"
               value={Math.round(filters.budgetIsk / 1_000_000)}
               onChange={(e) => onPatch({ budgetIsk: Math.max(10, Number(e.target.value) || 100) * 1_000_000 })}
-              className="w-16 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
+              className="w-[72px] text-right tabular-nums"
             />
           </label>
           <label className="inline-flex items-center gap-1" title="防止一船资金全压死在单一货品上">
             <span>单品≤(%)</span>
-            <input
+            <RhineInput
               type="number"
               min={5}
               max={100}
@@ -571,7 +579,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               onChange={(e) =>
                 onPatch({ singleBudgetPct: Math.max(5, Math.min(100, Number(e.target.value) || 25)) })
               }
-              className="w-12 text-center bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] py-0.5 tabular-nums text-[var(--text-primary)]"
+              className="w-[68px] text-center tabular-nums"
             />
           </label>
           <label className="inline-flex items-center gap-1 cursor-pointer" title={i18n.t("onboarding.tips.highsec")}>

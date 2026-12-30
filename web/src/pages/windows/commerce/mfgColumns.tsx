@@ -69,7 +69,7 @@ export function buildManufacturableColumns({
     {
       header: t("windows.common.column.icon"),
       id: "icon",
-      size: 38,
+      size: 46,
       enableSorting: false,
       enableHiding: false,
       meta: { align: "center" },
@@ -100,28 +100,28 @@ export function buildManufacturableColumns({
     {
       header: t("windows.commerce.mfg.columns.buyPrice", { hub }),
       accessorKey: "buy_price",
-      size: 98,
+      size: 116,
       meta: { numeric: true },
       cell: (c) => (c.getValue() !== null && c.getValue() !== undefined ? fmtNum(Number(c.getValue()), 2) : DASH),
     },
     {
       header: t("windows.commerce.mfg.columns.sellPrice", { hub }),
       accessorKey: "sell_price",
-      size: 98,
+      size: 116,
       meta: { numeric: true },
       cell: (c) => (c.getValue() !== null && c.getValue() !== undefined ? fmtNum(Number(c.getValue()), 2) : DASH),
     },
     {
       header: t("windows.commerce.mfg.columns.cost"),
       accessorKey: "cost_per_unit",
-      size: 102,
+      size: 118,
       meta: { numeric: true },
       cell: (c) => (c.getValue() !== null && c.getValue() !== undefined ? fmtNum(Number(c.getValue()), 2) : DASH),
     },
     {
       header: t("windows.commerce.mfg.columns.profitPerUnit"),
       accessorKey: "profit_per_unit",
-      size: 102,
+      size: 118,
       meta: { numeric: true },
       cell: (c) => {
         const raw = c.getValue();
@@ -133,7 +133,7 @@ export function buildManufacturableColumns({
     {
       header: t("windows.commerce.mfg.columns.dailyProfit"),
       accessorKey: "daily_profit",
-      size: 112,
+      size: 124,
       meta: { numeric: true },
       cell: (c) => {
         const raw = c.getValue();
@@ -145,7 +145,7 @@ export function buildManufacturableColumns({
     {
       header: t("windows.commerce.mfg.columns.iskPerHour"),
       accessorKey: "isk_per_hour",
-      size: 104,
+      size: 118,
       meta: { numeric: true },
       cell: (c) => {
         const raw = c.getValue();

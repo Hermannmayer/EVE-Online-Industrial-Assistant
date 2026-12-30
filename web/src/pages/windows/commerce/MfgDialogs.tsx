@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
-import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineInput, RhineSelect, RhineTabs } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import { useTableVirtualizer } from "../../../components/table/useTableVirtualizer";
 import { calcRunsForDuration, formatBreakdownText } from "./mfgModel";
@@ -44,25 +44,15 @@ function DurationModeControls({
   }, [targetHours]);
   return (
     <div className="flex flex-col gap-2">
-      <div className="inline-flex rounded-[3px] border border-[var(--border)] bg-[var(--bg-subtle)] p-0.5 self-start">
-        {(["runs", "duration"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            disabled={disabled}
-            onClick={() => onChangeMode(m)}
-            className={`px-2.5 py-1 text-[11px] rounded-[2px] cursor-pointer transition-colors ${
-              planMode === m
-                ? "bg-[var(--bg-elevated)] text-[var(--text-bright)] font-semibold shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            {m === "runs"
-              ? t("windows.commerce.mfg.dialogs.planModeRuns")
-              : t("windows.commerce.mfg.dialogs.planModeDuration")}
-          </button>
-        ))}
-      </div>
+      <RhineTabs
+        variant="segmented"
+        value={planMode}
+        onChange={(m) => onChangeMode(m as MfgPlanMode)}
+        items={[
+          { key: "runs", label: t("windows.commerce.mfg.dialogs.planModeRuns") },
+          { key: "duration", label: t("windows.commerce.mfg.dialogs.planModeDuration") },
+        ]}
+      />
 
       {planMode === "duration" && (
         <div className="flex flex-col gap-2 p-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)]/70">
@@ -88,7 +78,7 @@ function DurationModeControls({
               <span className="text-[11px] text-[var(--text-secondary)]">
                 {t("windows.commerce.mfg.dialogs.targetHoursLabel")}
               </span>
-              <input
+              <RhineInput
                 type="number"
                 min={0.5}
                 max={720}
@@ -109,7 +99,7 @@ function DurationModeControls({
                   setHoursDraft(String(clamped));
                   onChangeHours(clamped);
                 }}
-                className="bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1"
+                className="tabular-nums"
               />
             </label>
             <label className="flex flex-col gap-1">
@@ -292,7 +282,9 @@ export function MfgAddPlanDialog({ target, onChange, onClose, onSubmit }: MfgAdd
           {planMode === "duration" && calc && (
             <div className="px-2.5 py-1.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[11px] flex items-center justify-between gap-2">
               <span className="truncate">{target.row.zh_name || target.row.en_name}</span>
-              <span className="shrink-0 tabular-nums font-semibold">{calc.runs}</span>
+              <span className="shrink-0 tabular-nums font-semibold">
+                {calc.runs} {t("windows.commerce.mfg.dialogs.runs")}
+              </span>
               <span className={`shrink-0 tabular-nums ${calc.exceedsTarget ? "text-[var(--accent-orange)] font-semibold" : "text-[var(--text-secondary)]"}`}>
                 {t("windows.commerce.mfg.dialogs.hoursUnit", { hours: calc.estHours.toFixed(1) })}
               </span>

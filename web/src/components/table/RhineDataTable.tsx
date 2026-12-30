@@ -25,6 +25,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { copyToClipboard } from "../../lib/desktop";
 import { useShellStore } from "../../stores/useShellStore";
 import { RhineContextMenu, type RhineMenuItem } from "../ui/RhineContextMenu";
+import { RhineIcon } from "../ui/RhineIcon";
 import {
   type RhineColumnMeta,
   type TableContextItem,
@@ -489,8 +490,12 @@ export function RhineDataTable<T>({
                     <span className="truncate">
                       {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
                     </span>
-                    {isSorted === "asc" && <span className="text-[var(--primary)] shrink-0">▲</span>}
-                    {isSorted === "desc" && <span className="text-[var(--primary)] shrink-0">▼</span>}
+                    {isSorted === "asc" && (
+                      <RhineIcon name="caret-down" size={10} className="text-[var(--primary)] shrink-0 rotate-180" />
+                    )}
+                    {isSorted === "desc" && (
+                      <RhineIcon name="caret-down" size={10} className="text-[var(--primary)] shrink-0" />
+                    )}
                     {header.column.getCanResize() && (
                       <div
                         title={t("common.table.resizeHint")}
@@ -552,7 +557,7 @@ export function RhineDataTable<T>({
                         : undefined,
                       fontSize: "var(--fs-base)",
                     }}
-                    className="group flex items-center border-b border-[var(--border)]/30 text-[var(--text-primary)] hover:bg-[var(--row-hover-bg)] cursor-default transition-colors"
+                    className="group flex items-center border-b border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--row-hover-bg)] cursor-default transition-colors"
                     onClick={(ev) => {
                       if (ev.shiftKey && lastClickedIdxRef.current !== null) {
                         const start = Math.min(lastClickedIdxRef.current, vi.index);

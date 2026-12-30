@@ -18,6 +18,14 @@
     }
   },
   "trade": {
+    "station": {
+      "buyRelistShort": "Buy relists",
+      "buyRelistTip": "Estimated buy-order relist count",
+      "sellRelistShort": "Sell relists",
+      "sellRelistTip": "Estimated sell-order relist count",
+      "anomalyHelp": "Manipulation filter rules",
+      "swapRoute": "Swap origin and destination"
+    },
     "hubs": {
       "jita": "Jita",
       "amarr": "Amarr",

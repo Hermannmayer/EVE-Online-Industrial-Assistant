@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../lib/api";
 import { RhineBadge, RhineButton } from "../../components/ui/RhineControls";
+import { ToolbarDivider } from "../../components/ui/ToolbarDivider";
 
 interface BlueprintOption {
   id: number;
@@ -178,6 +179,7 @@ export const InlineScheduleStrip: React.FC<{
               : t("industry.inline.leHours", { hours: hrs })}
           </RhineButton>
         ))}
+        <ToolbarDivider className="mx-1" />
         <div className="flex items-center gap-1 ml-auto">
           <input
             type="number"
@@ -185,7 +187,7 @@ export const InlineScheduleStrip: React.FC<{
             title={t("industry.inline.parallelLinesTip")}
             value={parDraft}
             onChange={(e) => setParDraft(e.target.value)}
-            className="w-12 h-6 px-1 text-[11px] tabular-nums bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
+            className="w-14 h-6 px-1 text-[11px] tabular-nums bg-[var(--bg-surface)] border border-[var(--border)] rounded-[var(--radius-control)] text-[var(--text-primary)]"
           />
           <span className="text-[var(--text-secondary)]">{t("industry.inline.linesTimes")}</span>
           <input
@@ -194,7 +196,7 @@ export const InlineScheduleStrip: React.FC<{
             title={t("industry.inline.runsPerLineTip")}
             value={runsDraft}
             onChange={(e) => setRunsDraft(e.target.value)}
-            className="w-16 h-6 px-1 text-[11px] tabular-nums bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
+            className="w-20 h-6 px-1 text-[11px] tabular-nums bg-[var(--bg-surface)] border border-[var(--border)] rounded-[var(--radius-control)] text-[var(--text-primary)]"
           />
           <span className="text-[var(--text-secondary)]">{t("industry.inline.runsUnit")}</span>
           <RhineButton

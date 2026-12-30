@@ -93,18 +93,22 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
             e.stopPropagation();
             onToggleMaterialsReady(p);
           }}
-          className={`w-4 h-4 mx-auto rounded-[2px] flex items-center justify-center cursor-pointer transition-colors ${
-            p.materials_ready
-              ? "bg-[var(--primary)] text-[var(--text-on-primary)]"
-              : "border border-[var(--text-secondary)] hover:border-[var(--primary)]"
-          }`}
+          className="w-7 h-7 mx-auto flex items-center justify-center cursor-pointer group/chk"
           title={
             p.materials_ready
               ? t("industry.cell.materialsReadyOn")
               : t("industry.cell.materialsReadyOff")
           }
         >
-          {p.materials_ready ? <RhineIcon name="check" size={11} /> : null}
+          <span
+            className={`w-4 h-4 rounded-[2px] flex items-center justify-center transition-colors ${
+              p.materials_ready
+                ? "bg-[var(--primary)] text-[var(--text-on-primary)]"
+                : "border border-[var(--text-secondary)] group-hover/chk:border-[var(--primary)]"
+            }`}
+          >
+            {p.materials_ready ? <RhineIcon name="check" size={11} /> : null}
+          </span>
         </button>
       );
       break;
@@ -177,13 +181,13 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
             {displayName}
           </span>
           {tableMode !== "full" && childCnt > 0 && (
-            <span className="px-1 py-px rounded-[2px] text-[9px] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-secondary)] shrink-0">
+            <span className="px-1 py-px rounded-[2px] text-[var(--fs-xs)] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-secondary)] shrink-0">
               {t("industry.cell.stepCount", { count: childCnt })}
             </span>
           )}
           {tableMode !== "full" && p.notes ? (
             <span
-              className="text-[9px] text-[var(--accent-yellow)] shrink-0"
+              className="text-[var(--fs-xs)] text-[var(--accent-yellow)] shrink-0"
               title={t("industry.cell.notesBadgeTip", { notes: p.notes })}
             >
               ●

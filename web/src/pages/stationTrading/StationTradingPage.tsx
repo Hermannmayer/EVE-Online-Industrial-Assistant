@@ -5,10 +5,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { fmtNum } from "../../lib/api";
+import { useTranslation } from "react-i18next";
 import { MarketTreeDrawer } from "../../components/commerce/MarketTreeDrawer";
 import { MetaGroupFilter } from "../../components/commerce/MetaGroupFilter";
 import { RhineBadge, RhineButton, RhineSearchField, RhineSelect } from "../../components/ui/RhineControls";
 import { ItemIcon } from "../../components/ui/RhineIcon";
+import { HelpPopover } from "../../components/ui/HelpPopover";
 import { OrderbookDrawer } from "./components/OrderbookDrawer";
 import { STATION_HUB_OPTIONS, useStationTrading } from "./hooks/useStationTrading";
 
@@ -30,6 +32,7 @@ export interface StationTradingPageProps {
 }
 
 export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active = true }) => {
+  const { t } = useTranslation();
   const st = useStationTrading();
   const [moreOpen, setMoreOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -142,27 +145,32 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
             </label>
           )}
 
-          <div className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-            <span>预计改单</span>
-            <input
-              type="number"
-              min={0}
-              max={20}
-              value={st.buyRelists}
-              onChange={(e) => st.setBuyRelists(Math.max(0, Number(e.target.value) || 0))}
-              className="w-10 text-center bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] py-0.5 tabular-nums text-[var(--text-primary)]"
-              title="买单预计改单次数"
-            />
-            <span>/</span>
-            <input
-              type="number"
-              min={0}
-              max={20}
-              value={st.sellRelists}
-              onChange={(e) => st.setSellRelists(Math.max(0, Number(e.target.value) || 0))}
-              className="w-10 text-center bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] py-0.5 tabular-nums text-[var(--text-primary)]"
-              title="卖单预计改单次数"
-            />
+          <div className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+            <span className="inline-flex items-center gap-1">
+              <span>{t("trade.station.buyRelistShort")}</span>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                value={st.buyRelists}
+                onChange={(e) => st.setBuyRelists(Math.max(0, Number(e.target.value) || 0))}
+                className="w-11 min-h-[24px] text-center bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[var(--radius-control)] py-0.5 tabular-nums text-[var(--text-primary)]"
+                title={t("trade.station.buyRelistTip")}
+              />
+            </span>
+            <span className="text-[var(--border-strong)]">/</span>
+            <span className="inline-flex items-center gap-1">
+              <span>{t("trade.station.sellRelistShort")}</span>
+              <input
+                type="number"
+                min={0}
+                max={20}
+                value={st.sellRelists}
+                onChange={(e) => st.setSellRelists(Math.max(0, Number(e.target.value) || 0))}
+                className="w-11 min-h-[24px] text-center bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[var(--radius-control)] py-0.5 tabular-nums text-[var(--text-primary)]"
+                title={t("trade.station.sellRelistTip")}
+              />
+            </span>
           </div>
         </div>
       </div>
@@ -265,19 +273,18 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
             />
           </label>
 
-          <label
-            className="inline-flex items-center gap-1 text-[11px] cursor-pointer"
-            title={`防操纵规则（满足任一即剔除）：\n1. 当前卖一价高于近 7/30 日历史均价 > ${st.maxPriceDeviationPct}%（防止扫空挂高价钓鱼）\n2. 净利率 > ${st.maxMarginAnomalyPct}%（异常宽差价）\n可在「更多筛选」调整这两个阈值`}
-          >
+          <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
             <input
               type="checkbox"
               checked={st.filterAnomalies}
               onChange={(e) => st.setFilterAnomalies(e.target.checked)}
             />
             <span>过滤操纵单</span>
-            <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border border-[var(--border)] text-[9px] text-[var(--text-secondary)]">
-              ?
-            </span>
+            <HelpPopover label={t("trade.station.anomalyHelp")}>
+              <div className="whitespace-pre-line text-[11px]">
+                {`防操纵规则（满足任一即剔除）：\n1. 当前卖一价高于近 7/30 日历史均价 > ${st.maxPriceDeviationPct}%（防止扫空挂高价钓鱼）\n2. 净利率 > ${st.maxMarginAnomalyPct}%（异常宽差价）\n可在「更多筛选」调整这两个阈值`}
+              </div>
+            </HelpPopover>
           </label>
 
           <RhineButton size="compact" onClick={() => setMoreOpen((v) => !v)}>
@@ -401,7 +408,8 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
           onClose={() => st.setTreeOpen(false)}
         />
 
-        <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--bg-surface)] overflow-x-auto overflow-y-hidden">
+          <div className="min-w-[880px] flex-1 min-h-0 flex flex-col">
           <div className="grid grid-cols-[minmax(180px,2fr)_1.2fr_1fr_0.85fr_0.8fr_1fr_1.45fr] items-center px-3 py-1.5 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)] font-semibold shrink-0">
             <div>物品</div>
             <div>{headerBtn("rec_sell_price", "推荐买 / 卖价")}</div>
@@ -486,6 +494,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
                 })}
               </div>
             )}
+          </div>
           </div>
         </div>
 

@@ -113,6 +113,15 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
     return () => window.clearTimeout(t);
   }, [open, query, runSearch]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const avoidIds = new Set(avoidSystems.map((s) => s.system_id));
@@ -340,10 +349,10 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                                 security: p.security,
                               })
                             }
-                            className={`text-[10px] px-1 py-0.5 rounded-[2px] cursor-pointer ${
+                            className={`text-[11px] min-h-[22px] px-2 py-0.5 rounded-[var(--radius-control)] border cursor-pointer ${
                               inAvoid
-                                ? "text-[var(--text-secondary)] opacity-60 cursor-default"
-                                : "text-[var(--accent-red)] hover:bg-[var(--accent-red)]/10"
+                                ? "border-[var(--border)]/50 text-[var(--text-secondary)] opacity-60 cursor-default"
+                                : "border-[var(--accent-red)]/50 text-[var(--accent-red)] hover:bg-[var(--accent-red)]/10"
                             }`}
                           >
                             {inAvoid ? "已加" : "+"}

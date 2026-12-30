@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../../components/ui/RhineControls";
+import { HelpPopover } from "../../../components/ui/HelpPopover";
 import { DISCOUNT_PRESETS, fmtHistoryTime, fmtShortIsk, formatSourceLabel, REFINE_MODES } from "../format";
 import type { EstimateHistoryEntry } from "../types";
 
@@ -236,12 +237,9 @@ export function EstimateToolbar({
                 </div>
               )}
             </div>
-            <span
-              className="text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-help select-none"
-              title={t("estimate.toolbar.helpTitle")}
-            >
-              {t("estimate.toolbar.helpLink")}
-            </span>
+            <HelpPopover label={t("estimate.toolbar.helpLink")}>
+              <div className="whitespace-pre-line text-[11px]">{t("estimate.toolbar.helpTitle")}</div>
+            </HelpPopover>
           </div>
 
           <div className="flex-1" />
@@ -282,9 +280,9 @@ export function EstimateToolbar({
                     type="button"
                     title="折扣倍率"
                     onClick={() => onDiscountPreset(preset.value)}
-                    className={`px-1.5 py-0.5 text-[11px] rounded-[2px] border tabular-nums transition-colors cursor-pointer ${
+                    className={`h-[24px] px-2 text-[11px] rounded-[var(--radius-control)] border tabular-nums transition-colors cursor-pointer ${
                       active
-                        ? "border-[var(--primary)] bg-[var(--primary)]/15 text-[var(--primary)] font-medium"
+                        ? "border-[var(--primary)]/50 bg-[var(--primary)]/16 text-[var(--primary)] font-medium"
                         : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--primary)]/50"
                     }`}
                   >
@@ -352,7 +350,11 @@ export function EstimateToolbar({
           )}
 
           <div className="flex-1" />
-          {statusMsg && <span className="text-[11px] text-[var(--text-secondary)] truncate">{statusMsg}</span>}
+          {statusMsg && (
+            <span className="text-[11px] text-[var(--text-secondary)] truncate" title={statusMsg}>
+              {statusMsg}
+            </span>
+          )}
         </div>
       </div>
 

@@ -13,7 +13,7 @@ export const buildBlueprintColumns = (t: TFunction): ColumnDef<BlueprintRow, unk
     id: "icon",
     header: t("storage.columns.icon"),
     accessorFn: (r) => r.product_type_id ?? 0,
-    size: 36,
+    size: 46,
     meta: { align: "center" },
     cell: (c) => <EveIconCell typeId={c.row.original.product_type_id} size={20} />,
   },
@@ -30,7 +30,7 @@ export const buildBlueprintColumns = (t: TFunction): ColumnDef<BlueprintRow, unk
     header: t("storage.columns.type"),
     accessorFn: (r) =>
       r.is_bpo ? t("storage.blueprintType.bpo") : t("storage.blueprintType.bpc"),
-    size: 112,
+    size: 136,
     meta: { align: "left" },
     cell: (c) => {
       const r = c.row.original;

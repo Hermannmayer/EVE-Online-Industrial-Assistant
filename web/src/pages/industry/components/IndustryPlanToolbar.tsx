@@ -210,7 +210,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
             value: opt,
             label: t(STATUS_OPTION_KEYS[opt] ?? opt),
           }))}
-          className="w-24"
+          className="min-w-[116px] w-auto"
         />
         <RhineSelect
           size="compact"
@@ -221,7 +221,7 @@ export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
             value: opt.value,
             label: t(opt.label),
           }))}
-          className="w-24"
+          className="min-w-[116px] w-auto"
         />
         <RhineButton
           size="compact"

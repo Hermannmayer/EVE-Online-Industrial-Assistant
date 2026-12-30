@@ -182,7 +182,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="opacity-0 group-hover:opacity-100 text-[var(--primary)] transition-opacity">→ 仓库</span>
           </span>
           <span
-            className="text-[14px] font-semibold text-[var(--text-bright)] tabular-nums truncate"
+            className="text-[14px] font-semibold font-mono text-[var(--text-bright)] tabular-nums truncate"
             title={kpi.totalTitle}
           >
             {kpi.totalText}
@@ -202,7 +202,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>工业产线</span>
             <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-orange)] transition-opacity">→ 工业</span>
           </span>
-          <span className="text-[14px] font-semibold text-[var(--text-bright)] tabular-nums truncate">
+          <span className="text-[14px] font-semibold font-mono text-[var(--text-bright)] tabular-nums truncate">
             {t("query.occupancy.kpiMfg", { active: kpi.mfgActive, max: kpi.mfgMax })}
           </span>
           <span className="text-[10px] tabular-nums truncate flex items-center gap-2">
@@ -230,7 +230,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>在挂买卖单</span>
             <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-green)] transition-opacity">↓ 聚焦</span>
           </span>
-          <span className="text-[14px] font-semibold text-[var(--accent-red)] tabular-nums truncate">
+          <span className="text-[14px] font-semibold font-mono text-[var(--text-bright)] tabular-nums truncate">
             {formatAxisMoney(kpi.sellTotal)} ISK
           </span>
           <span className="text-[10px] text-[var(--text-secondary)] tabular-nums truncate">
@@ -249,7 +249,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="opacity-0 group-hover:opacity-100 text-[var(--accent-cyan)] transition-opacity">→ 监控</span>
           </span>
           <span
-            className={`text-[14px] font-semibold tabular-nums truncate ${
+            className={`text-[14px] font-semibold font-mono tabular-nums truncate ${
               aiAlertBadge > 0 ? "text-[var(--accent-orange)]" : "text-[var(--text-bright)]"
             }`}
           >

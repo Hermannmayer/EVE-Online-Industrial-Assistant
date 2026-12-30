@@ -3,7 +3,8 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiSend } from "../../../lib/api";
-import { RhineSelect } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
+import { RhineIcon } from "../../../components/ui/RhineIcon";
 import { useShellStore } from "../../../stores/useShellStore";
 import type { NavKey } from "../../../theme/tokens";
 
@@ -247,31 +248,29 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t("query.occupancy.searchPlaceholder")}
-          className="flex-1 min-w-0 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-dark)]/40 text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+          className="flex-1 min-w-0 min-h-[24px] px-1.5 py-0.5 text-[11px] rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-dark)]/40 text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
         />
-        <button
-          type="button"
+        <RhineButton
+          size="compact"
+          variant="soft"
           onClick={() => void handleReconcileDedup()}
           disabled={deduping || loading}
-          className="shrink-0 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--accent-cyan)]/60 bg-[var(--accent-cyan)]/10 text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)]/20 cursor-pointer disabled:opacity-50"
         >
           {deduping ? t("query.occupancy.deduping") : t("query.occupancy.dedupBtn")}
-        </button>
-        <button
-          type="button"
+        </RhineButton>
+        <RhineButton
+          size="compact"
           onClick={() => setOwnerPanelOpen((v) => !v)}
-          className="shrink-0 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           {t("query.occupancy.ownershipToggle")}
-        </button>
-        <button
-          type="button"
+        </RhineButton>
+        <RhineButton
+          size="compact"
           onClick={onRefresh}
           disabled={loading}
-          className="shrink-0 px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
         >
           {t("query.occupancy.refresh")}
-        </button>
+        </RhineButton>
       </div>
 
       {ownerPanelOpen && (
@@ -285,9 +284,9 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
                   type="button"
                   disabled={savingOwner}
                   onClick={() => void handleSaveOwnership({ mode: m })}
-                  className={`px-1.5 py-0.5 text-[9px] cursor-pointer ${
+                  className={`px-2 min-h-[24px] text-[11px] cursor-pointer ${
                     curMode === m
-                      ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
+                      ? "bg-[var(--primary)]/16 text-[var(--primary)] font-semibold"
                       : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)]"
                   }`}
                 >
@@ -338,9 +337,9 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
             key={c.key}
             type="button"
             onClick={() => setFilter(c.key)}
-            className={`px-1.5 py-0.5 text-[9px] rounded-[2px] border cursor-pointer ${
+            className={`px-2 min-h-[24px] text-[11px] rounded-[var(--radius-control)] border cursor-pointer ${
               filter === c.key
-                ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
+                ? "border-[var(--primary)]/50 bg-[var(--primary)]/16 text-[var(--primary)] font-semibold"
                 : "border-[var(--border)] bg-[var(--bg-dark)]/30 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -392,11 +391,11 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
                   className="w-full p-1.5 text-left space-y-1 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-medium text-[var(--text-primary)] truncate" title={g.product_name}>
-                      {expanded ? "▾ " : "▸ "}
-                      {g.product_name}
+                    <span className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)] text-[11px] truncate" title={g.product_name}>
+                      <RhineIcon name={expanded ? "caret-down" : "caret-right"} size={12} className="text-[var(--text-secondary)]" />
+                      <span className="truncate">{g.product_name}</span>
                     </span>
-                    <span className="shrink-0 text-[9px] text-[var(--text-secondary)] tabular-nums flex items-center gap-1">
+                    <span className="shrink-0 text-[11px] text-[var(--text-secondary)] tabular-nums flex items-center gap-1">
                       {(g.duplicate_local_count ?? 0) > 0 && (
                         <span className="px-1 rounded-[2px] bg-[var(--accent-yellow)]/15 text-[var(--accent-yellow)] border border-[var(--accent-yellow)]/40">
                           {t("query.occupancy.dupLocalBadge", { count: g.duplicate_local_count })}
@@ -430,30 +429,30 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
                   <div className="px-1.5 pb-1.5 pt-1 border-t border-[var(--border)]/50 space-y-1">
                     <div className="flex items-center gap-1 flex-wrap">
                       {g.action_needed === "claim_plan" && !g.is_other_member && (
-                        <button
-                          type="button"
+                        <RhineButton
+                          size="compact"
+                          variant="soft"
                           disabled={isBusy}
                           onClick={() => void handleClaimPlan(g)}
-                          className="px-1.5 py-0.5 text-[9px] rounded-[2px] border border-[var(--accent-cyan)]/60 text-[var(--accent-cyan)] cursor-pointer disabled:opacity-50"
                         >
                           {t("query.occupancy.claimPlan")}
-                        </button>
+                        </RhineButton>
                       )}
                       {g.action_needed === "confirm_complete" && (
-                        <button
-                          type="button"
+                        <RhineButton
+                          size="compact"
+                          variant="soft"
                           disabled={isBusy}
                           onClick={() => void handleConfirmComplete(g)}
-                          className="px-1.5 py-0.5 text-[9px] rounded-[2px] border border-[var(--accent-orange)]/60 text-[var(--accent-orange)] cursor-pointer disabled:opacity-50"
                         >
                           {t("query.occupancy.confirmComplete")}
-                        </button>
+                        </RhineButton>
                       )}
                     </div>
                     {g.items.map((it, idx) => (
                       <div
                         key={it.job_id ?? `plan-${it.plan_id ?? idx}`}
-                        className="flex items-center justify-between gap-1 text-[9px] text-[var(--text-secondary)]"
+                        className="flex items-center justify-between gap-1 text-[11px] text-[var(--text-secondary)]"
                       >
                         <span className="truncate">
                           [{it.source === "corp" ? t("query.occupancy.sourceCorp") : it.source === "personal" ? t("query.occupancy.sourcePersonal") : t("query.occupancy.sourceLocal")}]{" "}

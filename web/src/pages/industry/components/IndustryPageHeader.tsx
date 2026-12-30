@@ -4,6 +4,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { openToolWindow } from "../../../lib/desktop";
 import { RhineButton, RhineTabs } from "../../../components/ui/RhineControls";
+import { RhineIcon } from "../../../components/ui/RhineIcon";
 import type { BpAuditSummary, BpReuseStrategy, IndustryView, SlotSummary } from "../types";
 
 export interface IndustryPageHeaderProps {
@@ -216,8 +217,10 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
             type="button"
             onClick={openStrategyDialog}
             title={t("industry.header.thresholdTip")}
-            className="h-7 px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)]/60 text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)] cursor-pointer tabular-nums"
+            className="inline-flex items-center gap-1.5 h-7 px-2 text-[11px] rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-surface-light)]/60 text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:border-[var(--primary)] cursor-pointer tabular-nums transition-colors"
           >
+            <RhineIcon name="gear-six" size={12} className="shrink-0" />
+            <span>
             {[
               t("industry.header.thresholdBuy", {
                 pct: minBuyNetPct,
@@ -238,6 +241,7 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
                 ? t("industry.header.bpReuseShort.speed")
                 : t("industry.header.bpReuseShort.clearScraps"),
             ].join(" · ")}
+            </span>
           </button>
           <RhineButton
             size="compact"

@@ -296,7 +296,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
           style={{
             display: "flex",
             alignItems: "center",
-            justifyContent: "flex-end",
+            justifyContent: "space-between",
             padding: "6px 14px",
             borderBottom: "1px solid var(--border)",
             background: "var(--bg-surface)",
@@ -305,6 +305,11 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
             flexWrap: "wrap",
           }}
         >
+          <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+            {t(HUB_OPTIONS.find((h) => h.value === regionId)?.labelKey ?? "monitor.page.hubJita")}
+            {activeTab === "chains" ? ` · ${t(`monitor.common.last${days}Days`)}` : ""}
+          </span>
+          <div className="flex items-center gap-2 flex-wrap">
           <RhineSelect
             value={String(regionId)}
             onChange={(val) => setRegionId(Number(val) || 10000002)}
@@ -334,6 +339,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
           >
             {t("monitor.common.refresh")}
           </RhineButton>
+          </div>
         </div>
       )}
 
@@ -412,7 +418,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
                   </span>
                   <RhineButton
                     size="compact"
-                    variant="primary"
+                    variant="soft"
                     onClick={() =>
                       handleAskAi(
                         t("monitor.page.aiMarketPrompt", { regionId }),
@@ -424,6 +430,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
                   </RhineButton>
                   <RhineButton
                     size="compact"
+                    variant="ghost"
                     onClick={() =>
                       handleAskAi(
                         t("monitor.page.aiHangarPrompt", { regionId }),
