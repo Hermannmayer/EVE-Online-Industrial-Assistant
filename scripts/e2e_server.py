@@ -23,6 +23,7 @@ def _bootstrap_minimal_dbs(app_root: Path) -> None:
 
     from services.importers import getblueprints, getindustry, getitems, getprices, getrigdata, sde_loader
     from services.infra.item_kind import item_name_index_sql
+    from services.infra.schema_baseline_user import init_fresh_user_db
     from services.infra.schema_migrations import DB_SCHEMA_VERSIONS
     from services.market.price_history import PRICE_HISTORY_DDL
     from services.storage.blueprint_reader import blueprint_index_sql
@@ -161,6 +162,8 @@ def _bootstrap_minimal_dbs(app_root: Path) -> None:
         mkt_conn.commit()
     finally:
         mkt_conn.close()
+
+    init_fresh_user_db(db_dir / "user.db")
 
 
 def _seed_onboarding_done(app_root: Path) -> None:

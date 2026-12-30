@@ -152,7 +152,7 @@ def test_check_all_fast_routing_and_full_matrix() -> None:
     assert docs_tasks == ["check_docs_links"]
 
     clean_tasks = [t.name for t in check_all.build_fast_tasks([], ROOT)]
-    assert clean_tasks == ["ruff", "check_version", "check_docs_links", "check_i18n_keys"]
+    assert clean_tasks == ["ruff", "check_version", "check_docs_links", "check_architecture", "check_i18n_keys"]
 
     full_tasks = [t.name for t in check_all.build_full_tasks(ROOT)]
     for required in (
@@ -160,6 +160,7 @@ def test_check_all_fast_routing_and_full_matrix() -> None:
         "mypy",
         "check_version",
         "check_docs_links",
+        "check_architecture",
         "check_i18n_keys",
         "pytest (full)",
         "web:typecheck",

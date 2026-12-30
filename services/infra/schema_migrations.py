@@ -1,10 +1,11 @@
 """
 集中式数据库 Schema 版本管理 — PRAGMA user_version
 
+架构：洁净基线 DDL（schema_baseline_user.py）+ 历史增量迁移链（v1–v25 归档只读）。
 用法: ensure_all_schemas() 在 Main.py 启动时调用。
 所有 schema 变更必须在此注册迁移函数，不得在业务代码中写 ALTER TABLE。
 
-版本号: 整数，从 1 开始。PRAGMA user_version = 0 视为"未知旧库"。
+版本号: 整数，从 1 开始。PRAGMA user_version = 0 视为"未知旧库"（空库直接套用基线 DDL）。
 
 自动备份: 每次检测到需要迁移的库，先 VACUUM INTO 一份快照到
 <库目录>/backups/ 下（保留最近 BACKUP_KEEP 份），迁移失败/回滚后可手动恢复。
@@ -21,6 +22,11 @@ from datetime import datetime
 
 from core.logger import log
 from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
+from services.infra.schema_baseline_user import (
+    USER_BASELINE_DDL,
+    USER_BASELINE_VERSION,
+    init_fresh_user_db,
+)
 from services.infra.schema_migrations_mkt_bp import (
     _MKT_V6_TABLES_SQL,
     _migrate_bp_v1_to_v2,
@@ -493,6 +499,28 @@ def ensure_schema(db_alias: str) -> dict:
         on_disk = _get_version(db_path)
 
         if on_disk == 0:
+            if db_alias == "user":
+                probe = _open(db_path)
+                try:
+                    has_tables = (
+                        probe.execute(
+                            "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1"
+                        ).fetchone()
+                        is not None
+                    )
+                    if not has_tables:
+                        probe.executescript(USER_BASELINE_DDL)
+                        probe.execute(f"PRAGMA user_version = {current}")
+                        probe.commit()
+                        _ensure_perf_indexes(db_alias, probe)
+                        return {
+                            "before": 0,
+                            "after": current,
+                            "applied": [f"v0→v{current}: 应用洁净基线 DDL"],
+                            "backup": None,
+                        }
+                finally:
+                    probe.close()
             on_disk = 1
 
         if on_disk > current:
@@ -616,6 +644,8 @@ __all__ = [
     "BACKUP_KEEP",
     "DB_SCHEMA_VERSIONS",
     "ESI_TOKENS_SQL",
+    "USER_BASELINE_DDL",
+    "USER_BASELINE_VERSION",
     "_MIGRATIONS",
     "_MKT_V6_TABLES_SQL",
     "_ORDER_EVENTS_SQL",
@@ -661,4 +691,5 @@ __all__ = [
     "ensure_schema",
     "get_db_version",
     "get_expected_version",
+    "init_fresh_user_db",
 ]

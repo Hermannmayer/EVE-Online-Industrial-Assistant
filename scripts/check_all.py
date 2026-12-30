@@ -91,6 +91,7 @@ def build_full_tasks(root: Path = ROOT, *, include_e2e: bool = True) -> list[Che
         CheckTask("mypy", [uv, "run", "--frozen", "mypy", ".", "--ignore-missing-imports"], cwd=root),
         CheckTask("check_version", [uv, "run", "--frozen", "python", "scripts/check_version.py"], cwd=root),
         CheckTask("check_docs_links", [uv, "run", "--frozen", "python", "scripts/check_docs_links.py"], cwd=root),
+        CheckTask("check_architecture", [uv, "run", "--frozen", "python", "scripts/check_architecture.py"], cwd=root),
         CheckTask("check_i18n_keys", [uv, "run", "--frozen", "python", "scripts/check_i18n_keys.py"], cwd=root),
         CheckTask(
             "pytest (full)",
@@ -132,6 +133,9 @@ def build_fast_tasks(changed_files: list[str], root: Path = ROOT) -> list[CheckT
             CheckTask("ruff", [uv, "run", "--frozen", "ruff", "check", "."], cwd=root),
             CheckTask("check_version", [uv, "run", "--frozen", "python", "scripts/check_version.py"], cwd=root),
             CheckTask("check_docs_links", [uv, "run", "--frozen", "python", "scripts/check_docs_links.py"], cwd=root),
+            CheckTask(
+                "check_architecture", [uv, "run", "--frozen", "python", "scripts/check_architecture.py"], cwd=root
+            ),
             CheckTask("check_i18n_keys", [uv, "run", "--frozen", "python", "scripts/check_i18n_keys.py"], cwd=root),
         ]
 
@@ -140,6 +144,11 @@ def build_fast_tasks(changed_files: list[str], root: Path = ROOT) -> list[CheckT
         tasks.append(CheckTask("ruff", [uv, "run", "--frozen", "ruff", "check", "."], cwd=root))
         tasks.append(
             CheckTask("check_version", [uv, "run", "--frozen", "python", "scripts/check_version.py"], cwd=root)
+        )
+        tasks.append(
+            CheckTask(
+                "check_architecture", [uv, "run", "--frozen", "python", "scripts/check_architecture.py"], cwd=root
+            )
         )
         changed_tests = [
             f for f in changed_files if f.startswith("tests/") and f.endswith(".py") and (root / f).exists()

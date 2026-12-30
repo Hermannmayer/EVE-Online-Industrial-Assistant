@@ -1434,3 +1434,39 @@ def test_user_v24_to_v25_drops_duplicate_index_and_consolidates_tables(tmp_user_
         "ai_brief_history",
     } <= tables
     assert sm.ensure_schema("user")["applied"] == []  # 幂等
+
+
+def test_fresh_user_baseline_initializes_v29_with_all_core_tables(tmp_user_db):
+    """洁净基线 DDL：新建 user.db 直接达到 v29，包含全部核心表与关键列且重复 ensure_schema 幂等。"""
+    sm.init_fresh_user_db(tmp_user_db)
+    conn = sqlite3.connect(str(tmp_user_db))
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    watchlist_cols = {r[1] for r in conn.execute("PRAGMA table_info(watchlist_items)")}
+    open_orders_cols = {r[1] for r in conn.execute("PRAGMA table_info(open_orders)")}
+    order_events_cols = {r[1] for r in conn.execute("PRAGMA table_info(order_events)")}
+    conn.close()
+
+    assert version == sm.DB_SCHEMA_VERSIONS["user"] == sm.USER_BASELINE_VERSION
+    assert {
+        "hangars",
+        "inventory_items",
+        "user_blueprints",
+        "production_plans",
+        "plan_blueprint_bindings",
+        "price_snapshots",
+        "asset_snapshots",
+        "open_orders",
+        "order_events",
+        "esi_tokens",
+        "watchlist_items",
+        "ai_trading_profile",
+        "ai_brief_history",
+        "kv_settings",
+        "esi_industry_jobs",
+        "plan_esi_job_bindings",
+    } <= tables
+    assert "buy_trigger_mode" in watchlist_cols
+    assert {"unit_cost", "escrow"} <= open_orders_cols
+    assert {"type_id", "char_id", "unit_cost", "source", "realized_profit"} <= order_events_cols
+    assert sm.ensure_schema("user")["applied"] == []

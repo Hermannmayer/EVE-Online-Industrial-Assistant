@@ -228,3 +228,12 @@ def test_services_sqlite_connect_requires_timeout() -> None:
             if not has_timeout_kw and not has_timeout_pos:
                 offenders.append(f"{rel_str}:{node.lineno}")
     assert offenders == [], "services/ 存在未显式指定 timeout 的 sqlite3.connect 调用：\n" + "\n".join(offenders)
+
+
+def test_import_graph_dag_and_layer_boundaries() -> None:
+    """校验 AST 导入图无新增循环依赖、domain/ 零 IO/服务依赖且 api/ 不直连 sqlite3。"""
+    from scripts import check_architecture
+
+    assert check_architecture.find_domain_layer_violations(REPO_ROOT) == []
+    assert check_architecture.find_api_direct_sqlite_violations(REPO_ROOT) == []
+    assert check_architecture.find_unexpected_import_cycles(REPO_ROOT) == []
