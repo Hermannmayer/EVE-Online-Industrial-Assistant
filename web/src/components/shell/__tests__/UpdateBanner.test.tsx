@@ -193,4 +193,123 @@ describe("UpdateBanner (Batch 0.1 P0 Rules of Hooks regression)", () => {
       delete window.electronDesktop;
     }
   });
+
+  it("shows install action immediately when already_downloaded is true", async () => {
+    vi.spyOn(api, "apiGet").mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/system/update/check")) {
+        return {
+          has_update: true,
+          current_version: "1.0.4",
+          latest_version: "1.0.5",
+          already_downloaded: true,
+          download_url: "https://github.com/example/setup.exe",
+        };
+      }
+      return {};
+    });
+
+    render(<UpdateBanner />);
+    vi.advanceTimersByTime(1600);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /立即安装并重启|Install & Restart/ })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: "一键下载" })).not.toBeInTheDocument();
+  });
+
+  it("displays speed/ETA during download and triggers cancel API on click", async () => {
+    vi.spyOn(api, "apiGet").mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/system/update/check")) {
+        return {
+          has_update: true,
+          current_version: "1.0.4",
+          latest_version: "1.0.6",
+          download_url: "https://github.com/example/setup.exe",
+        };
+      }
+      if (path === "/api/system/update/download/status") {
+        return {
+          status: "downloading",
+          progress_pct: 40,
+          downloaded_bytes: 40 * 1024 * 1024,
+          total_bytes: 100 * 1024 * 1024,
+          speed_bps: 5 * 1024 * 1024,
+          eta_seconds: 12,
+          resumed: true,
+          mirror_label: "hk.gh-proxy.com",
+          attempt: 1,
+          total_attempts: 6,
+        };
+      }
+      return {};
+    });
+    const sendSpy = vi.spyOn(api, "apiSend").mockImplementation(async (_m, path: string) => {
+      if (path === "/api/system/update/download") return { ok: true };
+      if (path === "/api/system/update/download/cancel") return { ok: true, status: "cancelled" };
+      return { ok: true };
+    });
+
+    render(<UpdateBanner />);
+    vi.advanceTimersByTime(1600);
+    await waitFor(() => {
+      expect(screen.getByText(/1\.0\.6/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "一键下载" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/5\.00 MB\/s/)).toBeInTheDocument();
+      expect(screen.getByText(/40\.0 MB\/100\.0 MB/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /取消下载|Cancel/ }));
+    await waitFor(() => {
+      expect(sendSpy).toHaveBeenCalledWith("POST", "/api/system/update/download/cancel");
+    });
+  });
+
+  it("starts a cancellable 3s countdown when auto-install is checked", async () => {
+    const closeSpy = vi.fn().mockResolvedValue({ ok: true });
+    window.electronDesktop = { window_close: closeSpy };
+    try {
+      vi.spyOn(api, "apiGet").mockImplementation(async (path: string) => {
+        if (path.startsWith("/api/system/update/check")) {
+          return {
+            has_update: true,
+            current_version: "1.0.5",
+            latest_version: "1.0.7",
+            download_url: "https://github.com/example/setup.exe",
+          };
+        }
+        if (path === "/api/system/update/download/status") {
+          return { status: "completed", progress_pct: 100, sha256_verified: true };
+        }
+        return {};
+      });
+      const sendSpy = vi.spyOn(api, "apiSend").mockImplementation(async (_m, path: string) => {
+        if (path === "/api/system/update/download") return { ok: true };
+        if (path === "/api/system/update/open-installer") return { ok: true, mode: "installer", silent: true };
+        return { ok: true };
+      });
+
+      render(<UpdateBanner />);
+      vi.advanceTimersByTime(1600);
+      await waitFor(() => {
+        expect(screen.getByText(/1\.0\.7/)).toBeInTheDocument();
+      });
+
+      const checkbox = screen.getByRole("checkbox");
+      fireEvent.click(checkbox);
+      fireEvent.click(screen.getByRole("button", { name: "一键下载" }));
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /取消自动安装|Cancel/ })).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /取消自动安装|Cancel/ }));
+      vi.advanceTimersByTime(4000);
+      expect(sendSpy).not.toHaveBeenCalledWith("POST", "/api/system/update/open-installer", { silent: true });
+      expect(closeSpy).not.toHaveBeenCalled();
+    } finally {
+      delete window.electronDesktop;
+    }
+  });
 });

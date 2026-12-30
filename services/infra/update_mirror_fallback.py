@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import urllib.request
 from collections.abc import Callable
 from typing import Any
@@ -17,6 +18,42 @@ MAX_JSON_BYTES = _uc.MAX_JSON_BYTES
 _SafeHttpsRedirectHandler = outbound_http._OfficialRedirectHandler
 
 
+def _fetch_and_parse_mirror_manifest(
+    cand_url: str,
+    *,
+    current_version: str,
+    mirror_prefix: str,
+    timeout: float,
+    fetch_json_fn: Callable[..., dict[str, Any]] | None,
+    parse_manifest_fn: Callable[..., dict[str, Any]] | None,
+) -> tuple[str, dict[str, Any] | None]:
+    """拉取并解析单个镜像的 update.json，成功返回 (url, parsed)。"""
+    try:
+        if fetch_json_fn is None or parse_manifest_fn is None:
+            manifest_data = outbound_http.fetch_json(
+                cand_url,
+                policy=outbound_http.OutboundPolicy.OFFICIAL_SIGNED_ASSET,
+                timeout=timeout,
+                headers={"User-Agent": _uc.USER_AGENT, "Accept": "application/json"},
+                max_bytes=MAX_JSON_BYTES,
+            )
+        else:
+            manifest_data = fetch_json_fn(cand_url, timeout=timeout)
+        if parse_manifest_fn is None:
+            return cand_url, None
+        parsed = parse_manifest_fn(
+            manifest_data,
+            current_version=current_version,
+            mirror_prefix=mirror_prefix,
+        )
+        if parsed.get("ok"):
+            parsed["source"] = "mirror_manifest"
+            return cand_url, parsed
+    except Exception as exc:
+        log.debug("镜像检测 update.json 失败 (%s): %s", _uc.mirror_label(cand_url), exc)
+    return cand_url, None
+
+
 def try_check_via_mirror_manifest(
     *,
     current_version: str,
@@ -24,44 +61,67 @@ def try_check_via_mirror_manifest(
     fetch_json_fn: Callable[..., dict[str, Any]] | None = None,
     parse_manifest_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
-    """通过内置国内镜像拉取官方 latest/download/update.json 完成更新检测。"""
+    """并发竞速拉取内置国内镜像的官方 latest/download/update.json，返回首个成功结果并记录最快镜像。"""
     candidates = _uc.resolve_candidate_urls(
         OFFICIAL_LATEST_MANIFEST_URL,
         filename="update.json",
         mirror_spec=mirror_prefix,
     )
     templates = _uc.parse_mirror_templates(mirror_prefix)
+    valid_candidates: list[str] = []
     for cand_url in candidates:
         ok_u, _ = outbound_http.validate_official_asset_url(
             cand_url,
             mirror_templates=templates,
             check_dns=False,
         )
-        if not ok_u:
-            continue
-        try:
-            if fetch_json_fn is None or parse_manifest_fn is None:
-                manifest_data = outbound_http.fetch_json(
-                    cand_url,
-                    policy=outbound_http.OutboundPolicy.OFFICIAL_SIGNED_ASSET,
-                    timeout=8.0,
-                    headers={"User-Agent": _uc.USER_AGENT, "Accept": "application/json"},
-                    max_bytes=MAX_JSON_BYTES,
-                )
-            else:
-                manifest_data = fetch_json_fn(cand_url, timeout=8.0)
-            if parse_manifest_fn is None:
-                continue
-            parsed = parse_manifest_fn(
-                manifest_data,
+        if ok_u:
+            valid_candidates.append(cand_url)
+
+    if not valid_candidates:
+        return None
+    if len(valid_candidates) == 1:
+        hit_url, parsed = _fetch_and_parse_mirror_manifest(
+            valid_candidates[0],
+            current_version=current_version,
+            mirror_prefix=mirror_prefix,
+            timeout=6.0,
+            fetch_json_fn=fetch_json_fn,
+            parse_manifest_fn=parse_manifest_fn,
+        )
+        if parsed is not None:
+            _uc.record_preferred_mirror(hit_url)
+            return parsed
+        return None
+
+    executor = concurrent.futures.ThreadPoolExecutor(
+        max_workers=min(4, len(valid_candidates)),
+        thread_name_prefix="update-mirror-race",
+    )
+    try:
+        futures = [
+            executor.submit(
+                _fetch_and_parse_mirror_manifest,
+                cand_url,
                 current_version=current_version,
                 mirror_prefix=mirror_prefix,
+                timeout=6.0,
+                fetch_json_fn=fetch_json_fn,
+                parse_manifest_fn=parse_manifest_fn,
             )
-            if parsed.get("ok"):
-                parsed["source"] = "mirror_manifest"
+            for cand_url in valid_candidates
+        ]
+        for fut in concurrent.futures.as_completed(futures):
+            try:
+                hit_url, parsed = fut.result()
+            except Exception as exc:
+                log.debug("镜像竞速任务异常: %s", exc)
+                continue
+            if parsed is not None:
+                _uc.record_preferred_mirror(hit_url)
                 return parsed
-        except Exception as exc:
-            log.debug("镜像检测 update.json 失败 (%s): %s", _uc.mirror_label(cand_url), exc)
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
     return None
 
 

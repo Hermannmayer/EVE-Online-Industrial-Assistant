@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import re
 import threading
 import time
@@ -85,6 +86,7 @@ __all__ = [
     "_validate_download_url",
     "_validate_https_host_and_dns",
     "check_for_update",
+    "cancel_download",
     "downloads_dir",
     "get_current_version",
     "get_download_status",
@@ -385,6 +387,11 @@ def start_download(
     )
 
 
+def cancel_download() -> dict[str, Any]:
+    """请求取消当前正在进行的安装包后台下载，保留 .part 以便断点续传。"""
+    return _ud.cancel_download()
+
+
 def open_installer_or_dir(*, dir_only: bool = False, silent: bool = False) -> dict[str, Any]:
     """打开已校验安装包或所在目录（显式注入 downloads_dir）。"""
     return _ud.open_installer_or_dir(dir_only=dir_only, silent=silent, downloads_dir_fn=downloads_dir)
@@ -429,25 +436,70 @@ def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[
             errors.append(f"manifest: {exc}")
 
     if result is None:
-        try:
-            gh_data = _fetch_json(GITHUB_RELEASES_API_URL)
-            result = _parse_github_release_payload(
-                gh_data,
-                current_version=current_version,
-                mirror_prefix=mirror_prefix,
-            )
-            _enrich_sha256_from_official_manifest(result)
-        except Exception as exc:
-            log.warning("检查 GitHub Releases API 失败: %s", exc)
-            errors.append(f"github: {exc}")
+        direct_only = mirror_prefix.lower() in ("none", "direct", "off")
+        if direct_only:
+            try:
+                gh_data = _fetch_json(GITHUB_RELEASES_API_URL, timeout=8.0)
+                result = _parse_github_release_payload(
+                    gh_data,
+                    current_version=current_version,
+                    mirror_prefix=mirror_prefix,
+                )
+                _enrich_sha256_from_official_manifest(result)
+            except Exception as exc:
+                log.warning("检查 GitHub Releases API 失败: %s", exc)
+                errors.append(f"github: {exc}")
+        else:
 
-    if result is None:
-        result = _umf.try_check_via_mirror_manifest(
-            current_version=current_version,
-            mirror_prefix=mirror_prefix,
-            fetch_json_fn=_fetch_json,
-            parse_manifest_fn=_parse_manifest_payload,
+            def _probe_github() -> dict[str, Any] | None:
+                try:
+                    gh_data = _fetch_json(GITHUB_RELEASES_API_URL, timeout=8.0)
+                    parsed = _parse_github_release_payload(
+                        gh_data,
+                        current_version=current_version,
+                        mirror_prefix=mirror_prefix,
+                    )
+                    _enrich_sha256_from_official_manifest(parsed)
+                    return parsed if parsed.get("ok") else None
+                except Exception as exc:
+                    log.warning("检查 GitHub Releases API 失败: %s", exc)
+                    errors.append(f"github: {exc}")
+                    return None
+
+            def _probe_mirror() -> dict[str, Any] | None:
+                return _umf.try_check_via_mirror_manifest(
+                    current_version=current_version,
+                    mirror_prefix=mirror_prefix,
+                    fetch_json_fn=_fetch_json,
+                    parse_manifest_fn=_parse_manifest_payload,
+                )
+
+            executor = concurrent.futures.ThreadPoolExecutor(
+                max_workers=2,
+                thread_name_prefix="update-check-race",
+            )
+            try:
+                futures = [executor.submit(_probe_github), executor.submit(_probe_mirror)]
+                for fut in concurrent.futures.as_completed(futures):
+                    try:
+                        cand = fut.result()
+                    except Exception as exc:
+                        log.debug("更新源并发检测任务异常: %s", exc)
+                        continue
+                    if cand is not None and cand.get("ok"):
+                        result = cand
+                        break
+            finally:
+                executor.shutdown(wait=False, cancel_futures=True)
+
+    if result is not None and result.get("ok") and result.get("has_update") and isinstance(result.get("asset"), dict):
+        matched, _local_path, _local_sha = _ud.check_local_verified_installer_for_asset(
+            result["asset"],
+            downloads_dir_fn=downloads_dir,
         )
+        result["already_downloaded"] = bool(matched)
+    elif result is not None:
+        result.setdefault("already_downloaded", False)
 
     if result is None:
         result = {

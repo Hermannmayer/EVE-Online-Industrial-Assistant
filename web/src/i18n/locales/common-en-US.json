@@ -78,7 +78,16 @@
       "updateInstallAndRestart": "Install & Restart",
       "updateOpenInstallerDir": "Open Installer Folder",
       "updateShowNotes": "Release notes",
-      "updateHideNotes": "Hide notes"
+      "updateHideNotes": "Hide notes",
+      "updateCancelDownload": "Cancel",
+      "updateCancelledTitle": "Update download cancelled",
+      "updateCancelledMessage": "Partial file kept for resuming next time",
+      "updateReadyLocal": "Installer ready",
+      "updateResumedTag": "Resumed",
+      "updateAutoInstallLabel": "Auto-install",
+      "updateAutoInstallCountdown": "Installing in {{seconds}}s...",
+      "updateCancelAutoInstall": "Cancel",
+      "updateEtaRemaining": "{{eta}} left"
     },
     "ai": {
       "localReadonlyConfirm": "Local read-only · writes need confirmation",

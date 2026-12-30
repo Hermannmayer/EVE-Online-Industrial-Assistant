@@ -39,6 +39,7 @@ export const GeneralSettingsTab: React.FC<{
     downloadedPath,
     checkForUpdates,
     startDownloadUpdate,
+    cancelDownloadUpdate,
     openInstaller,
     openUpdateDir,
     aboutVisible,
@@ -144,13 +145,24 @@ export const GeneralSettingsTab: React.FC<{
                       {checkingUpdate ? "检查中..." : "立即检查"}
                     </RhineButton>
                     {updateInfo?.has_update && (
-                      <RhineButton
-                        size="compact"
-                        disabled={downloadingUpdate}
-                        onClick={() => void startDownloadUpdate()}
-                      >
-                        {downloadingUpdate ? "下载中..." : `下载 ${updateInfo.latest_version || "新版本"}`}
-                      </RhineButton>
+                      <>
+                        <RhineButton
+                          size="compact"
+                          disabled={downloadingUpdate}
+                          onClick={() => void startDownloadUpdate()}
+                        >
+                          {downloadingUpdate ? "下载中..." : `下载 ${updateInfo.latest_version || "新版本"}`}
+                        </RhineButton>
+                        {downloadingUpdate && (
+                          <RhineButton
+                            size="compact"
+                            variant="ghost"
+                            onClick={() => void cancelDownloadUpdate()}
+                          >
+                            {t("common.shell.updateCancelDownload")}
+                          </RhineButton>
+                        )}
+                      </>
                     )}
                     {updateInfo?.release_url && /^https:\/\//i.test(updateInfo.release_url) && (
                       <RhineButton

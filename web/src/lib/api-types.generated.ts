@@ -1004,6 +1004,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/update/download/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Download
+         * @description 取消当前正在进行的更新安装包下载，并保留临时分片以便断点续传。
+         */
+        post: operations["cancel_download_api_system_update_download_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/update/open-installer": {
         parameters: {
             query?: never;
@@ -7042,6 +7062,28 @@ export interface operations {
         };
     };
     download_status_api_system_update_download_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    cancel_download_api_system_update_download_cancel_post: {
         parameters: {
             query?: never;
             header?: never;

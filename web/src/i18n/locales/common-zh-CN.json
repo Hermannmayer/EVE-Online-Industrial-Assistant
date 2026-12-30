@@ -78,7 +78,16 @@
       "updateInstallAndRestart": "立即安装并重启",
       "updateOpenInstallerDir": "打开安装包目录",
       "updateShowNotes": "查看更新说明",
-      "updateHideNotes": "收起说明"
+      "updateHideNotes": "收起说明",
+      "updateCancelDownload": "取消下载",
+      "updateCancelledTitle": "已取消更新下载",
+      "updateCancelledMessage": "已保留已下载片段，下次可断点续传",
+      "updateReadyLocal": "安装包已就绪",
+      "updateResumedTag": "续传",
+      "updateAutoInstallLabel": "下载后自动安装",
+      "updateAutoInstallCountdown": "{{seconds}} 秒后自动安装...",
+      "updateCancelAutoInstall": "取消自动安装",
+      "updateEtaRemaining": "剩余 {{eta}}"
     },
     "ai": {
       "localReadonlyConfirm": "本地只读 · 写入需确认",

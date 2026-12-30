@@ -42,6 +42,12 @@ def download_status() -> dict[str, Any]:
     return update_service.get_download_status()
 
 
+@router.post("/update/download/cancel")
+def cancel_download() -> dict[str, Any]:
+    """取消当前正在进行的更新安装包下载，并保留临时分片以便断点续传。"""
+    return update_service.cancel_download()
+
+
 @router.post("/update/open-installer")
 def open_installer(
     payload: dict[str, Any] | None = None,

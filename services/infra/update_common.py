@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
+import shutil
+import threading
 import urllib.parse
 from pathlib import Path
 from typing import Any
 
 from core import outbound_http
+from core.logger import log
 from core.paths import app_root
 
 GITHUB_RELEASES_API_URL = "https://api.github.com/repos/Hermannmayer/EVE-Online-Industrial-Assistant/releases/latest"
@@ -26,6 +30,52 @@ DOWNLOAD_CHUNK_SIZE = 256 * 1024
 USER_AGENT = "EVE-Online-Industrial-Assistant-Updater/1.0"
 ALLOWED_INSTALLER_EXTENSIONS = frozenset({".exe", ".msi", ".dmg", ".appimage", ".zip"})
 MAX_JSON_BYTES = 10 * 1024 * 1024
+
+_PREFERRED_MIRROR_LOCK = threading.Lock()
+_PREFERRED_MIRROR_HOST: str = ""
+
+
+def record_preferred_mirror(url: str) -> None:
+    """记录最近一次成功完成检测或下载的镜像主机名，后续自动置顶优先使用。"""
+    global _PREFERRED_MIRROR_HOST
+    host = (urllib.parse.urlsplit(str(url or "").strip()).hostname or "").strip().lower()
+    if not host:
+        return
+    with _PREFERRED_MIRROR_LOCK:
+        _PREFERRED_MIRROR_HOST = host
+
+
+def get_preferred_mirror() -> str:
+    """返回当前记忆的最快镜像主机名；无记录时返回空串。"""
+    with _PREFERRED_MIRROR_LOCK:
+        return _PREFERRED_MIRROR_HOST
+
+
+def clear_preferred_mirror(host: str | None = None) -> None:
+    """清空优先镜像记忆；传入 host 时仅在匹配当前记忆时清空。"""
+    global _PREFERRED_MIRROR_HOST
+    target = str(host or "").strip().lower() if host is not None else None
+    with _PREFERRED_MIRROR_LOCK:
+        if target is None or target == _PREFERRED_MIRROR_HOST:
+            _PREFERRED_MIRROR_HOST = ""
+
+
+def prioritize_candidate_urls(urls: list[str]) -> list[str]:
+    """若记忆了优先镜像主机名且在候选列表中命中，将其移至首位并保持其余顺序不变。"""
+    if len(urls) <= 1:
+        return list(urls)
+    preferred = get_preferred_mirror()
+    if not preferred:
+        return list(urls)
+    front: list[str] = []
+    rest: list[str] = []
+    for item in urls:
+        host = (urllib.parse.urlsplit(item).hostname or "").strip().lower()
+        if host == preferred and not front:
+            front.append(item)
+        else:
+            rest.append(item)
+    return front + rest
 
 
 def downloads_dir() -> Path:
@@ -96,7 +146,7 @@ def resolve_candidate_urls(
             out.append(cand)
     if raw_url not in seen:
         out.append(raw_url)
-    return out
+    return prioritize_candidate_urls(out)
 
 
 def mirror_label(url: str) -> str:
@@ -108,3 +158,82 @@ def mirror_label(url: str) -> str:
         return "GitHub 直连"
     parsed = urllib.parse.urlsplit(raw)
     return (parsed.hostname or "").strip().lower() or "镜像"
+
+
+DISK_SAFETY_MARGIN_BYTES: int = 64 * 1024 * 1024
+STALE_INSTALLER_PREFIXES: tuple[str, ...] = ("eve-industrial-assistant-",)
+
+
+def compute_file_sha256(path: Path) -> str:
+    """流式计算本地文件 SHA-256（小写十六进制）。"""
+    hasher = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(DOWNLOAD_CHUNK_SIZE)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest().lower()
+
+
+def safe_installer_name(raw_name: str, fallback_url: str) -> str:
+    """规范化安装包文件名，防止路径穿越并限定扩展名白名单。"""
+    parsed = urllib.parse.urlparse(fallback_url)
+    safe_name = Path(raw_name or Path(parsed.path).name or "EVE-Industrial-Assistant-Setup.exe").name
+    if not safe_name or safe_name in (".", "..") or Path(safe_name).suffix.lower() not in ALLOWED_INSTALLER_EXTENSIONS:
+        safe_name = "EVE-Industrial-Assistant-Setup.exe"
+    return safe_name
+
+
+def parse_content_range_total(header_val: str | None) -> int:
+    """从 Content-Range 响应头（如 'bytes 100-199/500'）解析总字节数。"""
+    raw = str(header_val or "").strip()
+    if "/" not in raw:
+        return 0
+    total_part = raw.rsplit("/", 1)[1].strip()
+    return int(total_part) if total_part.isdigit() else 0
+
+
+def cleanup_stale_installers(dl_dir: Path, *, keep_names: set[str]) -> int:
+    """清理 downloads/ 下历史版本的旧安装包及残留 .part 文件，仅匹配官方前缀。"""
+    if not dl_dir.is_dir():
+        return 0
+    keep_lower = {name.lower() for name in keep_names}
+    removed = 0
+    for entry in dl_dir.iterdir():
+        if not entry.is_file():
+            continue
+        lower_name = entry.name.lower()
+        if lower_name in keep_lower or not lower_name.startswith(STALE_INSTALLER_PREFIXES):
+            continue
+        if not (lower_name.endswith(".exe") or lower_name.endswith(".msi") or lower_name.endswith(".part")):
+            continue
+        try:
+            entry.unlink(missing_ok=True)
+            removed += 1
+        except OSError:
+            log.debug("清理旧安装包失败: %s", entry, exc_info=True)
+    return removed
+
+
+def check_disk_space(
+    dl_dir: Path,
+    required_bytes: int,
+    *,
+    safety_margin_bytes: int = DISK_SAFETY_MARGIN_BYTES,
+) -> tuple[bool, str]:
+    """预检目标下载目录所在磁盘是否有足够空间（含安全冗余）。"""
+    if required_bytes <= 0:
+        return True, ""
+    try:
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        usage = shutil.disk_usage(dl_dir)
+    except OSError as exc:
+        log.debug("检查磁盘空间失败，跳过预检: %s", exc)
+        return True, ""
+    needed = required_bytes + safety_margin_bytes
+    if usage.free < needed:
+        need_mb = round(needed / (1024 * 1024), 1)
+        free_mb = round(usage.free / (1024 * 1024), 1)
+        return False, f"磁盘可用空间不足（需要约 {need_mb} MB，当前可用 {free_mb} MB）"
+    return True, ""

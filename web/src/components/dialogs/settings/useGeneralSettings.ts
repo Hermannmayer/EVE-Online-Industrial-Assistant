@@ -20,6 +20,7 @@ export interface UpdateCheckResult {
   release_url?: string;
   download_url?: string;
   published_at?: string;
+  already_downloaded?: boolean;
   error?: string;
 }
 
@@ -30,6 +31,11 @@ interface UpdateStatusResult {
   status?: string;
   progress?: number;
   progress_pct?: number;
+  speed_bps?: number;
+  eta_seconds?: number | null;
+  resumed?: boolean;
+  already_downloaded?: boolean;
+  cancelled?: boolean;
   downloaded_path?: string;
   file_path?: string;
   path?: string;
@@ -187,6 +193,11 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
       const res = await apiGet<UpdateCheckResult>(`/api/system/update/check?${qs.toString()}`);
       setUpdateInfo(res);
       if (res?.current_version) setCurrentVersion(res.current_version);
+      if (res?.already_downloaded) {
+        setDownloadCompleted(true);
+        setDownloadProgress(100);
+        setDownloadMessage(i18n.t("common.shell.updateReadyLocal"));
+      }
       if (res?.has_update && res.latest_version) {
         pushToast("发现新版本", `最新版本 ${res.latest_version}`, "info");
       } else {
@@ -215,7 +226,24 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
           if (p) setDownloadedPath(p);
 
           if (st?.status === "downloading") {
-            setDownloadMessage(line ? `正在通过 ${line} 下载...` : "正在下载更新...");
+            const speedStr =
+              typeof st.speed_bps === "number" && st.speed_bps > 0
+                ? st.speed_bps >= 1024 * 1024
+                  ? `${(st.speed_bps / (1024 * 1024)).toFixed(2)} MB/s`
+                  : `${Math.round(st.speed_bps / 1024)} KB/s`
+                : "";
+            const etaStr =
+              typeof st.eta_seconds === "number" && st.eta_seconds > 0
+                ? i18n.t("common.shell.updateEtaRemaining", { eta: `${Math.round(st.eta_seconds)}s` })
+                : "";
+            const extra = [speedStr, etaStr].filter(Boolean).join(" · ");
+            const baseMsg = line ? `正在通过 ${line} 下载...` : "正在下载更新...";
+            setDownloadMessage(extra ? `${baseMsg} (${extra})` : baseMsg);
+          } else if (st?.status === "cancelled") {
+            stopPolling();
+            setDownloadingUpdate(false);
+            setDownloadCompleted(false);
+            setDownloadMessage(i18n.t("common.shell.updateCancelledMessage"));
           } else if (st?.status === "completed") {
             stopPolling();
             setDownloadingUpdate(false);
@@ -269,6 +297,23 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
       setDownloadMessage(String(err));
       pushToast("下载更新失败", String(err), "error");
       setDownloadingUpdate(false);
+    }
+  };
+
+  const cancelDownloadUpdate = async () => {
+    try {
+      await apiSend<UpdateStatusResult>("POST", "/api/system/update/download/cancel");
+      stopPolling();
+      setDownloadingUpdate(false);
+      setDownloadCompleted(false);
+      setDownloadMessage(i18n.t("common.shell.updateCancelledMessage"));
+      pushToast(
+        i18n.t("common.shell.updateCancelledTitle"),
+        i18n.t("common.shell.updateCancelledMessage"),
+        "info"
+      );
+    } catch (err) {
+      pushToast(i18n.t("common.shell.stopFailed"), String(err), "error");
     }
   };
 
@@ -336,6 +381,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     downloadedPath,
     checkForUpdates,
     startDownloadUpdate,
+    cancelDownloadUpdate,
     openInstaller,
     openUpdateDir,
     aboutVisible,

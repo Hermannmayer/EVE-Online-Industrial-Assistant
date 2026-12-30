@@ -23,6 +23,7 @@ export interface UpdateCheckResponse {
   release_url?: string;
   download_url?: string;
   published_at?: string;
+  already_downloaded?: boolean;
   error?: string;
 }
 
@@ -35,6 +36,13 @@ interface UpdateDownloadResponse {
   dir?: string;
   progress?: number;
   progress_pct?: number;
+  downloaded_bytes?: number;
+  total_bytes?: number;
+  speed_bps?: number;
+  eta_seconds?: number | null;
+  resumed?: boolean;
+  already_downloaded?: boolean;
+  cancelled?: boolean;
   mirror_label?: string;
   attempt?: number;
   total_attempts?: number;
@@ -42,6 +50,30 @@ interface UpdateDownloadResponse {
   message?: string;
   error?: string;
   unverified?: boolean;
+}
+
+function formatUpdateBytes(bytes: number | undefined): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${Math.round(bytes)} B`;
+}
+
+function formatUpdateSpeed(bps: number | undefined): string {
+  if (typeof bps !== "number" || !Number.isFinite(bps) || bps <= 0) return "";
+  if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(2)} MB/s`;
+  return `${Math.round(bps / 1024)} KB/s`;
+}
+
+function formatUpdateEta(seconds: number | null | undefined): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return "";
+  const s = Math.max(1, Math.round(seconds));
+  if (s >= 60) {
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${mins}m${rem > 0 ? ` ${rem}s` : ""}`;
+  }
+  return `${s}s`;
 }
 
 function readStorage(key: string): string {
@@ -74,7 +106,19 @@ export const UpdateBanner: React.FC = () => {
   const [downloaded, setDownloaded] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [mirrorLabel, setMirrorLabel] = useState("");
+  const [speedText, setSpeedText] = useState("");
+  const [transferText, setTransferText] = useState("");
+  const [resumed, setResumed] = useState(false);
+  const [autoInstallAfterDownload, setAutoInstallAfterDownload] = useState(false);
+  const [autoInstallCountdown, setAutoInstallCountdown] = useState<number | null>(null);
   const pollTimerRef = useRef<number | null>(null);
+  const countdownTimerRef = useRef<number | null>(null);
+  const countdownDeadlineRef = useRef<number>(0);
+  const autoInstallRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    autoInstallRef.current = autoInstallAfterDownload;
+  }, [autoInstallAfterDownload]);
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -83,126 +127,24 @@ export const UpdateBanner: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => () => stopPolling(), [stopPolling]);
-
-  const startPollingStatus = useCallback(() => {
-    stopPolling();
-    const pollOnce = () => {
-      void apiGet<UpdateDownloadResponse>("/api/system/update/download/status")
-        .then((st) => {
-          const pct = typeof st?.progress_pct === "number" ? st.progress_pct : st?.progress;
-          if (typeof pct === "number") {
-            setProgress(Math.max(0, Math.min(100, Math.round(pct))));
-          }
-          if (st?.mirror_label) {
-            const suffix =
-              st.attempt && st.total_attempts ? ` (${st.attempt}/${st.total_attempts})` : "";
-            setMirrorLabel(`${st.mirror_label}${suffix}`);
-          }
-          if (st?.status === "completed") {
-            stopPolling();
-            setDownloading(false);
-            setDownloaded(true);
-            setProgress(100);
-            const verifiedHint = st.sha256_verified === true ? "SHA-256 校验通过" : st.sha256_verified === false ? "SHA-256 校验失败，请谨慎安装" : "Release 未提供 SHA-256";
-            pushToast(
-              "更新下载完成",
-              `${st.mirror_label || "默认线路"} · ${verifiedHint}`,
-              "success"
-            );
-          } else if (st?.status === "failed") {
-            stopPolling();
-            setDownloading(false);
-            setDownloaded(false);
-            pushToast(
-              "下载更新失败",
-              st.error || "所有下载线路均失败，请打开 Release 页面手动下载",
-              "error"
-            );
-          }
-        })
-        .catch(() => {
-          // 瞬时轮询异常不中断任务
-        });
-    };
-    pollOnce();
-    pollTimerRef.current = window.setInterval(() => {
-      if (document.hidden) return;
-      pollOnce();
-    }, 600);
-  }, [pushToast, stopPolling]);
-
-  useEffect(() => {
-    if (autoUpdateCheck === false) return;
-    const now = Date.now();
-    const lastTs = Number(readStorage(LAST_CHECK_KEY) || "0");
-    if (Number.isFinite(lastTs) && lastTs > 0 && now - lastTs < CHECK_INTERVAL_MS) {
-      return;
+  const stopCountdown = useCallback(() => {
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
     }
+    countdownDeadlineRef.current = 0;
+    setAutoInstallCountdown(null);
+  }, []);
 
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      writeStorage(LAST_CHECK_KEY, String(Date.now()));
-      const params = updateMirror.trim()
-        ? `?mirror=${encodeURIComponent(updateMirror.trim())}`
-        : "";
-      void apiGet<UpdateCheckResponse>(`/api/system/update/check${params}`)
-        .then((res) => {
-          if (cancelled || !res?.has_update || !res.latest_version) return;
-          const dismissed = readStorage(DISMISSED_VERSION_KEY);
-          if (dismissed && dismissed === res.latest_version) return;
-          setInfo(res);
-        })
-        .catch(() => {
-          // 后台静默检查失败不打扰用户
-        });
-    }, 1500);
+  useEffect(
+    () => () => {
+      stopPolling();
+      stopCountdown();
+    },
+    [stopCountdown, stopPolling]
+  );
 
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [autoUpdateCheck, updateMirror]);
-
-  if (!info || !info.has_update || hidden) return null;
-
-  const latestVersion = info.latest_version || "";
-  const currentVersion = info.current_version || "";
-  const summary = String(info.release_notes || "")
-    .replace(/\r?\n+/g, " ")
-    .replace(/^#+\s*/g, "")
-    .trim();
-
-  const handleDownload = async () => {
-    if (downloading) return;
-    setDownloading(true);
-    setDownloaded(false);
-    setProgress(0);
-    setMirrorLabel("");
-    try {
-      const res = await apiSend<UpdateDownloadResponse>("POST", "/api/system/update/download", {
-        mirror: updateMirror.trim() || undefined,
-        download_url: info.download_url || undefined,
-        version: latestVersion || undefined,
-      });
-      if (res?.ok === false) {
-        setDownloading(false);
-        pushToast("下载更新失败", res.error || res.message || "请尝试打开 Release 页面手动下载", "error");
-        return;
-      }
-      if (res?.mirror_label) {
-        const suffix =
-          res.attempt && res.total_attempts ? ` (${res.attempt}/${res.total_attempts})` : "";
-        setMirrorLabel(`${res.mirror_label}${suffix}`);
-      }
-      startPollingStatus();
-    } catch (err) {
-      setDownloading(false);
-      pushToast("下载更新失败", String(err), "error");
-    }
-  };
-
-  const handleOpenInstaller = async () => {
+  const launchInstaller = useCallback(async () => {
     try {
       const res = await apiSend<UpdateDownloadResponse>("POST", "/api/system/update/open-installer", {
         silent: true,
@@ -227,6 +169,208 @@ export const UpdateBanner: React.FC = () => {
     } catch (err) {
       pushToast("打开安装包失败", String(err), "error");
     }
+  }, [pushToast]);
+
+  const startAutoInstallCountdown = useCallback(() => {
+    stopCountdown();
+    countdownDeadlineRef.current = Date.now() + 3000;
+    setAutoInstallCountdown(3);
+    countdownTimerRef.current = window.setInterval(() => {
+      if (document.hidden) return;
+      const remainingMs = countdownDeadlineRef.current - Date.now();
+      if (remainingMs <= 0) {
+        stopCountdown();
+        void launchInstaller();
+        return;
+      }
+      setAutoInstallCountdown(Math.ceil(remainingMs / 1000));
+    }, 250);
+  }, [launchInstaller, stopCountdown]);
+
+  const startPollingStatus = useCallback(() => {
+    stopPolling();
+    const pollOnce = () => {
+      void apiGet<UpdateDownloadResponse>("/api/system/update/download/status")
+        .then((st) => {
+          const pct = typeof st?.progress_pct === "number" ? st.progress_pct : st?.progress;
+          if (typeof pct === "number") {
+            setProgress(Math.max(0, Math.min(100, Math.round(pct))));
+          }
+          if (st?.mirror_label) {
+            const suffix =
+              st.attempt && st.total_attempts ? ` (${st.attempt}/${st.total_attempts})` : "";
+            setMirrorLabel(`${st.mirror_label}${suffix}`);
+          }
+          setResumed(Boolean(st?.resumed));
+          const dlText = formatUpdateBytes(st?.downloaded_bytes);
+          const totalText = formatUpdateBytes(st?.total_bytes);
+          setTransferText(dlText && totalText ? `${dlText}/${totalText}` : dlText);
+          const spd = formatUpdateSpeed(st?.speed_bps);
+          const eta = formatUpdateEta(st?.eta_seconds);
+          setSpeedText(
+            [spd, eta ? i18n.t("common.shell.updateEtaRemaining", { eta }) : ""]
+              .filter(Boolean)
+              .join(" · ")
+          );
+
+          if (st?.status === "completed") {
+            stopPolling();
+            setDownloading(false);
+            setDownloaded(true);
+            setProgress(100);
+            setSpeedText("");
+            const verifiedHint =
+              st.sha256_verified === true
+                ? "SHA-256 校验通过"
+                : st.sha256_verified === false
+                  ? "SHA-256 校验失败，请谨慎安装"
+                  : "Release 未提供 SHA-256";
+            pushToast(
+              "更新下载完成",
+              `${st.mirror_label || "默认线路"} · ${verifiedHint}`,
+              "success"
+            );
+            if (autoInstallRef.current && st.sha256_verified === true) {
+              startAutoInstallCountdown();
+            }
+          } else if (st?.status === "cancelled") {
+            stopPolling();
+            stopCountdown();
+            setDownloading(false);
+            setDownloaded(false);
+            setSpeedText("");
+          } else if (st?.status === "failed") {
+            stopPolling();
+            stopCountdown();
+            setDownloading(false);
+            setDownloaded(false);
+            setSpeedText("");
+            pushToast(
+              "下载更新失败",
+              st.error || "所有下载线路均失败，请打开 Release 页面手动下载",
+              "error"
+            );
+          }
+        })
+        .catch(() => {
+          // 瞬时轮询异常不中断任务
+        });
+    };
+    pollOnce();
+    pollTimerRef.current = window.setInterval(() => {
+      if (document.hidden) return;
+      pollOnce();
+    }, 600);
+  }, [pushToast, startAutoInstallCountdown, stopCountdown, stopPolling]);
+
+  useEffect(() => {
+    if (autoUpdateCheck === false) return;
+    const now = Date.now();
+    const lastTs = Number(readStorage(LAST_CHECK_KEY) || "0");
+    if (Number.isFinite(lastTs) && lastTs > 0 && now - lastTs < CHECK_INTERVAL_MS) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      writeStorage(LAST_CHECK_KEY, String(Date.now()));
+      const params = updateMirror.trim()
+        ? `?mirror=${encodeURIComponent(updateMirror.trim())}`
+        : "";
+      void apiGet<UpdateCheckResponse>(`/api/system/update/check${params}`)
+        .then((res) => {
+          if (cancelled || !res?.has_update || !res.latest_version) return;
+          const dismissed = readStorage(DISMISSED_VERSION_KEY);
+          if (dismissed && dismissed === res.latest_version) return;
+          setInfo(res);
+          if (res.already_downloaded) {
+            setDownloaded(true);
+            setProgress(100);
+            setMirrorLabel(i18n.t("common.shell.updateReadyLocal"));
+          }
+        })
+        .catch(() => {
+          // 后台静默检查失败不打扰用户
+        });
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [autoUpdateCheck, updateMirror]);
+
+  if (!info || !info.has_update || hidden) return null;
+
+  const latestVersion = info.latest_version || "";
+  const currentVersion = info.current_version || "";
+  const summary = String(info.release_notes || "")
+    .replace(/\r?\n+/g, " ")
+    .replace(/^#+\s*/g, "")
+    .trim();
+
+  const handleDownload = async () => {
+    if (downloading) return;
+    stopCountdown();
+    setDownloading(true);
+    setDownloaded(false);
+    setProgress(0);
+    setMirrorLabel("");
+    setSpeedText("");
+    setTransferText("");
+    setResumed(false);
+    try {
+      const res = await apiSend<UpdateDownloadResponse>("POST", "/api/system/update/download", {
+        mirror: updateMirror.trim() || undefined,
+        download_url: info.download_url || undefined,
+        version: latestVersion || undefined,
+      });
+      if (res?.ok === false) {
+        setDownloading(false);
+        pushToast("下载更新失败", res.error || res.message || "请尝试打开 Release 页面手动下载", "error");
+        return;
+      }
+      if (res?.mirror_label) {
+        const suffix =
+          res.attempt && res.total_attempts ? ` (${res.attempt}/${res.total_attempts})` : "";
+        setMirrorLabel(`${res.mirror_label}${suffix}`);
+      }
+      if (res?.status === "completed" && res.already_downloaded) {
+        setDownloading(false);
+        setDownloaded(true);
+        setProgress(100);
+        if (autoInstallRef.current && res.sha256_verified === true) {
+          startAutoInstallCountdown();
+        }
+        return;
+      }
+      startPollingStatus();
+    } catch (err) {
+      setDownloading(false);
+      pushToast("下载更新失败", String(err), "error");
+    }
+  };
+
+  const handleCancelDownload = async () => {
+    try {
+      await apiSend<UpdateDownloadResponse>("POST", "/api/system/update/download/cancel");
+      stopPolling();
+      stopCountdown();
+      setDownloading(false);
+      setSpeedText("");
+      pushToast(
+        i18n.t("common.shell.updateCancelledTitle"),
+        i18n.t("common.shell.updateCancelledMessage"),
+        "info"
+      );
+    } catch (err) {
+      pushToast(i18n.t("common.shell.stopFailed"), String(err), "error");
+    }
+  };
+
+  const handleOpenInstaller = async () => {
+    stopCountdown();
+    await launchInstaller();
   };
 
   const handleOpenDir = async () => {
@@ -268,9 +412,17 @@ export const UpdateBanner: React.FC = () => {
           </span>
         )}
         {!summary && <span className="flex-1" />}
-        {(progress !== null || mirrorLabel) && (
+        {(progress !== null || mirrorLabel || speedText || transferText) && (
           <span className="shrink-0 text-[var(--primary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
-            {[mirrorLabel, progress !== null ? `${progress}%` : ""].filter(Boolean).join(" · ")}
+            {[
+              mirrorLabel,
+              resumed ? i18n.t("common.shell.updateResumedTag") : "",
+              progress !== null ? `${progress}%` : "",
+              transferText,
+              speedText,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         )}
         <div className="shrink-0 flex items-center gap-1.5">
@@ -280,11 +432,37 @@ export const UpdateBanner: React.FC = () => {
             </RhineButton>
           )}
           {!downloaded ? (
-            <RhineButton size="compact" variant="primary" disabled={downloading} onClick={() => void handleDownload()}>
-              {downloading ? "下载中..." : "一键下载"}
-            </RhineButton>
+            <>
+              <label className="flex items-center gap-1 text-[var(--text-secondary)] cursor-pointer select-none px-1" style={{ fontSize: "var(--fs-xs)" }}>
+                <input
+                  type="checkbox"
+                  checked={autoInstallAfterDownload}
+                  onChange={(e) => setAutoInstallAfterDownload(e.target.checked)}
+                  className="accent-[var(--primary)]"
+                />
+                {i18n.t("common.shell.updateAutoInstallLabel")}
+              </label>
+              <RhineButton size="compact" variant="primary" disabled={downloading} onClick={() => void handleDownload()}>
+                {downloading ? "下载中..." : "一键下载"}
+              </RhineButton>
+              {downloading && (
+                <RhineButton size="compact" variant="ghost" onClick={() => void handleCancelDownload()}>
+                  {i18n.t("common.shell.updateCancelDownload")}
+                </RhineButton>
+              )}
+            </>
           ) : (
             <>
+              {autoInstallCountdown !== null && (
+                <>
+                  <span className="text-[var(--primary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
+                    {i18n.t("common.shell.updateAutoInstallCountdown", { seconds: autoInstallCountdown })}
+                  </span>
+                  <RhineButton size="compact" variant="ghost" onClick={stopCountdown}>
+                    {i18n.t("common.shell.updateCancelAutoInstall")}
+                  </RhineButton>
+                </>
+              )}
               <RhineButton size="compact" variant="primary" onClick={() => void handleOpenInstaller()}>
                 {i18n.t("common.shell.updateInstallAndRestart")}
               </RhineButton>
