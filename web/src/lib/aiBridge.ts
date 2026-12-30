@@ -2,7 +2,7 @@
  * AI 助手跨窗口通信桥：基于 BroadcastChannel 与 localStorage 事件实现主窗与独立弹窗之间的 UI 遥控与会话同步。
  */
 
-import type { AiContextPill } from "../stores/useShellStore";
+import type { AiContextPill } from "../types/aiContext";
 
 export type AiBridgeMessage =
   | {

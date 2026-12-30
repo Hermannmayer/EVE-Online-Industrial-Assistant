@@ -104,43 +104,49 @@ export const ContractPage: React.FC<{ active?: boolean }> = ({ active = true }) 
       {mountedSections.has("market") && (
         <div className={section === "market" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
           <ContractFilters
-            categories={data.categories}
-            techLevelOptions={data.techLevelOptions}
-            activePreset={data.activePreset}
-            applyPreset={data.applyPreset}
-            setActivePreset={data.setActivePreset}
-            profitMode={data.profitMode}
-            setProfitMode={data.setProfitMode}
-            composition={data.composition}
-            setComposition={data.setComposition}
-            bpMode={data.bpMode}
-            setBpMode={data.setBpMode}
-            categoryId={data.categoryId}
-            setCategoryId={data.setCategoryId}
-            subCategoryId={data.subCategoryId}
-            setSubCategoryId={data.setSubCategoryId}
-            techLevels={data.techLevels}
-            toggleTechLevel={data.toggleTechLevel}
-            filterScam={data.filterScam}
-            setFilterScam={data.setFilterScam}
-            minProfit={data.minProfit}
-            setMinProfit={data.setMinProfit}
-            minRoiPct={data.minRoiPct}
-            setMinRoiPct={data.setMinRoiPct}
-            minDailyIsk={data.minDailyIsk}
-            setMinDailyIsk={data.setMinDailyIsk}
-            maxDeviationPct={data.maxDeviationPct}
-            setMaxDeviationPct={data.setMaxDeviationPct}
-            priceMin={data.priceMin}
-            setPriceMin={data.setPriceMin}
-            priceMax={data.priceMax}
-            setPriceMax={data.setPriceMax}
-            minHoursLeft={data.minHoursLeft}
-            setMinHoursLeft={data.setMinHoursLeft}
-            hideExpired={data.hideExpired}
-            setHideExpired={data.setHideExpired}
-            issuer={data.issuer}
-            setIssuer={data.setIssuer}
+            catalog={{
+              categories: data.categories,
+              techLevelOptions: data.techLevelOptions,
+              activePreset: data.activePreset,
+              applyPreset: data.applyPreset,
+              setActivePreset: data.setActivePreset,
+            }}
+            category={{
+              profitMode: data.profitMode,
+              setProfitMode: data.setProfitMode,
+              composition: data.composition,
+              setComposition: data.setComposition,
+              bpMode: data.bpMode,
+              setBpMode: data.setBpMode,
+              categoryId: data.categoryId,
+              setCategoryId: data.setCategoryId,
+              subCategoryId: data.subCategoryId,
+              setSubCategoryId: data.setSubCategoryId,
+              techLevels: data.techLevels,
+              toggleTechLevel: data.toggleTechLevel,
+            }}
+            thresholds={{
+              filterScam: data.filterScam,
+              setFilterScam: data.setFilterScam,
+              minProfit: data.minProfit,
+              setMinProfit: data.setMinProfit,
+              minRoiPct: data.minRoiPct,
+              setMinRoiPct: data.setMinRoiPct,
+              minDailyIsk: data.minDailyIsk,
+              setMinDailyIsk: data.setMinDailyIsk,
+              maxDeviationPct: data.maxDeviationPct,
+              setMaxDeviationPct: data.setMaxDeviationPct,
+              priceMin: data.priceMin,
+              setPriceMin: data.setPriceMin,
+              priceMax: data.priceMax,
+              setPriceMax: data.setPriceMax,
+              minHoursLeft: data.minHoursLeft,
+              setMinHoursLeft: data.setMinHoursLeft,
+              hideExpired: data.hideExpired,
+              setHideExpired: data.setHideExpired,
+              issuer: data.issuer,
+              setIssuer: data.setIssuer,
+            }}
             loadContracts={data.loadContracts}
             resetFilters={actions.resetFilters}
           />

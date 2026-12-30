@@ -15,13 +15,7 @@ import type {
   PriceSettings,
 } from "../types";
 
-export interface BlueprintsTabProps {
-  filteredBlueprints: BlueprintRow[];
-  bpSummary: BlueprintSummary;
-  bpsLoading: boolean;
-  categories: MarketCategory[];
-  priceSettings: PriceSettings;
-  hangarId: number | null;
+export interface BlueprintsTabFilterProps {
   bpTypeFilter: string;
   bpTechFilter: string;
   bpMarketGroupId: number | null;
@@ -36,12 +30,26 @@ export interface BlueprintsTabProps {
   onOnlyProfitableChange: (value: boolean) => void;
   onOnlyReadyChange: (value: boolean) => void;
   onSearchInputChange: (value: string) => void;
+}
+
+export interface BlueprintsTabActionProps {
   onPriceSettingsChange: (patch: Partial<PriceSettings>) => void;
   onOpenImport: () => void;
   onOpenEsiImport: () => void;
   onRefresh: () => void;
   onOpenClear: () => void;
   onAutoFill: () => void;
+}
+
+export interface BlueprintsTabProps {
+  filteredBlueprints: BlueprintRow[];
+  bpSummary: BlueprintSummary;
+  bpsLoading: boolean;
+  categories: MarketCategory[];
+  priceSettings: PriceSettings;
+  hangarId: number | null;
+  filters: BlueprintsTabFilterProps;
+  actions: BlueprintsTabActionProps;
   menuHandlers: BlueprintContextMenuHandlers;
 }
 
@@ -52,26 +60,8 @@ export const BlueprintsTab: React.FC<BlueprintsTabProps> = ({
   categories,
   priceSettings,
   hangarId,
-  bpTypeFilter,
-  bpTechFilter,
-  bpMarketGroupId,
-  bpOnlyUnused,
-  bpOnlyProfitable,
-  bpOnlyReady,
-  bpSearchInput,
-  onTypeFilterChange,
-  onTechFilterChange,
-  onMarketGroupChange,
-  onOnlyUnusedChange,
-  onOnlyProfitableChange,
-  onOnlyReadyChange,
-  onSearchInputChange,
-  onPriceSettingsChange,
-  onOpenImport,
-  onOpenEsiImport,
-  onRefresh,
-  onOpenClear,
-  onAutoFill,
+  filters,
+  actions,
   menuHandlers,
 }) => {
   const { t } = useTranslation();
@@ -85,26 +75,8 @@ export const BlueprintsTab: React.FC<BlueprintsTabProps> = ({
         bpsLoading={bpsLoading}
         categories={categories}
         priceSettings={priceSettings}
-        bpTypeFilter={bpTypeFilter}
-        bpTechFilter={bpTechFilter}
-        bpMarketGroupId={bpMarketGroupId}
-        bpOnlyUnused={bpOnlyUnused}
-        bpOnlyProfitable={bpOnlyProfitable}
-        bpOnlyReady={bpOnlyReady}
-        bpSearchInput={bpSearchInput}
-        onTypeFilterChange={onTypeFilterChange}
-        onTechFilterChange={onTechFilterChange}
-        onMarketGroupChange={onMarketGroupChange}
-        onOnlyUnusedChange={onOnlyUnusedChange}
-        onOnlyProfitableChange={onOnlyProfitableChange}
-        onOnlyReadyChange={onOnlyReadyChange}
-        onSearchInputChange={onSearchInputChange}
-        onPriceSettingsChange={onPriceSettingsChange}
-        onOpenImport={onOpenImport}
-        onOpenEsiImport={onOpenEsiImport}
-        onRefresh={onRefresh}
-        onOpenClear={onOpenClear}
-        onAutoFill={onAutoFill}
+        {...filters}
+        {...actions}
       />
 
       <div className="flex-1 min-h-0 flex flex-col">

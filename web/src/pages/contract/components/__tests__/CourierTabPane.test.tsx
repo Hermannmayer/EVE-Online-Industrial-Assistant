@@ -79,6 +79,6 @@ describe("CourierTabPane", () => {
     }
 
     const toasts = useShellStore.getState().toasts;
-    expect(toasts.some((t) => t.title === "已达上限")).toBe(true);
+    expect(toasts.some((t) => t.title === "contract.courierx.limitTitle")).toBe(true);
   });
 });

@@ -6,7 +6,7 @@ import { RhineBadge, RhineButton, RhineInput, RhineSearchField, RhineSelect } fr
 import type { LpCorp, LpFaction, LpOfferType, LpPriceBasis } from "../../types/lpStore";
 import { DAILY_ISK_PRESETS, OFFER_TYPE_OPTIONS, SORT_OPTIONS } from "./lpOptions";
 
-export interface LpFilterBarProps {
+export interface LpCorpFilterGroup {
   faction: string;
   onFactionChange: (value: string) => void;
   corpId: number;
@@ -16,6 +16,11 @@ export interface LpFilterBarProps {
   favoriteCorps: string[];
   selectedCorpName: string;
   onToggleFavCorp: (corpName: string) => void;
+  factions: LpFaction[];
+  filteredCorps: LpCorp[];
+}
+
+export interface LpSearchFilterGroup {
   offerType: LpOfferType;
   onOfferTypeChange: (value: LpOfferType) => void;
   priceBasis: LpPriceBasis;
@@ -29,48 +34,64 @@ export interface LpFilterBarProps {
   onMinLiquidityChange: (value: string) => void;
   sortBy: string;
   onSortByChange: (value: string) => void;
+}
+
+export interface LpSkillGroup {
   accountingLevel: number;
   onAccountingLevelChange: (value: number) => void;
   brokerLevel: number;
   onBrokerLevelChange: (value: number) => void;
+}
+
+export interface LpFilterBarProps {
+  corp: LpCorpFilterGroup;
+  filters: LpSearchFilterGroup;
+  skills: LpSkillGroup;
   loading: boolean;
   onRefresh: () => void;
-  factions: LpFaction[];
-  filteredCorps: LpCorp[];
 }
 
 export const LpFilterBar: React.FC<LpFilterBarProps> = ({
-  faction,
-  onFactionChange,
-  corpId,
-  onCorpIdChange,
-  favOnly,
-  onToggleFavOnly,
-  favoriteCorps,
-  selectedCorpName,
-  onToggleFavCorp,
-  offerType,
-  onOfferTypeChange,
-  priceBasis,
-  onPriceBasisChange,
-  searchInput,
-  onSearchInputChange,
-  onSearchQueryChange,
-  minDailyIsk,
-  onMinDailyIskChange,
-  minLiquidity,
-  onMinLiquidityChange,
-  sortBy,
-  onSortByChange,
-  accountingLevel,
-  onAccountingLevelChange,
-  brokerLevel,
-  onBrokerLevelChange,
+  corp,
+  filters,
+  skills,
   loading,
   onRefresh,
-  factions,
-  filteredCorps,
 }) => {
+  const {
+    faction,
+    onFactionChange,
+    corpId,
+    onCorpIdChange,
+    favOnly,
+    onToggleFavOnly,
+    favoriteCorps,
+    selectedCorpName,
+    onToggleFavCorp,
+    factions,
+    filteredCorps,
+  } = corp;
+  const {
+    offerType,
+    onOfferTypeChange,
+    priceBasis,
+    onPriceBasisChange,
+    searchInput,
+    onSearchInputChange,
+    onSearchQueryChange,
+    minDailyIsk,
+    onMinDailyIskChange,
+    minLiquidity,
+    onMinLiquidityChange,
+    sortBy,
+    onSortByChange,
+  } = filters;
+  const {
+    accountingLevel,
+    onAccountingLevelChange,
+    brokerLevel,
+    onBrokerLevelChange,
+  } = skills;
   const { t } = useTranslation();
   return (
     <>

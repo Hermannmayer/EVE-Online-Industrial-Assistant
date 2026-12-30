@@ -14,7 +14,7 @@ import type {
 } from "../types";
 import { PlanTableCell, type PlanTableRowMeta } from "./PlanTableCell";
 
-export interface PlanTableProps {
+export interface PlanTableViewGroup {
   visibleRows: ExtendedPlanRow[];
   visibleColumns: PlanColumnDef[];
   tableMode: TableMode;
@@ -26,9 +26,17 @@ export interface PlanTableProps {
   childCounts: ChildCounts;
   editingCell: EditingCell | null;
   effectiveTableMinWidth: number;
+  systemCharacters?: string[];
+}
+
+export interface PlanTableHeaderActions {
   onHeaderMenu: (e: React.MouseEvent) => void;
   onToggleSort: (col: PlanColumnDef) => void;
   onStartResize: (col: PlanColumnDef, e: React.MouseEvent, width: number) => void;
+  onContainerWidthChange?: (width: number) => void;
+}
+
+export interface PlanTableRowActions {
   onRowSelect: (e: React.MouseEvent, row: ExtendedPlanRow) => void;
   onRowContextMenu: (e: React.MouseEvent, row: ExtendedPlanRow) => void;
   onToggleGroup: (gid: number) => void;
@@ -41,42 +49,55 @@ export interface PlanTableProps {
   onOpenBlueprintInline: (id: number) => void;
   onOpenBpAudit: (p: ExtendedPlanRow) => void;
   onOpenWorkbench: (id: number) => void;
-  onContainerWidthChange?: (width: number) => void;
-  systemCharacters?: string[];
   onPatchPlan?: (planId: number, patch: Record<string, unknown>) => Promise<unknown> | unknown;
 }
 
+export interface PlanTableProps {
+  view: PlanTableViewGroup;
+  headerActions: PlanTableHeaderActions;
+  rowActions: PlanTableRowActions;
+}
+
 export const PlanTable: React.FC<PlanTableProps> = ({
-  visibleRows,
-  visibleColumns,
-  tableMode,
-  colWidths,
-  sortCol,
-  sortAsc,
-  selectedIds,
-  expandedGroups,
-  childCounts,
-  editingCell,
-  effectiveTableMinWidth,
-  onHeaderMenu,
-  onToggleSort,
-  onStartResize,
-  onRowSelect,
-  onRowContextMenu,
-  onToggleGroup,
-  onToggleMaterialsReady,
-  onStartEdit,
-  onEditChange,
-  onEditCommit,
-  onEditCancel,
-  onComplete,
-  onOpenBlueprintInline,
-  onOpenBpAudit,
-  onOpenWorkbench,
-  onContainerWidthChange,
-  systemCharacters,
-  onPatchPlan,
+  view,
+  headerActions,
+  rowActions,
 }) => {
+  const {
+    visibleRows,
+    visibleColumns,
+    tableMode,
+    colWidths,
+    sortCol,
+    sortAsc,
+    selectedIds,
+    expandedGroups,
+    childCounts,
+    editingCell,
+    effectiveTableMinWidth,
+    systemCharacters,
+  } = view;
+  const {
+    onHeaderMenu,
+    onToggleSort,
+    onStartResize,
+    onContainerWidthChange,
+  } = headerActions;
+  const {
+    onRowSelect,
+    onRowContextMenu,
+    onToggleGroup,
+    onToggleMaterialsReady,
+    onStartEdit,
+    onEditChange,
+    onEditCommit,
+    onEditCancel,
+    onComplete,
+    onOpenBlueprintInline,
+    onOpenBpAudit,
+    onOpenWorkbench,
+    onPatchPlan,
+  } = rowActions;
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {

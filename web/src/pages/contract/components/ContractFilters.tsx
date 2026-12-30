@@ -15,12 +15,15 @@ import {
   type TechLevelOption,
 } from "../types";
 
-export interface ContractFiltersProps {
+export interface ContractFilterCatalogGroup {
   categories: CategoryNode[];
   techLevelOptions: TechLevelOption[];
   activePreset: PresetFilterDef["id"] | null;
   applyPreset: (presetId: PresetFilterDef["id"]) => void;
   setActivePreset: Dispatch<SetStateAction<PresetFilterDef["id"] | null>>;
+}
+
+export interface ContractFilterCategoryGroup {
   profitMode: ProfitMode;
   setProfitMode: Dispatch<SetStateAction<ProfitMode>>;
   composition: CompositionMode;
@@ -33,6 +36,9 @@ export interface ContractFiltersProps {
   setSubCategoryId: Dispatch<SetStateAction<number | null>>;
   techLevels: string[];
   toggleTechLevel: (level: string) => void;
+}
+
+export interface ContractFilterThresholdGroup {
   filterScam: boolean;
   setFilterScam: Dispatch<SetStateAction<boolean>>;
   minProfit: string;
@@ -53,6 +59,12 @@ export interface ContractFiltersProps {
   setHideExpired: Dispatch<SetStateAction<boolean>>;
   issuer: string;
   setIssuer: Dispatch<SetStateAction<string>>;
+}
+
+export interface ContractFiltersProps {
+  catalog: ContractFilterCatalogGroup;
+  category: ContractFilterCategoryGroup;
+  thresholds: ContractFilterThresholdGroup;
   loadContracts: () => Promise<void>;
   resetFilters: () => void;
 }
@@ -71,46 +83,55 @@ const BP_MODES: { value: BlueprintMode; label: string }[] = [
 ];
 
 export const ContractFilters: React.FC<ContractFiltersProps> = ({
-  categories,
-  techLevelOptions,
-  activePreset,
-  applyPreset,
-  setActivePreset,
-  profitMode,
-  setProfitMode,
-  composition,
-  setComposition,
-  bpMode,
-  setBpMode,
-  categoryId,
-  setCategoryId,
-  subCategoryId,
-  setSubCategoryId,
-  techLevels,
-  toggleTechLevel,
-  filterScam,
-  setFilterScam,
-  minProfit,
-  setMinProfit,
-  minRoiPct,
-  setMinRoiPct,
-  minDailyIsk,
-  setMinDailyIsk,
-  maxDeviationPct,
-  setMaxDeviationPct,
-  priceMin,
-  setPriceMin,
-  priceMax,
-  setPriceMax,
-  minHoursLeft,
-  setMinHoursLeft,
-  hideExpired,
-  setHideExpired,
-  issuer,
-  setIssuer,
+  catalog,
+  category,
+  thresholds,
   loadContracts,
   resetFilters,
 }) => {
+  const {
+    categories,
+    techLevelOptions,
+    activePreset,
+    applyPreset,
+    setActivePreset,
+  } = catalog;
+  const {
+    profitMode,
+    setProfitMode,
+    composition,
+    setComposition,
+    bpMode,
+    setBpMode,
+    categoryId,
+    setCategoryId,
+    subCategoryId,
+    setSubCategoryId,
+    techLevels,
+    toggleTechLevel,
+  } = category;
+  const {
+    filterScam,
+    setFilterScam,
+    minProfit,
+    setMinProfit,
+    minRoiPct,
+    setMinRoiPct,
+    minDailyIsk,
+    setMinDailyIsk,
+    maxDeviationPct,
+    setMaxDeviationPct,
+    priceMin,
+    setPriceMin,
+    priceMax,
+    setPriceMax,
+    minHoursLeft,
+    setMinHoursLeft,
+    hideExpired,
+    setHideExpired,
+    issuer,
+    setIssuer,
+  } = thresholds;
   const { t } = useTranslation();
   const [moreOpen, setMoreOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);

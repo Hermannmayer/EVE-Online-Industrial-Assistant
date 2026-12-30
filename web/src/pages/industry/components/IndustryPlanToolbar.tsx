@@ -7,7 +7,7 @@ import { RhineButton, RhineSearchField, RhineSelect } from "../../../components/
 import { CATEGORY_OPTIONS, STATUS_OPTIONS, STATUS_OPTION_KEYS } from "../constants";
 import type { SuggestHit, TableMode } from "../types";
 
-export interface IndustryPlanToolbarProps {
+export interface IndustryToolbarAddGroup {
   quickQuery: string;
   onQuickQueryChange: (value: string) => void;
   quickHits: SuggestHit[];
@@ -19,6 +19,9 @@ export interface IndustryPlanToolbarProps {
   onOpenAddDialog: () => void;
   onOpenResearch: () => void;
   onOpenStartableFill: () => void;
+}
+
+export interface IndustryToolbarFilterGroup {
   statusFilter: string;
   onStatusFilterChange: (value: string) => void;
   categoryFilter: string;
@@ -30,6 +33,9 @@ export interface IndustryPlanToolbarProps {
   onToggleExpandAll: () => void;
   workbenchOpen: boolean;
   onToggleWorkbenchOpen: () => void;
+}
+
+export interface IndustryToolbarBatchGroup {
   refreshing: boolean;
   onRefresh: () => void;
   batchMenuOpen: boolean;
@@ -40,38 +46,53 @@ export interface IndustryPlanToolbarProps {
   onBatchParallel: () => void;
 }
 
+export interface IndustryPlanToolbarProps {
+  add: IndustryToolbarAddGroup;
+  filters: IndustryToolbarFilterGroup;
+  batch: IndustryToolbarBatchGroup;
+}
+
 export const IndustryPlanToolbar: React.FC<IndustryPlanToolbarProps> = ({
-  quickQuery,
-  onQuickQueryChange,
-  quickHits,
-  onSuggest,
-  onQuickAdd,
-  onPasteAdd,
-  moreAddOpen,
-  setMoreAddOpen,
-  onOpenAddDialog,
-  onOpenResearch,
-  onOpenStartableFill,
-  statusFilter,
-  onStatusFilterChange,
-  categoryFilter,
-  onCategoryFilterChange,
-  tableMode,
-  onToggleTableMode,
-  allExpandableGroupIdsLength,
-  hasExpandedAny,
-  onToggleExpandAll,
-  workbenchOpen,
-  onToggleWorkbenchOpen,
-  refreshing,
-  onRefresh,
-  batchMenuOpen,
-  setBatchMenuOpen,
-  onAutoBindAll,
-  onAutoAssignChars,
-  onBatchDecomposeMothers,
-  onBatchParallel,
+  add,
+  filters,
+  batch,
 }) => {
+  const {
+    quickQuery,
+    onQuickQueryChange,
+    quickHits,
+    onSuggest,
+    onQuickAdd,
+    onPasteAdd,
+    moreAddOpen,
+    setMoreAddOpen,
+    onOpenAddDialog,
+    onOpenResearch,
+    onOpenStartableFill,
+  } = add;
+  const {
+    statusFilter,
+    onStatusFilterChange,
+    categoryFilter,
+    onCategoryFilterChange,
+    tableMode,
+    onToggleTableMode,
+    allExpandableGroupIdsLength,
+    hasExpandedAny,
+    onToggleExpandAll,
+    workbenchOpen,
+    onToggleWorkbenchOpen,
+  } = filters;
+  const {
+    refreshing,
+    onRefresh,
+    batchMenuOpen,
+    setBatchMenuOpen,
+    onAutoBindAll,
+    onAutoAssignChars,
+    onBatchDecomposeMothers,
+    onBatchParallel,
+  } = batch;
   const { t } = useTranslation();
   const statusLabel = t(STATUS_OPTION_KEYS[statusFilter] ?? statusFilter);
   const categoryLabel = t(

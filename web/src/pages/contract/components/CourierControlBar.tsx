@@ -29,17 +29,26 @@ import {
   type RouteMode,
 } from "./courierTypesAndPrefs";
 
-export interface CourierControlBarProps {
+export interface CourierRouteGroup {
   startSystem: ManagedSystem;
   destSystem: ManagedSystem | null;
   returnToStart?: boolean;
   direction?: CourierDirection;
   locatingChar: boolean;
+  corridor: CorridorInfo | null;
+  onSelectStart: (sys: ManagedSystem) => void;
+  onSelectDest: (sys: ManagedSystem | null) => void;
+  onToggleReturnToStart?: () => void;
+  onChangeDirection?: (dir: CourierDirection) => void;
+  onReadCharLocation: () => void;
+  onSwapStartDest: () => void;
+}
+
+export interface CourierShipFilterGroup {
   shipCap: number;
   maxCol: number;
   maxApproachJumps?: number;
   minHoursLeft?: number;
-  corridor: CorridorInfo | null;
   maxDetourJumps: number;
   corridorOnly: boolean;
   routeMode: RouteMode;
@@ -50,21 +59,6 @@ export interface CourierControlBarProps {
   avoidGank: boolean;
   sortBy: string;
   keyword: string;
-  dispatchPrefs: DispatchPrefs;
-  recommending: boolean;
-  planning: boolean;
-  selectedCount: number;
-  charName?: string;
-  charOptions?: string[];
-  onChangeChar?: (v: string) => void;
-  onSyncCourier?: () => void;
-  syncing?: boolean;
-  onSelectStart: (sys: ManagedSystem) => void;
-  onSelectDest: (sys: ManagedSystem | null) => void;
-  onToggleReturnToStart?: () => void;
-  onChangeDirection?: (dir: CourierDirection) => void;
-  onReadCharLocation: () => void;
-  onSwapStartDest: () => void;
   onChangeShipCap: (cap: number) => void;
   onChangeMaxCol: (col: number) => void;
   onChangeMaxApproachJumps?: (jumps: number) => void;
@@ -79,65 +73,92 @@ export interface CourierControlBarProps {
   onChangeSortBy: (val: string) => void;
   onChangeKeyword: (val: string) => void;
   onSubmitSearch: () => void;
+}
+
+export interface CourierDispatchGroup {
+  dispatchPrefs: DispatchPrefs;
+  recommending: boolean;
+  planning: boolean;
+  selectedCount: number;
+  charName?: string;
+  charOptions?: string[];
+  onChangeChar?: (v: string) => void;
+  onSyncCourier?: () => void;
+  syncing?: boolean;
   onChangeDispatchPrefs: React.Dispatch<React.SetStateAction<DispatchPrefs>>;
   onRunSmartDispatch: () => void;
   onPlanSelected: () => void;
 }
 
+export interface CourierControlBarProps {
+  route: CourierRouteGroup;
+  filters: CourierShipFilterGroup;
+  dispatch: CourierDispatchGroup;
+}
+
 export const CourierControlBar: React.FC<CourierControlBarProps> = ({
-  startSystem,
-  destSystem,
-  returnToStart = false,
-  direction = "all",
-  locatingChar,
-  shipCap,
-  maxCol,
-  maxApproachJumps = -1,
-  minHoursLeft = 0,
-  corridor,
-  maxDetourJumps,
-  corridorOnly,
-  routeMode,
-  shortcutMaxKills,
-  avoidCount,
-  whitelistCount,
-  npcOnly,
-  avoidGank,
-  sortBy,
-  keyword,
-  dispatchPrefs,
-  recommending,
-  planning,
-  selectedCount,
-  charName = "",
-  charOptions,
-  onChangeChar,
-  onSyncCourier,
-  syncing = false,
-  onSelectStart,
-  onSelectDest,
-  onToggleReturnToStart,
-  onChangeDirection,
-  onReadCharLocation,
-  onSwapStartDest,
-  onChangeShipCap,
-  onChangeMaxCol,
-  onChangeMaxApproachJumps,
-  onChangeMinHoursLeft,
-  onChangeMaxDetourJumps,
-  onChangeCorridorOnly,
-  onChangeRouteMode,
-  onChangeShortcutMaxKills,
-  onOpenManager,
-  onChangeNpcOnly,
-  onChangeAvoidGank,
-  onChangeSortBy,
-  onChangeKeyword,
-  onSubmitSearch,
-  onChangeDispatchPrefs,
-  onRunSmartDispatch,
-  onPlanSelected,
+  route,
+  filters,
+  dispatch,
 }) => {
+  const {
+    startSystem,
+    destSystem,
+    returnToStart = false,
+    direction = "all",
+    locatingChar,
+    corridor,
+    onSelectStart,
+    onSelectDest,
+    onToggleReturnToStart,
+    onChangeDirection,
+    onReadCharLocation,
+    onSwapStartDest,
+  } = route;
+  const {
+    shipCap,
+    maxCol,
+    maxApproachJumps = -1,
+    minHoursLeft = 0,
+    maxDetourJumps,
+    corridorOnly,
+    routeMode,
+    shortcutMaxKills,
+    avoidCount,
+    whitelistCount,
+    npcOnly,
+    avoidGank,
+    sortBy,
+    keyword,
+    onChangeShipCap,
+    onChangeMaxCol,
+    onChangeMaxApproachJumps,
+    onChangeMinHoursLeft,
+    onChangeMaxDetourJumps,
+    onChangeCorridorOnly,
+    onChangeRouteMode,
+    onChangeShortcutMaxKills,
+    onOpenManager,
+    onChangeNpcOnly,
+    onChangeAvoidGank,
+    onChangeSortBy,
+    onChangeKeyword,
+    onSubmitSearch,
+  } = filters;
+  const {
+    dispatchPrefs,
+    recommending,
+    planning,
+    selectedCount,
+    charName = "",
+    charOptions,
+    onChangeChar,
+    onSyncCourier,
+    syncing = false,
+    onChangeDispatchPrefs,
+    onRunSmartDispatch,
+    onPlanSelected,
+  } = dispatch;
   const { t } = useTranslation();
   const [dispatchMenuOpen, setDispatchMenuOpen] = useState(false);
   const dispatchMenuRef = useRef<HTMLDivElement | null>(null);

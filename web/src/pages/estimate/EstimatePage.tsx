@@ -18,39 +18,45 @@ export const EstimatePage: React.FC<{ active?: boolean }> = ({ active = true }) 
   return (
     <div className="flex flex-col w-full h-full p-2.5 gap-2 min-h-0">
       <EstimateToolbar
-        loading={page.loading}
-        pasteOpen={page.pasteOpen}
-        rawText={page.rawText}
-        rowsCount={page.rows.length}
-        hub={page.hub}
-        discount={page.discount}
-        characters={page.characters}
-        charName={page.charName}
-        isPlayerFacility={page.isPlayerFacility}
-        matchedCount={page.matchedCount}
-        selectedCount={page.selectedCount}
-        unmatchedCount={page.unmatched.length}
-        refineFailed={page.refineFailed}
-        sourceFormat={page.sourceFormat}
-        mergedGroups={page.mergedGroups}
-        statusMsg={page.statusMsg}
-        history={page.history}
-        onPasteFromClipboard={page.handlePasteFromClipboard}
-        onClearAll={page.clearAll}
-        onTogglePaste={page.handleTogglePasteOpen}
-        onRawTextChange={page.setRawText}
-        onRunParse={page.runParse}
-        onClosePaste={page.handleClosePaste}
-        onHubChange={page.handleHubChange}
-        onDiscountChange={page.handleDiscountChange}
-        onDiscountCommit={page.handleDiscountCommit}
-        onDiscountPreset={page.handleDiscountPreset}
-        onAskAi={page.handleAskAiEstimate}
-        onCharNameChange={page.handleCharNameChange}
-        onFacilityChange={page.handleFacilityChange}
-        onToggleSelectAll={page.handleToggleSelectAll}
-        onSelectHistory={page.handleSelectHistory}
-        onClearHistory={page.handleClearHistory}
+        paste={{
+          loading: page.loading,
+          pasteOpen: page.pasteOpen,
+          rawText: page.rawText,
+          onPasteFromClipboard: page.handlePasteFromClipboard,
+          onClearAll: page.clearAll,
+          onTogglePaste: page.handleTogglePasteOpen,
+          onRawTextChange: page.setRawText,
+          onRunParse: page.runParse,
+          onClosePaste: page.handleClosePaste,
+          history: page.history,
+          onSelectHistory: page.handleSelectHistory,
+          onClearHistory: page.handleClearHistory,
+        }}
+        params={{
+          hub: page.hub,
+          discount: page.discount,
+          characters: page.characters,
+          charName: page.charName,
+          isPlayerFacility: page.isPlayerFacility,
+          onHubChange: page.handleHubChange,
+          onDiscountChange: page.handleDiscountChange,
+          onDiscountCommit: page.handleDiscountCommit,
+          onDiscountPreset: page.handleDiscountPreset,
+          onCharNameChange: page.handleCharNameChange,
+          onFacilityChange: page.handleFacilityChange,
+        }}
+        stats={{
+          rowsCount: page.rows.length,
+          matchedCount: page.matchedCount,
+          selectedCount: page.selectedCount,
+          unmatchedCount: page.unmatched.length,
+          refineFailed: page.refineFailed,
+          sourceFormat: page.sourceFormat,
+          mergedGroups: page.mergedGroups,
+          statusMsg: page.statusMsg,
+          onToggleSelectAll: page.handleToggleSelectAll,
+          onAskAi: page.handleAskAiEstimate,
+        }}
       />
 
       <EstimateTableCard

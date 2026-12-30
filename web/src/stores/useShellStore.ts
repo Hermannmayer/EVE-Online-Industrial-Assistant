@@ -65,12 +65,9 @@ export interface JobSnapshot {
   error?: string;
 }
 
-export interface AiContextPill {
-  id: string;
-  label: string;
-  type: string;
-  data?: Record<string, unknown>;
-}
+import type { AiContextPill } from "../types/aiContext";
+
+export type { AiContextPill };
 
 export type ActiveGlobalDialog =
   | null

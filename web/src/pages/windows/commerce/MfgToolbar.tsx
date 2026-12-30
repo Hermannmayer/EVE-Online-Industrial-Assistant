@@ -9,13 +9,18 @@ import { RhineIcon } from "../../../components/ui/RhineIcon";
 import { DEFAULT_LIMIT_OPTIONS } from "./mfgModel";
 import type { MfgCategoryOption, MfgFilterOption } from "./types";
 
-export interface MfgToolbarProps {
+export interface MfgToolbarWindowGroup {
   embedded?: boolean;
   onPopOut?: () => void;
   loading: boolean;
   onRefresh: () => void;
   onForceRefresh?: () => void;
   dataSource?: "cache" | "live" | null;
+  pinned: boolean;
+  onToggleTop: () => void;
+}
+
+export interface MfgToolbarFilterGroup {
   search: string;
   onSearchChange: (value: string) => void;
   onSearchSubmit: (value?: string) => void;
@@ -32,6 +37,9 @@ export interface MfgToolbarProps {
   onMinMarginTextChange: (value: string) => void;
   limit: number;
   onLimitChange: (value: number) => void;
+}
+
+export interface MfgToolbarParamsGroup {
   hub: string;
   onHubChange: (value: string) => void;
   charNames: string[];
@@ -42,57 +50,77 @@ export interface MfgToolbarProps {
   priceTypeMat: "tiered" | "sell" | "buy";
   onPriceTypeMatChange: (value: "tiered" | "sell" | "buy") => void;
   onOpenScoreParams: () => void;
+}
+
+export interface MfgToolbarActionsGroup {
   selectedCount: number;
   onBatchAddPlans: () => void;
   totalMatched: number;
   rowCount: number;
   selectedTreeName: string;
   onAskAi: (prompt: string) => void;
-  pinned: boolean;
-  onToggleTop: () => void;
+}
+
+export interface MfgToolbarProps {
+  windowState: MfgToolbarWindowGroup;
+  filters: MfgToolbarFilterGroup;
+  params: MfgToolbarParamsGroup;
+  actions: MfgToolbarActionsGroup;
 }
 
 /** 渲染双层结构工具栏：主操作层与次级筛选层。 */
 export function MfgToolbar({
-  embedded = false,
-  onPopOut,
-  loading,
-  onRefresh,
-  onForceRefresh,
-  dataSource = null,
-  search,
-  onSearchChange,
-  onSearchSubmit,
-  categories,
-  category,
-  onCategoryChange,
-  stockFilters,
-  stockFilter,
-  onStockFilterChange,
-  salesFilters,
-  salesFilter,
-  onSalesFilterChange,
-  minMarginText,
-  onMinMarginTextChange,
-  limit,
-  onLimitChange,
-  hub,
-  onHubChange,
-  charNames,
-  charName,
-  onCharNameChange,
-  tax,
-  onTaxChange,
-  priceTypeMat,
-  onPriceTypeMatChange,
-  onOpenScoreParams,
-  selectedCount,
-  onBatchAddPlans,
-  totalMatched,
-  rowCount,
-  selectedTreeName,
-  onAskAi,
+  windowState,
+  filters,
+  params,
+  actions,
 }: MfgToolbarProps) {
+  const {
+    embedded = false,
+    onPopOut,
+    loading,
+    onRefresh,
+    onForceRefresh,
+    dataSource = null,
+  } = windowState;
+  const {
+    search,
+    onSearchChange,
+    onSearchSubmit,
+    categories,
+    category,
+    onCategoryChange,
+    stockFilters,
+    stockFilter,
+    onStockFilterChange,
+    salesFilters,
+    salesFilter,
+    onSalesFilterChange,
+    minMarginText,
+    onMinMarginTextChange,
+    limit,
+    onLimitChange,
+  } = filters;
+  const {
+    hub,
+    onHubChange,
+    charNames,
+    charName,
+    onCharNameChange,
+    tax,
+    onTaxChange,
+    priceTypeMat,
+    onPriceTypeMatChange,
+    onOpenScoreParams,
+  } = params;
+  const {
+    selectedCount,
+    onBatchAddPlans,
+    totalMatched,
+    rowCount,
+    selectedTreeName,
+    onAskAi,
+  } = actions;
   const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-1 shrink-0 border border-[var(--border)]/60 rounded-[3px] bg-[var(--bg-surface)]/40">

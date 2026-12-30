@@ -196,36 +196,42 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
 
       {view === "data" && (
         <IndustryPlanToolbar
-          quickQuery={actions.quickQuery}
-          onQuickQueryChange={actions.setQuickQuery}
-          quickHits={actions.quickHits}
-          onSuggest={actions.handleSuggestBlueprints}
-          onQuickAdd={actions.handleQuickAdd}
-          onPasteAdd={actions.handlePasteAdd}
-          moreAddOpen={moreAddOpen}
-          setMoreAddOpen={setMoreAddOpen}
-          onOpenAddDialog={() => dialogs.setAddOpen(true)}
-          onOpenResearch={() => dialogs.setResearchOpen(true)}
-          onOpenStartableFill={actions.handleOpenStartableFill}
-          statusFilter={plansState.statusFilter}
-          onStatusFilterChange={plansState.setStatusFilter}
-          categoryFilter={plansState.categoryFilter}
-          onCategoryFilterChange={plansState.setCategoryFilter}
-          tableMode={table.tableMode}
-          onToggleTableMode={() => table.setTableMode((m) => (m === "auto" ? "full" : m === "full" ? "compact" : "auto"))}
-          allExpandableGroupIdsLength={table.allExpandableGroupIds.length}
-          hasExpandedAny={table.hasExpandedAny}
-          onToggleExpandAll={table.toggleExpandAllGroups}
-          workbenchOpen={workbench.workbenchOpen}
-          onToggleWorkbenchOpen={() => workbench.setWorkbenchOpen((v) => !v)}
-          refreshing={price.refreshing}
-          onRefresh={() => void price.handleRefreshPrices()}
-          batchMenuOpen={batchMenuOpen}
-          setBatchMenuOpen={setBatchMenuOpen}
-          onAutoBindAll={actions.handleAutoBindAll}
-          onAutoAssignChars={actions.handleAutoAssignChars}
-          onBatchDecomposeMothers={actions.handleBatchDecomposeMothers}
-          onBatchParallel={actions.handleBatchParallel}
+          add={{
+            quickQuery: actions.quickQuery,
+            onQuickQueryChange: actions.setQuickQuery,
+            quickHits: actions.quickHits,
+            onSuggest: actions.handleSuggestBlueprints,
+            onQuickAdd: actions.handleQuickAdd,
+            onPasteAdd: actions.handlePasteAdd,
+            moreAddOpen,
+            setMoreAddOpen,
+            onOpenAddDialog: () => dialogs.setAddOpen(true),
+            onOpenResearch: () => dialogs.setResearchOpen(true),
+            onOpenStartableFill: actions.handleOpenStartableFill,
+          }}
+          filters={{
+            statusFilter: plansState.statusFilter,
+            onStatusFilterChange: plansState.setStatusFilter,
+            categoryFilter: plansState.categoryFilter,
+            onCategoryFilterChange: plansState.setCategoryFilter,
+            tableMode: table.tableMode,
+            onToggleTableMode: () => table.setTableMode((m) => (m === "auto" ? "full" : m === "full" ? "compact" : "auto")),
+            allExpandableGroupIdsLength: table.allExpandableGroupIds.length,
+            hasExpandedAny: table.hasExpandedAny,
+            onToggleExpandAll: table.toggleExpandAllGroups,
+            workbenchOpen: workbench.workbenchOpen,
+            onToggleWorkbenchOpen: () => workbench.setWorkbenchOpen((v) => !v),
+          }}
+          batch={{
+            refreshing: price.refreshing,
+            onRefresh: () => void price.handleRefreshPrices(),
+            batchMenuOpen,
+            setBatchMenuOpen,
+            onAutoBindAll: actions.handleAutoBindAll,
+            onAutoAssignChars: actions.handleAutoAssignChars,
+            onBatchDecomposeMothers: actions.handleBatchDecomposeMothers,
+            onBatchParallel: actions.handleBatchParallel,
+          }}
         />
       )}
 
@@ -245,38 +251,44 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
             {(() => {
               const tablePane = (
                 <PlanTable
-                  visibleRows={table.visibleRows}
-                  visibleColumns={table.visibleColumns}
-                  tableMode={table.tableMode}
-                  colWidths={table.colWidths}
-                  sortCol={table.sortCol}
-                  sortAsc={table.sortAsc}
-                  selectedIds={table.selectedIds}
-                  expandedGroups={table.expandedGroups}
-                  childCounts={table.childCounts}
-                  editingCell={table.editingCell}
-                  effectiveTableMinWidth={table.effectiveTableMinWidth}
-                  onHeaderMenu={table.openHeaderMenu}
-                  onToggleSort={table.toggleSort}
-                  onStartResize={table.startResize}
-                  onRowSelect={table.handleRowSelect}
-                  onRowContextMenu={table.openContextMenu}
-                  onToggleGroup={table.toggleGroupCollapse}
-                  onToggleMaterialsReady={actions.handleToggleMaterialsReady}
-                  onStartEdit={table.startCellEdit}
-                  onEditChange={table.changeCellEdit}
-                  onEditCommit={actions.commitInlineEdit}
-                  onEditCancel={table.cancelCellEdit}
-                  onComplete={(p) => dialogs.setCompleteTargets([p])}
-                  onOpenBlueprintInline={workbench.openPlanBlueprintInline}
-                  onOpenBpAudit={(p) => {
-                    dialogs.setBpAuditMother({ id: p.id, name: String(p.product_name ?? `#${p.id}`) });
-                    dialogs.setBpAuditOpen(true);
+                  view={{
+                    visibleRows: table.visibleRows,
+                    visibleColumns: table.visibleColumns,
+                    tableMode: table.tableMode,
+                    colWidths: table.colWidths,
+                    sortCol: table.sortCol,
+                    sortAsc: table.sortAsc,
+                    selectedIds: table.selectedIds,
+                    expandedGroups: table.expandedGroups,
+                    childCounts: table.childCounts,
+                    editingCell: table.editingCell,
+                    effectiveTableMinWidth: table.effectiveTableMinWidth,
+                    systemCharacters: systemChars.names,
                   }}
-                  onOpenWorkbench={workbench.openWorkbench}
-                  onContainerWidthChange={table.setContainerWidth}
-                  systemCharacters={systemChars.names}
-                  onPatchPlan={actions.handlePatchPlan}
+                  headerActions={{
+                    onHeaderMenu: table.openHeaderMenu,
+                    onToggleSort: table.toggleSort,
+                    onStartResize: table.startResize,
+                    onContainerWidthChange: table.setContainerWidth,
+                  }}
+                  rowActions={{
+                    onRowSelect: table.handleRowSelect,
+                    onRowContextMenu: table.openContextMenu,
+                    onToggleGroup: table.toggleGroupCollapse,
+                    onToggleMaterialsReady: actions.handleToggleMaterialsReady,
+                    onStartEdit: table.startCellEdit,
+                    onEditChange: table.changeCellEdit,
+                    onEditCommit: actions.commitInlineEdit,
+                    onEditCancel: table.cancelCellEdit,
+                    onComplete: (p) => dialogs.setCompleteTargets([p]),
+                    onOpenBlueprintInline: workbench.openPlanBlueprintInline,
+                    onOpenBpAudit: (p) => {
+                      dialogs.setBpAuditMother({ id: p.id, name: String(p.product_name ?? `#${p.id}`) });
+                      dialogs.setBpAuditOpen(true);
+                    },
+                    onOpenWorkbench: workbench.openWorkbench,
+                    onPatchPlan: actions.handlePatchPlan,
+                  }}
                 />
               );
               if (!workbench.workbenchOpen) return tablePane;

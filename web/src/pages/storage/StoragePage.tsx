@@ -60,26 +60,30 @@ export const StoragePage: React.FC<{ active?: boolean }> = ({ active = true }) =
             categories={data.categories}
             priceSettings={data.priceSettings}
             hangarId={data.hangarId}
-            bpTypeFilter={data.bpTypeFilter}
-            bpTechFilter={data.bpTechFilter}
-            bpMarketGroupId={data.bpMarketGroupId}
-            bpOnlyUnused={data.bpOnlyUnused}
-            bpOnlyProfitable={data.bpOnlyProfitable}
-            bpOnlyReady={data.bpOnlyReady}
-            bpSearchInput={data.bpSearchInput}
-            onTypeFilterChange={data.setBpTypeFilter}
-            onTechFilterChange={data.setBpTechFilter}
-            onMarketGroupChange={data.setBpMarketGroupId}
-            onOnlyUnusedChange={data.setBpOnlyUnused}
-            onOnlyProfitableChange={data.setBpOnlyProfitable}
-            onOnlyReadyChange={data.setBpOnlyReady}
-            onSearchInputChange={data.setBpSearchInput}
-            onPriceSettingsChange={data.handlePriceSettingsChange}
-            onOpenImport={actions.openBpImport}
-            onOpenEsiImport={() => actions.openEsiImport("blueprints")}
-            onRefresh={actions.refreshBlueprints}
-            onOpenClear={actions.openClearBp}
-            onAutoFill={actions.handleAutoFillFiltered}
+            filters={{
+              bpTypeFilter: data.bpTypeFilter,
+              bpTechFilter: data.bpTechFilter,
+              bpMarketGroupId: data.bpMarketGroupId,
+              bpOnlyUnused: data.bpOnlyUnused,
+              bpOnlyProfitable: data.bpOnlyProfitable,
+              bpOnlyReady: data.bpOnlyReady,
+              bpSearchInput: data.bpSearchInput,
+              onTypeFilterChange: data.setBpTypeFilter,
+              onTechFilterChange: data.setBpTechFilter,
+              onMarketGroupChange: data.setBpMarketGroupId,
+              onOnlyUnusedChange: data.setBpOnlyUnused,
+              onOnlyProfitableChange: data.setBpOnlyProfitable,
+              onOnlyReadyChange: data.setBpOnlyReady,
+              onSearchInputChange: data.setBpSearchInput,
+            }}
+            actions={{
+              onPriceSettingsChange: data.handlePriceSettingsChange,
+              onOpenImport: actions.openBpImport,
+              onOpenEsiImport: () => actions.openEsiImport("blueprints"),
+              onRefresh: actions.refreshBlueprints,
+              onOpenClear: actions.openClearBp,
+              onAutoFill: actions.handleAutoFillFiltered,
+            }}
             menuHandlers={menus.blueprintMenuHandlers}
           />
         </div>

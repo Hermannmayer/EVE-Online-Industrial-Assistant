@@ -8,16 +8,37 @@ import { HelpPopover } from "../../../components/ui/HelpPopover";
 import { DISCOUNT_PRESETS, fmtHistoryTime, fmtShortIsk, formatSourceLabel, REFINE_MODES } from "../format";
 import type { EstimateHistoryEntry } from "../types";
 
-export interface EstimateToolbarProps {
+export interface EstimateToolbarPasteGroup {
   loading: boolean;
   pasteOpen: boolean;
   rawText: string;
-  rowsCount: number;
+  onPasteFromClipboard: () => Promise<void>;
+  onClearAll: () => void;
+  onTogglePaste: () => void;
+  onRawTextChange: (value: string) => void;
+  onRunParse: (text: string) => Promise<void>;
+  onClosePaste: () => void;
+  history: EstimateHistoryEntry[];
+  onSelectHistory: (entry: EstimateHistoryEntry) => Promise<void>;
+  onClearHistory: () => void;
+}
+
+export interface EstimateToolbarParamsGroup {
   hub: string;
   discount: number;
   characters: string[];
   charName: string;
   isPlayerFacility: boolean;
+  onHubChange: (hub: string) => void;
+  onDiscountChange: (raw: string) => void;
+  onDiscountCommit: () => void;
+  onDiscountPreset: (value: number) => void;
+  onCharNameChange: (name: string) => void;
+  onFacilityChange: (isPlayer: boolean) => void;
+}
+
+export interface EstimateToolbarStatsGroup {
+  rowsCount: number;
   matchedCount: number;
   selectedCount: number;
   unmatchedCount: number;
@@ -25,60 +46,60 @@ export interface EstimateToolbarProps {
   sourceFormat: string;
   mergedGroups: number;
   statusMsg: string;
-  history: EstimateHistoryEntry[];
-  onPasteFromClipboard: () => Promise<void>;
-  onClearAll: () => void;
-  onTogglePaste: () => void;
-  onRawTextChange: (value: string) => void;
-  onRunParse: (text: string) => Promise<void>;
-  onClosePaste: () => void;
-  onHubChange: (hub: string) => void;
-  onDiscountChange: (raw: string) => void;
-  onDiscountCommit: () => void;
-  onDiscountPreset: (value: number) => void;
-  onAskAi: () => void;
-  onCharNameChange: (name: string) => void;
-  onFacilityChange: (isPlayer: boolean) => void;
   onToggleSelectAll: () => void;
-  onSelectHistory: (entry: EstimateHistoryEntry) => Promise<void>;
-  onClearHistory: () => void;
+  onAskAi: () => void;
+}
+
+export interface EstimateToolbarProps {
+  paste: EstimateToolbarPasteGroup;
+  params: EstimateToolbarParamsGroup;
+  stats: EstimateToolbarStatsGroup;
 }
 
 export function EstimateToolbar({
-  loading,
-  pasteOpen,
-  rawText,
-  rowsCount,
-  hub,
-  discount,
-  characters,
-  charName,
-  isPlayerFacility,
-  matchedCount,
-  selectedCount,
-  unmatchedCount,
-  refineFailed,
-  sourceFormat,
-  mergedGroups,
-  statusMsg,
-  history,
-  onPasteFromClipboard,
-  onClearAll,
-  onTogglePaste,
-  onRawTextChange,
-  onRunParse,
-  onClosePaste,
-  onHubChange,
-  onDiscountChange,
-  onDiscountCommit,
-  onDiscountPreset,
-  onAskAi,
-  onCharNameChange,
-  onFacilityChange,
-  onToggleSelectAll,
-  onSelectHistory,
-  onClearHistory,
+  paste,
+  params,
+  stats,
 }: EstimateToolbarProps) {
+  const {
+    loading,
+    pasteOpen,
+    rawText,
+    onPasteFromClipboard,
+    onClearAll,
+    onTogglePaste,
+    onRawTextChange,
+    onRunParse,
+    onClosePaste,
+    history,
+    onSelectHistory,
+    onClearHistory,
+  } = paste;
+  const {
+    hub,
+    discount,
+    characters,
+    charName,
+    isPlayerFacility,
+    onHubChange,
+    onDiscountChange,
+    onDiscountCommit,
+    onDiscountPreset,
+    onCharNameChange,
+    onFacilityChange,
+  } = params;
+  const {
+    rowsCount,
+    matchedCount,
+    selectedCount,
+    unmatchedCount,
+    refineFailed,
+    sourceFormat,
+    mergedGroups,
+    statusMsg,
+    onToggleSelectAll,
+    onAskAi,
+  } = stats;
   const { t } = useTranslation();
   const [dragActive, setDragActive] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);

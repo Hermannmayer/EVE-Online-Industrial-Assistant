@@ -87,36 +87,42 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({
     <div className="flex flex-col gap-2 h-full min-h-0 overflow-hidden">
       <LpSummaryBanner data={data} rowsCount={rows.length} />
       <LpFilterBar
-        faction={faction}
-        onFactionChange={changeFaction}
-        corpId={corpId}
-        onCorpIdChange={setCorpId}
-        favOnly={favOnly}
-        onToggleFavOnly={() => setFavOnly((v) => !v)}
-        favoriteCorps={favoriteCorps}
-        selectedCorpName={selectedCorpName}
-        onToggleFavCorp={toggleFavCorp}
-        offerType={offerType}
-        onOfferTypeChange={setOfferType}
-        priceBasis={priceBasis}
-        onPriceBasisChange={setPriceBasis}
-        searchInput={searchInput}
-        onSearchInputChange={setSearchInput}
-        onSearchQueryChange={setSearchQuery}
-        minDailyIsk={minDailyIsk}
-        onMinDailyIskChange={setMinDailyIsk}
-        minLiquidity={minLiquidity}
-        onMinLiquidityChange={setMinLiquidity}
-        sortBy={sortBy}
-        onSortByChange={setSortBy}
-        accountingLevel={accountingLevel}
-        onAccountingLevelChange={setAccountingLevel}
-        brokerLevel={brokerLevel}
-        onBrokerLevelChange={setBrokerLevel}
+        corp={{
+          faction,
+          onFactionChange: changeFaction,
+          corpId,
+          onCorpIdChange: setCorpId,
+          favOnly,
+          onToggleFavOnly: () => setFavOnly((v) => !v),
+          favoriteCorps,
+          selectedCorpName,
+          onToggleFavCorp: toggleFavCorp,
+          factions: data?.factions ?? [],
+          filteredCorps,
+        }}
+        filters={{
+          offerType,
+          onOfferTypeChange: setOfferType,
+          priceBasis,
+          onPriceBasisChange: setPriceBasis,
+          searchInput,
+          onSearchInputChange: setSearchInput,
+          onSearchQueryChange: setSearchQuery,
+          minDailyIsk,
+          onMinDailyIskChange: setMinDailyIsk,
+          minLiquidity,
+          onMinLiquidityChange: setMinLiquidity,
+          sortBy,
+          onSortByChange: setSortBy,
+        }}
+        skills={{
+          accountingLevel,
+          onAccountingLevelChange: setAccountingLevel,
+          brokerLevel,
+          onBrokerLevelChange: setBrokerLevel,
+        }}
         loading={loading}
         onRefresh={() => void loadLp()}
-        factions={data?.factions ?? []}
-        filteredCorps={filteredCorps}
       />
       <LpRankingCard
         rows={rows}

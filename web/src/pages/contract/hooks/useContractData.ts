@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
-import { copyToClipboard } from "../../../lib/desktop";
 import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { useActiveSignal } from "../../../hooks/useActiveSignal";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -14,7 +13,6 @@ import {
   HUB_REGION_IDS,
   PRESET_FILTERS,
   TAB_DEFS,
-  type AuctionBidResult,
   type BlueprintMode,
   type CategoryNode,
   type CompositionMode,
@@ -44,51 +42,10 @@ import {
   type ContractsQueryResponse,
   type LoadContractsOverrides,
 } from "./contractDataTypes";
+import { useContractBidAndGameActions } from "./contractBidActions";
 import { useContractRegions } from "./useContractRegions";
 
 export type { ContractData };
-
-function patchVerifiedBidRow(
-  row: Record<string, unknown>,
-  highest: number,
-  bidCount: number
-): Record<string, unknown> {
-  const buyout = Number(row.buyout ?? 0);
-  if (buyout > 0) {
-    return { ...row, current_bid: highest, bid_verified: true, bid_count: bidCount };
-  }
-  const ask = Number(row.buyer_ask_value ?? 0);
-  const eff = highest + ask;
-  const ip = Number(row.instant_net_value ?? 0) - eff;
-  const rp = Number(row.retail_net_value ?? 0) - eff;
-  const hasBp = Boolean(row.has_blueprint ?? row.has_bpo ?? row.has_bpc);
-  const hasBpc = Boolean(row.has_bpc);
-  const impliedInstant = eff - Number(row.non_bp_instant_net ?? 0);
-  const impliedRetail = eff - Number(row.non_bp_retail_net ?? 0);
-  const bpVerdictInstant = hasBp ? Number(row.bp_value_instant ?? 0) - impliedInstant : row.bp_verdict_profit_instant;
-  const bpVerdictRetail = hasBp ? Number(row.bp_value_retail ?? 0) - impliedRetail : row.bp_verdict_profit_retail;
-  const bpPlusMfgCost = eff + Number(row.total_mfg_material_cost ?? 0);
-  return {
-    ...row,
-    current_bid: highest,
-    bid_verified: true,
-    bid_count: bidCount,
-    effective_cost: eff,
-    instant_profit: ip,
-    retail_profit: rp,
-    instant_roi_pct: eff > 0 ? (ip / eff) * 100 : null,
-    retail_roi_pct: eff > 0 ? (rp / eff) * 100 : null,
-    implied_bp_cost_instant: impliedInstant,
-    implied_bp_cost_retail: impliedRetail,
-    bp_verdict_profit_instant: bpVerdictInstant,
-    bp_verdict_profit_retail: bpVerdictRetail,
-    bp_plus_mfg_cost: bpPlusMfgCost,
-    mfg_profit: hasBpc ? bpVerdictRetail : null,
-    risk_flags: ((row.risk_flags as string[] | undefined) ?? []).filter(
-      (f) => f !== "unverified_bid"
-    ),
-  };
-}
 
 /**
  * 合同市场页核心数据 Hook，聚合星域切换、筛选条件、任务轮询与单条明细操作。
@@ -168,8 +125,6 @@ export function useContractData(active = true): ContractData {
   const [detailItems, setDetailItems] = useState<Record<string, unknown>[]>([]);
   const [detailSummary, setDetailSummary] = useState<Record<string, unknown> | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [verifyingBids, setVerifyingBids] = useState(false);
-  const [openingInGame, setOpeningInGame] = useState(false);
   const [checkedDetailIds, setCheckedDetailIds] = useState<Set<number>>(() => new Set());
 
   const taskStatusReqRef = useRef(0);
@@ -564,87 +519,14 @@ export function useContractData(active = true): ContractData {
     }
   };
 
-  const verifyAuctionBids = useCallback(
-    async (contractId: number) => {
-      if (!contractId) return;
-      setVerifyingBids(true);
-      try {
-        const res = await apiGet<AuctionBidResult>(`/api/commerce/contracts/${contractId}/bids`);
-        if (!res.ok) {
-          pushToast("核验出价失败", res.error || "ESI 暂不可用", "warning");
-          return;
-        }
-        const highest = res.highest_bid;
-        pushToast(
-          "已核验实盘出价",
-          res.bid_count > 0
-            ? `共 ${res.bid_count} 次出价，当前最高 ${Number(highest ?? 0).toLocaleString("zh-CN")} ISK`
-            : "当前暂无玩家出价（维持起拍价）",
-          "success"
-        );
-        if (highest !== null && highest > 0) {
-          let updatedRow: Record<string, unknown> | null = null;
-          setItems((prev) =>
-            prev.map((r) => {
-              if (Number(r.contract_id ?? 0) !== contractId) return r;
-              const next = patchVerifiedBidRow(r, highest, res.bid_count);
-              updatedRow = next;
-              return next;
-            })
-          );
-          setSelectedContract((prev) => {
-            if (!prev || Number(prev.contract_id ?? 0) !== contractId) return prev;
-            const next = patchVerifiedBidRow(prev, highest, res.bid_count);
-            updatedRow = next;
-            return next;
-          });
-          setDetailSummary((prev) => {
-            if (!prev || Number(prev.contract_id ?? 0) !== contractId) return prev;
-            return updatedRow ? { ...prev, ...updatedRow } : patchVerifiedBidRow(prev, highest, res.bid_count);
-          });
-        }
-      } catch (err) {
-        pushToast("核验出价失败", String(err), "error");
-      } finally {
-        setVerifyingBids(false);
-      }
-    },
-    [pushToast]
-  );
-
-  const openContractInGame = useCallback(
-    async (contractId: number, fallbackIssuer?: string) => {
-      if (!contractId) return;
-      setOpeningInGame(true);
-      try {
-        const res = await apiSend<{ ok: boolean; code?: string; message?: string }>(
-          "POST",
-          `/api/commerce/contracts/${contractId}/open-in-game`,
-          { char_name: charName.trim() }
-        );
-        if (res.ok) {
-          pushToast("已在游戏内发送打开指令", res.message || `合同 #${contractId}`, "success");
-          return;
-        }
-        if (fallbackIssuer) {
-          const copied = await copyToClipboard(fallbackIssuer);
-          pushToast(
-            res.code === "missing_scope" ? "缺少游戏内打开权限，已复制发布者" : "无法游戏内打开，已复制发布者",
-            copied ? `${res.message || ""}（已复制: ${fallbackIssuer}）` : `${res.message || ""} (${fallbackIssuer})`,
-            "warning"
-          );
-        } else {
-          pushToast("无法游戏内打开", res.message || "请检查 ESI 授权", "warning");
-        }
-      } catch (err) {
-        if (fallbackIssuer) void copyToClipboard(fallbackIssuer);
-        pushToast("无法游戏内打开", String(err), "error");
-      } finally {
-        setOpeningInGame(false);
-      }
-    },
-    [charName, pushToast]
-  );
+  const { verifyingBids, openingInGame, verifyAuctionBids, openContractInGame } =
+    useContractBidAndGameActions({
+      charName,
+      pushToast,
+      setItems,
+      setSelectedContract,
+      setDetailSummary,
+    });
 
   const taskPct =
     taskState.busy && Number(taskState.total ?? 0) > 0

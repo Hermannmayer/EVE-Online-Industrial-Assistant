@@ -554,56 +554,64 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
     <div className="flex flex-col w-full h-full p-1.5 gap-1 bg-[var(--bg-dark)] text-[var(--text-primary)]">
       {/* 1. 单行自适应折行工具栏 */}
       <MfgToolbar
-        embedded={embedded}
-        onPopOut={onPopOut}
-        loading={loading}
-        onRefresh={() => void loadManufacturable()}
-        onForceRefresh={() => {
-          invalidateMfgCache("all");
-          void loadManufacturable({ forceRefresh: true });
+        windowState={{
+          embedded,
+          onPopOut,
+          loading,
+          onRefresh: () => void loadManufacturable(),
+          onForceRefresh: () => {
+            invalidateMfgCache("all");
+            void loadManufacturable({ forceRefresh: true });
+          },
+          dataSource,
+          pinned: onTop,
+          onToggleTop: () => void toggleTop(!onTop),
         }}
-        dataSource={dataSource}
-        search={search}
-        onSearchChange={setSearch}
-        onSearchSubmit={(val) => {
-          const nextQ = val ?? search;
-          if (nextQ !== debouncedSearch) {
-            skipNextAutoFetchRef.current = true;
-            setDebouncedSearch(nextQ);
-          }
-          void loadManufacturable({ queryOverride: nextQ });
+        filters={{
+          search,
+          onSearchChange: setSearch,
+          onSearchSubmit: (val) => {
+            const nextQ = val ?? search;
+            if (nextQ !== debouncedSearch) {
+              skipNextAutoFetchRef.current = true;
+              setDebouncedSearch(nextQ);
+            }
+            void loadManufacturable({ queryOverride: nextQ });
+          },
+          categories,
+          category,
+          onCategoryChange: setCategory,
+          stockFilters,
+          stockFilter,
+          onStockFilterChange: setStockFilter,
+          salesFilters,
+          salesFilter,
+          onSalesFilterChange: setSalesFilter,
+          minMarginText,
+          onMinMarginTextChange: setMinMarginText,
+          limit,
+          onLimitChange: setLimit,
         }}
-        categories={categories}
-        category={category}
-        onCategoryChange={setCategory}
-        stockFilters={stockFilters}
-        stockFilter={stockFilter}
-        onStockFilterChange={setStockFilter}
-        salesFilters={salesFilters}
-        salesFilter={salesFilter}
-        onSalesFilterChange={setSalesFilter}
-        minMarginText={minMarginText}
-        onMinMarginTextChange={setMinMarginText}
-        limit={limit}
-        onLimitChange={setLimit}
-        hub={hub}
-        onHubChange={setHub}
-        charNames={charNames}
-        charName={charName}
-        onCharNameChange={setCharName}
-        tax={tax}
-        onTaxChange={setTax}
-        priceTypeMat={priceTypeMat}
-        onPriceTypeMatChange={setPriceTypeMat}
-        onOpenScoreParams={() => setScoreParamsOpen(true)}
-        selectedCount={selectedIds.size}
-        onBatchAddPlans={openBatchAddDialog}
-        totalMatched={totalMatched}
-        rowCount={rows.length}
-        selectedTreeName={selectedTreeName}
-        onAskAi={askAiHandler}
-        pinned={onTop}
-        onToggleTop={() => void toggleTop(!onTop)}
+        params={{
+          hub,
+          onHubChange: setHub,
+          charNames,
+          charName,
+          onCharNameChange: setCharName,
+          tax,
+          onTaxChange: setTax,
+          priceTypeMat,
+          onPriceTypeMatChange: setPriceTypeMat,
+          onOpenScoreParams: () => setScoreParamsOpen(true),
+        }}
+        actions={{
+          selectedCount: selectedIds.size,
+          onBatchAddPlans: openBatchAddDialog,
+          totalMatched,
+          rowCount: rows.length,
+          selectedTreeName,
+          onAskAi: askAiHandler,
+        }}
       />
 
       <ManufacturableWorkspace
