@@ -13,7 +13,9 @@ from services.infra import startup_warmup
 
 def test_warmup_defaults_and_task_list() -> None:
     """冷启动预热默认延迟 >= 5s，且移出重型的 pulse_overview / pulse_movers。"""
-    create_app()
+    from api.app import _build_default_warmup_tasks
+
+    startup_warmup.register_warmup_tasks(_build_default_warmup_tasks())
     sig = inspect.signature(startup_warmup.start_background_warmup)
     assert float(sig.parameters["delay_s"].default) >= 5.0
     assert float(sig.parameters["step_gap_s"].default) >= 2.0
