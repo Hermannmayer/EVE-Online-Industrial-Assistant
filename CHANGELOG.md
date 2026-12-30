@@ -23,6 +23,7 @@
 - **账本单一真相源 (`user.db` v31)**: 补齐存量库存期初流水幂等回填与复合索引，全写路径统一入账本并失效缓存
 - **蓝图余量计算与市场库测试隔离**: 修复 `get_plan_binding_state` 归位后蓝图余量与 `runs_used` 计算，修复 `getprices_constants.get_market_db_path()` 忽略 monkeypatch 的问题并在 `conftest.py` 增设市场库防写穿隔离守卫
 - **CI 与文档站修复**: 统一 `schema_migrations._DB_PATH_MAP` 共享引用、补齐空库跳过守卫并修复文档站 `repositories/` 死链
+- **Sidecar 打包修复**: 将顶层 `repositories/` 纳入嵌入式 Python Sidecar 打包目录并写入架构门禁防回归
 
 ## v1.0.6 (2026-12-30)
 
