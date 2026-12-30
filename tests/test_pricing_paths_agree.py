@@ -500,12 +500,22 @@ def test_blueprint_skills_all_fillable_in_panel():
     if not Path(REF_DB_PATH).exists() or not Path(BP_DB_PATH).exists():
         pytest.skip("缺少 reference.db / blueprint.db（干净检出），跳过覆盖校验")
     ref = sqlite3.connect(f"file:{REF_DB_PATH}?mode=ro", uri=True)
-    name = dict(ref.execute("SELECT type_id, zh_name FROM item"))
     bp = sqlite3.connect(f"file:{BP_DB_PATH}?mode=ro", uri=True)
-    required = {
-        name.get(sid, str(sid))
-        for (sid,) in bp.execute("SELECT DISTINCT skill_type_id FROM blueprint_skills WHERE activity='manufacturing'")
-    }
+    try:
+        has_item = ref.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='item'").fetchone()
+        has_skills = bp.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='blueprint_skills'").fetchone()
+        if not has_item or not has_skills:
+            pytest.skip("reference.db / blueprint.db 为空库（无 item / blueprint_skills 表），跳过覆盖校验")
+        name = dict(ref.execute("SELECT type_id, zh_name FROM item"))
+        required = {
+            name.get(sid, str(sid))
+            for (sid,) in bp.execute(
+                "SELECT DISTINCT skill_type_id FROM blueprint_skills WHERE activity='manufacturing'"
+            )
+        }
+    finally:
+        ref.close()
+        bp.close()
     panel = set(ALL_SKILLS)
     missing = sorted(required - panel)
     assert not missing, f"蓝图要求但面板填不了的技能（{len(missing)} 个）: {missing[:10]}"

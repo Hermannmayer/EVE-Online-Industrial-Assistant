@@ -36,14 +36,14 @@
 | [`services.infra.init_check`](/api/services/infra/init_check) | 数据初始化状态检测 |
 | [`services.infra.init_service`](/api/services/infra/init_service) | 初始化服务（SDE/ESI 数据拉取） |
 
-## 业务层 — 数据仓库（services/repositories/）
+## 业务层 — 数据仓库（repositories/）
 
 | 模块 | 说明 |
 |------|------|
-| [`repositories.item_repository`](/api/services/repositories/item_repository) | 物品数据仓库 |
-| [`repositories.market_repository`](/api/services/repositories/market_repository) | 市场数据仓库 |
-| [`repositories.blueprint_repository`](/api/services/repositories/blueprint_repository) | 蓝图数据仓库 |
-| [`repositories.plan_repository`](/api/services/repositories/plan_repository) | 生产计划仓库 |
+| `repositories.item_repository` | 物品数据仓库 |
+| `repositories.market_repository` | 市场数据仓库 |
+| `repositories.blueprint_repository` | 蓝图数据仓库 |
+| `repositories.plan_repository` | 生产计划仓库 |
 
 ## 业务层 — 其他（services/）
 
