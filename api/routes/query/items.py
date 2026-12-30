@@ -170,7 +170,8 @@ def get_market_tree(manufacturable_only: bool = False) -> dict[str, Any]:
         "count": len(nodes),
         "categories": categories,
     }
-    _mfg_tree_cache.set(resp_key, resp)
+    if nodes:
+        _mfg_tree_cache.set(resp_key, resp)
     return resp
 
 
