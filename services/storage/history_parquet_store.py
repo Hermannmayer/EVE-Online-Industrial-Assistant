@@ -661,18 +661,13 @@ def query_rolling_item_metrics(
     return out
 
 
-def query_latest_history_date(
-    region_id: int | None = None,
-    *,
-    parquet_dir: str | Path | None = None,
-) -> str | None:
+def query_latest_history_date(region_id: int | None = None, *, parquet_dir: str | Path | None = None) -> str | None:
     """查询 Parquet 历史行情中的最新日期（优先仅扫最新 year_month 分区，带 30s TTL 与缓存代际失效）。"""
     root = _resolve_dir(parquet_dir)
     if not has_parquet_history(root):
         return None
     cache_key = (str(root), int(region_id) if region_id is not None else None)
-    gen = _get_cache_generation()
-    now = time.monotonic()
+    gen, now = _get_cache_generation(), time.monotonic()
     with _LATEST_DATE_LOCK:
         cached = _LATEST_DATE_CACHE.get(cache_key)
         if cached is not None and cached[1] == gen and now - cached[0] < _LATEST_DATE_TTL_SEC:
@@ -681,23 +676,19 @@ def query_latest_history_date(
     def _query_glob(gpath: str) -> str | None:
         safe_path = gpath.replace("'", "''")
         sql = f"SELECT MAX(date) FROM read_parquet('{safe_path}', hive_partitioning=true)"
-        params: list[Any] = []
+        params = [int(region_id)] if region_id is not None else []
         if region_id is not None:
             sql += " WHERE region_id = ?"
-            params.append(int(region_id))
         with _shared_read_duckdb() as con:
             row = con.execute(sql, params).fetchone()
         return str(row[0]) if row and row[0] else None
 
     result: str | None = None
-    ym_dirs = _list_year_month_dirs(root)
-    if ym_dirs:
-        for ym_dir in reversed(ym_dirs):
-            if any(ym_dir.rglob("*.parquet")):
-                pat = f"{ym_dir.resolve().as_posix()}/**/*.parquet"
-                result = _query_glob(pat)
-                if result:
-                    break
+    for ym_dir in reversed(_list_year_month_dirs(root)):
+        if any(ym_dir.rglob("*.parquet")):
+            result = _query_glob(f"{ym_dir.resolve().as_posix()}/**/*.parquet")
+            if result:
+                break
     if not result:
         result = _query_glob(_parquet_glob(root))
     with _LATEST_DATE_LOCK:

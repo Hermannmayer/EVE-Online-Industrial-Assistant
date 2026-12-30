@@ -108,10 +108,17 @@ def user_env(_module_user_db, monkeypatch):
             conn.execute("DELETE FROM inventory_ledger")
     scoring = MagicMock()
     container = SimpleNamespace(db=db, scoring_service=lambda: scoring, plan_repo=PlanRepository(db))
-    monkeypatch.setattr(plan_execution, "_container", lambda: container)
-    # 部分启动会经 plan_service.load_plan 重新取数（enrich 管线），必须一并指向同一临时库
-    from services.industry import plan_service
+    from services.industry import plan_service, plan_start_gate
+    from services.industry.plan_execution import complete as pe_complete
+    from services.industry.plan_execution import runtime as pe_runtime
+    from services.industry.plan_execution import subitems as pe_subitems
 
+    monkeypatch.setattr(plan_execution, "_container", lambda: container)
+    monkeypatch.setattr(plan_start_gate, "_container", lambda: container)
+    monkeypatch.setattr(pe_runtime, "_container", lambda: container)
+    monkeypatch.setattr(pe_complete, "_container", lambda: container)
+    monkeypatch.setattr(pe_subitems, "_container", lambda: container)
+    # 部分启动会经 plan_service.load_plan 重新取数（enrich 管线），必须一并指向同一临时库
     monkeypatch.setattr(plan_service, "get_container", lambda: container)
     return SimpleNamespace(db=db, scoring=scoring)
 
@@ -1172,7 +1179,7 @@ class TestCompletePlan:
         def boom(conn, bp_id, runs_used):
             raise RuntimeError("simulated consume failure")
 
-        monkeypatch.setattr("services.industry.plan_execution.consume_bpc_runs", boom)
+        monkeypatch.setattr("services.industry.plan_bp_binding.consume_bpc_runs", boom)
         res = complete_plan(plan)
         assert not res["ok"]
         assert 2001 not in inventory_manager.get_hangar_stock(1)  # 未入库
@@ -1864,7 +1871,7 @@ class TestCompletedChildCleanup:
         def _boom(*_a, **_k):
             raise RuntimeError("boom")
 
-        monkeypatch.setattr(plan_execution, "consume_bpc_runs", _boom)
+        monkeypatch.setattr("services.industry.plan_bp_binding.consume_bpc_runs", _boom)
 
         res = complete_plan(_get_plan(user_env.db, mother))
 

@@ -15,6 +15,7 @@ from sqlite3 import Connection
 from core.container import get_container
 from domain.formulas import calc_material_for_runs
 from services.industry.bom_expander import _find_blueprint_for_product, _get_materials
+from services.industry.plan_bp_select import best_inventory_blueprint as best_inventory_blueprint
 from services.storage import inventory_manager
 
 
