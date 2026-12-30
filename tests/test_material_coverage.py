@@ -68,7 +68,12 @@ def coverage_env(temp_db, monkeypatch):
         conn.executescript(_PLAN_SCHEMA)
     scoring = MagicMock()
     container = SimpleNamespace(db=temp_db, scoring_service=lambda: scoring)
+    from services.industry import plan_start_gate
+    from services.industry.plan_execution import runtime as pe_runtime
+
     monkeypatch.setattr(plan_execution, "_container", lambda: container)
+    monkeypatch.setattr(plan_start_gate, "_container", lambda: container)
+    monkeypatch.setattr(pe_runtime, "_container", lambda: container)
     return SimpleNamespace(db=temp_db, scoring=scoring)
 
 

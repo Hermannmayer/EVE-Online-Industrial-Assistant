@@ -598,7 +598,7 @@ class TestCalcManufacturingScore:
         """成品无市场价格时返回 status=no_price"""
         svc = ScoringService(temp_db, TtlLRUCache(max_size=10))
         # Mock get_price 以模拟无价格场景（避免连接缓存导致的可见性问题）
-        with patch("services.market.scoring_service.get_price", return_value=None):
+        with patch("repositories.market_repository.MarketRepository.get_price", return_value=None):
             result = svc.calc_manufacturing_score(type_id=2001, char_config=DEFAULT_CHAR)
         assert result["status"] == "no_price"
         assert result["score"] == 0.0
@@ -983,17 +983,30 @@ _PATCHED_SYMBOLS = ("get_price", "get_adjusted_price", "get_volume", "get_system
 
 @pytest.fixture(autouse=True)
 def _restore_module_symbols():
-    """每个测试结束后恢复被桩替换的 scoring_service 模块级函数"""
-    originals = {name: getattr(ss, name) for name in _PATCHED_SYMBOLS}
+    """每个测试结束后恢复被桩替换的 MarketRepository 方法"""
+    from repositories.market_repository import MarketRepository
+
+    orig_ss = {name: getattr(ss, name) for name in _PATCHED_SYMBOLS}
+    orig_mr = {name: getattr(MarketRepository, name) for name in _PATCHED_SYMBOLS if hasattr(MarketRepository, name)}
     yield
-    for name, orig in originals.items():
+    for name, orig in orig_ss.items():
         setattr(ss, name, orig)
+    for name, orig in orig_mr.items():
+        setattr(MarketRepository, name, orig)
 
 
 def _patch_module_stubs(stubs: dict):
-    """用桩替换模块级函数（由 autouse fixture 负责恢复）"""
+    """用桩替换模块级函数与 MarketRepository 方法（由 autouse fixture 负责恢复）"""
+    from repositories.market_repository import MarketRepository
+
     for name, stub in stubs.items():
         setattr(ss, name, stub)
+        if hasattr(MarketRepository, name):
+
+            def _make_method(fn):
+                return lambda self, *args, **kwargs: fn(*args, **kwargs)
+
+            setattr(MarketRepository, name, _make_method(stub))
 
 
 def _make_mfg_svc(cache):
@@ -1063,6 +1076,8 @@ def test_manufacturing_score_caches_result():
     cache = TtlLRUCache(max_size=100, ttl_seconds=3600)
     svc = _make_mfg_svc(cache)
 
+    from services.market import scoring_calc as sc
+
     orig_gbm = ss.get_blueprint_materials
     calls = {"n": 0}
 
@@ -1071,11 +1086,13 @@ def test_manufacturing_score_caches_result():
         return orig_gbm(conn, bp_id)
 
     ss.get_blueprint_materials = _counting_gbm
+    sc.get_blueprint_materials = _counting_gbm
     try:
         r1 = svc.calc_manufacturing_score(12345, {}, mat_source_hub="Jita", sell_hub="Jita", bp_me=0, bp_te=0)
         r2 = svc.calc_manufacturing_score(12345, {}, mat_source_hub="Jita", sell_hub="Jita", bp_me=0, bp_te=0)
     finally:
         ss.get_blueprint_materials = orig_gbm
+        sc.get_blueprint_materials = orig_gbm
 
     assert r1["score"] > 0
     assert r2["score"] > 0
