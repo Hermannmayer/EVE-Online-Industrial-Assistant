@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { RhineCard, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
+import { MarketSourceSelect } from "../../../components/commerce/MarketSourceSelect";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import type { MaterialsResp } from "../types";
 import { matCols } from "./columns";
@@ -58,13 +59,12 @@ export const MaterialsPanel: React.FC<MaterialsPanelProps> = ({
           </label>
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
             {t("query.materials.priceHub")}
-            <RhineSelect
+            <MarketSourceSelect
               size="compact"
               value={matHub}
-              onChange={onMatHubChange}
-              title={matHub}
-              options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
-              className="w-[96px]"
+              onChange={(val) => onMatHubChange(val)}
+              valueMode="hub_or_source_id"
+              className="w-[120px]"
             />
           </label>
         </div>

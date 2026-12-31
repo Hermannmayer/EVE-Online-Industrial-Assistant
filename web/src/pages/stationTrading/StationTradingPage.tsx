@@ -8,11 +8,13 @@ import { fmtNum } from "../../lib/api";
 import { useTranslation } from "react-i18next";
 import { MarketTreeDrawer } from "../../components/commerce/MarketTreeDrawer";
 import { MetaGroupFilter } from "../../components/commerce/MetaGroupFilter";
+import { MarketSourceSelect } from "../../components/commerce/MarketSourceSelect";
+import { MarketSourceHealthBanner } from "../../components/commerce/MarketSourceHealthBanner";
 import { RhineBadge, RhineButton, RhineSearchField, RhineSelect } from "../../components/ui/RhineControls";
 import { ItemIcon } from "../../components/ui/RhineIcon";
 import { HelpPopover } from "../../components/ui/HelpPopover";
 import { OrderbookDrawer } from "./components/OrderbookDrawer";
-import { STATION_HUB_OPTIONS, useStationTrading } from "./hooks/useStationTrading";
+import { useStationTrading } from "./hooks/useStationTrading";
 
 const EASE_META = {
   fast: { tone: "green" as const, buyKey: "trade.station.page.ease.fastBuy", sellKey: "trade.station.page.ease.fastSell" },
@@ -79,12 +81,16 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
       {/* 顶栏配置 */}
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-surface)] flex-wrap shrink-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <RhineSelect
+          <MarketSourceSelect
             size="compact"
-            value={String(st.regionId)}
-            onChange={(val) => st.setRegionId(Number(val))}
-            options={STATION_HUB_OPTIONS.map((h) => ({ value: String(h.id), label: h.label }))}
-            className="min-w-[130px]"
+            value={st.sourceId || `region:${st.regionId}`}
+            onChange={(val, src) => {
+              st.setSourceId(val);
+              if (src && src.region_id > 0) st.setRegionId(src.region_id);
+              else if (val.startsWith("region:")) st.setRegionId(Number(val.split(":")[1]) || 10000002);
+            }}
+            valueMode="source_id"
+            className="min-w-[140px] max-w-[170px]"
           />
 
           <RhineSelect

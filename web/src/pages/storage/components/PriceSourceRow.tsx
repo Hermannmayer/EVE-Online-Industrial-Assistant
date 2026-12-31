@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RhineSelect } from "../../../components/ui/RhineControls";
+import { MarketSourceSelect } from "../../../components/commerce/MarketSourceSelect";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { PRICE_TYPE_OPTIONS, type PriceSettings } from "../types";
 
@@ -85,12 +86,12 @@ export const PriceSourceRow: React.FC<PriceSourceRowProps> = ({
       >
         {label}
       </span>
-      <RhineSelect
+      <MarketSourceSelect
         value={hub}
         onChange={(val) => onChange({ [hubKey]: val })}
-        options={hubOptions}
+        valueMode="hub_or_source_id"
         ariaLabel={t("storage.price.hubAria", { label })}
-        className="min-w-[96px]"
+        className="min-w-[116px] max-w-[160px]"
       />
       <RhineSelect
         value={priceType}

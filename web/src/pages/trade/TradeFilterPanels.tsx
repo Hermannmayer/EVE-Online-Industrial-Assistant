@@ -6,6 +6,7 @@ import React from "react";
 import i18n from "../../i18n";
 import { TRADE_HUBS } from "../../theme/tokens";
 import { MetaGroupFilter } from "../../components/commerce/MetaGroupFilter";
+import { MarketSourceSelect } from "../../components/commerce/MarketSourceSelect";
 import { RhineBadge, RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../components/ui/RhineControls";
 import { HelpPopover } from "../../components/ui/HelpPopover";
 import { ToolbarDivider } from "../../components/ui/ToolbarDivider";
@@ -223,12 +224,12 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
           <ToolbarDivider />
 
           <div className="inline-flex items-center gap-1">
-            <RhineSelect
+            <MarketSourceSelect
               size="compact"
               value={filters.srcRegion}
               onChange={(val) => onPatch({ srcRegion: val })}
-              options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.label }))}
-              className="min-w-[104px]"
+              valueMode="hub_or_source_id"
+              className="min-w-[116px] max-w-[160px]"
             />
             <button
               type="button"
@@ -239,12 +240,12 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
             >
               ⇄
             </button>
-            <RhineSelect
+            <MarketSourceSelect
               size="compact"
               value={filters.dstRegion}
               onChange={(val) => onPatch({ dstRegion: val })}
-              options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.label }))}
-              className="min-w-[104px]"
+              valueMode="hub_or_source_id"
+              className="min-w-[116px] max-w-[160px]"
             />
           </div>
 

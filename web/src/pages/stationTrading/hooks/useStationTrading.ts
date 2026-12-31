@@ -23,6 +23,7 @@ export const STATION_HUB_OPTIONS = [
 
 export function useStationTrading() {
   const [regionId, setRegionId] = useState<number>(10000002);
+  const [sourceId, setSourceId] = useState<string>("region:10000002");
   const [characters, setCharacters] = useState<CharacterOption[]>([]);
   const [selectedCharName, setSelectedCharName] = useState<string>("");
   const [characterId, setCharacterId] = useState<number | null>(null);
@@ -132,6 +133,7 @@ export function useStationTrading() {
       limit: "500",
     });
     if (characterId) params.set("character_id", String(characterId));
+    if (sourceId) params.set("source_id", sourceId);
     if (selectedCharName) params.set("char_name", selectedCharName);
     if (metaGroups.length > 0) params.set("meta_groups", metaGroups.join(","));
     if (selectedGroupId) params.set("group_ids", String(selectedGroupId));
@@ -157,6 +159,7 @@ export function useStationTrading() {
     }
   }, [
     regionId,
+    sourceId,
     characterId,
     selectedCharName,
     useSatelliteBuy,
@@ -225,6 +228,8 @@ export function useStationTrading() {
   return {
     regionId,
     setRegionId,
+    sourceId,
+    setSourceId,
     currentHub,
     characters,
     selectedCharName,

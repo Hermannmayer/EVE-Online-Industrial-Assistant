@@ -11,6 +11,7 @@ import { useShellStore, type SyncDomain } from "../../../stores/useShellStore";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineBadge, RhineButton, RhineSelect, type RhineSelectOption } from "../../ui/RhineControls";
 import { RhineIcon } from "../../ui/RhineIcon";
+import { MarketSourcesManagerPanel } from "./MarketSourcesManagerPanel";
 
 export interface SyncDomainConfig {
   enabled: boolean;
@@ -169,6 +170,7 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [activeTab, setActiveTab] = useState<"sync" | "sources">("sync");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -334,6 +336,27 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
       }
     >
       <div className="space-y-3">
+        <div className="flex items-center gap-1.5 border-b border-[var(--border)] pb-2">
+          <RhineButton
+            size="compact"
+            variant={activeTab === "sync" ? "primary" : "ghost"}
+            onClick={() => setActiveTab("sync")}
+          >
+            {t("dialogs.settings.syncConfig.tabSync")}
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            variant={activeTab === "sources" ? "primary" : "ghost"}
+            onClick={() => setActiveTab("sources")}
+          >
+            {t("dialogs.settings.syncConfig.tabSources")}
+          </RhineButton>
+        </div>
+
+        {activeTab === "sources" ? (
+          <MarketSourcesManagerPanel />
+        ) : (
+        <>
         {/* 顶部：全局自动同步总开关 */}
         <label className="flex items-start gap-3 p-3 rounded-[2px] border border-[var(--primary)]/35 bg-[var(--primary)]/8 cursor-pointer select-none">
           <input
@@ -493,6 +516,8 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
               );
             })}
           </div>
+        )}
+        </>
         )}
       </div>
     </RhineDialog>

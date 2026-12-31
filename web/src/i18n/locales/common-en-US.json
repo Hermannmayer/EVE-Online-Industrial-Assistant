@@ -16,7 +16,8 @@
     },
     "select": {
       "placeholder": "Select",
-      "empty": "No options"
+      "empty": "No options",
+      "searchPlaceholder": "Search source or ID..."
     },
     "regions": {
       "all": "All",
@@ -359,6 +360,33 @@
         "Dodixie": "Dodixie",
         "Rens": "Rens",
         "Hek": "Hek"
+      }
+    },
+    "marketSource": {
+      "selectAria": "Select market source",
+      "searchPlaceholder": "Search region, station or structure...",
+      "syncNow": "Sync now",
+      "syncing": "Syncing...",
+      "syncOkTitle": "Market source synced",
+      "syncFailTitle": "Market source sync failed",
+      "groups": {
+        "builtin": "Trade Hubs",
+        "customLocations": "Custom Regions & Stations",
+        "structures": "My Player Structures"
+      },
+      "status": {
+        "ok": "OK",
+        "idle": "Unsynced",
+        "stale": "Stale",
+        "auth_error": "403 Forbidden",
+        "not_found": "404 Not Found"
+      },
+      "banner": {
+        "authError": "{{name}} access denied ({{error}}). Auto-sync paused.",
+        "notFound": "{{name}} returned 404 (structure may be gone). Auto-sync stopped.",
+        "idle": "{{name}} has no price snapshot yet. Sync now to fetch aggregated orders.",
+        "goAuth": "Authorize",
+        "manage": "Manage sources"
       }
     }
   }

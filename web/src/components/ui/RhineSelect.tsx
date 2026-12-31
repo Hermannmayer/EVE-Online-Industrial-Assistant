@@ -6,11 +6,24 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef,
 import { createPortal } from "react-dom";
 import i18n from "../../i18n";
 
+export type RhineSelectDot = "highsec" | "lowsec" | "nullsec" | "warn" | "error";
+
+const DOT_COLOR_MAP: Record<RhineSelectDot, string> = {
+  highsec: "bg-emerald-500",
+  lowsec: "bg-amber-400",
+  nullsec: "bg-rose-500",
+  warn: "bg-amber-400",
+  error: "bg-red-500",
+};
+
 export interface RhineSelectOption {
   value: string;
   label: string;
   disabled?: boolean;
   group?: string;
+  badgeDot?: RhineSelectDot;
+  subtitle?: string;
+  searchText?: string;
 }
 
 export interface RhineSelectProps {
@@ -26,6 +39,9 @@ export interface RhineSelectProps {
   id?: string;
   disabled?: boolean;
   stopPropagation?: boolean;
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  triggerLabel?: string;
   "data-testid"?: string;
 }
 
@@ -51,6 +67,8 @@ interface RhineSelectMenuProps {
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   menuClassName: string;
   stopPropagation: boolean;
+  searchable: boolean;
+  searchPlaceholder?: string;
   onSelect: (val: string) => void;
   onClose: (restoreFocus: boolean) => void;
 }
@@ -66,11 +84,14 @@ const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
   triggerRef,
   menuClassName,
   stopPropagation,
+  searchable,
+  searchPlaceholder,
   onSelect,
   onClose,
 }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [query, setQuery] = useState("");
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({
     position: "fixed",
     visibility: "hidden",
@@ -78,10 +99,24 @@ const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
     pointerEvents: "auto",
   });
 
+  const filteredOptions = useMemo(() => {
+    const kw = query.trim().toLowerCase();
+    if (!kw) return options;
+    return options.filter((opt) => {
+      const hay = `${opt.label} ${opt.subtitle ?? ""} ${opt.searchText ?? ""} ${opt.value}`.toLowerCase();
+      return hay.includes(kw);
+    });
+  }, [options, query]);
+
+  const hasRichRows = useMemo(
+    () => searchable || options.some((o) => Boolean(o.subtitle)),
+    [options, searchable]
+  );
+
   const groupedRows = useMemo(() => {
     const rows: Array<{ kind: "group"; label: string } | { kind: "option"; opt: RhineSelectOption; index: number }> = [];
     let lastGroup: string | undefined;
-    options.forEach((opt, index) => {
+    filteredOptions.forEach((opt, index) => {
       if (opt.group && opt.group !== lastGroup) {
         rows.push({ kind: "group", label: opt.group });
         lastGroup = opt.group;
@@ -89,7 +124,7 @@ const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
       rows.push({ kind: "option", opt, index });
     });
     return rows;
-  }, [options]);
+  }, [filteredOptions]);
 
   const portalTarget = useMemo(() => {
     if (typeof document === "undefined") return null;
@@ -112,7 +147,7 @@ const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
     const spaceAbove = rect.top - gap - 8;
     const openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
     const maxH = Math.max(88, Math.min(maxPreferred, openUp ? spaceAbove : spaceBelow));
-    const minW = Math.max(rect.width, 96);
+    const minW = Math.max(rect.width, hasRichRows ? 260 : 96);
     const maxW = Math.min(340, viewportW - 16);
     const boundLeft = hostRect ? Math.max(8, hostRect.left + 8) : 8;
     const boundRight = hostRect ? Math.min(viewportW - 8, hostRect.right - 8) : viewportW - 8;
@@ -200,7 +235,20 @@ const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
       onMouseDown={stopPropagation ? (e) => e.stopPropagation() : undefined}
       className={`w-max overflow-y-auto bg-[var(--bg-elevated)] border border-[var(--border-strong)] rounded-[var(--radius-panel)] py-0.5 ${menuClassName}`}
     >
-      {options.length === 0 ? (
+      {searchable && (
+        <div className="px-2 pt-1 pb-1.5 border-b border-[var(--border)] sticky top-0 bg-[var(--bg-elevated)] z-10">
+          <input
+            type="text"
+            value={query}
+            autoFocus
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.stopPropagation()}
+            placeholder={searchPlaceholder ?? i18n.t("common.select.searchPlaceholder")}
+            className="w-full h-[24px] px-2 text-[11px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+          />
+        </div>
+      )}
+      {filteredOptions.length === 0 ? (
         <div className={`${optionCls} text-[var(--text-secondary)]`}>
           {i18n.t("common.select.empty")}
         </div>
@@ -237,7 +285,7 @@ const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
                 if (opt.disabled) return;
                 onSelect(opt.value);
               }}
-              className={`w-full text-left ${optionCls} truncate cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+              className={`w-full text-left ${optionCls} cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                 selected
                   ? "bg-[var(--primary)] text-[var(--text-on-primary)] font-semibold"
                   : highlighted
@@ -245,7 +293,17 @@ const RhineSelectMenu: React.FC<RhineSelectMenuProps> = ({
                   : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
               }`}
             >
-              {opt.label}
+              <span className="flex items-center gap-1.5 min-w-0">
+                {opt.badgeDot && (
+                  <span className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${DOT_COLOR_MAP[opt.badgeDot]}`} />
+                )}
+                <span className="truncate">{opt.label}</span>
+              </span>
+              {opt.subtitle && (
+                <div className={`text-[10px] truncate pl-3 ${selected ? "opacity-85" : "text-[var(--text-secondary)]"}`}>
+                  {opt.subtitle}
+                </div>
+              )}
             </button>
           );
         })
@@ -271,6 +329,9 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
   id,
   disabled = false,
   stopPropagation = false,
+  searchable = false,
+  searchPlaceholder,
+  triggerLabel,
   "data-testid": dataTestId,
 }) => {
   const [open, setOpen] = useState(false);
@@ -383,11 +444,14 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
         }`}
       >
         <span
-          className={`truncate ${
+          className={`flex items-center gap-1.5 min-w-0 truncate ${
             selectedOption ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]"
           }`}
         >
-          {selectedOption ? selectedOption.label : resolvedPlaceholder}
+          {selectedOption?.badgeDot && (
+            <span className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${DOT_COLOR_MAP[selectedOption.badgeDot]}`} />
+          )}
+          <span className="truncate">{triggerLabel ?? (selectedOption ? selectedOption.label : resolvedPlaceholder)}</span>
         </span>
         <svg
           aria-hidden="true"
@@ -419,6 +483,8 @@ export const RhineSelect: React.FC<RhineSelectProps> = ({
           triggerRef={triggerRef}
           menuClassName={menuClassName}
           stopPropagation={stopPropagation}
+          searchable={searchable}
+          searchPlaceholder={searchPlaceholder}
           onSelect={handleSelect}
           onClose={closeMenu}
         />

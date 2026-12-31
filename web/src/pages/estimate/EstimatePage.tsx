@@ -9,6 +9,7 @@ import { EstimateHangarDialog } from "./components/EstimateHangarDialog";
 import { EstimatePriceDialog } from "./components/EstimatePriceDialog";
 import { EstimateTableCard } from "./components/EstimateTableCard";
 import { EstimateToolbar } from "./components/EstimateToolbar";
+import { MarketSourceHealthBanner } from "../../components/commerce/MarketSourceHealthBanner";
 import { EstimateTotalsBar } from "./components/EstimateTotalsBar";
 import { useEstimatePage } from "./hooks/useEstimatePage";
 
@@ -58,6 +59,8 @@ export const EstimatePage: React.FC<{ active?: boolean }> = ({ active = true }) 
           onAskAi: page.handleAskAiEstimate,
         }}
       />
+
+      <MarketSourceHealthBanner sourceIdOrHub={page.hub} />
 
       <EstimateTableCard
         rows={page.rows}

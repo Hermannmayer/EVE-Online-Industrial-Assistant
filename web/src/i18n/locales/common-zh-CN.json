@@ -16,7 +16,8 @@
     },
     "select": {
       "placeholder": "请选择",
-      "empty": "无可用选项"
+      "empty": "无可用选项",
+      "searchPlaceholder": "搜索市场源或 ID..."
     },
     "regions": {
       "all": "全部",
@@ -359,6 +360,33 @@
         "Dodixie": "多迪谢 (Dodixie)",
         "Rens": "伦斯 (Rens)",
         "Hek": "赫克 (Hek)"
+      }
+    },
+    "marketSource": {
+      "selectAria": "选择市场源",
+      "searchPlaceholder": "搜索星域、空间站或堡垒...",
+      "syncNow": "立即同步",
+      "syncing": "同步中…",
+      "syncOkTitle": "市场源已同步",
+      "syncFailTitle": "市场源同步失败",
+      "groups": {
+        "builtin": "五大交易中心",
+        "customLocations": "自定义星域与低安站",
+        "structures": "我的玩家堡垒"
+      },
+      "status": {
+        "ok": "正常",
+        "idle": "未同步",
+        "stale": "需刷新",
+        "auth_error": "403 无权限",
+        "not_found": "404 不存在"
+      },
+      "banner": {
+        "authError": "{{name}} 访问被拒（{{error}}），已自动暂停轮询。",
+        "notFound": "{{name}} 返回 404（堡垒可能已拆除），已停止自动同步。",
+        "idle": "{{name}} 尚未拉取行情数据，点击立即同步获取最新聚合价。",
+        "goAuth": "前往授权",
+        "manage": "管理市场源"
       }
     }
   }

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../../components/ui/RhineControls";
 import { HelpPopover } from "../../../components/ui/HelpPopover";
+import { MarketSourceSelect } from "../../../components/commerce/MarketSourceSelect";
 import { DISCOUNT_PRESETS, fmtHistoryTime, fmtShortIsk, formatSourceLabel, REFINE_MODES } from "../format";
 import type { EstimateHistoryEntry } from "../types";
 
@@ -268,12 +269,12 @@ export function EstimateToolbar({
           <div className="flex items-center gap-3 flex-wrap">
             <div className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
               <span>{t("estimate.toolbar.priceHub")}</span>
-              <RhineSelect
+              <MarketSourceSelect
                 ariaLabel={t("estimate.toolbar.priceHub")}
                 value={hub}
-                onChange={onHubChange}
-                options={hubOptions}
-                className="w-[132px]"
+                onChange={(val) => onHubChange(val)}
+                valueMode="hub_or_source_id"
+                className="w-[144px]"
               />
             </div>
 

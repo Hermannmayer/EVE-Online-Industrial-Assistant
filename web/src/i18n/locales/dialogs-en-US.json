@@ -479,7 +479,9 @@
             "source": "ESI",
             "description": "Loyalty point exchange rates and required items by faction corporation."
           }
-        }
+        },
+        "tabSync": "Sync Policy",
+        "tabSources": "Market Sources"
       }
     },
     "storage": {
@@ -1964,6 +1966,34 @@
         "columnProduct": "Manufacturable product",
         "columnMaxRuns": "Max runs",
         "columnRuns": "Runs to schedule"
+      }
+    },
+    "marketSources": {
+      "registeredTitle": "Registered Market Sources",
+      "benchmark": "Benchmark",
+      "feeTag": "Fee {{fee}}%",
+      "enabled": "Enabled",
+      "remove": "Remove",
+      "add": "Add",
+      "searching": "Searching...",
+      "scanOrders": "Discover from Orders",
+      "discoverEmpty": "No 13-digit player structures found in local orders.",
+      "discoverFail": "Failed to discover structures",
+      "addedOk": "Market source added",
+      "addFail": "Failed to add market source",
+      "deletedOk": "Market source removed",
+      "deleteFail": "Failed to remove market source",
+      "invalidStructureId": "Please enter a valid 13-digit structure ID",
+      "sdePlaceholder": "Search region or NPC station name/ID (e.g. Aeddin / 60011866)",
+      "manualIdPlaceholder": "13-digit structure ID",
+      "manualAliasPlaceholder": "Short toolbar alias (e.g. Null Keep)",
+      "manualNoChar": "No bound character yet",
+      "manualFeePlaceholder": "Custom broker fee % (optional)",
+      "addStructure": "Add Structure",
+      "modes": {
+        "sde": "Search Region / Station",
+        "discover": "Discover Structures",
+        "manual": "Manual Structure ID"
       }
     }
   }

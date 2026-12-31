@@ -18,6 +18,31 @@ from services.storage import inventory_manager
 router = APIRouter()
 
 
+def _load_source_prices_map(
+    raw_source_id: str,
+    matched_tids: list[int],
+    db: Any,
+) -> tuple[str, dict[int, dict[str, object]], dict[int, tuple[float, float]]]:
+    """若传入非五大内置星域的 source_id，批量读取聚合价格与兜底元数据。"""
+    if not raw_source_id:
+        return "", {}, {}
+    from repositories.market_repository import MarketRepository
+    from services.market.market_source_registry import is_builtin_region_source, resolve_source_id
+
+    resolved_sid = resolve_source_id(raw_source_id)
+    is_builtin_src, _ = is_builtin_region_source(resolved_sid)
+    if is_builtin_src:
+        return resolved_sid, {}, {}
+    meta_map = MarketRepository(db).get_batch_source_snapshot(
+        list(dict.fromkeys(matched_tids)), resolved_sid, allow_fallback=True
+    )
+    pc: dict[int, tuple[float, float]] = {
+        t: (float(s.get("sp") or 0.0), float(s.get("bp") or 0.0))  # type: ignore[arg-type]
+        for t, s in meta_map.items()
+    }
+    return resolved_sid, meta_map, pc
+
+
 @router.post("/parse")
 def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
     """解析剪贴板物品清单并按 QML 口径返回全部行（含未匹配行）、精炼估值、蓝图利润与汇总。"""
@@ -95,9 +120,12 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
 
     portion_map = _fetch_portion_sizes(matched_tids)
     ship_pvol_map = _fetch_ship_packaged_volumes(matched_tids)
-    price_cache: dict[int, tuple[float, float]] = {}
-    for tid in dict.fromkeys(matched_tids):
-        price_cache[tid] = _lookup_prices(tid, hub, region_id)
+    resolved_sid, source_meta_map, price_cache = _load_source_prices_map(
+        str(payload.get("source_id") or "").strip(), matched_tids, db
+    )
+    if not price_cache:
+        for tid in dict.fromkeys(matched_tids):
+            price_cache[tid] = _lookup_prices(tid, hub, region_id)
 
     rows: list[dict[str, Any]] = []
     unmatched: list[str] = []
@@ -184,12 +212,20 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
         )
         if failed:
             refine_failed += 1
+        snap_meta = source_meta_map.get(tid)
+        if snap_meta is not None:
+            row["is_fallback"] = bool(snap_meta.get("is_fallback"))
+            row["fallback_source"] = snap_meta.get("fallback_source")
+        else:
+            row["is_fallback"] = False
+            row["fallback_source"] = None
         rows.append(row)
 
     return {
         "hub": hub,
         "region": hub,
         "region_id": region_id,
+        "source_id": resolved_sid or f"region:{region_id}",
         "discount": discount,
         "char_name": char_name,
         "characters": characters,
@@ -238,10 +274,14 @@ def recalc_estimate(payload: dict[str, Any]) -> dict[str, Any]:
                 matched_tids.append(entry_tid)
 
     portion_map = _fetch_portion_sizes(matched_tids)
-    price_cache: dict[int, tuple[float, float]] = {}
-    if refresh_prices:
-        for tid in dict.fromkeys(matched_tids):
-            price_cache[tid] = _lookup_prices(tid, hub, region_id)
+    resolved_sid, source_meta_map, price_cache = (
+        _load_source_prices_map(str(payload.get("source_id") or "").strip(), matched_tids, get_container().db)
+        if refresh_prices
+        else ("", {}, {})
+    )
+    if refresh_prices and not price_cache:
+        for m_tid in dict.fromkeys(matched_tids):
+            price_cache[m_tid] = _lookup_prices(m_tid, hub, region_id)
 
     rows: list[dict[str, Any]] = []
     unmatched: list[str] = []
@@ -357,12 +397,20 @@ def recalc_estimate(payload: dict[str, Any]) -> dict[str, Any]:
         )
         if failed:
             refine_failed += 1
+        snap_meta = source_meta_map.get(opt_tid)
+        if snap_meta is not None:
+            row["is_fallback"] = bool(snap_meta.get("is_fallback"))
+            row["fallback_source"] = snap_meta.get("fallback_source")
+        else:
+            row["is_fallback"] = bool(entry.get("is_fallback")) if not refresh_prices else False
+            row["fallback_source"] = entry.get("fallback_source") if not refresh_prices else None
         rows.append(row)
 
     return {
         "hub": hub,
         "region": hub,
         "region_id": region_id,
+        "source_id": resolved_sid or f"region:{region_id}",
         "discount": discount,
         "char_name": char_name,
         "characters": characters,
