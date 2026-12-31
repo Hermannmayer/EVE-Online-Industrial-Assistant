@@ -9,8 +9,8 @@ const { handlers, syncHandlers, openExternal, showItemInFolder, openPath, writeT
   openExternal: vi.fn().mockResolvedValue(undefined),
   showItemInFolder: vi.fn(),
   openPath: vi.fn().mockResolvedValue(""),
-  writeText: vi.fn(),
-  readText: vi.fn(() => "clip-text"),
+  writeText: vi.fn(async () => undefined),
+  readText: vi.fn(async () => "clip-text"),
   mockState: { allowedRoot: "/tmp" },
 }));
 
@@ -143,13 +143,13 @@ describe("ipc-handlers runtime security & channel contract", () => {
     expect(openPath).toHaveBeenCalledWith(realTmpDir);
   });
 
-  it("supports clipboard read/write IPC handlers", () => {
+  it("supports clipboard read/write IPC handlers", async () => {
     registerIpcHandlers(makeFakeManager(), vi.fn());
     const readCb = handlers.get("read_clipboard")!;
     const writeCb = handlers.get("write_clipboard")!;
 
-    expect(readCb({})).toEqual({ ok: true, text: "clip-text" });
-    expect(writeCb({}, "hello")).toEqual({ ok: true });
+    expect(await readCb({})).toEqual({ ok: true, text: "clip-text" });
+    expect(await writeCb({}, "hello")).toEqual({ ok: true });
     expect(writeText).toHaveBeenCalledWith("hello");
   });
 

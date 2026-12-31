@@ -119,7 +119,15 @@ if (!app.requestSingleInstanceLock()) {
     manager = buildManager();
     registerIpcHandlers(manager, () => lifecycle.requestShutdown("window_close"), hotkeys, notifyHiddenToTray);
     manager.createMain();
-    hotkeys.registerAppraisal(readAppraisalHotkeySetting(app.getPath("userData")), () => manager?.toggleAppraisalWindow(clipboard.readText()));
+    hotkeys.registerAppraisal(readAppraisalHotkeySetting(app.getPath("userData")), () => {
+      void clipboard.readText().then(
+        (text) => manager?.toggleAppraisalWindow(text),
+        (err) => {
+          console.error("[clipboard] 读取剪贴板失败:", err);
+          manager?.toggleAppraisalWindow("");
+        },
+      );
+    });
     let info: SidecarInfo;
     try {
       info = await sidecarPromise;

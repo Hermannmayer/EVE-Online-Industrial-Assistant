@@ -107,9 +107,9 @@ export function registerIpcHandlers(
       return { ok: false, error: error instanceof Error ? error.message : "无法打开路径" };
     }
   });
-  ipcMain.handle("read_clipboard", () => ({ ok: true, text: clipboard.readText() }));
-  ipcMain.handle("write_clipboard", (_event, text: string) => {
-    clipboard.writeText(String(text ?? ""));
+  ipcMain.handle("read_clipboard", async () => ({ ok: true, text: await clipboard.readText() }));
+  ipcMain.handle("write_clipboard", async (_event, text: string) => {
+    await clipboard.writeText(String(text ?? ""));
     return { ok: true };
   });
   ipcMain.handle("set_appraisal_hotkey", (_event, hotkey: string) => {
