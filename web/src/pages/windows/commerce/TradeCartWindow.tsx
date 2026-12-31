@@ -15,44 +15,7 @@ import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { useShellStore } from "../../../stores/useShellStore";
 import i18n from "../../../i18n";
-import type { CartGroup, CartRow, CartSummary } from "./types";
-
-type CartTab = "hauling_buy" | "hauling_order" | "station_buy" | "station_sell";
-type CopyLang = "EN" | "ZH";
-
-interface LiquidationItem {
-  order_id: number;
-  type_id: number;
-  name: string;
-  en_name: string;
-  icon_url: string;
-  my_price: number;
-  volume_remain: number;
-  age_days: number;
-  best_buy: number;
-  best_sell: number;
-  cost_basis: number;
-  breakeven_price: number;
-  match_sell_price: number;
-  match_sell_net_pnl: number;
-  dump_buy_price: number;
-  dump_buy_net_pnl: number;
-  flags: string[];
-}
-
-interface LiquidationResp {
-  character_name: string;
-  needs_reauth: boolean;
-  source: string;
-  kpi: {
-    period_days: number;
-    realized_net_profit: number;
-    avg_roi_pct: number;
-    relist_fee_to_gross_pct: number;
-    over_competitive_warning: boolean;
-  };
-  items: LiquidationItem[];
-}
+import type { CartGroup, CartRow, CartSummary, CartTab, CopyLang, LiquidationItem, LiquidationResp } from "./types";
 
 const COPY_LANG_KEY = "eve_trade_copy_lang";
 const CARGO_LIMIT_DEFAULT = 62500;

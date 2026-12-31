@@ -2,6 +2,43 @@
  * 商贸工具窗口共享数据类型：贸易购物车行/分组与可制造物品查询响应。
  */
 
+export type CartTab = "hauling_buy" | "hauling_order" | "station_buy" | "station_sell";
+export type CopyLang = "EN" | "ZH";
+
+export interface LiquidationItem {
+  order_id: number;
+  type_id: number;
+  name: string;
+  en_name: string;
+  icon_url: string;
+  my_price: number;
+  volume_remain: number;
+  age_days: number;
+  best_buy: number;
+  best_sell: number;
+  cost_basis: number;
+  breakeven_price: number;
+  match_sell_price: number;
+  match_sell_net_pnl: number;
+  dump_buy_price: number;
+  dump_buy_net_pnl: number;
+  flags: string[];
+}
+
+export interface LiquidationResp {
+  character_name: string;
+  needs_reauth: boolean;
+  source: string;
+  kpi: {
+    period_days: number;
+    realized_net_profit: number;
+    avg_roi_pct: number;
+    relist_fee_to_gross_pct: number;
+    over_competitive_warning: boolean;
+  };
+  items: LiquidationItem[];
+}
+
 export interface CartRow {
   group_index: number;
   row_index: number;
