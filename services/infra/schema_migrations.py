@@ -17,7 +17,6 @@ import os
 import shutil
 import sqlite3
 from collections.abc import Callable
-from contextlib import contextmanager
 from datetime import datetime
 
 from core.logger import log
@@ -84,7 +83,21 @@ from services.infra.schema_migrations_user_late import (
     _migrate_user_v29_to_v30,
     _migrate_user_v30_to_v31,
 )
-from services.infra.sqlite_open import DB_PATH_MAP as _DB_PATH_MAP
+from services.infra.sqlite_open import (
+    DB_PATH_MAP as _DB_PATH_MAP,
+)
+from services.infra.sqlite_open import (
+    add_columns as _add_columns,
+)
+from services.infra.sqlite_open import (
+    open_sqlite as _open,
+)
+from services.infra.sqlite_open import (
+    table_exists as _table_exists,
+)
+from services.infra.sqlite_open import (
+    with_conn as _with_conn,
+)
 
 # 迁移前自动备份保留份数
 BACKUP_KEEP = 5
@@ -100,26 +113,6 @@ DB_SCHEMA_VERSIONS: dict[str, int] = {
 
 # ── 迁移函数 ──
 # 签名: (db_path: str) -> str  返回人类可读描述
-
-
-@contextmanager
-def _with_conn(db_path: str, conn: sqlite3.Connection | None):
-    """复用传入连接或打开新连接；仅在自建连接时负责关闭。"""
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        yield c, own_conn
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _exec_statements(conn: sqlite3.Connection, sql: str) -> None:
-    """在当前事务内逐条执行分号分隔的 SQL 语句（避免 executescript 隐式提交）。"""
-    for raw in sql.split(";"):
-        stmt = raw.strip()
-        if stmt:
-            conn.execute(stmt)
 
 
 def _make_add_columns_migration(
@@ -237,15 +230,6 @@ _MIGRATIONS: dict[str, dict[int, Callable[..., str]]] = {
 # ═══════════════════════════════════════════
 
 
-def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
-    """检查连接中是否存在指定表"""
-    cur = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (table,),
-    )
-    return cur.fetchone() is not None
-
-
 #: 幂等性能复合索引（启动检查时确保就绪，避免只读库或历史库报错）。
 _PERF_INDEXES: dict[str, tuple[tuple[str, str], ...]] = {
     "mkt": (
@@ -296,52 +280,6 @@ def _ensure_perf_indexes(db_alias: str, conn: sqlite3.Connection) -> None:
             conn.commit()
         except sqlite3.OperationalError:
             log.debug("提交性能索引失败 db=%s", db_alias, exc_info=True)
-
-
-def _add_columns(
-    db_path: str,
-    table: str,
-    columns: list[tuple[str, str]],
-    conn: sqlite3.Connection | None = None,
-) -> int:
-    """批量 ADD COLUMN，忽略已存在的列。返回实际新增的列数。
-
-    表不存在时**留痕后跳过**（返回 0）：迁移函数可能跑在尚未建表的旧/临时库上，
-    静默跳过会让「迁移跑完但列没补上」无从排查（06-3 审计要求 warning）。
-    """
-    added = 0
-    own_conn = conn is None
-    c: sqlite3.Connection = _open(db_path) if conn is None else conn
-    try:
-        if not _table_exists(c, table):
-            log.warning(
-                "补列跳过：表 %s 不存在（待补 %d 列：%s）",
-                table,
-                len(columns),
-                ",".join(name for name, _type in columns),
-            )
-            return 0
-        for col_name, col_type in columns:
-            try:
-                c.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_type}")
-                added += 1
-            except sqlite3.OperationalError as e:
-                if "duplicate" in str(e).lower():
-                    continue
-                raise
-        if own_conn:
-            c.commit()
-        return added
-    finally:
-        if own_conn:
-            c.close()
-
-
-def _open(db_path: str) -> sqlite3.Connection:
-    """打开连接（带 busy_timeout=30000，容忍启动期短暂写锁/被强杀后的句柄未释放）"""
-    conn = sqlite3.connect(db_path, timeout=30.0)
-    conn.execute("PRAGMA busy_timeout = 30000")
-    return conn
 
 
 def _get_version(db_path: str) -> int:

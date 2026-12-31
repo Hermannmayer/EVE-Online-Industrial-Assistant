@@ -269,9 +269,12 @@ def esi_activity_to_capacity_line(activity_id: int) -> str:
     )
 
     aid = int(activity_id or 1)
-    if aid in (9, 11):
+    from domain.industry_reconcile import esi_activity_to_capacity_line as _domain_line
+
+    bucket = _domain_line(aid)
+    if bucket == "rxn":
         return CAPACITY_LINE_REACTION
-    if aid in (3, 4, 5, 8):
+    if bucket == "sci":
         return CAPACITY_LINE_RESEARCH
     return CAPACITY_LINE_MANUFACTURING
 

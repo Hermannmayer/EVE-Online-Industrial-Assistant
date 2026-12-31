@@ -11,8 +11,8 @@
 # ruff: noqa: E402
 
 # 显式 re-export 原有公开与半公开符号，保持单向聚合入口兼容
-from .logistics_chains import (
-    _format_isk_short as _format_isk_short,
+from .logistics_chain_helpers import (
+    format_isk_short as _format_isk_short,  # noqa: F401
 )
 from .logistics_chains import (
     recommend_courier_chains as recommend_courier_chains,

@@ -165,89 +165,63 @@ def scan_courier_contracts(
     limit: int = 500,
 ) -> dict[str, Any]:
     """纯本地秒读公开快递合同快照（目标 10,000 条 `< 50ms`），附加三档路由避险跳数、离我跳数、沿途绕路与建筑风险标签。"""
+    from services.market.courier_scanner_helpers import (
+        CourierScanParams,
+        build_scan_sql,
+        filter_and_tag_candidates,
+        load_struct_sys_meta,
+        sort_courier_items,
+    )
+
     t0 = time.perf_counter()
     _ensure_tables()
-    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     effective_mode = (
         str(route_mode).strip().lower()
         if route_mode and str(route_mode).strip().lower() in ("highsec", "safe_shortcut", "shortest")
         else ("highsec" if highsec_only else "shortest")
     )
-    eff_highsec = effective_mode == "highsec"
-    whitelist = {int(x) for x in (safe_whitelist or set())}
-    start_sys = int(start_system_id or 0)
-    dest_sys = int(dest_system_id or 0)
-    detour_limit = max(0, int(max_detour_jumps if max_detour_jumps is not None else 3))
-    sc_max_kills = max(0, int(shortcut_max_kills))
-
-    where = ["type = 'courier'", "(date_expired IS NULL OR date_expired = '' OR date_expired > ?)"]
-    params: list[Any] = [now_iso]
-    if min_hours_left is not None and float(min_hours_left) > 0:
-        min_exp_iso = (datetime.now(UTC) + timedelta(hours=float(min_hours_left))).strftime("%Y-%m-%dT%H:%M:%SZ")
-        where.append("(date_expired IS NULL OR date_expired = '' OR date_expired >= ?)")
-        params.append(min_exp_iso)
-    rids = [int(x) for x in (region_ids or []) if int(x) > 0]
-    if rids:
-        placeholders = ",".join("?" for _ in rids)
-        where.append(f"region_id IN ({placeholders})")
-        params.extend(rids)
-    elif region_id and int(region_id) > 0:
-        where.append("region_id = ?")
-        params.append(int(region_id))
-    elif start_sys > 0 and max_approach_jumps is not None and int(max_approach_jumps) >= 0:
-        try:
-            radius = min(30, int(max_approach_jumps))
-            near_sys: set[int] = {start_sys}
-            frontier: set[int] = {start_sys}
-            from services.market.logistics_routing import _load_gate_graph
-
-            graph, _sec = _load_gate_graph()
-            for _ in range(radius):
-                nxt: set[int] = set()
-                for u in frontier:
-                    for v in graph.get(u, ()):
-                        if v not in near_sys:
-                            near_sys.add(v)
-                            nxt.add(v)
-                if not nxt:
-                    break
-                frontier = nxt
-            if near_sys and len(near_sys) <= 1500:
-                nph = ",".join("?" for _ in near_sys)
-                near_regions = [
-                    int(row[0])
-                    for row in get_db().query_all(
-                        "ref",
-                        f"SELECT DISTINCT region_id FROM solar_system WHERE solar_system_id IN ({nph}) AND region_id IS NOT NULL",
-                        tuple(sorted(near_sys)),
-                    )
-                ]
-                if near_regions:
-                    rph = ",".join("?" for _ in near_regions)
-                    where.append(f"region_id IN ({rph})")
-                    params.extend(near_regions)
-        except Exception:
-            log.debug("跳数邻域预筛失败，回退全宇宙扫描", exc_info=True)
-    if npc_only:
-        where.append("start_location_id < 1000000000000 AND end_location_id < 1000000000000")
-    if max_volume_m3 > 0:
-        where.append("COALESCE(volume, 0) <= ?")
-        params.append(float(max_volume_m3))
-    if max_collateral_isk > 0:
-        where.append("COALESCE(collateral, 0) <= ?")
-        params.append(float(max_collateral_isk))
-    if min_reward_isk > 0:
-        where.append("COALESCE(reward, 0) >= ?")
-        params.append(float(min_reward_isk))
-
-    sql = (
-        "SELECT contract_id, region_id, title, reward, collateral, volume, days_to_complete, "
-        "date_issued, date_expired, start_location_id, end_location_id, issuer_id, fetch_time "
-        "FROM public_contracts WHERE " + " AND ".join(where) + " ORDER BY reward DESC LIMIT ?"
+    sp = CourierScanParams(
+        effective_mode=effective_mode,
+        eff_highsec=effective_mode == "highsec",
+        whitelist={int(x) for x in (safe_whitelist or set())},
+        start_sys=int(start_system_id or 0),
+        dest_sys=int(dest_system_id or 0),
+        detour_limit=max(0, int(max_detour_jumps if max_detour_jumps is not None else 3)),
+        sc_max_kills=max(0, int(shortcut_max_kills)),
+        gank_thr=5 if avoid_gank_systems else 0,
+        avoid_systems=avoid_systems,
+        avoid_gank_systems=avoid_gank_systems,
+        npc_only=npc_only,
+        direction=direction,
+        kw=q.strip().lower(),
+        max_approach_jumps=max_approach_jumps,
+        corridor_only=corridor_only,
+        min_isk_per_jump=min_isk_per_jump,
+        sort_by=sort_by,
+        limit=limit,
     )
-    params.append(min(max(limit * 4, 2000), 10000))
-    rows = get_db().query_all("mkt", sql, tuple(params))
+    eff_highsec = sp.eff_highsec
+    whitelist = sp.whitelist
+    start_sys = sp.start_sys
+    dest_sys = sp.dest_sys
+    detour_limit = sp.detour_limit
+    sc_max_kills = sp.sc_max_kills
+    gank_thr = sp.gank_thr
+
+    sql, sql_params = build_scan_sql(
+        region_id=region_id,
+        region_ids=region_ids,
+        npc_only=npc_only,
+        start_sys=start_sys,
+        max_approach_jumps=max_approach_jumps,
+        min_hours_left=min_hours_left,
+        max_volume_m3=max_volume_m3,
+        max_collateral_isk=max_collateral_isk,
+        min_reward_isk=min_reward_isk,
+        limit=limit,
+    )
+    rows = get_db().query_all("mkt", sql, sql_params)
 
     npc_ids: set[int] = set()
     for r in rows:
@@ -260,31 +234,10 @@ def scan_courier_contracts(
 
     station_meta = _load_station_meta(npc_ids)
     struct_cache = {} if npc_only else _load_structure_cache()
-    struct_sys_meta: dict[int, tuple[str, float]] = {}
-    if not npc_only and struct_cache:
-        struct_sys_ids = sorted(
-            {
-                int(sc.get("solar_system_id") or 0)
-                for sc in struct_cache.values()
-                if int(sc.get("solar_system_id") or 0) > 0
-            }
-        )
-        if struct_sys_ids:
-            sys_rows = get_db().query_by_ids(
-                "ref",
-                "SELECT solar_system_id, solar_system_name, security "
-                "FROM solar_system WHERE solar_system_id IN ({placeholders})",
-                struct_sys_ids,
-            )
-            struct_sys_meta = {
-                int(sr["solar_system_id"]): (str(sr["solar_system_name"] or ""), float(sr["security"] or 0.0))
-                for sr in sys_rows
-            }
+    struct_sys_meta = {} if npc_only else load_struct_sys_meta(struct_cache)
     kill_map = get_system_kill_map() if (avoid_gank_systems or effective_mode in ("highsec", "safe_shortcut")) else {}
-    kw = q.strip().lower()
 
     out: list[dict[str, Any]] = []
-    # 只对前 limit*2 行按需算星门跳数，避免 10,000 行全算 Dijkstra 拖慢首屏
     jump_cache: dict[tuple[int, int], dict[str, Any]] = {}
     hs_jump_cache: dict[tuple[int, int], int | None] = {}
     _route_dist_cache: dict[tuple[int, int], int | None] = {}
@@ -303,7 +256,7 @@ def scan_courier_contracts(
                 dst,
                 highsec_only=eff_highsec,
                 avoid_systems=avoid_systems,
-                gank_kill_threshold=5 if avoid_gank_systems else 0,
+                gank_kill_threshold=gank_thr,
                 kill_map=kill_map,
                 route_mode=effective_mode,
                 safe_whitelist=whitelist,
@@ -319,7 +272,7 @@ def scan_courier_contracts(
             dest_sys,
             highsec_only=eff_highsec,
             avoid_systems=avoid_systems,
-            gank_kill_threshold=5 if avoid_gank_systems else 0,
+            gank_kill_threshold=gank_thr,
             kill_map=kill_map,
             route_mode=effective_mode,
             safe_whitelist=whitelist,
@@ -336,7 +289,7 @@ def scan_courier_contracts(
                 dest_sys,
                 route_mode="highsec",
                 avoid_systems=avoid_systems,
-                gank_kill_threshold=5 if avoid_gank_systems else 0,
+                gank_kill_threshold=gank_thr,
                 kill_map=kill_map,
             )["jumps"]
         corridor = {
@@ -349,87 +302,15 @@ def scan_courier_contracts(
             "lowsec_systems": base_route.get("lowsec_systems") or [],
         }
 
-    candidates: list[tuple[Any, int, int, bool, bool, str, int, str, float, str, int, str, float, list[str]]] = []
-    pair_order: list[tuple[int, int]] = []
-    pair_seen: set[tuple[int, int]] = set()
-    for r in rows:
-        sl = int(r["start_location_id"] or 0)
-        el = int(r["end_location_id"] or 0)
-        s_is_struct = _is_player_structure(sl)
-        e_is_struct = _is_player_structure(el)
-        if npc_only and (s_is_struct or e_is_struct):
-            continue
-
-        s_name, s_sys, s_sys_name, s_sec = station_meta.get(sl, ("", 0, "", 0.0))
-        e_name, e_sys, e_sys_name, e_sec = station_meta.get(el, ("", 0, "", 0.0))
-        risk_flags: list[str] = []
-
-        if s_is_struct:
-            sc = struct_cache.get(sl)
-            s_name = (sc or {}).get("name") or f"Structure #{sl}"
-            s_sys = int((sc or {}).get("solar_system_id") or 0)
-            if s_sys and s_sys in struct_sys_meta:
-                s_sys_name, s_sec = struct_sys_meta[s_sys]
-            if sc and sc["access_status"] == "private_403":
-                risk_flags.append("structure_private_403")
-            else:
-                risk_flags.append("structure_origin_warning")
-        if e_is_struct:
-            ec = struct_cache.get(el)
-            e_name = (ec or {}).get("name") or f"Structure #{el}"
-            e_sys = int((ec or {}).get("solar_system_id") or 0)
-            if e_sys and e_sys in struct_sys_meta:
-                e_sys_name, e_sec = struct_sys_meta[e_sys]
-            if ec and ec["access_status"] == "private_403":
-                risk_flags.append("structure_private_403")
-            else:
-                risk_flags.append("structure_dest_warning")
-
-        if kw:
-            hay = f"{s_name} {e_name} {s_sys_name} {e_sys_name} {r['title'] or ''} {r['contract_id']}".lower()
-            if kw not in hay:
-                continue
-
-        dir_norm = str(direction or "all").strip().lower()
-        if start_sys > 0:
-            if dir_norm == "outbound" and s_sys != start_sys:
-                continue
-            if dir_norm == "inbound" and e_sys != start_sys:
-                continue
-
-        if (
-            eff_highsec
-            and s_sys
-            and e_sys
-            and (s_sec < logistics.HIGHSEC_MIN_SECURITY or e_sec < logistics.HIGHSEC_MIN_SECURITY)
-        ):
-            continue
-
-        if s_sys and e_sys:
-            jk = (s_sys, e_sys)
-            if jk not in pair_seen and len(pair_order) < 2500:
-                pair_seen.add(jk)
-                pair_order.append(jk)
-        candidates.append(
-            (
-                r,
-                sl,
-                el,
-                s_is_struct,
-                e_is_struct,
-                s_name,
-                s_sys,
-                s_sys_name,
-                s_sec,
-                e_name,
-                e_sys,
-                e_sys_name,
-                e_sec,
-                risk_flags,
-            )
-        )
-
-    gank_thr = 5 if avoid_gank_systems else 0
+    candidates, pair_order = filter_and_tag_candidates(
+        rows,
+        sp,
+        station_meta,
+        struct_cache,
+        struct_sys_meta,
+        is_player_structure_fn=_is_player_structure,
+        highsec_min_security=logistics.HIGHSEC_MIN_SECURITY,
+    )
     if pair_order:
         jump_cache.update(
             logistics.compute_safe_routes_batch(
@@ -636,23 +517,7 @@ def scan_courier_contracts(
             }
         )
 
-    valid_sorts = {
-        "isk_per_jump",
-        "total_isk_per_jump",
-        "reward",
-        "isk_per_m3_jump",
-        "jumps",
-        "approach_jumps",
-        "detour_jumps",
-        "isk_per_detour_jump",
-        "volume",
-        "collateral",
-    }
-    sort_key = sort_by if sort_by in valid_sorts else "isk_per_jump"
-    if sort_key in ("jumps", "approach_jumps", "detour_jumps"):
-        out.sort(key=lambda x: int(x[sort_key]) if x.get(sort_key) is not None else 99999)
-    else:
-        out.sort(key=lambda x: float(x.get(sort_key) or 0.0), reverse=True)
+    out = sort_courier_items(out, sort_by)
 
     return {
         "total_matched": len(out),

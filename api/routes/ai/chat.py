@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import json
-import time
 import uuid
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -24,7 +21,6 @@ from services.ai.tools import (
     tool_schemas,
     truncate_tool_result,
 )
-from services.infra.database_manager import get_db
 
 from ._common import (
     _APPLIABLE_PROPOSAL_KINDS,
@@ -299,162 +295,40 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                         llm_messages.append(assistant_msg)
 
                         # 规划本轮可并发执行的工具与被熔断/跳过的条目
-                        executable: list[tuple[int, str, dict[str, Any], str]] = []
-                        skipped_results: dict[int, tuple[str, dict[str, Any], str, dict[str, Any]]] = {}
-                        force_converge = False
+                        from .chat_stream_helpers import execute_tools_parallel, plan_tool_calls
 
-                        for idx, tc in enumerate(tool_calls):
-                            t_name, t_args, t_call_id = _parse_tool_call(tc)
-                            if not t_name:
-                                skipped_results[idx] = (
-                                    "",
-                                    t_args,
-                                    t_call_id,
-                                    {"ok": False, "error": "工具调用缺少名称"},
-                                )
-                                continue
-                            if idx >= _MAX_ROUND_TOOL_CALLS:
-                                skipped_results[idx] = (
-                                    t_name,
-                                    t_args,
-                                    t_call_id,
-                                    {
-                                        "ok": False,
-                                        "error": f"单轮工具调用超过上限（{_MAX_ROUND_TOOL_CALLS} 个），已跳过",
-                                    },
-                                )
-                                continue
-                            if len(used_tools) + len(executable) >= _MAX_TOTAL_TOOL_CALLS:
-                                skipped_results[idx] = (
-                                    t_name,
-                                    t_args,
-                                    t_call_id,
-                                    {
-                                        "ok": False,
-                                        "error": f"单次对话工具调用已达上限（{_MAX_TOTAL_TOOL_CALLS} 个），请直接总结回答",
-                                    },
-                                )
-                                force_converge = True
-                                continue
-                            canon = json.dumps(t_args, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-                            ckey = (t_name, canon)
-                            call_counts[ckey] = call_counts.get(ckey, 0) + 1
-                            if call_counts[ckey] >= _MAX_REPEAT_TOOL_CALLS:
-                                skipped_results[idx] = (
-                                    t_name,
-                                    t_args,
-                                    t_call_id,
-                                    {
-                                        "ok": False,
-                                        "error": f"工具 {t_name} 相同参数重复调用已熔断，请直接使用已有结果回答",
-                                    },
-                                )
-                                force_converge = True
-                                continue
-                            used_tools.append(t_name)
-                            executable.append((idx, t_name, t_args, t_call_id))
-
+                        executable, skipped_results, force_converge = plan_tool_calls(
+                            tool_calls,
+                            used_tools,
+                            call_counts,
+                            parse_tool_call_fn=_parse_tool_call,
+                            max_round_calls=_MAX_ROUND_TOOL_CALLS,
+                            max_total_calls=_MAX_TOTAL_TOOL_CALLS,
+                            max_repeat_calls=_MAX_REPEAT_TOOL_CALLS,
+                        )
                         executed_map: dict[int, tuple[str, dict[str, Any], int, bool, str, dict[str, Any]]] = {}
-                        if executable:
-                            for _idx, t_name, t_args, _t_call_id in executable:
-                                yield _sse(
-                                    {
-                                        "event": "tool_step",
-                                        "type": "tool_step",
-                                        "call_id": _t_call_id,
-                                        "tool": t_name,
-                                        "args": t_args,
-                                        "args_summary": _args_summary(t_args),
-                                        "status": "running",
-                                        "summary": f"正在调用 {t_name}…",
-                                    }
-                                )
-                            max_workers = min(_MAX_ROUND_TOOL_CALLS, len(executable))
-
-                            def _run_tool_with_cleanup(
-                                name: str, args: dict[str, Any]
-                            ) -> tuple[str, dict[str, Any], int, bool, str, dict[str, Any]]:
-                                try:
-                                    return _execute_single_tool(name, args)
-                                finally:
-                                    try:
-                                        get_db().close_thread_connections()
-                                    except Exception:
-                                        log.debug("AI 工具线程回收 DB 连接失败", exc_info=True)
-
-                            with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="ai-tool") as pool:
-                                fut_map = {
-                                    pool.submit(_run_tool_with_cleanup, t_name, t_args): (
-                                        idx,
-                                        t_name,
-                                        t_args,
-                                        t_call_id,
-                                    )
-                                    for idx, t_name, t_args, t_call_id in executable
-                                }
-                                for fut in as_completed(fut_map):
-                                    idx, _tn, _ta, _tcid = fut_map[fut]
-                                    res_tuple = fut.result()
-                                    executed_map[idx] = res_tuple
-                                    t_name, t_args, elapsed_ms, ok_flag, summary, raw_res = res_tuple
-                                    step_ev = {
-                                        "event": "tool_step",
-                                        "type": "tool_step",
-                                        "call_id": _tcid,
-                                        "tool": t_name,
-                                        "args": t_args,
-                                        "args_summary": _args_summary(t_args),
-                                        "duration_ms": elapsed_ms,
-                                        "ok": ok_flag,
-                                        "status": "ok" if ok_flag else "error",
-                                        "summary": summary,
-                                    }
-                                    tool_steps.append(step_ev)
-                                    yield _sse(step_ev)
-                                    if t_name in _UI_ACTION_TOOL_NAMES and ok_flag and isinstance(raw_res, dict):
-                                        ui_data = raw_res.get("data")
-                                        if isinstance(ui_data, dict):
-                                            yield _sse({"type": "ui_action", **ui_data})
-                                    if t_name in _PROPOSAL_TOOL_NAMES and isinstance(raw_res, dict):
-                                        p_data = raw_res.get("data")
-                                        if (
-                                            isinstance(p_data, dict)
-                                            and p_data.get("kind") in _DISPLAYABLE_PROPOSAL_KINDS
-                                        ):
-                                            p_kind = str(p_data.get("kind") or "")
-                                            p_items = p_data.get("items") or []
-                                            can_auto_exec = (
-                                                execution_mode == "auto"
-                                                and p_kind in _APPLIABLE_PROPOSAL_KINDS
-                                                and p_kind not in _HIGH_RISK_PROPOSAL_KINDS
-                                                and not t_name.startswith("esi.")
-                                                and 0 < len(p_items) <= _AUTO_EXECUTE_MAX_ITEMS
-                                            )
-                                            if can_auto_exec:
-                                                auto_res = _execute_and_record_proposal(
-                                                    p_data, list(range(len(p_items)))
-                                                )
-                                                if auto_res.get("ok"):
-                                                    yield _sse(
-                                                        {
-                                                            "type": "action_executed",
-                                                            "kind": auto_res["kind"],
-                                                            "note": auto_res["note"],
-                                                            "ids": auto_res["ids"],
-                                                            "undo_token": auto_res["undo_token"],
-                                                            "target_nav": auto_res.get("target_nav") or "industry",
-                                                        }
-                                                    )
-                                                else:
-                                                    proposal_out = p_data
-                                                    yield _sse(
-                                                        {"event": "proposal", "type": "proposal", "proposal": p_data}
-                                                    )
-                                            else:
-                                                proposal_out = p_data
-                                                yield _sse(
-                                                    {"event": "proposal", "type": "proposal", "proposal": p_data}
-                                                )
+                        for sse_line, meta in execute_tools_parallel(
+                            executable,
+                            execute_single_tool_fn=_execute_single_tool,
+                            args_summary_fn=_args_summary,
+                            sse_fn=_sse,
+                            max_round_calls=_MAX_ROUND_TOOL_CALLS,
+                            execution_mode=execution_mode,
+                            ui_action_tool_names=_UI_ACTION_TOOL_NAMES,
+                            proposal_tool_names=_PROPOSAL_TOOL_NAMES,
+                            displayable_kinds=_DISPLAYABLE_PROPOSAL_KINDS,
+                            appliable_kinds=_APPLIABLE_PROPOSAL_KINDS,
+                            high_risk_kinds=_HIGH_RISK_PROPOSAL_KINDS,
+                            auto_execute_max_items=_AUTO_EXECUTE_MAX_ITEMS,
+                            execute_and_record_proposal_fn=_execute_and_record_proposal,
+                        ):
+                            if meta is not None:
+                                if meta["_kind"] == "step":
+                                    executed_map[meta["idx"]] = meta["res"]
+                                    tool_steps.append(meta["step"])
+                                elif meta["_kind"] == "proposal":
+                                    proposal_out = meta["proposal"]
+                            yield sse_line
 
                         for idx in range(len(tool_calls)):
                             if idx in executed_map:
@@ -546,58 +420,34 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                 online_failed = False
 
             if not online and not used_llm and not was_cancelled:
-                picked = _pick_offline_tools(user_text)
-                tool_outputs: list[tuple[str, Any]] = []
-                for tool_name, nav, args in picked:
-                    if cancel_event.is_set():
-                        was_cancelled = True
-                        break
-                    yield _sse(
-                        {
-                            "event": "tool_step",
-                            "type": "tool_step",
-                            "tool": tool_name,
-                            "args": args,
-                            "args_summary": _args_summary(args),
-                            "status": "running",
-                            "summary": f"正在调用 {tool_name}…",
-                        }
-                    )
-                    t_name, t_args, elapsed_ms, ok_flag, summary, res = _execute_single_tool(tool_name, args)
-                    used_tools.append(t_name)
-                    tool_outputs.append((t_name, res))
-                    if ok_flag:
-                        evidence_items.append(
-                            {
-                                "label": f"{t_name} → {_PAGE_NAV_LABELS.get(nav, nav)}",
-                                "nav": nav,
-                                "tool": t_name,
-                            }
-                        )
-                    step_ev = {
-                        "event": "tool_step",
-                        "type": "tool_step",
-                        "tool": t_name,
-                        "args": t_args,
-                        "args_summary": _args_summary(t_args),
-                        "duration_ms": elapsed_ms,
-                        "ok": ok_flag,
-                        "status": "ok" if ok_flag else "error",
-                        "summary": summary,
-                    }
-                    tool_steps.append(step_ev)
-                    yield _sse(step_ev)
+                from .chat_stream_helpers import run_offline_fallback
 
-                if not was_cancelled:
-                    if evidence_items:
-                        yield _sse({"type": "evidence", "event": "evidence", "items": evidence_items})
-                    accumulated = _format_offline_reply(user_text, page, tool_outputs)
-                    for part in _chunk_text(accumulated, 32):
-                        if cancel_event.is_set():
+                for sse_line, meta in run_offline_fallback(
+                    user_text,
+                    page,
+                    cancel_event,
+                    pick_offline_tools_fn=_pick_offline_tools,
+                    execute_single_tool_fn=_execute_single_tool,
+                    args_summary_fn=_args_summary,
+                    format_offline_reply_fn=_format_offline_reply,
+                    chunk_text_fn=_chunk_text,
+                    page_nav_labels=_PAGE_NAV_LABELS,
+                    sse_fn=_sse,
+                ):
+                    if meta is not None:
+                        mk = meta["_kind"]
+                        if mk == "cancelled":
                             was_cancelled = True
                             break
-                        yield _sse({"type": "delta", "content": part})
-                        time.sleep(0.015)
+                        if mk == "offline_step":
+                            used_tools.append(meta["tool"])
+                            tool_steps.append(meta["step"])
+                            if meta["evidence"] is not None:
+                                evidence_items.append(meta["evidence"])
+                        elif mk == "delta":
+                            accumulated += str(meta["content"])
+                    if sse_line:
+                        yield sse_line
 
             assistant_record: dict[str, Any] = {
                 "role": "assistant",
