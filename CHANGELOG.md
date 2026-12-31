@@ -6,6 +6,32 @@
 
 <!-- version list -->
 
+## v1.1.0 (2027-01-01)
+
+### Features
+
+- **战备配船单 EFT 闭环**: 估价页打通 EFT 格式解析、套数倍率计算与一键转为工业计划弹窗及后端接口
+- **统一多空间市场源 (`MarketSource`)**: 后端引入注册表、流式同步与单点取价路由；前端接入统一选择器、零门槛管理面板与健康引导条
+- **桌面端托盘自动休眠**: 最小化到系统托盘超过宽限期后，自动休眠释放渲染进程与 DuckDB 内存
+- **前端双语彻底清零**: 清零前端 UI 硬编码中文，并将 `i18n_zh_baseline.json` 压缩至最小协议集合
+
+### Security & Dependencies
+
+- **全端依赖安全升级（预计消掉 189/220 条 Dependabot 告警，含全部 3 条 Critical）**:
+  - Python `uv.lock`（116/116）：升级 `aiohttp 3.14.5`、`certifi 2026.11.20`、`urllib3 2.8.1`、`filelock 4.7.0`、`gitpython 3.2.1`、`virtualenv 21.19.0`、`multidict 6.9.1`
+  - 桌面壳 `desktop-electron`：升级 `electron 37.2.0 -> 45.8.3`、`electron-builder 26.0.12 -> 26.18.0`，适配 Electron 45 异步 `clipboard` API（移除老 `extract-zip`）
+  - 文档站 `docs`（26/26）：升级 `dompurify 3.5.3`、`mermaid 11.17.2`，通过 `overrides` 升级 `vite 6.4.6`、`esbuild 0.25.12`、`katex 0.18.11`
+  - 前端 `web`（1/1）：升级 `echarts 5.6.0 -> 6.1.0`
+
+### Refactor & Cleanup
+
+- **全仓死代码与历史资产清理**: 移除宣传片工程 `promo-video/`、废弃旧跑商组件与 `legacyMer` 整组、6 个零生产调用后端模块（`export_helper`、`hot_reload`、`search_history`、`single_instance`、`research_value`、`price_refresh_service`）及对应孤儿文档/测试，清理冗余 `_legacy_sync_patch` 兼容逻辑与过时 QML 文档残留并全量同步 API 文档
+- **热点文件瘦身与架构收口**: 清零架构黄线并拆解 Top 5 高复杂度函数；抽离 `useManufacturableData` 将 `ManufacturableWindow.tsx` 从 695 行瘦身至 338 行
+
+### Tests
+
+- **E2E 与测试拆分**: 补齐 5 条核心业务 Playwright E2E 回归用例，按域拆分超长测试文件并收敛共享 Fixture
+
 ## v1.0.7 (2026-12-31)
 
 ### Refactor & Architecture
