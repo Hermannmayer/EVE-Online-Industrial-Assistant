@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { useShellStore } from "../useShellStore";
+import { useShellStore, readCachedNav } from "../useShellStore";
 
 describe("useShellStore core state invariants", () => {
   beforeEach(() => {
@@ -50,5 +50,18 @@ describe("useShellStore core state invariants", () => {
       });
     }
     expect(useShellStore.getState().aiContextPills.length).toBeLessThanOrEqual(8);
+  });
+
+  it("persists activeNav to localStorage and restores valid cached nav", () => {
+    window.localStorage.removeItem("eve_active_nav");
+    expect(readCachedNav()).toBe("query");
+
+    useShellStore.setState({ activeNav: "query" });
+    useShellStore.getState().setNav("industry");
+    expect(window.localStorage.getItem("eve_active_nav")).toBe("industry");
+    expect(readCachedNav()).toBe("industry");
+
+    window.localStorage.setItem("eve_active_nav", "nonexistent-tab");
+    expect(readCachedNav()).toBe("query");
   });
 });

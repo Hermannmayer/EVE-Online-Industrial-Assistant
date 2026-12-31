@@ -492,6 +492,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/release-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release Memory
+         * @description 释放空闲 DuckDB 句柄并触发一次 GC，供托盘休眠降内存调用。
+         */
+        post: operations["release_memory_api_system_release_memory_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/characters/schema": {
         parameters: {
             query?: never;
@@ -2361,7 +2381,7 @@ export interface paths {
         put?: never;
         /**
          * Preview Blueprint Import
-         * @description 正式蓝图剪贴板解析（兼容 5 列 Tab、过滤材料行、full 默认待删与占用标记）。
+         * @description 正式蓝图剪贴板解析（委托 _blueprint_import）。
          */
         post: operations["preview_blueprint_import_api_inventory_blueprints_import_preview_post"];
         delete?: never;
@@ -2381,7 +2401,7 @@ export interface paths {
         put?: never;
         /**
          * Apply Blueprint Import
-         * @description 正式复用 ui_data_service.apply_blueprint_diff 应用蓝图差异并返回 changes 明细。
+         * @description 正式应用蓝图差异（委托 _blueprint_import）。
          */
         post: operations["apply_blueprint_import_api_inventory_blueprints_import_apply_post"];
         delete?: never;
@@ -2733,7 +2753,7 @@ export interface paths {
         put?: never;
         /**
          * Complete Preflight
-         * @description 批量下线预检：逐行检查蓝图流程缺口并列出待回填实际产出的发明计划。
+         * @description 批量下线预检（委托 _execution_complete）。
          */
         post: operations["complete_preflight_api_industry_plans_complete_preflight_post"];
         delete?: never;
@@ -2753,7 +2773,7 @@ export interface paths {
         put?: never;
         /**
          * Complete Batch
-         * @description 批量下线结算：支持逐行入库机库、蓝图缺口强制放行与发明实际产出回填。
+         * @description 批量下线结算（委托 _execution_complete）。
          */
         post: operations["complete_batch_api_industry_plans_complete_batch_post"];
         delete?: never;
@@ -2771,7 +2791,7 @@ export interface paths {
         };
         /**
          * Get Hangar Material Coverage
-         * @description 返回指定机库内原料对关联活跃计划的覆盖率详情。
+         * @description 返回指定机库内原料对关联活跃计划的覆盖率详情（委托 _execution_complete）。
          */
         get: operations["get_hangar_material_coverage_api_industry_hangars__hangar_id__material_coverage_get"];
         put?: never;
@@ -6147,6 +6167,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_memory_api_system_release_memory_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
         };

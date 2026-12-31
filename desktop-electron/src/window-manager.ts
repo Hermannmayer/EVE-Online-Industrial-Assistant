@@ -7,12 +7,14 @@ import { WindowStateStore, clampMainBounds } from "./window-state";
 
 export interface WindowManagerOptions {
   pageUrl: string; apiBaseUrl: string; token: string; preload: string; stateFile: string;
-  userDataDir?: string; icon?: string;
+  userDataDir?: string; icon?: string; trayHibernateDelayMs?: number;
   isDrainingOrTerminated?: () => boolean;
+  onHibernate?: () => void;
 }
 
 export class WindowManager {
   private main: BrowserWindow | null = null;
+  private trayHibernateTimer: NodeJS.Timeout | null = null;
   private readonly store: WindowStateStore;
   private readonly toolPool: ToolWindowPool;
   private readonly isDrainingFn: () => boolean;
@@ -97,9 +99,37 @@ export class WindowManager {
     return win;
   }
 
-  showMain(): void { const w = this.mainWindow; if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } }
+  getTrayHibernateEnabled(): boolean { return this.store.state.trayHibernate !== false; }
+  setTrayHibernateEnabled(enabled: boolean): void {
+    this.store.state.trayHibernate = Boolean(enabled);
+    this.store.flush(null);
+    if (!enabled) this.cancelTrayHibernate();
+  }
+  private cancelTrayHibernate(): void {
+    if (this.trayHibernateTimer) { clearTimeout(this.trayHibernateTimer); this.trayHibernateTimer = null; }
+  }
+
+  showMain(): void {
+    this.cancelTrayHibernate();
+    const w = this.mainWindow;
+    if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); return; }
+    if (!this.isDrainingFn()) this.createMain();
+  }
   minimizeMain(): void { this.mainWindow?.minimize(); }
-  hideMain(): void { this.mainWindow?.hide(); }
+  hideMain(): void {
+    this.mainWindow?.hide();
+    this.cancelTrayHibernate();
+    if (!this.getTrayHibernateEnabled() || this.isDrainingFn()) return;
+    this.trayHibernateTimer = setTimeout(() => {
+      this.trayHibernateTimer = null;
+      const win = this.main;
+      if (!win || win.isDestroyed() || win.isVisible() || this.isDrainingFn()) return;
+      this.store.flush({ ...win.getBounds(), maximized: win.isMaximized(), onTop: win.isAlwaysOnTop() });
+      win.destroy();
+      this.main = null;
+      this.options.onHibernate?.();
+    }, this.options.trayHibernateDelayMs ?? 60_000);
+  }
   toggleMaximize(): { ok: boolean; maximized: boolean } {
     const w = this.mainWindow;
     if (!w) return { ok: false, maximized: false };
@@ -153,6 +183,7 @@ export class WindowManager {
 
   prepareQuit(): void { /* draining 状态由 LifecycleCoordinator 统一维护 */ }
   destroyAll(): void {
+    this.cancelTrayHibernate();
     const snap = this.main && !this.main.isDestroyed() ? { ...this.main.getBounds(), maximized: this.main.isMaximized(), onTop: this.main.isAlwaysOnTop() } : null;
     this.store.flush(snap);
     if (this.main && !this.main.isDestroyed()) this.main.destroy();

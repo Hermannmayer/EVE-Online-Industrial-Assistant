@@ -18,6 +18,7 @@ export interface SavedState {
   y?: number;
   maximized?: boolean;
   onTop?: boolean;
+  trayHibernate?: boolean;
   toolWindows?: Record<string, SavedToolWindowState>;
 }
 

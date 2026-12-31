@@ -63,6 +63,14 @@ if (!app.requestSingleInstanceLock()) {
     preload: path.join(__dirname, "preload.js"), stateFile: path.join(app.getPath("userData"), "window-state.json"),
     userDataDir: app.getPath("userData"), icon: appIconPath() || undefined,
     isDrainingOrTerminated: () => lifecycle.isDrainingOrTerminated(),
+    onHibernate: () => {
+      const auth = manager?.getApiAuth();
+      if (!auth?.apiBaseUrl) return;
+      void fetch(`${auth.apiBaseUrl}/api/system/release-memory`, {
+        method: "POST",
+        headers: auth.apiToken ? { "X-App-Token": auth.apiToken } : undefined,
+      }).catch(() => {});
+    },
   });
 
   const showMainAndMarkReady = (): void => { lifecycle.markRestoredFromTray(); manager?.showMain(); };
@@ -72,9 +80,10 @@ if (!app.requestSingleInstanceLock()) {
     if (tray || !iconPath) return;
     const img = nativeImage.createFromPath(iconPath);
     tray = new Tray(process.platform === "win32" ? img.resize({ width: 16, height: 16 }) : img);
-    tray.setToolTip("EVE Online 工业助手");
+    tray.setToolTip("EVE 商人助手");
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: "打开主窗口", click: showMainAndMarkReady },
+      { label: "后台休眠省内存", type: "checkbox", checked: manager?.getTrayHibernateEnabled() ?? true, click: (item) => manager?.setTrayHibernateEnabled(item.checked) },
       { type: "separator" },
       { label: "退出", click: () => lifecycle.requestShutdown("tray_exit") },
     ]));
@@ -86,7 +95,7 @@ if (!app.requestSingleInstanceLock()) {
     lifecycle.markHiddenToTray();
     if (trayBalloonShown || !tray || process.platform !== "win32" || typeof tray.displayBalloon !== "function") return;
     trayBalloonShown = true;
-    try { tray.displayBalloon({ iconType: "info", title: "EVE Online 工业助手", content: "应用已最小化到系统托盘，点击托盘图标可重新打开，右键可退出。" }); } catch { /* ignore */ }
+    try { tray.displayBalloon({ iconType: "info", title: "EVE 商人助手", content: "应用已最小化到系统托盘，点击托盘图标可重新打开，右键可退出。" }); } catch { /* ignore */ }
   };
 
   const boot = async (): Promise<void> => {
@@ -129,7 +138,10 @@ if (!app.requestSingleInstanceLock()) {
   };
 
   app.on("second-instance", showMainAndMarkReady);
-  app.on("window-all-closed", () => { if (process.platform !== "darwin") lifecycle.requestShutdown("window_all_closed"); });
+  app.on("window-all-closed", () => {
+    if (lifecycle.getState() === "HIDDEN_IN_TRAY") return;
+    if (process.platform !== "darwin") lifecycle.requestShutdown("window_all_closed");
+  });
   app.on("before-quit", (event) => lifecycle.handleBeforeQuit(event));
   app.on("will-quit", () => lifecycle.handleWillQuit());
   void boot().catch(async (error: unknown) => {

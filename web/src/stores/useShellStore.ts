@@ -233,6 +233,20 @@ function normalizeIntervalMinutes(raw: unknown, fallback = 30): number {
 }
 
 const AI_WIDTH_CACHE_KEY = "eve_ai_width";
+const ACTIVE_NAV_CACHE_KEY = "eve_active_nav";
+const _VALID_NAV_KEYS = new Set<NavKey>(["query", "estimate", "industry", "trade", "watchlist", "contract", "storage"]);
+
+/** 从 localStorage 读取上次停留的合法导航页，失败或非法时回退到 query。 */
+export function readCachedNav(): NavKey {
+  if (typeof window === "undefined") return "query";
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_NAV_CACHE_KEY);
+    if (raw && _VALID_NAV_KEYS.has(raw as NavKey)) return raw as NavKey;
+  } catch {
+    // ignore storage errors
+  }
+  return "query";
+}
 
 function readCachedAiWidth(): number {
   if (typeof window === "undefined") return 420;
@@ -277,7 +291,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
     set({ confirmDialog: { open: false, message: "", resolve: null } });
     if (r) r(ok);
   },
-  activeNav: "query",
+  activeNav: readCachedNav(),
   transitionTick: 0,
   navCollapsed: false,
   aiOpen: false,
@@ -382,6 +396,11 @@ export const useShellStore = create<ShellState>((set, get) => ({
   setNav: (nav) => {
     const prev = get().activeNav;
     if (prev === nav) return;
+    try {
+      window.localStorage.setItem(ACTIVE_NAV_CACHE_KEY, nav);
+    } catch {
+      // ignore storage errors
+    }
     set((s) => ({ activeNav: nav, transitionTick: s.transitionTick + 1 }));
   },
 

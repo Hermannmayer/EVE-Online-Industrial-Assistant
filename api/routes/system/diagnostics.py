@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import subprocess
 import sys
@@ -167,3 +168,13 @@ def storage_cleanup(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         vacuum=bool(body.get("vacuum", True)),
         clean_sde_files=clean_sde,
     )
+
+
+@router.post("/release-memory")
+def release_memory() -> dict[str, bool]:
+    """释放空闲 DuckDB 句柄并触发一次 GC，供托盘休眠降内存调用。"""
+    from services.storage.history_parquet_store import release_idle_duckdb
+
+    release_idle_duckdb(force=True)
+    gc.collect()
+    return {"ok": True}
