@@ -83,7 +83,6 @@ module = [
     "aiohttp.*",
     "aiosqlite.*",
     "yaml.*",
-    "openpyxl.*",
     "tqdm.*",
 ]
 ignore_missing_imports = true

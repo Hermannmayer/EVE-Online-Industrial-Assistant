@@ -40,26 +40,3 @@ def _sanitize_domain_options(key: str, raw: Any) -> dict[str, Any]:
             days = 30
         return {"days": days if days in _VALID_HISTORY_DAYS else 30}
     return {}
-
-
-def _legacy_sync_patch(settings: dict[str, Any]) -> tuple[bool | None, dict[str, Any]]:
-    """从旧版顶层设置字段提取兼容的同步配置补丁。"""
-    auto_global: bool | None = None
-    if "auto_update_enabled" in settings:
-        auto_global = bool(settings.get("auto_update_enabled"))
-    prices_patch: dict[str, Any] = {}
-    if "auto_update_enabled" in settings:
-        prices_patch["enabled"] = bool(settings.get("auto_update_enabled"))
-    if isinstance(settings.get("update_regions"), list):
-        regions = [str(r) for r in settings["update_regions"] if str(r) in TRADE_HUBS]
-        if regions:
-            prices_patch["options"] = {"regions": regions}
-    raw_interval = settings.get("update_interval")
-    if raw_interval is not None:
-        try:
-            interval_min = int(raw_interval)
-            if interval_min > 0:
-                prices_patch["ttl_seconds"] = _clamp_ttl(interval_min * 60, 1800)
-        except (TypeError, ValueError):
-            pass
-    return auto_global, prices_patch

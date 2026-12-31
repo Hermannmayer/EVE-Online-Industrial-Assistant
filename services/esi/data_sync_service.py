@@ -25,7 +25,6 @@ from core.cache_generation import (
 )
 from services.esi.data_sync_config import (
     _clamp_ttl,
-    _legacy_sync_patch,
     _sanitize_domain_options,
 )
 from services.esi.data_sync_runner import (
@@ -221,18 +220,15 @@ def default_sync_config() -> dict[str, Any]:
 
 
 def get_sync_config() -> dict[str, Any]:
-    """读取并合并持久化同步策略配置，同时与旧版价格更新字段平滑联动。"""
+    """读取并合并持久化同步策略配置。"""
     settings = user_settings.load_settings()
     cfg = default_sync_config()
     raw_saved = settings.get("sync_config")
     saved = raw_saved if isinstance(raw_saved, dict) else {}
     saved_domains = saved.get("domains") if isinstance(saved.get("domains"), dict) else {}
 
-    legacy_auto, legacy_prices = _legacy_sync_patch(settings)
     if "auto_sync_enabled" in saved:
         cfg["auto_sync_enabled"] = bool(saved.get("auto_sync_enabled"))
-    elif legacy_auto is not None:
-        cfg["auto_sync_enabled"] = legacy_auto
 
     for meta in SYNC_DOMAINS:
         entry = cfg["domains"][meta.key]
@@ -241,17 +237,11 @@ def get_sync_config() -> dict[str, Any]:
 
         if "enabled" in d_saved:
             entry["enabled"] = bool(d_saved.get("enabled"))
-        elif meta.key == "prices" and "enabled" in legacy_prices:
-            entry["enabled"] = bool(legacy_prices["enabled"])
 
         if "ttl_seconds" in d_saved:
             entry["ttl_seconds"] = _clamp_ttl(d_saved.get("ttl_seconds"), meta.ttl_seconds)
-        elif meta.key == "prices" and "ttl_seconds" in legacy_prices:
-            entry["ttl_seconds"] = _clamp_ttl(legacy_prices["ttl_seconds"], meta.ttl_seconds)
 
         raw_opts = d_saved.get("options") if "options" in d_saved else None
-        if raw_opts is None and meta.key == "prices" and "options" in legacy_prices:
-            raw_opts = legacy_prices["options"]
         entry["options"] = _sanitize_domain_options(meta.key, raw_opts if raw_opts is not None else entry["options"])
 
     return cfg
