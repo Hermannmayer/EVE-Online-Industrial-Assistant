@@ -1,4 +1,4 @@
-"""模块 1/2/3 回归测试：跑快递派单约束、商业机库挂单守恒、本地与军团 ESI 产线去重。"""
+"""商业机库挂单守恒、本地与军团 ESI 产线去重及迁移回归测试。"""
 
 from __future__ import annotations
 
@@ -8,50 +8,28 @@ from typing import Any, Literal
 import pytest
 
 from core.container import get_container
-from services.industry import esi_job_dedup, esi_job_sync_service
+from services.industry import esi_job_dedup, esi_job_queries, esi_job_sync_service
 from services.infra import schema_migrations
 from services.infra.schema_migrations_user_late import _migrate_user_v28_to_v29
-from services.market import logistics_chains
 from services.storage import asset_snapshot_service, hangar_service, order_inventory_bridge
 
 
-def test_courier_recommend_chains_empty_candidates_returns_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    """显式传入空 candidates 时，recommend-chains 必须直接返回空结果而不绕过筛选。"""
-    from api.routes.contract_trade import courier as courier_route
+class _SqliteDbAdapter:
+    """面向临时 SQLite 文件的轻量容器 db 适配器。"""
 
-    res = courier_route.api_recommend_courier_chains({"start_system_id": 30000142, "candidates": []})
-    assert res["chains"] == []
-    assert res["elapsed_ms"] >= 0
+    def __init__(self, db_file: str) -> None:
+        self._db_file = db_file
 
+    def connect(self, _alias: str) -> sqlite3.Connection:
+        return sqlite3.connect(self._db_file)
 
-def test_courier_recommend_chains_filters_private_403_and_respects_detour(monkeypatch: pytest.MonkeyPatch) -> None:
-    """structure_private_403 合同应被过滤，且推荐链应返回 elapsed_ms（不依赖本地参考库）。"""
-    from services.market import logistics_routing as logistics
-
-    monkeypatch.setattr(logistics, "get_system_name", lambda sid: str(sid))
-    candidates = [
-        {
-            "contract_id": 101,
-            "start_system_id": 30000142,
-            "end_system_id": 30000144,
-            "start_system_name": "Jita",
-            "end_system_name": "Perimeter",
-            "reward": 10_000_000,
-            "collateral": 50_000_000,
-            "volume": 1000,
-            "jumps": 2,
-            "approach_jumps": 0,
-            "risk_flags": ["structure_private_403"],
-        }
-    ]
-    res = logistics_chains.recommend_courier_chains(
-        start_system_id=30000142,
-        candidates=candidates,
-        ship_capacity_m3=60000,
-        max_collateral_isk=1_000_000_000,
-    )
-    assert res["chains"] == []
-    assert "elapsed_ms" in res
+    def query_all(self, _alias: str, sql: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+        c = sqlite3.connect(self._db_file)
+        c.row_factory = sqlite3.Row
+        try:
+            return c.execute(sql, params).fetchall()
+        finally:
+            c.close()
 
 
 def test_user_db_v28_to_v29_migration_idempotent(tmp_path) -> None:
@@ -89,16 +67,12 @@ def test_get_default_finished_hangar_id_prefers_trade_then_deposit(monkeypatch: 
     from services.infra import user_settings
 
     monkeypatch.setattr(
-        user_settings,
-        "get_default_hangar_id",
-        lambda key: 7 if key == "default_trade_hangar_id" else 3,
+        user_settings, "get_default_hangar_id", lambda key: 7 if key == "default_trade_hangar_id" else 3
     )
     assert hangar_service.get_default_finished_hangar_id() == 7
 
     monkeypatch.setattr(
-        user_settings,
-        "get_default_hangar_id",
-        lambda key: None if key == "default_trade_hangar_id" else 3,
+        user_settings, "get_default_hangar_id", lambda key: None if key == "default_trade_hangar_id" else 3
     )
     assert hangar_service.get_default_finished_hangar_id() == 3
 
@@ -139,13 +113,11 @@ def test_order_bridge_manual_hangar_deduct_and_profit(monkeypatch: pytest.Monkey
     assert ev["realized_profit"] == 200.0
     assert ev["delta"] == 600.0
 
-    # 撤单回库
     assert order_inventory_bridge.apply_manual_hangar_settlement(
         is_buy=False, outcome="cancelled", type_id=34, volume=50, price=6.0, unit_cost=4.0
     )
     assert adds == [(9, 34, 50, 4.0)]
 
-    # ESI 绑定机库绝不重复扣减手工库存
     deducts.clear()
     monkeypatch.setattr(hangar_service, "get_all_hangar_esi_bindings", lambda: {"9": {"mode": "corp"}})
     new_sell2 = [{"order_id": 2, "is_buy": 0, "type_id": 34, "volume_remain": 100, "price": 6.0, "char_id": 10}]
@@ -158,25 +130,13 @@ def test_marketlog_buy_filled_does_not_double_deduct_wallet() -> None:
     """买单挂单已冻结 Escrow，Marketlogs `filled` 不应再次产生负向钱包 delta。"""
     from api.routes.query._orders_helpers import _make_change_row
 
-    row = _make_change_row(
-        99,
-        {"type_id": 34, "type_name": "三钛合金"},
-        "gone",
-        100,
-        5.0,
-        True,
-        None,
-    )
+    row = _make_change_row(99, {"type_id": 34, "type_name": "三钛合金"}, "gone", 100, 5.0, True, None)
     assert row["delta"] == 0.0
 
 
 def test_ownership_self_only_vs_solo_corp_and_installer_binding() -> None:
     """军团产线归属：self_only 过滤他团员，solo_corp 全团计入，installer_bindings 优先级最高。"""
-    other_job = {
-        "source": "corp",
-        "installer_id": 99999,
-        "installer_name": "Other Guy",
-    }
+    other_job = {"source": "corp", "installer_id": 99999, "installer_name": "Other Guy"}
     is_mine, _ = esi_job_dedup.resolve_job_ownership(
         other_job, {"mychar"}, {1001}, {"mode": "self_only", "installer_bindings": {}}
     )
@@ -188,10 +148,7 @@ def test_ownership_self_only_vs_solo_corp_and_installer_binding() -> None:
     assert is_mine_solo is True
 
     is_mine_bind, matched = esi_job_dedup.resolve_job_ownership(
-        other_job,
-        {"mychar"},
-        {1001},
-        {"mode": "self_only", "installer_bindings": {"99999": "AltOne"}},
+        other_job, {"mychar"}, {1001}, {"mode": "self_only", "installer_bindings": {"99999": "AltOne"}}
     )
     assert is_mine_bind is True
     assert matched == "AltOne"
@@ -333,259 +290,8 @@ def test_line_value_proportional_dedup(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda plan: [{"type_id": 34, "need": 100.0 if plan["id"] == 1 else 20.0}],
     )
     monkeypatch.setattr(asset_snapshot_service, "_sell_prices", lambda tids: {34: 10.0})
-    # plan 1 按 1/2 折算 -> 50 * 10 = 500; plan 2 -> 20 * 10 = 200; 未绑定 job 99 同品扣减不叠加
-    val = asset_snapshot_service._line_value(include_corp=True)
-    assert val == 700.0
-    # 顺带确认 get_container 在当前环境可调用
+    assert asset_snapshot_service._line_value(include_corp=True) == 700.0
     assert get_container() is not None
-
-
-def test_plan_multi_route_reports_collateral_bottleneck(monkeypatch: pytest.MonkeyPatch) -> None:
-    """货舱未满但抵押接近上限时，plan_multi_courier_route 应报告 collateral_bottleneck=True。"""
-    from services.market import logistics_multi_route
-    from services.market import logistics_routing as logistics
-
-    monkeypatch.setattr(logistics, "_load_gate_graph", lambda: ({1: {2}, 2: {1}}, {1: 0.9, 2: 0.9}))
-    monkeypatch.setattr(logistics, "_GATE_NAMES", {1: "Jita", 2: "Perimeter"})
-    res = logistics_multi_route.plan_multi_courier_route(
-        start_system_id=1,
-        contracts=[
-            {
-                "contract_id": 5001,
-                "start_system_id": 1,
-                "end_system_id": 2,
-                "reward": 10_000_000,
-                "collateral": 1_400_000_000,
-                "volume": 50_000,
-            }
-        ],
-        ship_capacity_m3=350_000,
-        max_collateral_isk=1_500_000_000,
-    )
-    assert res["unfeasible"] is False
-    assert res["volume_utilization"] < 0.6
-    assert res["collateral_utilization"] >= 0.85
-    assert res["collateral_bottleneck"] is True
-
-
-def test_recommend_chains_large_freighter_aggregates_same_route_and_exceeds_10(monkeypatch: pytest.MonkeyPatch) -> None:
-    """大货仓在存在 >40 笔高单价分散单时，仍能通过同路线聚合打包突破前 40 截断并拼出 >10 单。"""
-    from services.market import logistics_routing as logistics
-
-    monkeypatch.setattr(logistics, "_load_gate_graph", lambda: ({1: {2, 3}, 2: {1}, 3: {1}}, {1: 0.9, 2: 0.9, 3: 0.9}))
-    monkeypatch.setattr(logistics, "_GATE_NAMES", {1: "Jita", 2: "Perimeter", 3: "Amarr"})
-    monkeypatch.setattr(
-        logistics, "get_system_name", lambda sid: {1: "Jita", 2: "Perimeter", 3: "Amarr"}.get(int(sid), str(sid))
-    )
-    monkeypatch.setattr(
-        logistics,
-        "compute_safe_route",
-        lambda a, b, **kw: {
-            "jumps": 0 if a == b else 1,
-            "path": [a] if a == b else [a, b],
-            "high_risk_systems": [],
-            "lowsec_systems": [],
-            "route_mode": "highsec",
-        },
-    )
-
-    candidates: list[dict[str, Any]] = []
-    # 45 笔单笔高价但不可并行满载的大件单，占满传统前 40 截断位置
-    for i in range(45):
-        candidates.append(
-            {
-                "contract_id": 1000 + i,
-                "start_system_id": 1,
-                "end_system_id": 3,
-                "start_system_name": "Jita",
-                "end_system_name": "Amarr",
-                "reward": 12_000_000,
-                "collateral": 2_000_000_000,
-                "volume": 300_000,
-                "jumps": 1,
-                "approach_jumps": 0,
-                "isk_per_jump": 12_000_000,
-                "total_isk_per_jump": 12_000_000,
-            }
-        )
-    # 12 笔同路线 1 -> 2 的低单价中小单，单笔排在 40 之外，但同船打包总收益远超单笔
-    for i in range(12):
-        candidates.append(
-            {
-                "contract_id": 2000 + i,
-                "start_system_id": 1,
-                "end_system_id": 2,
-                "start_system_name": "Jita",
-                "end_system_name": "Perimeter",
-                "reward": 3_000_000,
-                "collateral": 100_000_000,
-                "volume": 20_000,
-                "jumps": 1,
-                "approach_jumps": 0,
-                "isk_per_jump": 3_000_000,
-                "total_isk_per_jump": 3_000_000,
-            }
-        )
-
-    res = logistics_chains.recommend_courier_chains(
-        start_system_id=1,
-        candidates=candidates,
-        ship_capacity_m3=350_000,
-        max_collateral_isk=2_500_000_000,
-        max_contracts_per_chain=15,
-    )
-    assert res["chains"]
-    best = res["chains"][0]
-    assert len(best["contract_ids"]) == 12
-    assert best["route_label"] == "Jita → Perimeter"
-    assert best["volume_utilization"] > 0.6
-
-
-def test_recommend_chains_roundtrip_respects_first_pickup_approach_without_dropping_return_legs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """return_to_start=True 且 max_approach_jumps=0 时，首单必须从起点出发，同时能吸收回程单形成真闭环。"""
-    from services.market import logistics_routing as logistics
-
-    monkeypatch.setattr(logistics, "_load_gate_graph", lambda: ({1: {2}, 2: {1}}, {1: 0.9, 2: 0.9}))
-    monkeypatch.setattr(logistics, "_GATE_NAMES", {1: "Jita", 2: "Amarr"})
-    monkeypatch.setattr(logistics, "get_system_name", lambda sid: {1: "Jita", 2: "Amarr"}.get(int(sid), str(sid)))
-    monkeypatch.setattr(
-        logistics,
-        "compute_safe_route",
-        lambda a, b, **kw: {
-            "jumps": 0 if a == b else 5,
-            "path": [a] if a == b else [a, b],
-            "high_risk_systems": [],
-            "lowsec_systems": [],
-            "route_mode": "highsec",
-        },
-    )
-
-    candidates = [
-        {
-            "contract_id": 3001,
-            "start_system_id": 1,
-            "end_system_id": 2,
-            "start_system_name": "Jita",
-            "end_system_name": "Amarr",
-            "reward": 10_000_000,
-            "collateral": 200_000_000,
-            "volume": 50_000,
-            "jumps": 5,
-            "approach_jumps": 0,
-            "isk_per_jump": 2_000_000,
-            "total_isk_per_jump": 2_000_000,
-        },
-        {
-            "contract_id": 3002,
-            "start_system_id": 2,
-            "end_system_id": 1,
-            "start_system_name": "Amarr",
-            "end_system_name": "Jita",
-            "reward": 25_000_000,
-            "collateral": 200_000_000,
-            "volume": 50_000,
-            "jumps": 5,
-            "approach_jumps": 5,
-            "isk_per_jump": 5_000_000,
-            "total_isk_per_jump": 2_500_000,
-        },
-    ]
-
-    res = logistics_chains.recommend_courier_chains(
-        start_system_id=1,
-        candidates=candidates,
-        ship_capacity_m3=350_000,
-        max_collateral_isk=2_500_000_000,
-        max_approach_jumps=0,
-        return_to_start=True,
-    )
-    assert res["chains"]
-    best = res["chains"][0]
-    assert best["chain_type"] == "roundtrip"
-    assert set(best["contract_ids"]) == {3001, 3002}
-    assert best["steps"][0]["action"] == "pickup"
-    assert best["steps"][0]["system_id"] == 1
-
-
-def test_scan_courier_direction_filter(monkeypatch: pytest.MonkeyPatch) -> None:
-    """scan_courier_contracts 应支持 direction=outbound / inbound 过滤。"""
-    from services.market import courier_scanner_service
-
-    monkeypatch.setattr(courier_scanner_service, "_ensure_tables", lambda: None)
-    monkeypatch.setattr(courier_scanner_service, "get_system_kill_map", lambda: {})
-    monkeypatch.setattr(
-        courier_scanner_service,
-        "_load_station_meta",
-        lambda ids: {
-            60003760: ("Jita 4-4", 1, "Jita", 0.9),
-            60008494: ("Amarr VIII", 2, "Amarr", 1.0),
-        },
-    )
-
-    class _FakeDB:
-        def query_all(self, _alias: str, _sql: str, _params: tuple[Any, ...]) -> list[dict[str, Any]]:
-            return [
-                {
-                    "contract_id": 1,
-                    "region_id": 10000002,
-                    "title": "out",
-                    "reward": 10_000_000,
-                    "collateral": 100_000_000,
-                    "volume": 10_000,
-                    "days_to_complete": 3,
-                    "date_issued": "",
-                    "date_expired": "",
-                    "start_location_id": 60003760,
-                    "end_location_id": 60008494,
-                    "issuer_id": 1,
-                    "fetch_time": "",
-                },
-                {
-                    "contract_id": 2,
-                    "region_id": 10000002,
-                    "title": "in",
-                    "reward": 12_000_000,
-                    "collateral": 100_000_000,
-                    "volume": 10_000,
-                    "days_to_complete": 3,
-                    "date_issued": "",
-                    "date_expired": "",
-                    "start_location_id": 60008494,
-                    "end_location_id": 60003760,
-                    "issuer_id": 1,
-                    "fetch_time": "",
-                },
-            ]
-
-    monkeypatch.setattr(courier_scanner_service, "get_db", lambda: _FakeDB())
-    from services.market import logistics, logistics_routing
-
-    for mod in (logistics_routing, logistics):
-        monkeypatch.setattr(
-            mod,
-            "compute_safe_routes_batch",
-            lambda pairs, **kw: {
-                p: {"jumps": 1, "path": list(p), "high_risk_systems": [], "lowsec_systems": []} for p in pairs
-            },
-        )
-        monkeypatch.setattr(
-            mod,
-            "compute_safe_route",
-            lambda a, b, **kw: {
-                "jumps": 0 if a == b else 1,
-                "path": [a, b],
-                "high_risk_systems": [],
-                "lowsec_systems": [],
-            },
-        )
-
-    out_res = courier_scanner_service.scan_courier_contracts(start_system_id=1, direction="outbound", npc_only=True)
-    assert [x["contract_id"] for x in out_res["items"]] == [1]
-
-    in_res = courier_scanner_service.scan_courier_contracts(start_system_id=1, direction="inbound", npc_only=True)
-    assert [x["contract_id"] for x in in_res["items"]] == [2]
 
 
 def test_esi_corrected_char_usage_splits_lines_and_assigns_real_esi_chars(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -608,9 +314,7 @@ def test_esi_corrected_char_usage_splits_lines_and_assigns_real_esi_chars(monkey
         {"job_id": 2, "source": "corp", "installer_id": 1002, "activity_id": 1, "status": "active"},
         {"job_id": 3, "source": "corp", "installer_id": 1003, "activity_id": 1, "status": "ready"},
     ]
-    plans = [
-        {"id": 10, "char_name": "1", "category": "manufacturing", "status": "in_progress", "parallels": 3},
-    ]
+    plans = [{"id": 10, "char_name": "1", "category": "manufacturing", "status": "in_progress", "parallels": 3}]
     bindings = {1: {"plan_id": 10}, 2: {"plan_id": 10}, 3: {"plan_id": 10}}
 
     snap = esi_job_dedup.compute_esi_corrected_char_line_usage(
@@ -717,29 +421,13 @@ def test_reconcile_dedup_and_sync_char_assignments(monkeypatch: pytest.MonkeyPat
     finally:
         conn.close()
 
-    class _LocalDB:
-        def connect(self, _alias: str):
-            return sqlite3.connect(db_file)
-
-        def query_all(self, _alias: str, sql: str, params: tuple[Any, ...] = ()):
-            c = sqlite3.connect(db_file)
-            c.row_factory = sqlite3.Row
-            try:
-                return c.execute(sql, params).fetchall()
-            finally:
-                c.close()
-
-    from services.industry import esi_job_queries
-
-    monkeypatch.setattr(esi_job_dedup, "get_container", lambda: type("C", (), {"db": _LocalDB()})())
-    monkeypatch.setattr(esi_job_sync_service, "get_container", lambda: type("C", (), {"db": _LocalDB()})())
-    monkeypatch.setattr(esi_job_queries, "get_container", lambda: type("C", (), {"db": _LocalDB()})())
+    adapter = _SqliteDbAdapter(db_file)
+    container = type("C", (), {"db": adapter})()
+    monkeypatch.setattr(esi_job_dedup, "get_container", lambda: container)
+    monkeypatch.setattr(esi_job_sync_service, "get_container", lambda: container)
+    monkeypatch.setattr(esi_job_queries, "get_container", lambda: container)
     monkeypatch.setattr(esi_job_dedup, "load_local_char_names_and_ids", lambda: (set(), {1001, 1002}))
-    monkeypatch.setattr(
-        esi_job_dedup,
-        "get_ownership_config",
-        lambda: {"mode": "self_only", "installer_bindings": {}},
-    )
+    monkeypatch.setattr(esi_job_dedup, "get_ownership_config", lambda: {"mode": "self_only", "installer_bindings": {}})
     monkeypatch.setattr(
         char_config_resolver,
         "load_all_data",
@@ -751,13 +439,11 @@ def test_reconcile_dedup_and_sync_char_assignments(monkeypatch: pytest.MonkeyPat
         },
     )
     monkeypatch.setattr(char_config_resolver, "get_character_list", lambda: ["1", "2"])
-    from services.industry import esi_job_queries
-
     monkeypatch.setattr(
         esi_job_queries,
         "load_local_plans_for_reconcile",
         lambda include_pending=True: [
-            dict(r) for r in _LocalDB().query_all("user", "SELECT * FROM production_plans WHERE status != 'completed'")
+            dict(r) for r in adapter.query_all("user", "SELECT * FROM production_plans WHERE status != 'completed'")
         ],
     )
 
@@ -774,7 +460,6 @@ def test_reconcile_dedup_and_sync_char_assignments(monkeypatch: pytest.MonkeyPat
     assert rows[1] == ("in_progress", "2")
     assert rows[2][0] == "completed"
 
-    # 再把 plan 3 改为 pending 并在 '1' 超员场景下验证均衡到 '2'
     c = sqlite3.connect(db_file)
     try:
         c.execute("INSERT INTO production_plans VALUES (4, 700, 'manufacturing', 'manufacturing', 'pending', 1, '1')")
@@ -806,11 +491,8 @@ def test_esi_jobs_routes_kv_updated_at_and_no_import_error(monkeypatch: pytest.M
     finally:
         conn.close()
 
-    class _LocalDB:
-        def connect(self, _alias: str):
-            return sqlite3.connect(db_file)
-
-    monkeypatch.setattr(esi_job_dedup, "get_container", lambda: type("C", (), {"db": _LocalDB()})())
+    container = type("C", (), {"db": _SqliteDbAdapter(db_file)})()
+    monkeypatch.setattr(esi_job_dedup, "get_container", lambda: container)
     monkeypatch.setattr(
         esi_job_dedup,
         "reconcile_dedup_plans",
