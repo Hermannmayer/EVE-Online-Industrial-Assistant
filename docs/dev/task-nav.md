@@ -62,7 +62,6 @@ cd desktop-electron && npm run typecheck && npm run test
 |---|---|
 | [开发环境](/dev/setup) | 依赖或环境变更、首次跑起来 |
 | [架构说明](/dev/architecture) | 改分层、主题、异步机制 |
-| [界面结构规范图](/dev/ui-blueprint) | 任何 UI 改动前（区域命名以它为准） |
 | [功能链路速查](/dev/flows) | 不清楚某功能从 UI 到 DB 怎么走 |
 | [数据格式](/dev/data) | 改 `market.db` / 导入器 / 字段 |
 | [数据库 ER 图](/dev/database-er) | 跨表查询、加列 |
@@ -74,7 +73,6 @@ cd desktop-electron && npm run typecheck && npm run test
 | [术语表](/dev/glossary) | EVE 术语对不上时 |
 | [演示数据集](/dev/demo-data) | 改 README 配图、造演示库 |
 | [版本管理](/dev/versioning) | 发版、CHANGELOG、semantic-release |
-| [审计报告](/dev/audit-report) | **历史快照**（2026-07-31），只作溯源，不代表现状 |
 
 ## EVE 术语来源
 

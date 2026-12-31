@@ -111,6 +111,7 @@ data/*.yaml
 data/*.pkl
 data/sde.zip
 data/universe_data.json
+data/sde_invnames.json
 # YAML 提取完成标记（运行时生成，随缓存一起重建）
 data/sde_cache_manifest.json
 
@@ -125,6 +126,8 @@ data/market_monitor_cache_*.json
 
 # 一次性审计产物（不随仓库分发）
 audit/
+# 一次性研究分析产物（不随仓库分发）
+research/
 
 # AI 指令文件（本地维护，不入库）
 /CLAUDE.md
@@ -144,10 +147,3 @@ desktop-electron/release/
 # Playwright 巡检产物
 web/test-results/
 web/playwright-report/
-
-# Remotion 宣传片工程依赖与渲染输出（不入库）
-promo-video/node_modules/
-promo-video/out/
-promo-video/public/screenshots/
-promo-video/public/audio/
-promo-video/public/clips/
