@@ -8,6 +8,26 @@
 
 ## 函数
 
+### `_default_chain_me`
+
+```python
+def _default_chain_me(chain_key: str, activity: str) -> int
+```
+
+按 EVE 行业基准返回各产业链材料效率 ME（T1 制造=10，T2 制造=2，其余与反应=0）。
+
+定义行：`24`
+
+### `_chain_caliber_text`
+
+```python
+def _chain_caliber_text(region_id: int, chain_key: str) -> str
+```
+
+按区域与产业链生成准确的动态口径说明（不硬编码 Jita）。
+
+定义行：`35`
+
 ### `_compute_chain_data`
 
 ```python
@@ -16,4 +36,4 @@ def _compute_chain_data(conn, chain_def: dict[str, str], region_id: int, days: i
 
 计算单条动态产业链的时间序列与成分贡献。
 
-定义行：`23`
+定义行：`54`

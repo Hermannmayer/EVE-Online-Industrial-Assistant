@@ -16,7 +16,17 @@ def _hub_to_system_id(hub: str) -> int | None
 
 将贸易中心名称映射为太阳系 ID。
 
-定义行：`12`
+定义行：`15`
+
+### `_call_reaction_score`
+
+```python
+def _call_reaction_score(svc, *args, **kwargs) -> dict
+```
+
+调用评分服务的反应评分，只透传其签名接受的参数。
+
+定义行：`20`
 
 ### `_sum_materials`
 
@@ -26,7 +36,7 @@ def _sum_materials(per_line: list[dict], runs: int=1, structure_mat_saving: floa
 
 将各并行线的单轮材料明细按 type_id 合并并逐线计算整批 total_qty。
 
-定义行：`17`
+定义行：`35`
 
 ### `_batch_materials`
 
@@ -36,7 +46,7 @@ def _batch_materials(materials: list[dict], total_runs: int, me_level: int, savi
 
 为材料明细列表附加整批取整后的 total_qty，返回新列表避免污染缓存引用。
 
-定义行：`41`
+定义行：`59`
 
 ### `_unit_cost_with_overrides`
 
@@ -46,7 +56,7 @@ def _unit_cost_with_overrides(result: dict, cost_overrides: dict[int, float], ba
 
 按材料自制单价覆盖重算单件自制成本；output_qty <= 0 时原样返回 base。
 
-定义行：`49`
+定义行：`67`
 
 ### `calculate_total_metrics`
 
@@ -56,7 +66,7 @@ def calculate_total_metrics(per_run: dict, runs: int=1, parallels: int=1) -> dic
 
 将 per-run 评分结果按 runs/parallels 缩放到计划总数值。
 
-定义行：`66`
+定义行：`84`
 
 ### `combine_per_line`
 
@@ -66,7 +76,7 @@ def combine_per_line(per_line: list[dict], runs: int=1) -> tuple[dict, dict]
 
 将各并行线单轮结果聚合为计划级 (per_run, total)。
 
-定义行：`133`
+定义行：`153`
 
 ### `bound_bpc_costs`
 
@@ -76,7 +86,7 @@ def bound_bpc_costs(db, plan_id: int | None) -> list[float]
 
 查询计划绑定蓝图的每流程成本列表（BPO 为 0，无绑定或查询失败返回 []）。
 
-定义行：`185`
+定义行：`207`
 
 ### `calculate_plan_metrics`
 
@@ -86,7 +96,7 @@ def calculate_plan_metrics(plan_data: dict, char_config: dict, *, mat_hub: str |
 
 从一条生产计划数据计算所有派生指标。
 
-定义行：`204`
+定义行：`226`
 
 ### `reaction_product_ids`
 
@@ -96,7 +106,7 @@ def reaction_product_ids(db, type_ids: list[int]) -> set[int]
 
 查询给定 type_ids 中属于反应产物的集合（分块防超 SQLite 参数上限）。
 
-定义行：`470`
+定义行：`498`
 
 ### `best_blueprint_levels`
 
@@ -106,7 +116,7 @@ def best_blueprint_levels(db, type_ids: list[int]) -> dict[int, tuple[int, int]]
 
 查询用户库存中各制造产物对应最佳蓝图的 (ME, TE) 等级（分块防超 SQLite 参数上限）。
 
-定义行：`493`
+定义行：`521`
 
 ### `manufacturing_unit_costs`
 
@@ -116,4 +126,4 @@ def manufacturing_unit_costs(svc, type_ids: list[int] | set[int], *, mat_hub: st
 
 批量计算物品的单件自制成本（覆盖制造与反应），算不出或无配方者不进结果。
 
-定义行：`529`
+定义行：`557`

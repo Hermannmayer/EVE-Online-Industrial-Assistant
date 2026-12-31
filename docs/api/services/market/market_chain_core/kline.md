@@ -26,4 +26,4 @@ def get_item_industrial_anchors(type_id: int, region_id: int=JITA_RID, hangar_id
 
 返回指定物品的 K 线工业成本与持仓参考线（`FLineChart` 兼容 `refLines` 列表）。
 
-定义行：`118`
+定义行：`119`

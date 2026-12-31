@@ -16,4 +16,4 @@ def get_breadth(region_id: int=JITA_RID, _db=None) -> dict
 
 最新交易日的市场广度：`&#123;date,advancers,decliners,unchanged,turnover&#125;`。
 
-定义行：`10`
+定义行：`11`

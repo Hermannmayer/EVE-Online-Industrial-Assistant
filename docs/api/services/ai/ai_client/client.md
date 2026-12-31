@@ -66,7 +66,7 @@ def _require_configured(self) -> None
 ##### `_validate_urls`
 
 ```python
-def _validate_urls(self, url: str) -> None
+def _validate_urls(self, url: str) -> dict[tuple[str, int], list[str]]
 ```
 
 ::: warning ⚠️ 待补 docstring
@@ -84,7 +84,7 @@ def _auth_headers(self) -> dict[str, str]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`61`
+定义行：`69`
 ##### `_endpoint_url`
 
 ```python
@@ -95,7 +95,7 @@ def _endpoint_url(self) -> str
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`75`
+定义行：`83`
 ##### `chat`
 
 ```python
@@ -104,7 +104,7 @@ def chat(self, messages: list[dict[str, Any]], *, tools: list[dict[str, Any]] | 
 
 发一次非流式对话。失败抛 `AiClientError`（消息已是中文）。
 
-定义行：`88`
+定义行：`96`
 ##### `chat_stream`
 
 ```python
@@ -113,7 +113,7 @@ def chat_stream(self, messages: list[dict[str, Any]], *, tools: list[dict[str, A
 
 流式对话（SSE / NDJSON）。`on_delta(kind, text)` 实时回调 `reasoning` / `content` 增量。
 
-定义行：`162`
+定义行：`170`
 ##### `test_connection`
 
 ```python
@@ -122,7 +122,7 @@ def test_connection(self) -> tuple[bool, str]
 
 配置页的「测试连接」。**不抛异常**，返回 (是否成功, 文案)。
 
-定义行：`256`
+定义行：`264`
 ##### `_extract_model_context_length`
 
 ```python
@@ -131,7 +131,7 @@ def _extract_model_context_length(row: dict[str, Any]) -> int
 
 从 `/models` 单条元数据中探测上下文窗口（兼容 OpenRouter / vLLM / LM Studio / Gemini / 通用网关）。
 
-定义行：`270`
+定义行：`278`
 ##### `list_models_with_meta`
 
 ```python
@@ -140,7 +140,7 @@ def list_models_with_meta(self, timeout: float=20.0) -> tuple[list[str], dict[st
 
 拉服务商支持的模型 id 及其元数据上报的上下文窗口映射 `&#123;model_id: context_window&#125;`。
 
-定义行：`290`
+定义行：`298`
 ##### `list_models`
 
 ```python
@@ -149,4 +149,4 @@ def list_models(self, timeout: float=20.0) -> list[str]
 
 拉服务商支持的模型 id。支持 OpenAI `/models`、Anthropic `/models` 与 Ollama `/api/tags`。
 
-定义行：`332`
+定义行：`340`

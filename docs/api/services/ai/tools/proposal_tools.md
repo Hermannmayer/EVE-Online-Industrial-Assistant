@@ -77,3 +77,23 @@ def _h_trade_propose_cart(args: dict[str, Any]) -> dict[str, Any]
 生成加入跨区搬砖购物车的提案（不写库，用户点应用后才落盘）。
 
 定义行：`138`
+
+### `_h_plan_propose_delete`
+
+```python
+def _h_plan_propose_delete(args: dict[str, Any]) -> dict[str, Any]
+```
+
+生成删除生产计划的高危提案（不写库，必须经用户确认）。
+
+定义行：`160`
+
+### `_h_watchlist_propose_delete`
+
+```python
+def _h_watchlist_propose_delete(args: dict[str, Any]) -> dict[str, Any]
+```
+
+生成移除市场关注条目的高危提案（不写库，必须经用户确认）。
+
+定义行：`183`

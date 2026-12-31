@@ -29,7 +29,7 @@ def _chunks(ids: list[int]) -> Iterable[list[int]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`60`
+定义行：`61`
 
 ### `_build_where`
 
@@ -39,7 +39,7 @@ def _build_where(region_id: int, contract_type: str, filters: dict[str, Any] | N
 
 把筛选条件下推成 SQL —— 先筛再 LIMIT，语义才正确。
 
-定义行：`64`
+定义行：`65`
 
 ### `_contract_rows`
 
@@ -51,7 +51,7 @@ def _contract_rows(region_id: int, contract_type: str, filters: dict[str, Any] |
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`98`
+定义行：`113`
 
 ### `_items_by_contract`
 
@@ -63,7 +63,7 @@ def _items_by_contract(contract_ids: Sequence[int]) -> dict[int, list[dict]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`117`
+定义行：`132`
 
 ### `price_map_for`
 
@@ -73,7 +73,7 @@ def price_map_for(type_ids: Iterable[int], region_id: int, price_type: str='sell
 
 `&#123;type_id: 单价&#125;` —— 本星域缺价的回落到 Jita。
 
-定义行：`136`
+定义行：`151`
 
 ### `_station_lookup`
 
@@ -83,7 +83,7 @@ def _station_lookup(location_ids: Iterable[int]) -> dict[int, dict]
 
 location_id → 站名 / 星系名 / 安全等级。
 
-定义行：`166`
+定义行：`181`
 
 ### `_blueprint_type_ids`
 
@@ -95,7 +95,7 @@ def _blueprint_type_ids(type_ids: Iterable[int]) -> set[int]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`191`
+定义行：`206`
 
 ### `_recipes_for`
 
@@ -105,7 +105,7 @@ def _recipes_for(blueprint_ids: Iterable[int]) -> dict[int, dict]
 
 `&#123;蓝图 type_id: &#123;product_type_id, output_qty, materials: [(mat_id, 基础量)]&#125;&#125;`。
 
-定义行：`202`
+定义行：`217`
 
 ### `_attach_places`
 
@@ -117,7 +117,7 @@ def _attach_places(rows: list[dict]) -> None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`233`
+定义行：`248`
 
 ### `_attach_icons`
 
@@ -127,7 +127,7 @@ def _attach_icons(rows: list[dict], items: dict[int, list[dict]], price_map: dic
 
 给合同行补「里面是什么」：主物品名 + 图标 + 件数。
 
-定义行：`243`
+定义行：`258`
 
 ### `_attach_issuers`
 
@@ -137,7 +137,7 @@ def _attach_issuers(rows: list[dict]) -> None
 
 给合同行补 `issuer_name`（查不到给空串）。
 
-定义行：`262`
+定义行：`277`
 
 ### `count_tab`
 
@@ -147,27 +147,27 @@ def count_tab(region_id: int, contract_type: str, filters: dict[str, Any] | None
 
 当前筛选下这个页签有多少条 —— 页签上的条数徽标用。
 
-定义行：`287`
+定义行：`302`
 
 ### `load_auction_contracts`
 
 ```python
-def load_auction_contracts(region_id: int, price_type: str='sell', filters: dict[str, Any] | None=None, limit: int=DEFAULT_LIMIT) -> list[dict]
+def load_auction_contracts(region_id: int, price_type: str='sell', filters: dict[str, Any] | None=None, limit: int=DEFAULT_LIMIT, *, return_context: bool=False) -> Any
 ```
 
 拍卖合同 —— 内容物市价 vs 一口价（无一口价则按当前出价）。
 
-定义行：`310`
+定义行：`325`
 
 ### `load_exchange_contracts`
 
 ```python
-def load_exchange_contracts(region_id: int, price_type: str='sell', filters: dict[str, Any] | None=None, limit: int=DEFAULT_LIMIT) -> list[dict]
+def load_exchange_contracts(region_id: int, price_type: str='sell', filters: dict[str, Any] | None=None, limit: int=DEFAULT_LIMIT, *, return_context: bool=False) -> Any
 ```
 
 物品交换合同 —— 含蓝图的走「蓝图市价 + 制造利润」，其余走内容物市价。
 
-定义行：`328`
+定义行：`347`
 
 ### `load_courier_contracts`
 
@@ -177,7 +177,7 @@ def load_courier_contracts(region_id: int, jump_mode: str='none', min_security: 
 
 运输合同 —— 报酬摊到每跳 / 每方每跳。
 
-定义行：`365`
+定义行：`394`
 
 ### `_system_ids_for`
 
@@ -187,7 +187,7 @@ def _system_ids_for(rows: list[dict]) -> dict[int, int]
 
 location_id → 星系 id（跳数计算的起点/终点）。
 
-定义行：`402`
+定义行：`431`
 
 ### `list_regions`
 
@@ -197,7 +197,7 @@ def list_regions(query: str='', limit: int=30) -> list[dict]
 
 按名称搜星域 → `[&#123;region_id, name, en_name&#125;]`。中英文都能匹配。
 
-定义行：`424`
+定义行：`453`
 
 ### `region_name`
 
@@ -207,7 +207,7 @@ def region_name(region_id: int) -> str
 
 星域显示名（中文优先）。查不到就返回 id 本身 —— 界面上总得显示点什么。
 
-定义行：`452`
+定义行：`481`
 
 ### `load_contracts`
 
@@ -219,7 +219,7 @@ def load_contracts(region_id: int, contract_type: str='all') -> list[dict]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`489`
+定义行：`518`
 
 ### `load_contract_items`
 
@@ -231,4 +231,4 @@ def load_contract_items(contract_id: int) -> list[dict]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`501`
+定义行：`530`

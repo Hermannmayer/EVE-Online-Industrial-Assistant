@@ -41,7 +41,7 @@ def _load_type_icon_map() -> dict[int, int]
 
 从 typeIDs.yaml 构建 &#123;type_id: iconID&#125; 映射，用于 iconID 去重
 
-定义行：`69`
+定义行：`70`
 
 ### `_build_icon_groups`
 
@@ -51,7 +51,7 @@ def _build_icon_groups(type_ids: list[int], type_icon_map: dict[int, int]) -> di
 
 按 iconID 对 type_id 分组，相同 iconID 的 type 共享同一个图标文件
 
-定义行：`92`
+定义行：`93`
 
 ### `download_icon`
 
@@ -61,7 +61,17 @@ async def download_icon(session: aiohttp.ClientSession, type_id: int, semaphore:
 
 为单个 type_id 下载图标（向后兼容包装，委托给 download_icon_for_group）
 
-定义行：`101`
+定义行：`102`
+
+### `_current_icon_cache_dir`
+
+```python
+def _current_icon_cache_dir() -> Path
+```
+
+运行期动态获取并确保图标缓存目录存在，兼容 EVE_ASSISTANT_APP_ROOT 切换。
+
+定义行：`112`
 
 ### `download_icon_for_group`
 
@@ -71,7 +81,7 @@ async def download_icon_for_group(session: aiohttp.ClientSession, icon_id: int, 
 
 为同一 iconID 的一组 type_id 下载/复制图标（组内只下载一次）。
 
-定义行：`111`
+定义行：`119`
 
 ### `_cached_names`
 
@@ -81,7 +91,7 @@ def _cached_names() -> set[str]
 
 缓存目录里现有的文件名（一次 scandir）。
 
-定义行：`193`
+定义行：`210`
 
 ### `_pending_groups`
 
@@ -91,7 +101,7 @@ def _pending_groups(icon_groups: dict[int, list[int]], names: set[str]) -> list[
 
 只留还有文件缺失的组，并带上「这组缺几个 type 的文件」。
 
-定义行：`207`
+定义行：`224`
 
 ### `download_all`
 
@@ -101,16 +111,14 @@ async def download_all(session: aiohttp.ClientSession, type_ids: list, progress_
 
 批量下载图标（按 iconID 去重，相同图标只下载一次，**已缓存的整组跳过**）。
 
-定义行：`222`
+定义行：`239`
 
 ### `main`
 
 ```python
-async def main(progress_cb=None)
+async def main(progress_cb=None, type_ids: list[int] | None=None)
 ```
 
-::: warning ⚠️ 待补 docstring
-此函数暂无 docstring，欢迎补充。
-:::
+批量拉取物品图标；未显式传入 `type_ids` 时优先走国内镜像恢复去重图标包，失败后回退逐组拉取。
 
-定义行：`299`
+定义行：`316`

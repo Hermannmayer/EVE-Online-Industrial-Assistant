@@ -66,7 +66,7 @@ def delete_blueprints_batch(ids: list[int], *, _db: DatabaseManager | None=None)
 
 批量删除蓝图，返回删除行数。
 
-定义行：`158`
+定义行：`162`
 
 ### `move_blueprints_to_hangar`
 
@@ -76,7 +76,7 @@ def move_blueprints_to_hangar(ids: list[int], hangar_id: int, *, _db: DatabaseMa
 
 批量移动蓝图到目标机库。
 
-定义行：`183`
+定义行：`191`
 
 ### `update_blueprints_batch`
 
@@ -86,7 +86,7 @@ def update_blueprints_batch(ids: list[int], *, _db: DatabaseManager | None=None,
 
 批量更新蓝图属性（me_level, te_level, runs, cost_per_run）。
 
-定义行：`197`
+定义行：`205`
 
 ### `get_blueprint_product_info`
 
@@ -96,7 +96,7 @@ def get_blueprint_product_info(blueprint_type_id: int, *, _db: DatabaseManager |
 
 获取蓝图的产物信息（名称、产量、制造时间）。
 
-定义行：`217`
+定义行：`225`
 
 ### `get_blueprint_product_info_batch`
 
@@ -106,7 +106,7 @@ def get_blueprint_product_info_batch(bp_ids: list[int], *, _db: DatabaseManager 
 
 批量获取蓝图产物信息，返回 &#123;blueprint_type_id: &#123;product_type_id, product_name, product_quantity, base_time&#125;&#125;。
 
-定义行：`247`
+定义行：`255`
 
 ### `get_blueprint_materials_batch`
 
@@ -116,7 +116,7 @@ def get_blueprint_materials_batch(bp_ids: list[int], *, _db: DatabaseManager | N
 
 批量获取蓝图材料，返回 &#123;blueprint_type_id: [(material_type_id, quantity), ...]&#125;。
 
-定义行：`279`
+定义行：`290`
 
 ### `check_blueprint_exists`
 
@@ -126,7 +126,7 @@ def check_blueprint_exists(blueprint_type_id: int, *, _db: DatabaseManager | Non
 
 检查用户蓝图库中是否已存在指定类型的蓝图。
 
-定义行：`303`
+定义行：`314`
 
 ### `get_blueprint_tech_levels`
 
@@ -136,7 +136,7 @@ def get_blueprint_tech_levels(*, _db: DatabaseManager | None=None)
 
 从 reference.db 获取各蓝图的科技等级。
 
-定义行：`311`
+定义行：`322`
 
 ### `get_blueprint_reaction_ids`
 
@@ -146,7 +146,7 @@ def get_blueprint_reaction_ids(*, _db: DatabaseManager | None=None) -> set[int]
 
 获取所有反应公式的 blueprint_type_id。
 
-定义行：`350`
+定义行：`361`
 
 ### `format_blueprint_status`
 
@@ -156,7 +156,7 @@ def format_blueprint_status(statuses: Iterable[str]) -> str
 
 状态集合 → 显示串：按 `BLUEPRINT_STATUSES` 顺序以 ` · ` 连接；全未命中 → `-`。
 
-定义行：`389`
+定义行：`400`
 
 ### `_in_batches`
 
@@ -168,7 +168,7 @@ def _in_batches(type_ids: list[int]) -> Iterator[list[int]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`402`
+定义行：`413`
 
 ### `_stocked_type_ids`
 
@@ -178,7 +178,7 @@ def _stocked_type_ids(conn: sqlite3.Connection, type_ids: list[int]) -> set[int]
 
 库中有成品：`inventory_items.quantity > 0`，**全部机库合计**（不限当前机库）。
 
-定义行：`407`
+定义行：`418`
 
 ### `_listed_type_ids`
 
@@ -188,7 +188,7 @@ def _listed_type_ids(conn: sqlite3.Connection, type_ids: list[int]) -> set[int]
 
 有挂单：`open_orders.volume_remain > 0`，**买单卖单都算**（没筛 `is_buy`）。
 
-定义行：`422`
+定义行：`433`
 
 ### `get_stock_and_order_flags`
 
@@ -198,7 +198,7 @@ def get_stock_and_order_flags(type_ids: Iterable[int], db: DatabaseManager | Non
 
 批量取 `&#123;type_id: (库中有, 有挂单)&#125;`，只含命中项（未命中视为 `(False, False)`）。
 
-定义行：`437`
+定义行：`448`
 
 ### `get_production_state_flags`
 
@@ -208,7 +208,7 @@ def get_production_state_flags(type_ids: Iterable[int], db: DatabaseManager | No
 
 批量取「这个产物现在处于什么状态」：`&#123;product_type_id: &#123;标记…&#125;&#125;`。
 
-定义行：`462`
+定义行：`473`
 
 ### `get_blueprint_status_map`
 
@@ -218,4 +218,4 @@ def get_blueprint_status_map(rows: Iterable[dict[str, Any]], *, _db: DatabaseMan
 
 批量取蓝图「状态」列显示串，返回 `&#123;user_blueprints.id: 显示串&#125;`。
 
-定义行：`529`
+定义行：`553`

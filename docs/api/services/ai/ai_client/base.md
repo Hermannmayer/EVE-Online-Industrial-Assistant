@@ -41,7 +41,7 @@ def _require_configured(self) -> None
 ##### `_validate_urls`
 
 ```python
-def _validate_urls(self, url: str) -> None
+def _validate_urls(self, url: str) -> dict[tuple[str, int], list[str]]
 ```
 
 ::: warning ⚠️ 待补 docstring

@@ -16,7 +16,7 @@ def _collect_existing_child_plans(db: Any, plan: dict[str, Any]) -> dict[int, di
 
 收集母项关联的活跃专属子项与共享子项（按 `source_mother_ids` 多母项引用识别共享）。
 
-定义行：`19`
+定义行：`20`
 
 ### `_load_hangar_inventory`
 
@@ -45,26 +45,24 @@ def _build_raw_tree(bp_conn: Any, user_conn: Any, type_id: int, qty: float, *, d
 ### `_estimate_node_job_fee`
 
 ```python
-def _estimate_node_job_fee(pricing_svc: Any, node: dict[str, Any], *, system_id: int | None, hub: str, facility_tax_pct: float, adj_cache: dict[int, float]) -> float
+def _estimate_node_job_fee(pricing_svc: Any, node: dict[str, Any], *, system_id: int | None, hub: str, facility_tax_pct: float | None, adj_cache: dict[int, float]) -> float
 ```
 
-::: warning ⚠️ 待补 docstring
-此函数暂无 docstring，欢迎补充。
-:::
+按 EVE 加法公式估算节点作业安装费；EIV 取子节点 ME0 基础用量 `eiv_qty`。
 
-定义行：`223`
+定义行：`239`
 
 ### `_evaluate_node`
 
 ```python
-def _evaluate_node(node: dict[str, Any], *, prices: dict[int, dict[str, Any]], existing_child_plans: dict[int, dict[str, Any]], pricing_svc: Any, system_id: int | None, hub: str, facility_tax_pct: float, adj_cache: dict[int, float], all_makeable_ids: set[int], recommended_make_ids: set[int], min_save_pct: float=5.0, min_save_isk: float=0.0) -> dict[str, Any]
+def _evaluate_node(node: dict[str, Any], *, prices: dict[int, dict[str, Any]], existing_child_plans: dict[int, dict[str, Any]], pricing_svc: Any, system_id: int | None, hub: str, facility_tax_pct: float | None, adj_cache: dict[int, float], all_makeable_ids: set[int], recommended_make_ids: set[int], min_save_pct: float=5.0, min_save_isk: float=0.0) -> dict[str, Any]
 ```
 
 ::: warning ⚠️ 待补 docstring
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`245`
+定义行：`263`
 
 ### `_collect_leaves_and_missing`
 
@@ -76,7 +74,7 @@ def _collect_leaves_and_missing(node: dict[str, Any], *, mode_field: str, leaf_q
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`397`
+定义行：`415`
 
 ### `_scenario_summary`
 
@@ -88,7 +86,7 @@ def _scenario_summary(cost: float, revenue: float, market_fee: float) -> dict[st
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`445`
+定义行：`463`
 
 ### `build_plan_decision_tree`
 
@@ -98,4 +96,4 @@ def build_plan_decision_tree(plan: dict[str, Any], *, price_mode: str | None=Non
 
 构建单条计划的自底向上 BOM 制造/外购决策树与三方案对比。
 
-定义行：`456`
+定义行：`474`

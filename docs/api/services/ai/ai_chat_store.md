@@ -19,7 +19,7 @@ def history_path() -> str
 
 历史文件绝对路径（测试用 `EVE_ASSISTANT_APP_ROOT` 隔离）。
 
-定义行：`53`
+定义行：`56`
 
 ### `_now_iso`
 
@@ -31,7 +31,7 @@ def _now_iso() -> str
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`58`
+定义行：`61`
 
 ### `_new_session`
 
@@ -43,7 +43,7 @@ def _new_session(title: str='新对话', messages: list[dict[str, Any]] | None=N
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`62`
+定义行：`65`
 
 ### `_empty_usage`
 
@@ -55,7 +55,7 @@ def _empty_usage(day: str='') -> dict[str, Any]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`73`
+定义行：`78`
 
 ### `_empty`
 
@@ -67,7 +67,7 @@ def _empty() -> dict[str, Any]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`85`
+定义行：`90`
 
 ### `_backup_corrupt`
 
@@ -79,7 +79,7 @@ def _backup_corrupt(path: str) -> None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`97`
+定义行：`102`
 
 ### `_normalize_data`
 
@@ -91,7 +91,7 @@ def _normalize_data(data: Any) -> dict[str, Any]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`105`
+定义行：`110`
 
 ### `_read`
 
@@ -99,11 +99,9 @@ def _normalize_data(data: Any) -> dict[str, Any]
 def _read() -> dict[str, Any]
 ```
 
-::: warning ⚠️ 待补 docstring
-此函数暂无 docstring，欢迎补充。
-:::
+读取历史；文件缺失或损坏备份后落盘默认会话，保证活跃会话 ID 跨调用稳定。
 
-定义行：`150`
+定义行：`159`
 
 ### `_write`
 
@@ -115,7 +113,7 @@ def _write(data: dict[str, Any]) -> None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`162`
+定义行：`176`
 
 ### `_active_session`
 
@@ -127,7 +125,19 @@ def _active_session(data: dict[str, Any]) -> dict[str, Any]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`170`
+定义行：`184`
+
+### `_session_by_id`
+
+```python
+def _session_by_id(data: dict[str, Any], session_id: str) -> dict[str, Any] | None
+```
+
+::: warning ⚠️ 待补 docstring
+此函数暂无 docstring，欢迎补充。
+:::
+
+定义行：`195`
 
 ### `_sanitize_for_disk`
 
@@ -137,7 +147,7 @@ def _sanitize_for_disk(message: dict[str, Any]) -> dict[str, Any]
 
 落盘前剔除 base64 图片字段，避免历史文件膨胀。
 
-定义行：`179`
+定义行：`203`
 
 ### `_auto_title_from_text`
 
@@ -149,7 +159,7 @@ def _auto_title_from_text(text: str) -> str
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`188`
+定义行：`212`
 
 ### `active_session_id`
 
@@ -161,7 +171,7 @@ def active_session_id() -> str
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`198`
+定义行：`222`
 
 ### `list_sessions`
 
@@ -169,9 +179,9 @@ def active_session_id() -> str
 def list_sessions() -> list[dict[str, Any]]
 ```
 
-返回全部会话摘要（按最近更新时间降序）。
+返回全部会话摘要（置顶优先，同组按最近更新时间降序，不强行置顶当前活跃会话）。
 
-定义行：`203`
+定义行：`227`
 
 ### `create_session`
 
@@ -183,7 +193,7 @@ def create_session(title: str='新对话') -> dict[str, Any]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`225`
+定义行：`248`
 
 ### `switch_session`
 
@@ -195,7 +205,7 @@ def switch_session(session_id: str) -> list[dict[str, Any]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`237`
+定义行：`267`
 
 ### `rename_session`
 
@@ -207,7 +217,27 @@ def rename_session(session_id: str, title: str) -> bool
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`249`
+定义行：`279`
+
+### `pin_session`
+
+```python
+def pin_session(session_id: str, pinned: bool) -> bool
+```
+
+设置或取消会话置顶状态。
+
+定义行：`294`
+
+### `archive_messages`
+
+```python
+def archive_messages(session_id: str, messages: list[dict[str, Any]]) -> None
+```
+
+压缩前将原文消息追加归档到会话的 `archived_messages`，避免永久销毁。
+
+定义行：`306`
 
 ### `delete_session`
 
@@ -219,7 +249,7 @@ def delete_session(session_id: str) -> list[dict[str, Any]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`264`
+定义行：`322`
 
 ### `search_sessions`
 
@@ -231,7 +261,7 @@ def search_sessions(query: str) -> list[dict[str, Any]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`279`
+定义行：`337`
 
 ### `export_session_markdown`
 
@@ -241,41 +271,37 @@ def export_session_markdown(session_id: str='') -> str
 
 将指定（或当前活跃）会话导出为可分享的 Markdown 文本。
 
-定义行：`303`
+定义行：`364`
 
 ### `load_messages`
 
 ```python
-def load_messages() -> list[dict[str, Any]]
+def load_messages(session_id: str | None=None) -> list[dict[str, Any]]
 ```
 
-::: warning ⚠️ 待补 docstring
-此函数暂无 docstring，欢迎补充。
-:::
+读取指定会话（缺省为当前活跃会话）的消息；显式会话不存在时返回空列表。
 
-定义行：`330`
+定义行：`391`
 
 ### `append_message`
 
 ```python
-def append_message(message: dict[str, Any]) -> None
+def append_message(message: dict[str, Any], session_id: str | None=None) -> None
 ```
 
-::: warning ⚠️ 待补 docstring
-此函数暂无 docstring，欢迎补充。
-:::
+向指定会话（缺省为当前活跃会话）追加一条消息；显式会话不存在时丢弃，避免串写到其它会话。
 
-定义行：`336`
+定义行：`401`
 
 ### `truncate_from`
 
 ```python
-def truncate_from(index: int) -> list[dict[str, Any]]
+def truncate_from(index: int, session_id: str | None=None) -> list[dict[str, Any]]
 ```
 
-截断当前会话从 `index`（含）往后的消息，用于重新生成或编辑分叉。
+截断指定会话（缺省为当前活跃会话）从 `index`（含）往后的消息，用于重新生成或编辑分叉。
 
-定义行：`351`
+定义行：`423`
 
 ### `clear`
 
@@ -285,7 +311,7 @@ def clear() -> None
 
 清空当前活跃会话的历史（保留用量统计与其它会话）。
 
-定义行：`364`
+定义行：`442`
 
 ### `is_proposal_applied`
 
@@ -297,7 +323,7 @@ def is_proposal_applied(proposal_id: str) -> bool
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`378`
+定义行：`456`
 
 ### `mark_proposal_applied`
 
@@ -309,7 +335,7 @@ def mark_proposal_applied(proposal_id: str) -> None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`386`
+定义行：`464`
 
 ### `unmark_proposal_applied`
 
@@ -321,7 +347,7 @@ def unmark_proposal_applied(proposal_id: str) -> None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`398`
+定义行：`476`
 
 ### `_rollover`
 
@@ -333,7 +359,7 @@ def _rollover(usage: dict[str, Any]) -> dict[str, Any]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`412`
+定义行：`490`
 
 ### `record_usage`
 
@@ -343,7 +369,7 @@ def record_usage(*, prompt_tokens: int, completion_tokens: int, cost_cny: float,
 
 记一次调用的用量并按自然日归档到 `usage_history`。
 
-定义行：`421`
+定义行：`499`
 
 ### `usage_today`
 
@@ -355,7 +381,7 @@ def usage_today() -> dict[str, Any]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`450`
+定义行：`528`
 
 ### `usage_recent_days`
 
@@ -367,7 +393,7 @@ def usage_recent_days(days: int=7) -> list[dict[str, Any]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`455`
+定义行：`533`
 
 ### `_format_usage_text`
 
@@ -379,7 +405,7 @@ def _format_usage_text(usage: dict[str, Any]) -> str
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`469`
+定义行：`547`
 
 ### `usage_text`
 
@@ -391,7 +417,7 @@ def usage_text() -> str
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`477`
+定义行：`555`
 
 ### `usage_text_fast`
 
@@ -401,4 +427,4 @@ def usage_text_fast() -> str
 
 带 (path, mtime_ns, size, date) 缓存的今日用量文本，避免打开设置时重复反序列化全部会话。
 
-定义行：`482`
+定义行：`560`

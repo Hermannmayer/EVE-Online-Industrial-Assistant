@@ -19,16 +19,6 @@ SQL 不散落到各处。
 
 ## 函数
 
-### `resolve_invention_source`
-
-```python
-def resolve_invention_source(conn, blueprint_type_id: int) -> dict[str, Any] | None
-```
-
-给定 T2/T3 蓝图，反查它的发明来源与全部可能的产物。
-
-定义行：`26`
-
 ### `invention_base_runs`
 
 ```python
@@ -37,7 +27,7 @@ def invention_base_runs(conn, t2_blueprint_type_id: int, t1_blueprint_type_id: i
 
 发明产出的 T2 BPC 基础流程数 = SDE `blueprint_products.quantity`。
 
-定义行：`73`
+定义行：`27`
 
 ### `research_cost_per_run`
 
@@ -47,7 +37,7 @@ def research_cost_per_run(db, blueprint_type_id: int, *, solar_system_id: int | 
 
 「该蓝图每流程的研究成本」——供蓝图库「自动填写每流程成本」与「研究分析」使用。
 
-定义行：`92`
+定义行：`46`
 
 ### `_materials`
 
@@ -57,7 +47,7 @@ def _materials(conn, blueprint_type_id: int, activity: str) -> list[tuple[int, i
 
 蓝图某活动的材料清单 [(type_id, qty)]。
 
-定义行：`184`
+定义行：`139`
 
 ### `_prices`
 
@@ -67,7 +57,7 @@ def _prices(conn, type_ids: list[int], region_id: int=10000002) -> dict[int, flo
 
 优先取指定星域（默认 Jita）的市价/adjusted_price，缺失时再跨星域回退。
 
-定义行：`198`
+定义行：`153`
 
 ### `_skill_levels`
 
@@ -77,7 +67,7 @@ def _skill_levels(conn, blueprint_type_id: int, activity: str, skills: dict) -> 
 
 该活动要求的两个科学技能 + 加密技术原理的等级。
 
-定义行：`218`
+定义行：`173`
 
 ### `create_research_plan`
 
@@ -87,4 +77,4 @@ def create_research_plan(blueprint_type_id: int, *, activity: str, blueprint_nam
 
 建一条科研计划行（pending，含科研专属列），返回 plan_id；失败 → -1。
 
-定义行：`243`
+定义行：`198`

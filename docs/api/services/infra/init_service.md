@@ -154,7 +154,7 @@ def __init__(self, parent: Any=None)
 ##### `start`
 
 ```python
-def start(self, step_keys: list[str] | None=None)
+def start(self, step_keys: list[str] | None=None, *, use_seed: bool=True)
 ```
 
 开始初始化
@@ -168,7 +168,7 @@ def retry(self, step_key: str)
 
 重试单个失败步骤
 
-定义行：`208`
+定义行：`230`
 ##### `retry_all_failed`
 
 ```python
@@ -177,7 +177,7 @@ def retry_all_failed(self)
 
 重试所有失败步骤
 
-定义行：`216`
+定义行：`238`
 ##### `skip`
 
 ```python
@@ -186,7 +186,7 @@ def skip(self, step_key: str) -> bool
 
 跳过非关键步骤。返回 True 表示跳过成功。
 
-定义行：`226`
+定义行：`248`
 ##### `cancel`
 
 ```python
@@ -195,7 +195,7 @@ def cancel(self)
 
 取消当前执行：所有未完成步骤置 CANCELLED，跨线程通过事件循环取消任务。
 
-定义行：`239`
+定义行：`261`
 ##### `get_status`
 
 ```python
@@ -204,7 +204,7 @@ def get_status(self) -> dict[str, StepStatus]
 
 返回所有步骤的当前状态
 
-定义行：`267`
+定义行：`289`
 ##### `get_errors`
 
 ```python
@@ -213,7 +213,7 @@ def get_errors(self) -> dict[str, str]
 
 返回所有失败步骤的错误消息
 
-定义行：`271`
+定义行：`293`
 ##### `reset`
 
 ```python
@@ -222,7 +222,7 @@ def reset(self)
 
 重置所有步骤为 PENDING
 
-定义行：`275`
+定义行：`297`
 ##### `check_network`
 
 ```python
@@ -231,7 +231,7 @@ async def check_network(self) -> bool
 
 检查 ESI 连通性（带重试：网络抖动/慢响应不误判为不可用）。
 
-定义行：`287`
+定义行：`309`
 ##### `_run_sequence`
 
 ```python
@@ -240,7 +240,7 @@ async def _run_sequence(self, keys: list[str])
 
 按依赖图并行执行步骤列表。
 
-定义行：`319`
+定义行：`341`
 ##### `_run_one`
 
 ```python
@@ -249,7 +249,7 @@ async def _run_one(self, key: str)
 
 单个步骤任务：等依赖 → 网络检查 → 执行 → 上报（可并行运行）
 
-定义行：`370`
+定义行：`392`
 ##### `_ensure_net_once`
 
 ```python
@@ -258,7 +258,7 @@ async def _ensure_net_once(self) -> bool
 
 网络检查单飞：并发请求合并为一次 check_network，结果共享。
 
-定义行：`436`
+定义行：`450`
 ##### `_prepare_ref_db_for_parallel`
 
 ```python
@@ -267,7 +267,7 @@ def _prepare_ref_db_for_parallel()
 
 并行前准备 reference.db：WAL + 长 busy_timeout。
 
-定义行：`443`
+定义行：`457`
 ##### `_deps_satisfied`
 
 ```python
@@ -276,7 +276,7 @@ def _deps_satisfied(self, step: InitStep) -> bool
 
 检查前置步骤是否已完成。
 
-定义行：`463`
+定义行：`477`
 ##### `_run_step`
 
 ```python
@@ -285,7 +285,7 @@ async def _run_step(self, key: str) -> tuple[bool, str]
 
 实际执行一个初始化步骤
 
-定义行：`483`
+定义行：`497`
 ##### `_inject_progress_callback`
 
 ```python
@@ -294,7 +294,7 @@ def _inject_progress_callback(self, key: str)
 
 设置进度回调环境变量（给 write_progress 使用）
 
-定义行：`550`
+定义行：`564`
 ##### `_emit_step_started`
 
 ```python
@@ -305,7 +305,7 @@ def _emit_step_started(self, key: str, name: str)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`559`
+定义行：`573`
 ##### `_emit_step_progress`
 
 ```python
@@ -316,7 +316,7 @@ def _emit_step_progress(self, key: str, percent: int, message: str)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`566`
+定义行：`580`
 ##### `_emit_step_completed`
 
 ```python
@@ -327,7 +327,7 @@ def _emit_step_completed(self, key: str, success: bool, message: str)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`573`
+定义行：`587`
 ##### `_emit_all_completed`
 
 ```python
@@ -338,7 +338,7 @@ def _emit_all_completed(self, success: bool, summary: str)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`580`
+定义行：`594`
 ##### `_emit_network`
 
 ```python
@@ -349,4 +349,4 @@ def _emit_network(self, ok: bool, message: str)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`587`
+定义行：`601`

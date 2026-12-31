@@ -26,7 +26,7 @@ def _get_base_lock(alias: str) -> threading.Lock
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`104`
+定义行：`136`
 
 ### `get_db_write_lock`
 
@@ -36,7 +36,7 @@ def get_db_write_lock(alias: str) -> _BridgedAsyncWriteLock
 
 返回指定库的异步写锁（按当前运行事件循环隔离，并与同步写锁互斥）。
 
-定义行：`115`
+定义行：`147`
 
 ### `get_sync_db_write_lock`
 
@@ -46,7 +46,7 @@ def get_sync_db_write_lock(alias: str) -> _SyncReentrantWriteLock
 
 返回指定库的进程内同步可重入写锁（线程安全惰性创建，并与异步写锁互斥）。
 
-定义行：`134`
+定义行：`166`
 
 ### `reset_db_locks`
 
@@ -56,7 +56,7 @@ def reset_db_locks() -> None
 
 清理未处于锁定状态的异步写锁，保留仍在途的锁避免破坏互斥。
 
-定义行：`146`
+定义行：`178`
 
 ## 类
 
@@ -153,7 +153,7 @@ def locked(self) -> bool
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`65`
+定义行：`66`
 ##### `acquire`
 
 ```python
@@ -164,7 +164,7 @@ async def acquire(self) -> bool
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`68`
+定义行：`69`
 ##### `release`
 
 ```python
@@ -175,7 +175,7 @@ def release(self) -> None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`77`
+定义行：`108`
 ##### `__aenter__`
 
 ```python
@@ -186,7 +186,7 @@ async def __aenter__(self) -> '_BridgedAsyncWriteLock'
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`85`
+定义行：`117`
 ##### `__aexit__`
 
 ```python
@@ -197,4 +197,4 @@ async def __aexit__(self, exc_type, exc, tb) -> None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`89`
+定义行：`121`

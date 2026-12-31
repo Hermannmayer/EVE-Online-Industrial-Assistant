@@ -83,17 +83,25 @@ def _resolve_dir(parquet_dir: str | Path | None) -> Path
 
 定义行：`137`
 
+### `_sql_quote_path`
+
+```python
+def _sql_quote_path(p: Path) -> str
+```
+
+返回可嵌入 DuckDB SQL 单引号字面量的路径文本（POSIX 分隔符，`'` 转义为 `''`）。
+
+定义行：`141`
+
 ### `_parquet_glob`
 
 ```python
 def _parquet_glob(root: Path) -> str
 ```
 
-::: warning ⚠️ 待补 docstring
-此函数暂无 docstring，欢迎补充。
-:::
+返回已转义、可直接放入 DuckDB SQL 字符串字面量的分区 glob 路径。
 
-定义行：`141`
+定义行：`146`
 
 ### `has_parquet_history`
 
@@ -103,7 +111,7 @@ def has_parquet_history(parquet_dir: str | Path | None=None) -> bool
 
 检查目标目录下是否已存在至少一个 Parquet 分区文件。
 
-定义行：`145`
+定义行：`151`
 
 ### `_dir_size_bytes`
 
@@ -115,7 +123,7 @@ def _dir_size_bytes(root: Path) -> int
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`153`
+定义行：`159`
 
 ### `_export_via_sqlite_cursor`
 
@@ -125,7 +133,7 @@ def _export_via_sqlite_cursor(mkt_db_path: Path, con: duckdb.DuckDBPyConnection)
 
 离线安全回退：通过 Python sqlite3 分批读取并写入 DuckDB 内存/临时表。
 
-定义行：`165`
+定义行：`171`
 
 ### `_export_via_duckdb_sqlite`
 
@@ -135,7 +143,7 @@ def _export_via_duckdb_sqlite(mkt_db_path: Path, con: duckdb.DuckDBPyConnection,
 
 优先使用 DuckDB 原生 sqlite 扩展直读并流式写出 Parquet 分区（426 万行秒级）。
 
-定义行：`211`
+定义行：`217`
 
 ### `export_sqlite_history_to_parquet`
 
@@ -145,7 +153,7 @@ def export_sqlite_history_to_parquet(mkt_db_path: str | Path | None=None, parque
 
 将 SQLite `price_history` 全量无损导出为按月分区、ZSTD 压缩的 Parquet 目录。
 
-定义行：`264`
+定义行：`270`
 
 ### `append_history_rows`
 
@@ -155,7 +163,7 @@ def append_history_rows(rows: Sequence[dict[str, Any]], parquet_dir: str | Path 
 
 将增量 `price_history` 行按月度分区去重合并（保留最新 `fetched_at`）后原子写回。
 
-定义行：`342`
+定义行：`349`
 
 ### `query_item_history`
 
@@ -165,7 +173,7 @@ def query_item_history(type_id: int, region_id: int=10000002, days: int | None=N
 
 查询单物品历史行情（字段与 `services.market.price_history.get_cached_history` 等价）。
 
-定义行：`462`
+定义行：`473`
 
 ### `query_daily_weighted_index`
 
@@ -175,7 +183,27 @@ def query_daily_weighted_index(type_ids: Sequence[int], region_id: int=10000002,
 
 使用 DuckDB 窗口函数计算日度成交额加权指数与移动均线。
 
-定义行：`505`
+定义行：`516`
+
+### `_build_rolling_sql`
+
+```python
+def _build_rolling_sql(glob_path: str, ph: str, window: int, where_extra: str='') -> str
+```
+
+构造滚动指标 DuckDB 窗口查询 SQL。
+
+定义行：`583`
+
+### `_list_year_month_dirs`
+
+```python
+def _list_year_month_dirs(root: Path) -> list[Path]
+```
+
+返回目录下按字典序排列的 year_month=* 分区子目录。
+
+定义行：`603`
 
 ### `query_rolling_item_metrics`
 
@@ -185,7 +213,7 @@ def query_rolling_item_metrics(type_ids: Sequence[int], region_id: int=10000002,
 
 使用 DuckDB 窗口函数批量计算各物品最新价、7d/30d 均价、日均成交额与 7d 涨跌幅。
 
-定义行：`572`
+定义行：`610`
 
 ### `query_latest_history_date`
 
@@ -193,6 +221,6 @@ def query_rolling_item_metrics(type_ids: Sequence[int], region_id: int=10000002,
 def query_latest_history_date(region_id: int | None=None, *, parquet_dir: str | Path | None=None) -> str | None
 ```
 
-查询 Parquet 历史行情中的最新日期（带 30 秒 TTL 与缓存代际失效）。
+查询 Parquet 历史行情中的最新日期（优先仅扫最新 year_month 分区，带 30s TTL 与缓存代际失效）。
 
-定义行：`638`
+定义行：`664`

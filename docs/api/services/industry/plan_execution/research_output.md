@@ -36,7 +36,7 @@ def _improve_bound_bpo_level(conn, *, plan_id: int, activity: str, target_level:
 
 ME/TE 研究完成：把绑定**蓝图原本**的等级提到目标等级（只升不降）。返回 1=改了。
 
-定义行：`136`
+定义行：`140`
 
 ### `_input_blueprint_me_te`
 
@@ -46,7 +46,7 @@ def _input_blueprint_me_te(conn, plan_id: int) -> tuple[int, int]
 
 取计划绑定输入蓝图的 ME/TE（拷贝产出的 BPC 继承原图等级）。缺失 → (0, 0)。
 
-定义行：`214`
+定义行：`232`
 
 ### `output_per_run`
 
@@ -56,4 +56,4 @@ def output_per_run(product_type_id: int, activity: str='manufacturing') -> int
 
 蓝图单流程产出量（按产物与活动取配方，缺省 1）。
 
-定义行：`227`
+定义行：`245`

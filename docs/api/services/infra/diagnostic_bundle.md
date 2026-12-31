@@ -4,7 +4,7 @@
 
 > 模块说明：
 
-排障诊断包导出服务 — 打包脱敏日志、运行环境与脱敏配置，严禁包含用户库或令牌。
+排障诊断包导出服务 — 白名单打包脱敏日志、崩溃记录、四库元数据与脱敏配置，严禁包含用户库或令牌。
 
 ## 函数
 
@@ -14,46 +14,96 @@
 def _sanitize_text(text: str) -> str
 ```
 
-对文本中的 API Key 与 Bearer 令牌执行正则脱敏。
+对文本执行路径、凭据、令牌、JWT 与 EVE ID 脱敏。
 
-定义行：`45`
+定义行：`97`
 
-### `_is_sensitive_key`
-
-```python
-def _is_sensitive_key(key: str) -> bool
-```
-
-判断配置键名是否属于必须抹除的敏感字段。
-
-定义行：`53`
-
-### `_sanitize_settings`
+### `_redact_base_url`
 
 ```python
-def _sanitize_settings(obj: Any) -> Any
+def _redact_base_url(raw_url: Any) -> str
 ```
 
-递归抹除配置字典中的敏感字段，并对保留字符串做令牌脱敏。
+仅保留 scheme + hostname（及端口），剥离用户信息、路径与查询参数。
 
-定义行：`61`
+定义行：`105`
 
-### `_collect_recent_logs`
+### `_detect_secret_storage_mode`
 
 ```python
-def _collect_recent_logs(target_log_dir: Path) -> list[Path]
+def _detect_secret_storage_mode(raw_secret: Any) -> str
 ```
 
-按修改时间倒序收集最近日志文件，自动跳过数据库与令牌文件。
+识别凭据槽位的存储模式（不返回凭据本体）。
 
-定义行：`78`
+定义行：`120`
+
+### `_sanitize_settings_whitelist`
+
+```python
+def _sanitize_settings_whitelist(obj: Any) -> dict[str, Any]
+```
+
+按严格白名单提取可共享的配置项，杜绝泄露钱包余额、角色名、Client ID 或内网密钥。
+
+定义行：`131`
+
+### `_is_forbidden_file`
+
+```python
+def _is_forbidden_file(entry: Path) -> bool
+```
+
+判断文件是否属于严禁进入诊断包的敏感文件。
+
+定义行：`157`
+
+### `_collect_recent_files`
+
+```python
+def _collect_recent_files(target_dir: Path, limit: int, *, suffix: str | None='.log') -> list[Path]
+```
+
+按修改时间倒序收集最近白名单文件，跳过数据库、令牌与敏感 JSON。
+
+定义行：`169`
+
+### `_read_tail_text`
+
+```python
+def _read_tail_text(path: Path, max_bytes: int) -> tuple[str, bool]
+```
+
+读取文件尾部最多 max_bytes 字节并返回 (text, truncated)。
+
+定义行：`184`
+
+### `_collect_db_metadata`
+
+```python
+def _collect_db_metadata() -> dict[str, dict[str, Any]]
+```
+
+以只读 URI 采集四库结构摘要与 user_version；遇锁库记 locked 而不中断导出。
+
+定义行：`199`
 
 ### `export_diagnostic_bundle`
 
 ```python
-def export_diagnostic_bundle(dest_zip_path: str | os.PathLike[str], *, log_dir: str | os.PathLike[str] | None=None, settings_path: str | os.PathLike[str] | None=None) -> Path
+def export_diagnostic_bundle(dest_zip_path: str | os.PathLike[str], *, log_dir: str | os.PathLike[str] | None=None, crashes_dir: str | os.PathLike[str] | None=None, settings_path: str | os.PathLike[str] | None=None, mode: str='backend_healthy') -> Path
 ```
 
-导出脱敏排障诊断压缩包（ZIP）。
+导出白名单脱敏排障诊断压缩包（ZIP，目标体积 ≤ 2 MB）。
 
-定义行：`93`
+定义行：`248`
+
+### `main`
+
+```python
+def main(argv: list[str] | None=None) -> int
+```
+
+CLI 入口：供 Electron Sidecar 启动失败时独立调用导出脱敏诊断包。
+
+定义行：`347`

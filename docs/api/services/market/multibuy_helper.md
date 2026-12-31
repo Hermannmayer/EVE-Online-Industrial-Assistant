@@ -16,7 +16,7 @@ def format_multibuy(items: Iterable[Mapping[str, Any]]) -> str
 
 将物品列表格式化为 EVE 客户端可粘贴的 Multibuy 文本（``物品名 数量``）。
 
-定义行：`14`
+定义行：`16`
 
 ### `_open_ref_conn`
 
@@ -26,7 +26,7 @@ def _open_ref_conn(db: Any)
 
 统一适配 None / 路径 / sqlite3.Connection / DatabaseManager 的只读连接上下文。
 
-定义行：`37`
+定义行：`39`
 
 ### `_lookup_volumes`
 
@@ -36,7 +36,7 @@ def _lookup_volumes(conn: sqlite3.Connection | None, type_ids: set[int], names: 
 
 从 reference.db 的 item 表批量查询单件体积（m³）。
 
-定义行：`57`
+定义行：`60`
 
 ### `estimate_hauling`
 
@@ -46,4 +46,4 @@ def estimate_hauling(items: Iterable[Mapping[str, Any]], *, db: Any=None, isk_pe
 
 查询物品体积并估算快递运费与单件分摊运费。
 
-定义行：`98`
+定义行：`104`

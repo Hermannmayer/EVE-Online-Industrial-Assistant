@@ -18,7 +18,7 @@ def _status_rejection(status: str) -> tuple[str, str]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`45`
+定义行：`44`
 
 ### `start_plan`
 
@@ -28,17 +28,17 @@ def start_plan(plan: dict, *, mat_hangar_id: int | None, allow_short: bool=False
 
 启动一条计划：校验 → 扣减材料 → 绑定蓝图 → 写 started_at/in_progress。
 
-定义行：`54`
+定义行：`53`
 
 ### `_rollback_split`
 
 ```python
-def _rollback_split(plan_id: int, rem_id: int, total: int, src: dict, moved: list[int]) -> None
+def _rollback_split(plan_id: int, rem_id: int, total: int, src: dict, moved: list[int], *, split_clone: tuple[int, int, int] | None=None) -> None
 ```
 
-部分启动失败 → 把拆出的两行并回一条（**单事务**）。
+部分启动失败 → 把拆出的两行与叠放蓝图并回一条（**单事务**）。
 
-定义行：`312`
+定义行：`396`
 
 ### `start_plan_partial`
 
@@ -48,7 +48,7 @@ def start_plan_partial(plan_id: int, lines: int, *, mat_hangar_id: int | None, c
 
 部分启动：把计划拆成「已启动 lines 条」+「未启动 P−lines 条」两行，并启动前者。
 
-定义行：`338`
+定义行：`440`
 
 ### `start_plan_batch`
 
@@ -58,4 +58,4 @@ def start_plan_batch(plans: list[dict], *, mat_hangar_id: int | None, allow_shor
 
 批量启动（产线小助手/组）。逐条独立，单条失败不中断其余。
 
-定义行：`491`
+定义行：`661`

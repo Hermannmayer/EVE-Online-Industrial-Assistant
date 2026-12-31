@@ -16,7 +16,7 @@ def _eligible_cache_key(conn) -> tuple[int, str] | None
 
 生成 (cache_generation, ref_db_path) 缓存键；内存/临时库无法取路径时返回 None（不缓存）。
 
-定义行：`29`
+定义行：`30`
 
 ### `_classify_chain_eligible`
 
@@ -26,7 +26,7 @@ def _classify_chain_eligible(conn) -> dict[str, set[int]] | None
 
 按优先级（特殊 → 旗舰 → 势力 → T2 → T1 常规）互斥划分 5 条产业链候选物品集合（按 cache_generation 记忆化）。
 
-定义行：`52`
+定义行：`54`
 
 ### `_select_basket`
 
@@ -36,4 +36,4 @@ def _select_basket(conn, chain_key: str, region_id: int, anchor_date: date, *, t
 
 从近 30 天 `price_history` 中按 ISK 成交额选出某条链的 Top N 产品。
 
-定义行：`166`
+定义行：`184`

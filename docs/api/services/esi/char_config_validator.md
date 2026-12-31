@@ -46,4 +46,4 @@ def load_char_config(path: str) -> dict
 
 读取、校验、迁移一站式函数。
 
-定义行：`262`
+定义行：`266`

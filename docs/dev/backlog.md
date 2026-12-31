@@ -1,7 +1,7 @@
 # 缺陷与待办台账
 
-首版登记：2026-10-10。本页是**唯一**的待办收口处 —— `docs/dev/audit-report.md` 是历史快照（2026-07-31，不代表现状，只作溯源），
-`docs/dev/feature-inventory.md` 是功能清单，两者都不承担台账职能。
+首版登记：2026-10-10。本页是**唯一**的待办收口处（早期历史快照 `audit-report.md` 已清理归档），
+`docs/dev/feature-inventory.md` 是功能清单，两者不交叉。
 
 ## 怎么用
 
@@ -73,8 +73,7 @@
 ## BL-004 三处文档/生成页仍把 ScoringCache 写成现行评分核心
 
 - 类型：缺陷
-- 状态：open
-- 证据：`git grep -n "ScoringCache"` 实测 **9 处 / 5 文件**（命令与逐文件计数见 BL-003；大小写敏感的旧类名口径），其中与「现行实现」有关的错处有 **5 行**（类已不存在，见 BL-003）：
+- 状态：已关闭（已统一替换为 `TtlLRUCache` 并同步清理 `docs/dev/api-reference.md` 与 `docs/api/`）
   - `services/scoring_service.py:2` 模块 docstring 首行「评分服务 — 单数据源：ScoringCache, 定价查询, 评分逻辑」
   - `services/scoring_service.py:5` 「- ScoringCache：线程安全、有界 TTL 缓存」
   - `docs/api/services/scoring_service.md:7`、`:10` —— 与上面两行逐字相同，由 `scripts/gen_api_docs.py` 从该 docstring **生成**
@@ -100,8 +99,7 @@
 ## BL-006 本地无法验证文档站构建（缺 docs/node_modules）
 
 - 类型：已知限制
-- 状态：open
-- 证据：`Test-Path docs/node_modules` → `False`；`docs/` 下有 `package.json`、`package-lock.json`、`.vitepress/`、`index.md`、`api/`、`dev/`、`guide/`、`user/`、`public/`，但没有安装产物。
+- 状态：已关闭（`docs/node_modules` 已安装，本地 `npm --prefix docs run build` 可正常构建）
   CI 侧 `.github/workflows/docs.yml` 存在（`name: Deploy Docs`，`on: push: branches: [main]`，job `build-and-deploy`）；
   `docs/dev/audit-report.md:32` 在审计环境里 `npm run build`（docs/）曾 ✅ build complete。
 - 影响：本地改 `docs/**` 或 `config.mts` 后只能跑 `scripts/check_docs_links.py`（只查死链，不查侧边栏、不查渲染/编译错误）。

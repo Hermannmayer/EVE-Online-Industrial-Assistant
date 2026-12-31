@@ -18,7 +18,7 @@ def _resolve_split_anchors(conn_mgr, region_id: int, anchor: date | None, region
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`26`
+定义行：`36`
 
 ### `_build_for`
 
@@ -28,7 +28,7 @@ def _build_for(conn_mgr, region_id: int, keys: Sequence[str], anchor: date | Non
 
 实时计算若干指数的点位（不写库）。
 
-定义行：`42`
+定义行：`52`
 
 ### `_read_materialized`
 
@@ -38,7 +38,7 @@ def _read_materialized(conn_mgr, region_id: int, key: str) -> list[dict]
 
 读物化表里某指数的点位；没有表/没有行 → `[]`。
 
-定义行：`93`
+定义行：`103`
 
 ### `_persist_points`
 
@@ -48,7 +48,7 @@ def _persist_points(conn_mgr, region_id: int, key: str, points: Sequence[dict], 
 
 把点位写回 `market_index_daily` —— 读路径算出的增量结果也必须落库，否则下次打开又重算。
 
-定义行：`108`
+定义行：`118`
 
 ### `read_materialized_index_daily`
 
@@ -58,7 +58,7 @@ def read_materialized_index_daily(region_id: int, key: str, *, _db=None) -> list
 
 公开 API：读取 `market_index_daily` 物化表里某星域某指数的逐日点位。
 
-定义行：`137`
+定义行：`147`
 
 ### `upsert_materialized_index_daily`
 
@@ -68,7 +68,7 @@ def upsert_materialized_index_daily(region_id: int, key: str, points: Sequence[d
 
 公开 API：幂等写入/更新 `market_index_daily` 物化表点位，返回写入行数。
 
-定义行：`142`
+定义行：`152`
 
 ### `_resolve_points`
 
@@ -78,7 +78,7 @@ def _resolve_points(conn_mgr, region_id: int, keys: Sequence[str], anchor: date 
 
 点位：**历史一律读已物化缓存、不重算**；只对「最后点位日 → 锚定日」的缺口做增量续算。
 
-定义行：`157`
+定义行：`167`
 
 ### `_anchor_key`
 
@@ -88,7 +88,7 @@ def _anchor_key(anchor: date | None) -> str | None
 
 锚定日 → 缓存 key 片段（`None` 表无数据）。
 
-定义行：`237`
+定义行：`247`
 
 ### `_cached_anchors`
 
@@ -98,7 +98,7 @@ def _cached_anchors(conn_mgr, region_id: int) -> tuple[date | None, date | None]
 
 分别缓存区域成交锚定日与 PLEX 锚定日，TTL 内复用。
 
-定义行：`242`
+定义行：`252`
 
 ### `_cached_anchor`
 
@@ -108,7 +108,7 @@ def _cached_anchor(conn_mgr, region_id: int) -> date | None
 
 锚定日（`_last_day`）随指数结果一起缓存：TTL 内复用即可。
 
-定义行：`253`
+定义行：`263`
 
 ### `_memo_lookup`
 
@@ -118,7 +118,7 @@ def _memo_lookup(key: tuple[Any, ...]) -> Any
 
 命中且未过期 → 返回深拷贝；未命中/已过期 → `_MEMO_MISS`。
 
-定义行：`263`
+定义行：`273`
 
 ### `_memo_store`
 
@@ -128,7 +128,7 @@ def _memo_store(key: tuple[Any, ...], value: Any) -> None
 
 写入缓存（值应视为不可变规范副本）；顺带清掉过期项，键数量有界。
 
-定义行：`279`
+定义行：`289`
 
 ### `clear_index_memory_cache`
 
@@ -138,7 +138,7 @@ def clear_index_memory_cache() -> None
 
 清空进程内指数缓存（`refresh_index_daily` 成功后自动调用；测试/价格刷新可显式调）。
 
-定义行：`289`
+定义行：`299`
 
 ### `refresh_index_daily`
 
@@ -148,7 +148,7 @@ def refresh_index_daily(region_id: int=JITA_RID) -> int
 
 重建 `market.db.market_index_daily`（五个指数逐日点位），返回写入行数。
 
-定义行：`295`
+定义行：`305`
 
 ### `rebuild_market_index_daily`
 
@@ -158,4 +158,4 @@ def rebuild_market_index_daily(region_id: int=JITA_RID) -> int
 
 公开 API：完整重建指定星域的 `market_index_daily` 物化表（委托 `refresh_index_daily`）。
 
-定义行：`323`
+定义行：`333`

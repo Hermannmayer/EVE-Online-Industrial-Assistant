@@ -18,7 +18,7 @@ def _h_market_price(args: dict[str, Any]) -> list[dict[str, Any]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`11`
+定义行：`12`
 
 ### `_h_market_history`
 
@@ -30,7 +30,7 @@ def _h_market_history(args: dict[str, Any]) -> list[dict[str, Any]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`37`
+定义行：`38`
 
 ### `_h_market_advice`
 
@@ -42,7 +42,7 @@ def _h_market_advice(args: dict[str, Any]) -> dict[str, Any]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`61`
+定义行：`62`
 
 ### `_h_market_chain`
 
@@ -54,7 +54,7 @@ def _h_market_chain(args: dict[str, Any]) -> list[dict[str, Any]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`67`
+定义行：`68`
 
 ### `_h_trade_arbitrage`
 
@@ -64,7 +64,7 @@ def _h_trade_arbitrage(args: dict[str, Any]) -> dict[str, Any]
 
 跨商贸枢纽价差对比（Jita / Amarr / Dodixie / Rens / Hek）。
 
-定义行：`74`
+定义行：`75`
 
 ### `_h_market_analyze`
 
@@ -74,7 +74,7 @@ def _h_market_analyze(args: dict[str, Any]) -> dict[str, Any]
 
 单物品市场画像：趋势 / 波动 / 流动性 / 竞争度（算术在 services.ai.ai_market）。
 
-定义行：`131`
+定义行：`132`
 
 ### `_h_watchlist_list`
 
@@ -86,7 +86,7 @@ def _h_watchlist_list(args: dict[str, Any]) -> list[dict[str, Any]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`162`
+定义行：`163`
 
 ### `_h_market_movers`
 
@@ -98,7 +98,7 @@ def _h_market_movers(args: dict[str, Any]) -> list[dict[str, Any]]
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`168`
+定义行：`169`
 
 ### `_h_market_pulse_overview`
 
@@ -108,7 +108,7 @@ def _h_market_pulse_overview(args: dict[str, Any]) -> dict[str, Any]
 
 市场脉搏总览：三条动态产业链摘要 + 宏观晴雨表 + 受影响生产计划告警（不含长序列）。
 
-定义行：`183`
+定义行：`184`
 
 ### `_h_market_industry_chain`
 
@@ -118,7 +118,7 @@ def _h_market_industry_chain(args: dict[str, Any]) -> dict[str, Any]
 
 查询单条动态产业链的摘要与贡献前 15 的产品/材料。
 
-定义行：`227`
+定义行：`228`
 
 ### `_h_market_lp_rates`
 
@@ -128,7 +128,7 @@ def _h_market_lp_rates(args: dict[str, Any]) -> dict[str, Any]
 
 读取 NPC 军团 LP 商店兑换比例榜（ISK/LP 降序，只读缓存）。
 
-定义行：`253`
+定义行：`254`
 
 ### `_h_esi_sync_status`
 
@@ -138,7 +138,7 @@ def _h_esi_sync_status(args: dict[str, Any]) -> dict[str, Any]
 
 查询各数据领域 ESI 同步新鲜度状态与最近同步时间。
 
-定义行：`264`
+定义行：`265`
 
 ### `_h_market_orders_live`
 
@@ -148,4 +148,4 @@ def _h_market_orders_live(args: dict[str, Any]) -> dict[str, Any]
 
 查询指定物品的盘口快照及本机活跃挂单（可选 fetch_live=true 尝试实时拉取 ESI 订单簿）。
 
-定义行：`278`
+定义行：`279`

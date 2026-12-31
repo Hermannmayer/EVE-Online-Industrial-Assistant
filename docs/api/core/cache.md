@@ -10,7 +10,7 @@
 
 ### `class TtlLRUCache`
 
-线程安全的有界缓存，过期被动清理 + LRU 淘汰
+线程安全的有界缓存，单调时钟 TTL + 惰性/均摊过期清理 + LRU 淘汰
 
 定义行：`11`
 
@@ -37,7 +37,7 @@ def get(self, key: str) -> Any | None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`20`
+定义行：`21`
 ##### `set`
 
 ```python
@@ -48,7 +48,7 @@ def set(self, key: str, value: Any)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`33`
+定义行：`34`
 ##### `invalidate`
 
 ```python
@@ -59,18 +59,18 @@ def invalidate(self)
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`42`
+定义行：`47`
 ##### `_evict_expired_locked`
 
 ```python
-def _evict_expired_locked(self)
+def _evict_expired_locked(self, now: float | None=None)
 ```
 
 ::: warning ⚠️ 待补 docstring
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`46`
+定义行：`52`
 ##### `__len__`
 
 ```python
@@ -81,4 +81,4 @@ def __len__(self) -> int
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`52`
+定义行：`58`

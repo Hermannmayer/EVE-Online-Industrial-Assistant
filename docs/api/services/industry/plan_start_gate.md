@@ -58,7 +58,7 @@ def check_materials(plan: dict, mat_hangar_id: int | None, *, stock: dict[int, i
 
 对照材料机库库存，返回 [&#123;type_id, name, need, owned, missing&#125;]。
 
-定义行：`167`
+定义行：`168`
 
 ### `get_plans_for_mat_hangar`
 
@@ -68,7 +68,7 @@ def get_plans_for_mat_hangar(mat_hangar_id: int) -> list[dict]
 
 列出以该机库为材料机库的活跃计划（`PLAN_TERMINAL_STATUSES` 排除）。
 
-定义行：`221`
+定义行：`222`
 
 ### `aggregate_material_requirements`
 
@@ -78,7 +78,7 @@ def aggregate_material_requirements(plans: list[dict], mat_hangar_id: int) -> li
 
 跨计划聚合材料需求：按 type_id 累加 need，对照材料机库库存算缺口。
 
-定义行：`236`
+定义行：`237`
 
 ### `deduct_materials`
 
@@ -88,7 +88,7 @@ def deduct_materials(plan: dict, mat_hangar_id: int) -> list[dict]
 
 从材料机库逐个扣减，返回 [&#123;type_id, name, need, owned, deducted, missing&#125;]。
 
-定义行：`267`
+定义行：`268`
 
 ### `_plan_status`
 
@@ -98,7 +98,7 @@ def _plan_status(plan_id: int) -> str
 
 计划的 DB 权威状态（小写）；行不存在返回空串。
 
-定义行：`280`
+定义行：`281`
 
 ### `_has_pending_children`
 
@@ -108,7 +108,7 @@ def _has_pending_children(conn, plan: dict) -> bool
 
 计划是否还有未完成下级子项或孙项（母项查组内/共享子项，子项按 component_parent_type_id 查孙项）。
 
-定义行：`287`
+定义行：`288`
 
 ### `preview_partial_start`
 
@@ -118,7 +118,7 @@ def preview_partial_start(plan_id: int, lines: int, mat_hangar_id: int | None) -
 
 拆行前预览「只启动 N 条」的材料缺口与蓝图短板。
 
-定义行：`339`
+定义行：`340`
 
 ## 类
 

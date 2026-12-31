@@ -16,4 +16,4 @@ def _collect_market_brief_snapshot(scope: str='all') -> dict[str, Any]
 
 收集用于 AI 投资研判的有界只读本地快照（按 scope 差异化注入，绝不联网，60s TTL 缓存）。
 
-定义行：`22`
+定义行：`24`

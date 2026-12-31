@@ -14,7 +14,7 @@
 def _container()
 ```
 
-转发到包级 `_container`，使子模块随 `plan_execution._container` 的替换而变。
+返回全局容器实例（零反向依赖 plan_execution 包根）。
 
 定义行：`15`
 

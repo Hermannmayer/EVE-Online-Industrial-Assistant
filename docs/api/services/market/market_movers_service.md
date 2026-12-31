@@ -11,7 +11,8 @@
 
 口径（与 `services/price_history.get_history_summary` 同一条规矩）：
 
-- 窗口一律按**日历天**取，`近 n 天 = [今天 - n + 1, 今天]`；窗口内**没有记录的日子
+- 窗口一律按**日历天**取，`近 n 天 = [锚定日 - n + 1, 锚定日]`；锚定日取该区域
+  `price_history` 的最新日期（没有历史行时才退回今天），窗口内**没有记录的日子
   按 0 成交**计入分母，所以「日均」= 窗口内成交量之和 ÷ n，**不是** ÷ 有记录的天数
   （ESI 历史只返回有成交的日子，日期是跳的）。
 - 涨跌 `chg` = 近 n 天成交均价 ÷ **前一个等长窗口**（再往前 n 天）的成交均价 − 1，单位 %。
@@ -26,6 +27,16 @@
 
 ## 函数
 
+### `_anchor_day`
+
+```python
+def _anchor_day(conn, region_id: int) -> date
+```
+
+异动窗口的锚定日：该区域 `price_history` 的最新日期，无历史行时退回今天。
+
+定义行：`77`
+
 ### `_weighted_quantile`
 
 ```python
@@ -34,7 +45,7 @@ def _weighted_quantile(pairs: list[tuple[float, float]], q: float) -> float
 
 按成交量加权的分位数（`pairs` 需按价格升序）。
 
-定义行：`76`
+定义行：`88`
 
 ### `_window_price`
 
@@ -44,7 +55,7 @@ def _window_price(day_rows: list[tuple[str, float, float]]) -> tuple[float, floa
 
 `(窗口价, 稳定度)`；稳定度 = 成交量加权 `p90 / p10`。数据不足 → `None`。
 
-定义行：`90`
+定义行：`102`
 
 ### `_index_membership`
 
@@ -54,7 +65,7 @@ def _index_membership(conn_mgr, type_ids: Iterable[int]) -> dict[int, list[str]]
 
 `&#123;type_id: 命中的指数 key&#125;`（顺序按 `INDEX_KEYS`），只覆盖传入的 `type_ids`。
 
-定义行：`120`
+定义行：`132`
 
 ### `get_movers`
 
@@ -64,7 +75,7 @@ def get_movers(days: int=3, limit: int=50, region_id: int=JITA_RID, qualified_on
 
 近 `days` 个日历天的异动榜，按 |涨幅| 降序取前 `limit` 条。
 
-定义行：`144`
+定义行：`156`
 
 ### `get_filtered_movers`
 
@@ -74,4 +85,4 @@ def get_filtered_movers(days: int=3, min_daily_isk: float=200000000.0, limit: in
 
 按日均成交额过滤的分类异动榜（只读）。
 
-定义行：`264`
+定义行：`276`

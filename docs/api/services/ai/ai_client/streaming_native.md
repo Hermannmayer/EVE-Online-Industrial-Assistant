@@ -6,13 +6,27 @@
 
 Anthropic Messages 与 Ollama Native 协议的流式传输。
 
+## 函数
+
+### `_stream_error`
+
+```python
+def _stream_error(prefix: str, detail: Any) -> AiClientError
+```
+
+::: warning ⚠️ 待补 docstring
+此函数暂无 docstring，欢迎补充。
+:::
+
+定义行：`20`
+
 ## 类
 
 ### `class _NativeStreamMixin`（继承 `_AiClientBase`）
 
 解析 Anthropic Messages 与 Ollama Native 的流式响应。
 
-定义行：`20`
+定义行：`25`
 
 #### 方法
 
@@ -26,7 +40,7 @@ def _post_stream_anthropic(self, url: str, body: bytes, headers: dict[str, str],
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`23`
+定义行：`28`
 ##### `_post_stream_ollama`
 
 ```python
@@ -37,4 +51,4 @@ def _post_stream_ollama(self, url: str, body: bytes, headers: dict[str, str], ti
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`148`
+定义行：`164`

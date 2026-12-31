@@ -248,7 +248,7 @@ def adjust_mother_metrics(metrics: dict, sub_cost_map: dict[int, SubitemCost], t
 def calc_manufacturing_score(self, type_id: int, char_config: dict, mat_source_hub: str='Jita', sell_hub: str='Jita', facility_tax_pct: float=0.0, price_type_mat: str='sell', price_type_prod: str='sell', bp_me: int=0, bp_te: int=0, system_id: int | None=None, structure_bonus: float=0.0, structure_time_mod: float=1.0, structure_mat_saving: float=1.0, is_alpha: bool=False, mat_price_mult: float=1.0, prod_price_mult: float=1.0, research_costs: dict[int, float | None] | None=None) -> dict
 ```
 
-计算制造评分（薄委托至 services.market.scoring_facade）。
+计算制造评分（委托至 services.market.scoring_calc）。
 
 定义行：`278`
 ##### `manufacturing_unit_costs`
@@ -284,15 +284,15 @@ def _best_blueprint_levels(self, type_ids: list[int]) -> dict[int, tuple[int, in
 def calc_trade_score(self, type_id: int, buy_hub: str='Jita', sell_hub: str='Jita', buy_price_type: str='buy', sell_price_type: str='sell', char_config: dict | None=None, quantity: int=1) -> dict
 ```
 
-计算贸易评分（薄委托至 services.market.scoring_facade）。
+计算贸易评分（委托至 services.market.scoring_calc）。
 
 定义行：`364`
 ##### `calc_reaction_score`
 
 ```python
-def calc_reaction_score(self, type_id: int, char_config: dict, mat_source_hub: str='Jita', sell_hub: str='Jita', facility_tax_pct: float=0.0, price_type_mat: str='sell', price_type_prod: str='sell', system_id: int | None=None, structure_bonus: float=0.0, structure_cost_mult: float | None=None, mat_price_mult: float=1.0) -> dict
+def calc_reaction_score(self, type_id: int, char_config: dict, mat_source_hub: str='Jita', sell_hub: str='Jita', facility_tax_pct: float=0.0, price_type_mat: str='sell', price_type_prod: str='sell', system_id: int | None=None, structure_bonus: float=0.0, structure_cost_mult: float | None=None, structure_mat_saving: float=1.0, structure_time_mod: float=1.0, mat_price_mult: float=1.0) -> dict
 ```
 
-计算反应利润评分（薄委托至 services.market.scoring_facade）。
+计算反应利润评分（委托至 services.market.scoring_calc）。
 
 定义行：`389`

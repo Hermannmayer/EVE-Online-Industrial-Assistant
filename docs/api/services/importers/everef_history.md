@@ -23,7 +23,7 @@ def _ensure_tables(conn) -> None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`36`
+定义行：`38`
 
 ### `parse_everef_csv_bytes`
 
@@ -33,7 +33,7 @@ def parse_everef_csv_bytes(bz2_bytes: bytes, target_regions: set[int]) -> list[t
 
 解压 EVE Ref `.csv.bz2` 并按 `target_regions` 过滤。
 
-定义行：`44`
+定义行：`46`
 
 ### `_download_archive`
 
@@ -43,7 +43,7 @@ def _download_archive(url: str, *, timeout: float=30.0) -> bytes | None
 
 下载单个 `.csv.bz2` 归档；404 返回 None，其他异常向上抛出。
 
-定义行：`77`
+定义行：`79`
 
 ### `sync_everef_history`
 
@@ -53,4 +53,4 @@ def sync_everef_history(region_ids: list[int] | None=None, days: int=90, progres
 
 从 EVE Ref 每日归档回填 `market.db.price_history`。
 
-定义行：`89`
+定义行：`93`

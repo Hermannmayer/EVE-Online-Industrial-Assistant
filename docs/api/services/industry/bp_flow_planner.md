@@ -76,4 +76,4 @@ def auto_assign_characters(db: Any, plan_ids: list[int] | None=None, *, only_una
 
 按长周期优先贪心分配空闲角色执行待产计划，返回已分配数与超载溢出数。
 
-定义行：`483`
+定义行：`489`

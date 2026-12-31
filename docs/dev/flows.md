@@ -3,14 +3,14 @@
 > 把核心功能从 UI 入口到 DB 的完整数据流串起来，回答「这个功能怎么运作」。
 > 数据表格式见 [data.md](data.md)、分层与异步模式见 [architecture.md](architecture.md)。
 > **本页为手写文档、无自动同步**：改动业务代码后请同步本页。
+> **架构迁移提示**：旧版 `ui_qml/` 与 `services/scoring_facade.py` 已整体移除；下文中若出现历史入口名，请以现行 `web/src/`、`api/routes/`、`services/market/scoring_service.py` 为准。
 > 正文只写「模块.函数」不写行号，避免随代码漂移。行号请以 `docs/api/` 为准。
 
 ## 制造评分
 
 ```
 UI（工业页）→ workers/industry_workers.ScoreWorker
-  → scoring_service.ScoringService.calc_manufacturing_score（薄委托，签名稳定）
-  → scoring_facade.calc_manufacturing_score（编排）
+  → scoring_service.ScoringService.calc_manufacturing_score（编排）
       · db.connect("ref","mkt","bp") 跨库读蓝图/材料/SDE
       · _DbPriceProvider 取价取量（get_price/get_volume/get_system_cost_index）→ domain.scoring
   → domain/scoring.py 纯算法（PriceProvider 注入，无 DB）
@@ -85,7 +85,7 @@ UI（工业页）→ workers/industry_workers.ScoreWorker
 
 ## 贸易评分（无 UI 入口）
 
-同制造评分的编排结构，入口为 `ScoringService.calc_trade_score` → `scoring_facade.calc_trade_score`：
+同制造评分的编排结构，入口为 `ScoringService.calc_trade_score`：
 
 - 额外读取：reference.db `item.volume`（体积成本）、`_ss.get_volume`（成交量门槛）
 - 参数维度：buy_hub / sell_hub / buy_price_type / sell_price_type / char_config
@@ -204,7 +204,7 @@ services/logistics.py
     紫外晶体 XL 从 ~97 万跌到 ~51 万，占该批材料 60%，整条产线从亏 2.88 亿翻成赚 2.88 亿，
     大表却还挂着旧那个负数）。指纹 = 价格设置 + 市场数据版本 + 库存快照，三样缺一不可。
   - 计划成本/利润：`BatchPlanCalcWorker`（表格批量重算）、`industry_view._on_plan_add`、`plan_table._view_cost_breakdown` → 成本明细弹窗、`parent_decompose_dialog`、`blueprint_tab` 的「加入制造规划」预览 → `ScoringService.calculate_plan_metrics(mat_mult=, prod_mult=)` → `scoring_facade.calc_manufacturing_score` → `domain.scoring`
-  - ⚠️ `scoring_facade` 有 TTL 缓存，`mat_price_mult/prod_price_mult` **必须进 cache_key**，否则同一类陈旧缓存缺陷会在评分层复现
+  - ⚠️ `scoring_service` 有 TTL 缓存，`mat_price_mult/prod_price_mult` **必须进 cache_key**，否则同一类陈旧缓存缺陷会在评分层复现
   - 倍率只作用于玩家买卖价：材料价乘 `mat_mult`、成品价乘 `prod_mult`；**EIV 用的 adjusted_price 不乘**（CCP 官方估价，与买卖价无关）
   - 状态栏「备料中采购」：`industry_view._refresh_procurement_summary` → `ProcurementSummaryWorker(region_id, price_type, price_mult, self_made)` → `ui_data_service.aggregate_procurement_summary` → `plan_aggregator.aggregate_procurement`。该函数带指纹缓存，指纹 = **（价格口径, 自制件集合, 计划字段集）**，任一漏进指纹就会回吐旧值
   - ⚠️ **自制件集合必须按「全量计划」算**（`plan_aggregator.self_made_type_ids`，由调用方传成 `self_made=`）：

@@ -138,6 +138,16 @@ def _finalize_runs(node: dict, stocks: dict[int, dict[int, int]]) -> None
 
 定义行：`174`
 
+### `_ancestor_types`
+
+```python
+def _ancestor_types(nodes: dict[int, dict], type_id: int) -> set[int]
+```
+
+沿 parents 回溯收集祖先类型（含自身），供循环 BOM 判定。
+
+定义行：`190`
+
 ### `compute_child_forest`
 
 ```python
@@ -146,7 +156,7 @@ def compute_child_forest(conn, active_mothers: list[dict], stocks: dict[int, dic
 
 全局需求传播 → &#123;type_id: node&#125;。
 
-定义行：`190`
+定义行：`205`
 
 ### `rebuild_children`
 
@@ -156,7 +166,7 @@ def rebuild_children(*, create: bool=False, prune: bool=False, mother_ids: set[i
 
 按母项当前需求同步子项（增量，默认不创建/不删除——避免误删子项被自动加回）。
 
-定义行：`260`
+定义行：`286`
 
 ### `_resolve_name`
 
@@ -168,7 +178,7 @@ def _resolve_name(type_id: int) -> str
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`454`
+定义行：`479`
 
 ### `_field_diff`
 
@@ -178,7 +188,7 @@ def _field_diff(row: dict, fields: dict) -> dict
 
 返回 fields 中与本行当前值不同的子集（幂等：值未变则跳过，计 0）。
 
-定义行：`460`
+定义行：`486`
 
 ### `_inherited_solar_system`
 
@@ -190,4 +200,4 @@ def _inherited_solar_system(mother: dict) -> int | None
 此函数暂无 docstring，欢迎补充。
 :::
 
-定义行：`474`
+定义行：`500`

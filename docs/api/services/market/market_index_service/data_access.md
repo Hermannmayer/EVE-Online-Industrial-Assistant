@@ -16,7 +16,7 @@ def _table_has_column(conn, table: str, column: str) -> bool
 
 `table` 是否存在且含 `column`（表不存在 → False）。
 
-定义行：`25`
+定义行：`29`
 
 ### `_table_exists`
 
@@ -26,7 +26,7 @@ def _table_exists(conn, name: str) -> bool
 
 表是否存在。`name` 可以带库前缀（如 `ref.item`）—— 带前缀时查那张库的 `sqlite_master`。
 
-定义行：`36`
+定义行：`40`
 
 ### `_last_history_day`
 
@@ -36,7 +36,7 @@ def _last_history_day(conn_mgr, region_id: int) -> date | None
 
 最新**已补齐**的**成交**数据日（只看 `price_history`，覆盖数达标的那天）。
 
-定义行：`51`
+定义行：`55`
 
 ### `latest_price_day`
 
@@ -46,7 +46,7 @@ def latest_price_day(region_id: int=JITA_RID, _db=None) -> str | None
 
 `price_history` / 全服价的最新日期（**不做覆盖度校验**，~ms）。
 
-定义行：`105`
+定义行：`109`
 
 ### `_last_plex_day`
 
@@ -56,7 +56,7 @@ def _last_plex_day(conn_mgr) -> date | None
 
 PLEX 指数的最新数据日：全域 PLEX 成交已补齐日与 `global_price_daily` 最新日取较晚者。
 
-定义行：`129`
+定义行：`133`
 
 ### `_split_anchors`
 
@@ -66,7 +66,7 @@ def _split_anchors(conn_mgr, region_id: int) -> tuple[date | None, date | None]
 
 返回 `(区域成交锚定日, PLEX 锚定日)`。
 
-定义行：`142`
+定义行：`146`
 
 ### `_last_day`
 
@@ -76,7 +76,7 @@ def _last_day(conn_mgr, region_id: int) -> date | None
 
 指数计算用的最新数据日：**区域成交**已补齐日与 **PLEX** 最新日取较晚者。
 
-定义行：`147`
+定义行：`151`
 
 ### `_active_history_ids`
 
@@ -86,7 +86,7 @@ def _active_history_ids(conn, region_id: int) -> set[int]
 
 该区域 `price_history` 里**有任意历史行**的 type_id 集合（覆盖索引扫描，不读表）。
 
-定义行：`157`
+定义行：`161`
 
 ### `_global_price_type_ids`
 
@@ -96,7 +96,7 @@ def _global_price_type_ids(conn) -> set[int]
 
 `global_price_daily` 里有行的 type_id（只有 PLEX 这类全服统一价品种，表很小）。
 
-定义行：`168`
+定义行：`172`
 
 ### `_read_region_history`
 
@@ -106,7 +106,7 @@ def _read_region_history(conn, out: dict[int, list[tuple[str, float, int]]], reg
 
 把 `price_history` 里 `region_id` 的 `ids` 行追加进 `out`（按 `_SQL_CHUNK` 分批）。
 
-定义行：`175`
+定义行：`179`
 
 ### `_load_observations`
 
@@ -116,7 +116,7 @@ def _load_observations(conn_mgr, region_id: int, type_ids: Iterable[int], start:
 
 读 `price_history` → `&#123;type_id: [(date, average, volume), ...]&#125;`（按日期升序）。
 
-定义行：`198`
+定义行：`202`
 
 ### `_load_global_observations`
 
@@ -126,7 +126,7 @@ def _load_global_observations(conn, type_ids: Iterable[int], start: date, end: d
 
 读 `global_price_daily`（全服统一价）→ 与 `price_history` 同形的序列。
 
-定义行：`236`
+定义行：`240`
 
 ### `_load_names`
 
@@ -136,7 +136,7 @@ def _load_names(conn_mgr, type_ids: Iterable[int]) -> dict[int, str]
 
 `&#123;type_id: 中文名（退回英文名，再退回 #id）&#125;`；reference.db 没表 → `&#123;&#125;`。
 
-定义行：`265`
+定义行：`269`
 
 ### `official_index_members`
 
@@ -146,7 +146,7 @@ def official_index_members(conn_mgr=None) -> dict[str, set[int]]
 
 官方 MER 四指数篮子（`&#123;mpi, pppi, sppi, cpi&#125;` → type_id 集合）—— 指数与异动榜的唯一口径。
 
-定义行：`285`
+定义行：`289`
 
 ### `_official_classes`
 
@@ -156,7 +156,7 @@ def _official_classes(conn_mgr) -> tuple[set[int], set[int]]
 
 官方 MER 篮子的 PPPI / SPPI 成员集合（= :func:`official_index_members` 的对应两项）。
 
-定义行：`311`
+定义行：`315`
 
 ### `production_input_classes`
 
@@ -166,7 +166,7 @@ def production_input_classes(db=None) -> tuple[set[int], set[int]]
 
 **生产投入品**的 PPPI / SPPI 划分 —— 指数篮子与异动榜共用的唯一口径。
 
-定义行：`317`
+定义行：`321`
 
 ### `production_inputs`
 
@@ -176,7 +176,7 @@ def production_inputs(db=None) -> set[int]
 
 生产投入品 = PPPI ∪ SPPI（见 :func:`production_input_classes`）。
 
-定义行：`330`
+定义行：`334`
 
 ### `_member_sets`
 
@@ -186,4 +186,4 @@ def _member_sets(conn_mgr, keys: Sequence[str]) -> dict[str, set[int]]
 
 `&#123;key: 候选成分&#125;`：**官方 MER 篮子**的成员集合（指数与异动榜同一口径）。
 
-定义行：`336`
+定义行：`340`

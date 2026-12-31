@@ -28,7 +28,7 @@ def user_db_path() -> str
 
 user.db 路径 —— **调用时**读，不 import 模块常量。
 
-定义行：`39`
+定义行：`41`
 
 ### `backup_dir`
 
@@ -38,7 +38,7 @@ def backup_dir() -> str
 
 本次要写入的备份目录（不存在则创建）。
 
-定义行：`52`
+定义行：`54`
 
 ### `list_backups`
 
@@ -48,7 +48,7 @@ def list_backups() -> list[str]
 
 已有备份路径，**新的在前**（设置页显示份数用）。
 
-定义行：`59`
+定义行：`61`
 
 ### `_cleanup`
 
@@ -58,7 +58,7 @@ def _cleanup(keep: int) -> int
 
 只保留最近 keep 份，返回删掉的份数。删不动仅告警，不阻断备份。
 
-定义行：`67`
+定义行：`69`
 
 ### `backup_user_db`
 
@@ -68,7 +68,7 @@ def backup_user_db(*, keep: int=BACKUP_KEEP_DEFAULT) -> str | None
 
 ``VACUUM INTO`` 一份 user.db 的一致快照，返回备份路径；失败返回 None。
 
-定义行：`79`
+定义行：`81`
 
 ### `maybe_daily_backup`
 
@@ -78,7 +78,7 @@ def maybe_daily_backup(*, keep: int=BACKUP_KEEP_DEFAULT, today: str | None=None)
 
 「每天最多一次」的自动备份；今天已经备过就返回 None（不重复占空间）。
 
-定义行：`128`
+定义行：`130`
 
 ### `export_user_db`
 
@@ -88,7 +88,7 @@ def export_user_db(dest_path: str) -> str | None
 
 把 user.db 另存到用户指定位置（同样走 `VACUUM INTO`，保证一致）。
 
-定义行：`145`
+定义行：`147`
 
 ### `restore_user_db`
 
@@ -98,4 +98,26 @@ def restore_user_db(backup_path: str, *, keep: int=BACKUP_KEEP_DEFAULT) -> bool
 
 用 ``backup_path`` 覆盖当前 user.db。成功返回 True。
 
-定义行：`192`
+定义行：`199`
+
+### `_restore_user_db_locked`
+
+```python
+def _restore_user_db_locked(source: str, *, keep: int=BACKUP_KEEP_DEFAULT) -> bool
+```
+
+::: warning ⚠️ 待补 docstring
+此函数暂无 docstring，欢迎补充。
+:::
+
+定义行：`220`
+
+### `replace_db_with_wal_guard`
+
+```python
+def replace_db_with_wal_guard(tmp_src: str, dst: str) -> None
+```
+
+安全替换 SQLite 主库：先暂存旧 -wal/-shm，替换失败时自动回滚恢复。
+
+定义行：`313`
