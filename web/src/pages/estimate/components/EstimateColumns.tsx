@@ -4,6 +4,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import type { TFunction } from "i18next";
 import { fmtExact, fmtInt, fmtShortIsk } from "../format";
 import type { EstimateRow } from "../types";
+import { RhineBadge } from "../../../components/ui/RhineControls";
 import { EstimateIconCell } from "./EstimateIconCell";
 
 export interface EstimateColumnDeps {
@@ -207,8 +208,15 @@ export function buildEstimateColumns({
         const row = c.row.original;
         if (!row.matched) return <span className="text-[var(--text-secondary)]">—</span>;
         return (
-          <span className={`tabular-nums ${row.custom_price !== null ? "text-[var(--accent-yellow)] font-medium" : "text-[var(--accent-green)]"}`}>
-            {fmtExact(row.unit_price)}
+          <span className="inline-flex items-center justify-end gap-1">
+            {row.is_fallback && (
+              <span title={t("estimate.fallbackTip")}>
+                <RhineBadge tone="yellow">{t("estimate.fallbackBadge")}</RhineBadge>
+              </span>
+            )}
+            <span className={`tabular-nums ${row.custom_price !== null ? "text-[var(--accent-yellow)] font-medium" : "text-[var(--accent-green)]"}`}>
+              {fmtExact(row.unit_price)}
+            </span>
           </span>
         );
       },

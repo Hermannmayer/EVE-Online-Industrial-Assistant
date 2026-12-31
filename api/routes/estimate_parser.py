@@ -169,6 +169,29 @@ def _parse_single_name_qty(text: str) -> tuple[str, int, str]:
     return single.rstrip("*").strip(), 1, ""
 
 
+_EFT_OFFLINE_RE = re.compile(r"\s+/OFFLINE\s*$", re.IGNORECASE)
+_EFT_EMPTY_ANY_RE = re.compile(r"^\[Empty\s+.+\s+slot\]$", re.IGNORECASE)
+
+
+def extract_eft_metadata(text: str) -> dict[str, str] | None:
+    """从 EFT 配船单首行 `[Ship Name, Fit Name]` 提取舰船名与装配名；非 EFT 返回 None。"""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if _EFT_LOW_EMPTY_RE.match(line) or _EFT_EMPTY_ANY_RE.match(line):
+            continue
+
+        m_eft = _EFT_HEADER_RE.match(line)
+        if not m_eft:
+            return None
+        return {
+            "ship_name": m_eft.group("ship").strip(),
+            "fit_name": (m_eft.group("fit") or "").strip(),
+        }
+    return None
+
+
 def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
     """万能剪贴板解析：识别机库多列、合同详情、EFT 装配、货舰扫描/多买/BOM、钱包买入 6 类格式。
 
@@ -182,7 +205,10 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
 
     for line in lines:
         if not line:
-            in_eft_block = False
+            continue
+
+        if _EFT_LOW_EMPTY_RE.match(line) or _EFT_EMPTY_ANY_RE.match(line):
+            in_eft_block = True
             continue
 
         m_eft = _EFT_HEADER_RE.match(line)
@@ -207,17 +233,16 @@ def _parse_clipboard(text: str) -> tuple[list[dict[str, Any]], str]:
                 )
             continue
 
-        if _EFT_LOW_EMPTY_RE.match(line):
-            in_eft_block = True
-            continue
-
         if in_eft_block:
             if "\t" in line or _WALLET_DATE_RE.search(line) or _MULTI_SPACE_RE.search(line):
                 in_eft_block = False
             else:
                 segments = [seg.strip() for seg in line.split(",") if seg.strip()] if "," in line else [line]
                 for seg in segments:
-                    name, qty, raw_unsplit = _parse_single_name_qty(seg)
+                    cleaned_seg = _EFT_OFFLINE_RE.sub("", seg).strip()
+                    if not cleaned_seg or _EFT_EMPTY_ANY_RE.match(cleaned_seg):
+                        continue
+                    name, qty, raw_unsplit = _parse_single_name_qty(cleaned_seg)
                     if name:
                         formats_seen.add("eft")
                         entries.append(

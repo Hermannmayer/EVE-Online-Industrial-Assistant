@@ -219,6 +219,28 @@
       "wallet": "钱包记录",
       "market": "市场订单",
       "plain": "自由文本"
+    },
+    "fallbackBadge": "Jita 兜底",
+    "fallbackTip": "当前市场源暂无报价，已回落显示全球基准源 Jita 价格",
+    "doctrine": {
+      "fitSetsLabel": "战备套数",
+      "openPlanBtn": "批量加入工业计划",
+      "dialogTitle": "战备配船单 → 批量加入工业计划",
+      "dialogSubtitle": "按 × {{mult}} 套预填数量，自动区分可造项与直买项",
+      "dialogSubtitleWithFit": "{{fit}}（× {{mult}} 套）— 自动区分可造项与直买项",
+      "summary": "已选可造项 {{buildable}} 项 · 直买项 {{direct}} 项",
+      "buildableSection": "可制造项（存在制造蓝图）",
+      "noBuildable": "当前清单中没有检测到可制造蓝图的物品。",
+      "directBuySection": "直买项（无制造蓝图，如势力/死亡/官员装）",
+      "noDirectBuy": "无直买项，全部均可自制。",
+      "copyDirectMultibuy": "复制直买 Multibuy",
+      "copiedDirectTitle": "已复制直买清单",
+      "copiedDirectMsg": "共 {{count}} 项直买装备已复制到剪贴板",
+      "confirmAdd": "加入工业计划（{{count}}）",
+      "submitting": "创建中…",
+      "setsUnit": "套",
+      "totalWithMult": "× {{mult}} 套",
+      "singleSetRef": "单套 {{value}}"
     }
   }
 }

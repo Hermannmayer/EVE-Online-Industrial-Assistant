@@ -219,6 +219,28 @@
       "wallet": "Wallet",
       "market": "Market Orders",
       "plain": "Plain Text"
+    },
+    "fallbackBadge": "Jita fallback",
+    "fallbackTip": "No listing in selected source; falling back to global benchmark Jita price.",
+    "doctrine": {
+      "fitSetsLabel": "Fit sets",
+      "openPlanBtn": "Send Fit to Industry",
+      "dialogTitle": "Doctrine Fit → Batch Industry Plans",
+      "dialogSubtitle": "Prefilled for × {{mult}} sets; auto-splits buildable vs direct-buy items.",
+      "dialogSubtitleWithFit": "{{fit}} (× {{mult}} sets) — auto-splits buildable vs direct-buy items.",
+      "summary": "Selected buildable: {{buildable}} · Direct-buy: {{direct}}",
+      "buildableSection": "Buildable Items (blueprint found)",
+      "noBuildable": "No manufacturable blueprints detected in this fit.",
+      "directBuySection": "Direct-buy Items (no blueprint, e.g. faction/deadspace)",
+      "noDirectBuy": "No direct-buy items; everything is buildable.",
+      "copyDirectMultibuy": "Copy direct-buy Multibuy",
+      "copiedDirectTitle": "Copied direct-buy list",
+      "copiedDirectMsg": "{{count}} direct-buy items copied to clipboard",
+      "confirmAdd": "Add to Plans ({{count}})",
+      "submitting": "Creating...",
+      "setsUnit": "sets",
+      "totalWithMult": "× {{mult}} sets",
+      "singleSetRef": "1 set: {{value}}"
     }
   }
 }

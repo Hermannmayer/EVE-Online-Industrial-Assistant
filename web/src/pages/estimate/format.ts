@@ -100,10 +100,11 @@ export function saveEstimateHistory(entries: EstimateHistoryEntry[]): void {
 }
 
 /** 将估价行导出为 Multibuy 文本（每行 `名称 x数量`）。 */
-export function buildMultibuyText(rows: EstimateRow[]): string {
+export function buildMultibuyText(rows: EstimateRow[], multiplier = 1): string {
+  const mult = Math.max(1, Math.round(multiplier || 1));
   return rows
     .filter((r) => r.matched && r.name)
-    .map((r) => `${r.name} x${Math.max(1, Math.round(r.qty || 1))}`)
+    .map((r) => `${r.name} x${Math.max(1, Math.round((r.qty || 1) * mult))}`)
     .join("\n");
 }
 

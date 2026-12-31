@@ -33,6 +33,9 @@ export interface EstimateRow {
   merged_count?: number;
   is_blueprint?: boolean;
   is_bpc?: boolean;
+  has_blueprint?: boolean;
+  is_fallback?: boolean;
+  fallback_source?: string | null;
   runs?: number | null;
   mfg_cost?: number | null;
   mfg_profit?: number | null;
@@ -61,6 +64,7 @@ export interface EstimateApiResp {
   is_player_facility: boolean;
   refine_failed: number;
   source_format?: string;
+  fit_meta?: { ship_name: string; fit_name: string } | null;
   merged_groups?: number;
   items: EstimateRow[];
   unmatched: string[];

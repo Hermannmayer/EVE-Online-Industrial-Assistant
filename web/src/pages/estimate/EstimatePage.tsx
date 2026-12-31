@@ -4,6 +4,7 @@
  */
 
 import React from "react";
+import { EftDoctrinePlanDialog } from "./components/EftDoctrinePlanDialog";
 import { EstimateBlueprintDialog } from "./components/EstimateBlueprintDialog";
 import { EstimateHangarDialog } from "./components/EstimateHangarDialog";
 import { EstimatePriceDialog } from "./components/EstimatePriceDialog";
@@ -53,6 +54,10 @@ export const EstimatePage: React.FC<{ active?: boolean }> = ({ active = true }) 
           unmatchedCount: page.unmatched.length,
           refineFailed: page.refineFailed,
           sourceFormat: page.sourceFormat,
+          fitMeta: page.fitMeta,
+          fitMultiplier: page.fitMultiplier,
+          onFitMultiplierChange: page.handleFitMultiplierChange,
+          onOpenDoctrinePlan: () => page.setDoctrineDialogOpen(true),
           mergedGroups: page.mergedGroups,
           statusMsg: page.statusMsg,
           onToggleSelectAll: page.handleToggleSelectAll,
@@ -84,6 +89,8 @@ export const EstimatePage: React.FC<{ active?: boolean }> = ({ active = true }) 
         selectedCount={page.selectedCount}
         displayTotals={page.displayTotals}
         refineComparableSell={page.refineComparableSell}
+        sourceFormat={page.sourceFormat}
+        fitMultiplier={page.fitMultiplier}
         hangars={page.hangars}
         targetHangarId={page.targetHangarId}
         sendingToPlan={page.sendingToPlan}
@@ -127,6 +134,15 @@ export const EstimatePage: React.FC<{ active?: boolean }> = ({ active = true }) 
         onTargetHangarChange={page.handleTargetHangarChange}
         onPriceBasisChange={page.handlePriceBasisChange}
         onConfirm={page.handleConfirmAddToHangar}
+      />
+
+      <EftDoctrinePlanDialog
+        open={page.doctrineDialogOpen}
+        onOpenChange={page.setDoctrineDialogOpen}
+        fitName={page.fitMeta?.fit_name}
+        fitMultiplier={page.fitMultiplier}
+        rows={page.rows}
+        onConfirm={page.handleSendDoctrineToPlan}
       />
     </div>
   );

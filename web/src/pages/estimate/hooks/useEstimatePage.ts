@@ -64,6 +64,9 @@ export function useEstimatePage(active = true) {
   const [selectedTotals, setSelectedTotals] = useState<EstimateTotals>(EMPTY_TOTALS);
   const [refineFailed, setRefineFailed] = useState(0);
   const [sourceFormat, setSourceFormat] = useState("");
+  const [fitMeta, setFitMeta] = useState<{ ship_name: string; fit_name: string } | null>(null);
+  const [fitMultiplier, setFitMultiplier] = useState(1);
+  const [doctrineDialogOpen, setDoctrineDialogOpen] = useState(false);
   const [mergedGroups, setMergedGroups] = useState(0);
   const [loading, setLoading] = useState(false);
   const [sendingToPlan, setSendingToPlan] = useState(false);
@@ -97,6 +100,12 @@ export function useEstimatePage(active = true) {
     setRefineFailed(Number(res.refine_failed || 0));
     if (isParse || res.source_format !== undefined) {
       setSourceFormat(String(res.source_format || ""));
+    }
+    if (isParse) {
+      setFitMeta(res.fit_meta ?? null);
+      setFitMultiplier(1);
+    } else if (res.fit_meta !== undefined) {
+      setFitMeta(res.fit_meta ?? null);
     }
     if (isParse || res.merged_groups !== undefined) {
       setMergedGroups(Number(res.merged_groups || 0));
@@ -257,7 +266,7 @@ export function useEstimatePage(active = true) {
   }, [applyResponse, pushToast, recordHistory, t]);
 
   const modalOpenRef = useRef(false);
-  modalOpenRef.current = Boolean(bpDialogRow || priceDialogRow || hangar.hangarModalOpen);
+  modalOpenRef.current = Boolean(bpDialogRow || priceDialogRow || hangar.hangarModalOpen || doctrineDialogOpen);
 
   useEffect(() => {
     let pending = "";
@@ -320,6 +329,9 @@ export function useEstimatePage(active = true) {
     setSelectedTotals(EMPTY_TOTALS);
     setRefineFailed(0);
     setSourceFormat("");
+    setFitMeta(null);
+    setFitMultiplier(1);
+    setDoctrineDialogOpen(false);
     setMergedGroups(0);
     setRawText("");
     setEditingRowIndex(null);
@@ -418,9 +430,12 @@ export function useEstimatePage(active = true) {
     );
   };
 
+  const isEftFit = sourceFormat.toLowerCase() === "eft";
+  const effectiveFitMult = isEftFit ? Math.max(1, Math.min(999, Math.round(fitMultiplier || 1))) : 1;
+
   const handleCopyMultibuy = async () => {
     const scope = selectedCount > 0 ? rows.filter((r) => r.matched && r.selected) : rows.filter((r) => r.matched);
-    const text = buildMultibuyText(scope);
+    const text = buildMultibuyText(scope, effectiveFitMult);
     if (!text) {
       pushToast(t("estimate.toasts.noCopyableTitle"), t("estimate.toasts.noCopyableMsg"), "warning");
       return;
@@ -429,18 +444,10 @@ export function useEstimatePage(active = true) {
     pushToast(t("estimate.toasts.multibuyCopiedTitle"), t("estimate.toasts.multibuyCopiedMsg", { count: scope.length }), "success");
   };
 
-  const handleSendToPlan = async () => {
-    const targetRows = rows.filter((r) => r.matched && r.selected);
-    if (targetRows.length === 0) {
-      pushToast(t("estimate.toasts.noSelectedForPlanTitle"), t("estimate.toasts.noSelectedForPlanMsg"), "warning");
-      return;
-    }
+  const submitToPlan = async (targetRows: EstimateRow[]) => {
     setSendingToPlan(true);
     try {
-      const res = await apiSend<EstimateToPlanResp>("POST", "/api/estimate/to-plan", {
-        items: targetRows,
-        hub,
-      });
+      const res = await apiSend<EstimateToPlanResp>("POST", "/api/estimate/to-plan", { items: targetRows, hub });
       const errSuffix = res.errors && res.errors.length > 0 ? t("estimate.toasts.sendToPlanErrors", { count: res.errors.length }) : "";
       pushToast(
         res.ok ? t("estimate.toasts.sendToPlanOkTitle") : t("estimate.toasts.sendToPlanPartialTitle"),
@@ -452,6 +459,25 @@ export function useEstimatePage(active = true) {
     } finally {
       setSendingToPlan(false);
     }
+  };
+
+  const handleSendDoctrineToPlan = async (items: Array<{ row: EstimateRow; qty: number }>) => {
+    if (items.length === 0) return;
+    await submitToPlan(items.map(({ row, qty }) => ({ ...row, qty, selected: true, matched: true })));
+  };
+
+  const handleFitMultiplierChange = (raw: string) => {
+    const parsed = Math.floor(Number(raw));
+    setFitMultiplier(Number.isFinite(parsed) ? Math.max(1, Math.min(999, parsed)) : 1);
+  };
+
+  const handleSendToPlan = async () => {
+    const targetRows = rows.filter((r) => r.matched && r.selected);
+    if (targetRows.length === 0) {
+      pushToast(t("estimate.toasts.noSelectedForPlanTitle"), t("estimate.toasts.noSelectedForPlanMsg"), "warning");
+      return;
+    }
+    await submitToPlan(targetRows);
   };
 
   const handleSelectHistory = async (entry: EstimateHistoryEntry) => {
@@ -591,6 +617,9 @@ export function useEstimatePage(active = true) {
     selectedTotals,
     refineFailed,
     sourceFormat,
+    fitMeta,
+    fitMultiplier: effectiveFitMult,
+    doctrineDialogOpen,
     mergedGroups,
     statusMsg,
     history,
@@ -628,6 +657,9 @@ export function useEstimatePage(active = true) {
     copyTotalValue,
     handleCopyMultibuy,
     handleSendToPlan,
+    handleSendDoctrineToPlan,
+    handleFitMultiplierChange,
+    setDoctrineDialogOpen,
     handleSelectHistory,
     handleClearHistory,
     handleTogglePasteOpen,

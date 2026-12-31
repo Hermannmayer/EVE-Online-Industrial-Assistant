@@ -6,7 +6,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
-import { RhineBadge, RhineButton } from "../../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSelect } from "../../ui/RhineControls";
 import { formatSourceSyncAge, securityToDot, useMarketSources } from "../../../hooks/useMarketSources";
 
 interface SdeLocationHit {
@@ -303,16 +303,15 @@ export const MarketSourcesManagerPanel: React.FC = () => {
               placeholder={t("dialogs.marketSources.manualAliasPlaceholder")}
               className="h-[28px] px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
             />
-            <select
+            <RhineSelect
               value={manualCharId}
-              onChange={(e) => setManualCharId(e.target.value)}
-              className="h-[28px] px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px]"
-            >
-              <option value="">{t("dialogs.marketSources.manualNoChar")}</option>
-              {charOptions.map((c) => (
-                <option key={c.id} value={String(c.id)}>{c.name}</option>
-              ))}
-            </select>
+              onChange={setManualCharId}
+              options={[
+                { value: "", label: t("dialogs.marketSources.manualNoChar") },
+                ...charOptions.map((c) => ({ value: String(c.id), label: c.name })),
+              ]}
+              size="compact"
+            />
             <input
               type="number"
               step="0.01"

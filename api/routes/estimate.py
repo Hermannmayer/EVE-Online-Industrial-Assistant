@@ -15,32 +15,10 @@ from services.infra.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGE
 from services.infra.ui_data_service import search_item_by_name
 from services.storage import inventory_manager
 
+from .estimate_calc import fetch_manufacturable_type_ids, load_source_prices_map
+from .estimate_parser import extract_eft_metadata
+
 router = APIRouter()
-
-
-def _load_source_prices_map(
-    raw_source_id: str,
-    matched_tids: list[int],
-    db: Any,
-) -> tuple[str, dict[int, dict[str, object]], dict[int, tuple[float, float]]]:
-    """若传入非五大内置星域的 source_id，批量读取聚合价格与兜底元数据。"""
-    if not raw_source_id:
-        return "", {}, {}
-    from repositories.market_repository import MarketRepository
-    from services.market.market_source_registry import is_builtin_region_source, resolve_source_id
-
-    resolved_sid = resolve_source_id(raw_source_id)
-    is_builtin_src, _ = is_builtin_region_source(resolved_sid)
-    if is_builtin_src:
-        return resolved_sid, {}, {}
-    meta_map = MarketRepository(db).get_batch_source_snapshot(
-        list(dict.fromkeys(matched_tids)), resolved_sid, allow_fallback=True
-    )
-    pc: dict[int, tuple[float, float]] = {
-        t: (float(s.get("sp") or 0.0), float(s.get("bp") or 0.0))  # type: ignore[arg-type]
-        for t, s in meta_map.items()
-    }
-    return resolved_sid, meta_map, pc
 
 
 @router.post("/parse")
@@ -53,6 +31,7 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
     refine_params = _resolve_refine_params(payload)
 
     parsed, source_format = _parse_clipboard(text)
+    fit_meta = extract_eft_metadata(text) if source_format == "eft" else None
     if not parsed:
         return _empty_response(
             hub=hub,
@@ -120,7 +99,8 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
 
     portion_map = _fetch_portion_sizes(matched_tids)
     ship_pvol_map = _fetch_ship_packaged_volumes(matched_tids)
-    resolved_sid, source_meta_map, price_cache = _load_source_prices_map(
+    mfg_type_ids = fetch_manufacturable_type_ids(matched_tids, db)
+    resolved_sid, source_meta_map, price_cache = load_source_prices_map(
         str(payload.get("source_id") or "").strip(), matched_tids, db
     )
     if not price_cache:
@@ -219,6 +199,7 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
         else:
             row["is_fallback"] = False
             row["fallback_source"] = None
+        row["has_blueprint"] = bool(is_bp or (tid in mfg_type_ids))
         rows.append(row)
 
     return {
@@ -226,6 +207,7 @@ def parse_and_estimate(payload: dict[str, Any]) -> dict[str, Any]:
         "region": hub,
         "region_id": region_id,
         "source_id": resolved_sid or f"region:{region_id}",
+        "fit_meta": fit_meta,
         "discount": discount,
         "char_name": char_name,
         "characters": characters,
@@ -275,7 +257,7 @@ def recalc_estimate(payload: dict[str, Any]) -> dict[str, Any]:
 
     portion_map = _fetch_portion_sizes(matched_tids)
     resolved_sid, source_meta_map, price_cache = (
-        _load_source_prices_map(str(payload.get("source_id") or "").strip(), matched_tids, get_container().db)
+        load_source_prices_map(str(payload.get("source_id") or "").strip(), matched_tids, get_container().db)
         if refresh_prices
         else ("", {}, {})
     )
@@ -607,135 +589,53 @@ def estimate_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 # 显式 re-export 原有公开与半公开符号，保持 Facade 与 monkeypatch 兼容
-from .estimate_calc import (  # noqa: E402
-    _PLAYER_FACILITY_TOKENS as _PLAYER_FACILITY_TOKENS,
+from .estimate_calc import (  # noqa: E402, F401
+    _PLAYER_FACILITY_TOKENS,
+    _PORTION_COL_CACHE,
+    _REFINE_MODES,
+    _SHIP_PACKAGED_VOLUMES,
+    _STRUCTURE_TYPES,
+    _build_totals,
+    _compute_row_metrics,
+    _empty_response,
+    _fetch_portion_sizes,
+    _fetch_ship_packaged_volumes,
+    _has_portion_size_column,
+    _lookup_prices,
+    _lookup_region_price_strict,
+    _resolve_char_skills,
+    _resolve_discount,
+    _resolve_entry_cost,
+    _resolve_hub_and_region,
+    _resolve_refine_params,
 )
-from .estimate_calc import (
-    _PORTION_COL_CACHE as _PORTION_COL_CACHE,
+from .estimate_metrics import (  # noqa: E402, F401
+    _calc_blueprint_mfg_metrics,
+    _calc_row_refine,
 )
-from .estimate_calc import (
-    _REFINE_MODES as _REFINE_MODES,
-)
-from .estimate_calc import (
-    _SHIP_PACKAGED_VOLUMES as _SHIP_PACKAGED_VOLUMES,
-)
-from .estimate_calc import (
-    _STRUCTURE_TYPES as _STRUCTURE_TYPES,
-)
-from .estimate_calc import (
-    _build_totals as _build_totals,
-)
-from .estimate_calc import (
-    _compute_row_metrics as _compute_row_metrics,
-)
-from .estimate_calc import (
-    _empty_response as _empty_response,
-)
-from .estimate_calc import (
-    _fetch_portion_sizes as _fetch_portion_sizes,
-)
-from .estimate_calc import (
-    _fetch_ship_packaged_volumes as _fetch_ship_packaged_volumes,
-)
-from .estimate_calc import (
-    _has_portion_size_column as _has_portion_size_column,
-)
-from .estimate_calc import (
-    _lookup_prices as _lookup_prices,
-)
-from .estimate_calc import (
-    _lookup_region_price_strict as _lookup_region_price_strict,
-)
-from .estimate_calc import (
-    _resolve_char_skills as _resolve_char_skills,
-)
-from .estimate_calc import (
-    _resolve_discount as _resolve_discount,
-)
-from .estimate_calc import (
-    _resolve_entry_cost as _resolve_entry_cost,
-)
-from .estimate_calc import (
-    _resolve_hub_and_region as _resolve_hub_and_region,
-)
-from .estimate_calc import (
-    _resolve_refine_params as _resolve_refine_params,
-)
-from .estimate_metrics import (
-    _calc_blueprint_mfg_metrics as _calc_blueprint_mfg_metrics,
-)
-from .estimate_metrics import (
-    _calc_row_refine as _calc_row_refine,
-)
-from .estimate_parser import (
-    _BP_NAME_RE as _BP_NAME_RE,
-)
-from .estimate_parser import (  # noqa: E402
-    _BPC_RE as _BPC_RE,
-)
-from .estimate_parser import (
-    _BPO_RE as _BPO_RE,
-)
-from .estimate_parser import (
-    _EFT_HEADER_RE as _EFT_HEADER_RE,
-)
-from .estimate_parser import (
-    _EFT_LOW_EMPTY_RE as _EFT_LOW_EMPTY_RE,
-)
-from .estimate_parser import (
-    _HANGAR_HEADER_TOKENS as _HANGAR_HEADER_TOKENS,
-)
-from .estimate_parser import (
-    _ME_RE as _ME_RE,
-)
-from .estimate_parser import (
-    _MULTI_SPACE_RE as _MULTI_SPACE_RE,
-)
-from .estimate_parser import (
-    _NAME_QTY_TAIL_RE as _NAME_QTY_TAIL_RE,
-)
-from .estimate_parser import (
-    _QTY_FIRST_RE as _QTY_FIRST_RE,
-)
-from .estimate_parser import (
-    _QTY_LAST_CROSS_RE as _QTY_LAST_CROSS_RE,
-)
-from .estimate_parser import (
-    _RUNS_RE as _RUNS_RE,
-)
-from .estimate_parser import (
-    _TE_RE as _TE_RE,
-)
-from .estimate_parser import (
-    _VOLUME_KEYWORDS as _VOLUME_KEYWORDS,
-)
-from .estimate_parser import (
-    _WALLET_DATE_RE as _WALLET_DATE_RE,
-)
-from .estimate_parser import (
-    _clean_number_token as _clean_number_token,
-)
-from .estimate_parser import (
-    _extract_bp_attrs as _extract_bp_attrs,
-)
-from .estimate_parser import (
-    _is_header_row as _is_header_row,
-)
-from .estimate_parser import (
-    _parse_clipboard as _parse_clipboard,
-)
-from .estimate_parser import (
-    _parse_float as _parse_float,
-)
-from .estimate_parser import (
-    _parse_int as _parse_int,
-)
-from .estimate_parser import (
-    _parse_opt_nonneg_float as _parse_opt_nonneg_float,
-)
-from .estimate_parser import (
-    _parse_single_name_qty as _parse_single_name_qty,
-)
-from .estimate_parser import (
-    _strip_bp_suffix as _strip_bp_suffix,
+from .estimate_parser import (  # noqa: E402, F401
+    _BP_NAME_RE,
+    _BPC_RE,
+    _BPO_RE,
+    _EFT_HEADER_RE,
+    _EFT_LOW_EMPTY_RE,
+    _HANGAR_HEADER_TOKENS,
+    _ME_RE,
+    _MULTI_SPACE_RE,
+    _NAME_QTY_TAIL_RE,
+    _QTY_FIRST_RE,
+    _QTY_LAST_CROSS_RE,
+    _RUNS_RE,
+    _TE_RE,
+    _VOLUME_KEYWORDS,
+    _WALLET_DATE_RE,
+    _clean_number_token,
+    _extract_bp_attrs,
+    _is_header_row,
+    _parse_clipboard,
+    _parse_float,
+    _parse_int,
+    _parse_opt_nonneg_float,
+    _parse_single_name_qty,
+    _strip_bp_suffix,
 )

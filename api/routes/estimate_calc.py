@@ -575,3 +575,46 @@ def execute_estimate_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
         "skipped": skipped,
         "errors": errors,
     }
+
+
+def load_source_prices_map(
+    raw_source_id: str,
+    matched_tids: list[int],
+    db: Any,
+) -> tuple[str, dict[int, dict[str, object]], dict[int, tuple[float, float]]]:
+    """若传入非五大内置星域的 source_id，批量读取聚合价格与兜底元数据。"""
+    if not raw_source_id:
+        return "", {}, {}
+    from repositories.market_repository import MarketRepository
+    from services.market.market_source_registry import is_builtin_region_source, resolve_source_id
+
+    resolved_sid = resolve_source_id(raw_source_id)
+    is_builtin_src, _ = is_builtin_region_source(resolved_sid)
+    if is_builtin_src:
+        return resolved_sid, {}, {}
+    meta_map = MarketRepository(db).get_batch_source_snapshot(
+        list(dict.fromkeys(matched_tids)), resolved_sid, allow_fallback=True
+    )
+    pc: dict[int, tuple[float, float]] = {
+        t: (float(s.get("sp") or 0.0), float(s.get("bp") or 0.0))  # type: ignore[arg-type]
+        for t, s in meta_map.items()
+    }
+    return resolved_sid, meta_map, pc
+
+
+def fetch_manufacturable_type_ids(type_ids: list[int], db: Any) -> set[int]:
+    """批量查询存在制造蓝图的 product_type_id 集合（缺表时静默返回空集）。"""
+    uniq = sorted({int(t) for t in type_ids if int(t) > 0})
+    if not uniq:
+        return set()
+    try:
+        rows = db.query_by_ids(
+            "bp",
+            "SELECT DISTINCT product_type_id FROM blueprint_products "
+            "WHERE activity = 'manufacturing' AND product_type_id IN ({placeholders})",
+            uniq,
+        )
+        return {int(r[0]) for r in rows if r and r[0] is not None}
+    except Exception:
+        log.debug("批量查询制造蓝图产物失败", exc_info=True)
+        return set()

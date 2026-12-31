@@ -45,6 +45,10 @@ export interface EstimateToolbarStatsGroup {
   unmatchedCount: number;
   refineFailed: number;
   sourceFormat: string;
+  fitMeta?: { ship_name: string; fit_name: string } | null;
+  fitMultiplier?: number;
+  onFitMultiplierChange?: (raw: string) => void;
+  onOpenDoctrinePlan?: () => void;
   mergedGroups: number;
   statusMsg: string;
   onToggleSelectAll: () => void;
@@ -96,6 +100,10 @@ export function EstimateToolbar({
     unmatchedCount,
     refineFailed,
     sourceFormat,
+    fitMeta,
+    fitMultiplier = 1,
+    onFitMultiplierChange,
+    onOpenDoctrinePlan,
     mergedGroups,
     statusMsg,
     onToggleSelectAll,
@@ -360,6 +368,34 @@ export function EstimateToolbar({
 
           {sourceLabel && (
             <RhineBadge tone="cyan">{t("estimate.toolbar.sourceBadge", { label: sourceLabel })}</RhineBadge>
+          )}
+          {sourceFormat.toLowerCase() === "eft" && (
+            <div className="inline-flex items-center gap-1.5">
+              {fitMeta?.fit_name && (
+                <RhineBadge tone="green">{fitMeta.fit_name}</RhineBadge>
+              )}
+              <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
+                <span>×</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  aria-label={t("estimate.doctrine.fitSetsLabel")}
+                  value={fitMultiplier}
+                  onChange={(e) => onFitMultiplierChange?.(e.target.value)}
+                  className="w-[54px] h-[22px] px-1 text-right tabular-nums bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] text-[var(--text-primary)]"
+                />
+                <span>{t("estimate.doctrine.setsUnit")}</span>
+              </label>
+              <RhineButton
+                size="compact"
+                variant="soft"
+                disabled={matchedCount === 0}
+                onClick={() => onOpenDoctrinePlan?.()}
+              >
+                {t("estimate.doctrine.openPlanBtn")}
+              </RhineButton>
+            </div>
           )}
           {mergedGroups > 0 && (
             <RhineBadge tone="neutral">{t("estimate.toolbar.mergedGroupsBadge", { count: mergedGroups })}</RhineBadge>
