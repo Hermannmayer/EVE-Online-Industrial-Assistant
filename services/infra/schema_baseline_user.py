@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-USER_BASELINE_VERSION = 31
+USER_BASELINE_VERSION = 32
 
 USER_BASELINE_DDL = """
 CREATE TABLE IF NOT EXISTS hangars (
@@ -256,6 +256,29 @@ CREATE TABLE IF NOT EXISTS inventory_ledger (
     source TEXT NOT NULL DEFAULT 'esi',
     note TEXT NOT NULL DEFAULT '',
     occurred_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS market_sources (
+    source_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    short_label TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    region_id INTEGER NOT NULL DEFAULT 0,
+    solar_system_id INTEGER NOT NULL DEFAULT 0,
+    security_status REAL,
+    location_id INTEGER NOT NULL DEFAULT 0,
+    character_id INTEGER,
+    group_tag TEXT NOT NULL DEFAULT '',
+    custom_broker_fee_pct REAL,
+    is_builtin INTEGER NOT NULL DEFAULT 0,
+    is_benchmark INTEGER NOT NULL DEFAULT 0,
+    auto_sync INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    etag TEXT NOT NULL DEFAULT '',
+    expires_at TEXT NOT NULL DEFAULT '',
+    last_sync_at TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'idle',
+    last_error TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_inv_ledger_hangar_type_id ON inventory_ledger(hangar_id, type_id, id);

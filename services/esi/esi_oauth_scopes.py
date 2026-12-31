@@ -119,6 +119,16 @@ SCOPE_CATALOG: tuple[dict[str, Any], ...] = (
         "default_enabled": False,
     },
     {
+        "scope": "esi-markets.structure_markets.v1",
+        "label": "读取玩家堡垒市场",
+        "description": "拉取绑定角色拥有停靠权限的 00/低安玩家建筑市场挂单摘要。",
+        "access_type": "read_only",
+        "privacy_note": "可选增量权限；仅用于自定义市场源，不影响基础高安功能。",
+        "tier": "optional",
+        "group": "other_extensions",
+        "default_enabled": False,
+    },
+    {
         "scope": "esi-ui.write_waypoint.v1",
         "label": "游戏内设置自动驾驶航点",
         "description": "远程在 EVE 客户端设置自动驾驶目的地航点。",

@@ -285,3 +285,142 @@ class MarketRepository:
                 (system_id, activity),
             ).fetchone()
             return float(r[0]) if r else DEFAULT_SYSTEM_COST_INDEX
+
+    def get_price_with_meta(
+        self,
+        type_id: int,
+        price_type: str,
+        source_id: str | None = None,
+        *,
+        allow_fallback: bool = True,
+    ) -> dict[str, object]:
+        """统一多空间取价入口，并返回缺货兜底元数据 `{price, is_fallback, fallback_source, source_id}`。"""
+        from services.market.market_source_registry import (
+            BENCHMARK_SOURCE_ID,
+            is_builtin_region_source,
+            resolve_source_id,
+        )
+
+        col = self.VALID_PRICE_COLS.get(price_type)
+        norm_sid = resolve_source_id(source_id)
+        if col is None:
+            return {"price": None, "is_fallback": False, "fallback_source": None, "source_id": norm_sid}
+
+        is_builtin, rid = is_builtin_region_source(norm_sid)
+        with self._db.connect("mkt") as conn:
+            if is_builtin:
+                r = conn.execute(
+                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND region_id = ? AND {col} > 0 LIMIT 1",
+                    (int(type_id), rid),
+                ).fetchone()
+                if r and r[0] is not None and float(r[0]) > 0:
+                    return {"price": float(r[0]), "is_fallback": False, "fallback_source": None, "source_id": norm_sid}
+            else:
+                has_tbl = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_market_prices'"
+                ).fetchone()
+                if has_tbl:
+                    r = conn.execute(
+                        f"SELECT {col} FROM source_market_prices WHERE source_id = ? AND type_id = ? AND {col} > 0 LIMIT 1",
+                        (norm_sid, int(type_id)),
+                    ).fetchone()
+                    if r and r[0] is not None and float(r[0]) > 0:
+                        return {
+                            "price": float(r[0]),
+                            "is_fallback": False,
+                            "fallback_source": None,
+                            "source_id": norm_sid,
+                        }
+
+            if allow_fallback and norm_sid != BENCHMARK_SOURCE_ID:
+                fb = conn.execute(
+                    f"SELECT {col} FROM market_prices WHERE type_id = ? AND region_id = 10000002 AND {col} > 0 LIMIT 1",
+                    (int(type_id),),
+                ).fetchone()
+                if fb and fb[0] is not None and float(fb[0]) > 0:
+                    return {
+                        "price": float(fb[0]),
+                        "is_fallback": True,
+                        "fallback_source": BENCHMARK_SOURCE_ID,
+                        "source_id": norm_sid,
+                    }
+        return {"price": None, "is_fallback": False, "fallback_source": None, "source_id": norm_sid}
+
+    def get_batch_source_snapshot(
+        self,
+        type_ids: list[int],
+        source_id: str | None = None,
+        *,
+        allow_fallback: bool = True,
+    ) -> dict[int, dict[str, object]]:
+        """批量获取任意 MarketSource（内置五大星域/低安站/玩家堡垒）的价格与兜底标记。"""
+        from services.market.market_source_registry import (
+            BENCHMARK_SOURCE_ID,
+            is_builtin_region_source,
+            resolve_source_id,
+        )
+
+        if not type_ids:
+            return {}
+        tids = list(dict.fromkeys(int(t) for t in type_ids))
+        norm_sid = resolve_source_id(source_id)
+        is_builtin, rid = is_builtin_region_source(norm_sid)
+        out: dict[int, dict[str, object]] = {}
+
+        with self._db.connect("mkt") as conn:
+            has_src_tbl = bool(
+                conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_market_prices'"
+                ).fetchone()
+            )
+            for chunk in chunked(tids):
+                ph = in_placeholders(len(chunk))
+                if is_builtin:
+                    rows = conn.execute(
+                        f"SELECT type_id, buy_price, sell_price, buy_volume, sell_volume "
+                        f"FROM market_prices WHERE region_id = ? AND type_id IN ({ph})",
+                        (rid, *chunk),
+                    ).fetchall()
+                elif has_src_tbl:
+                    rows = conn.execute(
+                        f"SELECT type_id, buy_price, sell_price, buy_volume, sell_volume "
+                        f"FROM source_market_prices WHERE source_id = ? AND type_id IN ({ph})",
+                        (norm_sid, *chunk),
+                    ).fetchall()
+                else:
+                    rows = []
+                for tid, bp, sp, bv, sv in rows:
+                    bp_f = float(bp or 0.0)
+                    sp_f = float(sp or 0.0)
+                    if bp_f > 0 or sp_f > 0:
+                        out[int(tid)] = {
+                            "bp": bp_f,
+                            "sp": sp_f,
+                            "bv": int(bv or 0),
+                            "sv": int(sv or 0),
+                            "is_fallback": False,
+                            "fallback_source": None,
+                        }
+
+            if allow_fallback and norm_sid != BENCHMARK_SOURCE_ID:
+                missing = [t for t in tids if t not in out]
+                for chunk in chunked(missing):
+                    ph = in_placeholders(len(chunk))
+                    rows = conn.execute(
+                        f"SELECT type_id, buy_price, sell_price, buy_volume, sell_volume "
+                        f"FROM market_prices WHERE region_id = 10000002 AND type_id IN ({ph})",
+                        tuple(chunk),
+                    ).fetchall()
+                    for tid, bp, sp, bv, sv in rows:
+                        bp_f = float(bp or 0.0)
+                        sp_f = float(sp or 0.0)
+                        if bp_f > 0 or sp_f > 0:
+                            out[int(tid)] = {
+                                "bp": bp_f,
+                                "sp": sp_f,
+                                "bv": int(bv or 0),
+                                "sv": int(sv or 0),
+                                "is_fallback": True,
+                                "fallback_source": BENCHMARK_SOURCE_ID,
+                            }
+        return out

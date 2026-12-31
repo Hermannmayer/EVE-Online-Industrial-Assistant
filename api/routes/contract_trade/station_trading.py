@@ -228,6 +228,7 @@ async def get_trade_profile(
 @router.get("/station-trading/scan")
 async def scan_station_trading(
     region_id: int = 10000002,
+    source_id: str | None = None,
     character_id: int | None = None,
     char_name: str | None = None,
     use_satellite_buy: bool = False,
@@ -260,10 +261,20 @@ async def scan_station_trading(
     profile = await resolve_character_trade_profile(character_id=character_id, char_name=char_name, region_id=region_id)
     sales_tax = float(profile["sales_tax_rate"])
     npc_broker = float(profile["npc_broker_rate"])
+    custom_fee_pct: float | None = None
+    if source_id:
+        from services.market.market_source_registry import get_source_broker_fee_pct
+
+        custom_fee_pct = await asyncio.to_thread(get_source_broker_fee_pct, source_id)
+    effective_base_broker = (custom_fee_pct / 100.0) if custom_fee_pct is not None else npc_broker
     abr_level = int(profile["advanced_broker_relations_level"])
     sat_hub = satellite_hub_for_region(region_id)
-    buy_broker = upwell_broker_rate(satellite_owner_tax_pct / 100.0) if (use_satellite_buy and sat_hub) else npc_broker
-    sell_broker = npc_broker
+    buy_broker = (
+        upwell_broker_rate(satellite_owner_tax_pct / 100.0)
+        if (use_satellite_buy and sat_hub and custom_fee_pct is None)
+        else effective_base_broker
+    )
+    sell_broker = effective_base_broker
 
     meta_filter = _parse_int_list(meta_groups)
     grp_filter = _parse_int_list(group_ids)

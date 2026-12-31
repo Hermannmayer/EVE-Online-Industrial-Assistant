@@ -245,6 +245,9 @@ def create_app(
     app.include_router(events.router, prefix="/api/events", tags=["events"])
     app.include_router(system.router, prefix="/api/system", tags=["system"])
     app.include_router(pulse.router, prefix="/api/pulse", tags=["pulse"])
+    from api.routes import market_sources
+
+    app.include_router(market_sources.router, prefix="/api/market-sources", tags=["market-sources"])
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:

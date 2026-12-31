@@ -110,6 +110,36 @@ def _migrate_mkt_v5_to_v6(db_path: str, conn: sqlite3.Connection | None = None) 
             c.close()
 
 
+SOURCE_MARKET_PRICES_DDL = """
+CREATE TABLE IF NOT EXISTS source_market_prices (
+    source_id TEXT NOT NULL,
+    type_id INTEGER NOT NULL,
+    buy_price REAL NOT NULL DEFAULT 0,
+    sell_price REAL NOT NULL DEFAULT 0,
+    buy_volume INTEGER NOT NULL DEFAULT 0,
+    sell_volume INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (source_id, type_id)
+)
+"""
+
+
+def _migrate_mkt_v6_to_v7(db_path: str, conn: sqlite3.Connection | None = None) -> str:
+    """v6→v7: 新增统一多空间市场源聚合摘要表 source_market_prices。"""
+    from services.infra import sqlite_open as _so
+
+    own_conn = conn is None
+    c: sqlite3.Connection = _so.open_sqlite(db_path) if conn is None else conn
+    try:
+        c.execute(SOURCE_MARKET_PRICES_DDL)
+        if own_conn:
+            c.commit()
+        return "新增 source_market_prices 聚合摘要表"
+    finally:
+        if own_conn:
+            c.close()
+
+
 def _migrate_bp_v1_to_v2(db_path: str, conn: sqlite3.Connection | None = None) -> str:
     """v1→v2: blueprint_materials 新增 wastefactor 列"""
     from services.infra import sqlite_open as _so
