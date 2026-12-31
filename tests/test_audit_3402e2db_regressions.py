@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import math
 import sqlite3
 from pathlib import Path
@@ -10,7 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from openpyxl import load_workbook
 
 from api.routes.pulse._mer_helpers import _range_stats_from_points
 from api.routes.pulse.watchlist import add_watchlist_item
@@ -22,9 +20,9 @@ from api.routes.system import hangars as sys_hangars
 from api.routes.system import init as sys_init
 from api.routes.system import search as sys_search
 from api.routes.system import settings as sys_settings
-from core import eve_formulas, export_helper, formatting, search_history, single_instance
+from core import eve_formulas, formatting
 from core.cache import TtlLRUCache
-from domain import bom, formulas, market_depth, research_value
+from domain import bom, formulas, market_depth
 from services.storage import inventory_import, wallet_import
 
 
@@ -44,39 +42,6 @@ class _StubBomReader:
         return []
 
 
-def test_export_formula_injection_sanitized(tmp_path: Path) -> None:
-    csv_path = tmp_path / "out.csv"
-    xlsx_path = tmp_path / "out.xlsx"
-    headers = ["=SUM(A1:A2)", "Name"]
-    rows = [["+cmd|' /C calc'!A0", "@evil", "-1+1", "\t=1", "\r=2", 42, "Normal"]]
-
-    export_helper.export_to_csv(headers, rows, str(csv_path))
-    with open(csv_path, encoding="utf-8-sig", newline="") as f:
-        parsed = list(csv.reader(f))
-    assert parsed[0][0] == "'=SUM(A1:A2)"
-    assert parsed[1][0].startswith("'")
-    assert parsed[1][1].startswith("'")
-    assert parsed[1][2].startswith("'")
-    assert parsed[1][3].startswith("'")
-    assert parsed[1][4].startswith("'")
-    assert parsed[1][5] == "42"
-    assert parsed[1][6] == "Normal"
-
-    export_helper.export_to_excel(headers, rows, str(xlsx_path))
-    wb = load_workbook(xlsx_path, data_only=False)
-    ws = wb.active
-    assert ws["A1"].value == "'=SUM(A1:A2)"
-    assert ws["A2"].value.startswith("'")
-    assert ws["A2"].data_type == "s"
-    assert ws["F2"].value == 42
-
-
-def test_single_instance_mutex_name_uses_resolved_path(tmp_path: Path) -> None:
-    p1 = tmp_path / "sub" / ".." / "inst.lock"
-    p2 = tmp_path / "inst.lock"
-    assert single_instance._mutex_name(p1) == single_instance._mutex_name(p2)
-
-
 def test_walk_bom_zero_qty_and_sub_me() -> None:
     reader = _StubBomReader()
     zero_steps = list(bom.walk_bom(reader, 100, 0, me_level=10))
@@ -92,28 +57,6 @@ def test_walk_bom_zero_qty_and_sub_me() -> None:
     steps = list(bom.walk_bom(reader, 100, 1, me_level=10))
     leaf = [s for s in steps if s.type_id == 300][0]
     assert leaf.qty == 900
-
-
-def test_research_value_exponential_hours() -> None:
-    steps = research_value.research_steps(
-        base_qty=1000,
-        unit_price=100.0,
-        base_first_level_seconds=1050.0,
-    )
-    assert len(steps) == 10
-    assert steps[0].isk_per_hour is not None
-    assert steps[-1].isk_per_hour is not None
-    assert steps[0].isk_per_hour > steps[-1].isk_per_hour * 500
-
-
-def test_search_history_atomic_and_corrupt_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    target = tmp_path / "history.json"
-    monkeypatch.setattr(search_history, "HISTORY_FILE", target)
-    target.write_text('{"not": "a list"}', encoding="utf-8")
-    assert search_history.load_search_history() == []
-    search_history.add_search_history("Tritanium")
-    loaded = search_history.load_search_history()
-    assert len(loaded) == 1 and loaded[0]["query"] == "Tritanium"
 
 
 def test_formatting_and_formulas_nan_inf_guards() -> None:

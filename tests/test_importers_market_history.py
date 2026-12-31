@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import sqlite3
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
@@ -19,7 +18,6 @@ from services.importers.getcontracts import (
     save_items_batch,
 )
 from services.importers.getcontracts import init_db as init_contracts_db
-from services.market import price_refresh_service as prs
 from services.market.price_history import NOT_MODIFIED
 
 _MOCK_CONTRACT = {
@@ -375,31 +373,3 @@ async def test_fetch_contract_pages_uses_fetch_state_once_and_fails_cleanly():
     contracts_fail, complete_fail = await getcontracts._fetch_contract_pages_detailed(session, 10000002)
     assert contracts_fail == []
     assert complete_fail is False
-
-
-class TestPriceRefreshServicePhase1:
-    def test_check_stale_type_ids_chunks_and_filters_region(self, tmp_path, monkeypatch):
-        mkt_db = tmp_path / "market.db"
-        monkeypatch.setattr(prs, "MKT_DB", str(mkt_db))
-
-        conn = sqlite3.connect(mkt_db)
-        conn.execute(
-            """CREATE TABLE market_prices (
-                type_id INTEGER, region_id INTEGER, buy_price REAL, sell_price REAL,
-                adjusted_price REAL, buy_volume INTEGER, sell_volume INTEGER, fetch_time TEXT
-            )"""
-        )
-        conn.execute("INSERT INTO market_prices VALUES (1, 10000002, 1.0, 2.0, 0.0, 10, 10, datetime('now'))")
-        conn.execute("INSERT INTO market_prices VALUES (2, 10000043, 1.0, 2.0, 0.0, 10, 10, datetime('now'))")
-        conn.commit()
-        conn.close()
-
-        all_ids = set(range(1, 1205))
-        stale_jita = asyncio.run(prs.check_stale_type_ids(all_ids))
-        assert 1 not in stale_jita
-        assert 2 in stale_jita
-        assert len(stale_jita) == len(all_ids) - 1
-
-        stale_amarr = asyncio.run(prs.check_stale_type_ids(all_ids, region_id=10000043))
-        assert 2 not in stale_amarr
-        assert 1 in stale_amarr

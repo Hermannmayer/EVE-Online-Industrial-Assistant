@@ -19,7 +19,6 @@ from services.infra import seed_bootstrap
 from services.market import (
     contract_service,
     multibuy_helper,
-    price_refresh_service,
     system_kills_service,
     trade_math,
 )
@@ -64,17 +63,6 @@ def test_relist_fee_per_update_zero_inputs_return_zero() -> None:
     assert trade_math.relist_fee_per_update(-100.0, 0.03, 5) == 0.0
     assert trade_math.relist_fee_per_update(10000.0, 0.0, 5) == 0.0
     assert trade_math.relist_fee_per_update(1000.0, 0.01, 5) == 100.0
-
-
-def test_price_refresh_parses_iso8601_and_sqlite_timestamps() -> None:
-    """_parse_fetch_time_utc 应兼容 SQLite 空格格式与 ISO-8601（含 T/微秒/Z/+00:00）。"""
-    dt1 = price_refresh_service._parse_fetch_time_utc("2026-12-28 01:02:03")
-    dt2 = price_refresh_service._parse_fetch_time_utc("2026-12-28T01:02:03.123456Z")
-    dt3 = price_refresh_service._parse_fetch_time_utc("2026-12-28T01:02:03+00:00")
-    assert dt1 is not None and dt1.tzinfo == UTC
-    assert dt2 is not None and dt2.tzinfo == UTC
-    assert dt3 is not None and dt3.tzinfo == UTC
-    assert price_refresh_service._parse_fetch_time_utc("not-a-timestamp") is None
 
 
 def test_system_kills_cache_returns_copy_and_respects_stale_db() -> None:

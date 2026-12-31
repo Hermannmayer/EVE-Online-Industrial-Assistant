@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from core import hot_reload, paths
+from core import paths
 from core.diagnostics import _thread_excepthook, install_background_hooks, write_crash_dump
 from core.formatting import fmt_isk_exact, fmt_tag
 from core.logger import log, prune_logs, prune_temp_workspaces, set_debug
@@ -56,39 +56,6 @@ def test_fmt_tag_veto_wins_over_rank():
 
 def test_fmt_isk_exact_keeps_full_precision():
     assert fmt_isk_exact(1234.5) == "1,234.50"
-
-
-# ── core.hot_reload ──────────────────────────────────────────────
-
-
-class TestHotReload:
-    @pytest.fixture(autouse=True)
-    def _isolate_data_dir(self, monkeypatch, tmp_path):
-        monkeypatch.setattr(hot_reload, "_DATA_DIR", tmp_path)
-        monkeypatch.setattr(hot_reload, "TRIGGER_FILE", tmp_path / ".hot_reload_trigger")
-        monkeypatch.setattr(hot_reload, "STATE_FILE", tmp_path / ".hot_reload_state")
-
-    def test_write_and_read_state(self):
-        state = {"version": 1, "current_page": "query", "pages": {"query": {"search_text": "test"}}}
-        hot_reload.write_state(state)
-        assert hot_reload.read_state() == state
-        hot_reload.clear_state()
-        assert hot_reload.read_state() is None
-
-    def test_trigger_cycle(self):
-        hot_reload.clear_trigger()
-        assert not hot_reload.is_triggered()
-        hot_reload.write_trigger()
-        assert hot_reload.is_triggered()
-        hot_reload.clear_trigger()
-        assert not hot_reload.is_triggered()
-
-    def test_clear_all(self):
-        hot_reload.write_trigger()
-        hot_reload.write_state({"k": "v"})
-        hot_reload.clear_all()
-        assert not hot_reload.is_triggered()
-        assert hot_reload.read_state() is None
 
 
 # ── core.paths ───────────────────────────────────────────────────

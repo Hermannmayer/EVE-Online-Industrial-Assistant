@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-import sqlite3
-from datetime import UTC, datetime, timedelta
-
 import pytest
 
 from domain.eve_tick import next_undercut_price, round_eve_price, undercut_net_margin
 from services.infra.ui_data_service import query_suggest_items
 from services.market import market_browser_service as mbs
-from services.market import price_refresh_service as prs
 
 JITA = 10000002
 GROUP_ID = 19
@@ -40,42 +36,6 @@ def _seed_market_browser(db) -> set[int]:
         conn.execute("INSERT INTO blueprint_products VALUES (5002, 'manufacturing', 9002, 1)")
         conn.execute("INSERT INTO blueprint_products VALUES (5003, 'reaction', 9003, 1)")
         return {r[0] for r in conn.execute("SELECT DISTINCT product_type_id FROM blueprint_products")}
-
-
-def _make_price_db(tmp_path, monkeypatch) -> str:
-    path = tmp_path / "market.db"
-    conn = sqlite3.connect(path)
-    conn.execute(
-        "CREATE TABLE market_prices (type_id INTEGER, region_id INTEGER, buy_price REAL, sell_price REAL, "
-        "adjusted_price REAL DEFAULT 0, buy_volume INTEGER, sell_volume INTEGER, fetch_time TEXT)"
-    )
-    conn.commit()
-    conn.close()
-    monkeypatch.setattr(prs, "MKT_DB", str(path))
-    return str(path)
-
-
-def _write_prices(path: str, rows: list[tuple]) -> None:
-    conn = sqlite3.connect(path)
-    conn.executemany("INSERT INTO market_prices VALUES (?,?,?,?,?,?,?,?)", rows)
-    conn.commit()
-    conn.close()
-
-
-def _read_prices(path: str) -> dict[int, tuple]:
-    conn = sqlite3.connect(path)
-    try:
-        rows = conn.execute(
-            "SELECT type_id, buy_price, sell_price, adjusted_price, buy_volume, sell_volume, fetch_time "
-            "FROM market_prices"
-        ).fetchall()
-    finally:
-        conn.close()
-    return {r[0]: r for r in rows}
-
-
-def _fmt_time(dt: datetime) -> str:
-    return dt.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _build_suggest_items(db_manager) -> None:
@@ -121,46 +81,6 @@ def test_manufacturable_only_does_not_let_limit_drop_products(svc, monkeypatch):
     rows = mbs.fetch_items([GROUP_ID], JITA, True)
     assert [r["z"] for r in rows] == ["z1", "z2", "z3"]
     assert {r["id"] for r in rows} <= products
-
-
-# ════════════════════════════════════════════════════════════════
-#  3. 价格刷新与落库（services/price_refresh_service.py）
-# ════════════════════════════════════════════════════════════════
-
-
-@pytest.mark.asyncio
-async def test_check_stale_judges_missing_fresh_expired_and_malformed(tmp_path, monkeypatch):
-    path = _make_price_db(tmp_path, monkeypatch)
-    now = datetime.now(UTC)
-    _write_prices(
-        path,
-        [
-            (1, JITA, 1.0, 2.0, 0.0, 1, 1, _fmt_time(now)),
-            (2, JITA, 1.0, 2.0, 0.0, 1, 1, _fmt_time(now - timedelta(seconds=prs.CACHE_TTL_SECONDS + 60))),
-            (3, 10000043, 1.0, 2.0, 0.0, 1, 1, _fmt_time(now)),
-            (4, JITA, 1.0, 2.0, 0.0, 1, 1, "not-a-date"),
-        ],
-    )
-    assert await prs.check_stale_type_ids(set()) == set()
-    assert await prs.check_stale_type_ids({1, 2, 3, 4, 5}) == {2, 3, 4, 5}
-
-
-@pytest.mark.asyncio
-async def test_save_inserts_missing_and_updates_existing_keeping_adjusted(tmp_path, monkeypatch):
-    path = _make_price_db(tmp_path, monkeypatch)
-    _write_prices(path, [(7, JITA, 1.0, 2.0, 3.5, 1, 1, "2026-01-01 00:00:00")])
-    written = await prs.save_refreshed_prices(
-        {
-            6: {"buy_price": 1.0, "sell_price": 2.0, "buy_volume": 3, "sell_volume": 4},
-            7: {"buy_price": 10.0, "sell_price": 20.0, "buy_volume": 5, "sell_volume": 6},
-        }
-    )
-    assert written == 2
-    rows = _read_prices(path)
-    assert rows[6][1:3] == (1.0, 2.0) and rows[6][3] == 0.0 and rows[6][4:6] == (3, 4) and rows[6][6]
-    assert rows[7][1:3] == (10.0, 20.0) and rows[7][4:6] == (5, 6)
-    assert rows[7][3] == 3.5, "adjusted_price 不在刷新范围，必须保留原值"
-    assert rows[7][6] != "2026-01-01 00:00:00"
 
 
 # ════════════════════════════════════════════════════════════════

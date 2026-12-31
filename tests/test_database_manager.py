@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from core import paths, single_instance
+from core import paths
 from repositories.blueprint_repository import BlueprintRepository
 from repositories.plan_repository import PlanRepository
 from scripts import migrate_split_db as legacy_migrations
@@ -677,20 +677,6 @@ def test_init_check_readonly_no_zero_byte_db(tmp_path, monkeypatch):
     assert not mkt_p.exists()
     assert not bp_p.exists()
     assert not usr_p.exists()
-
-
-def test_single_instance_mutex_cleanup_and_readonly_unlock(tmp_path, monkeypatch):
-    lock_file = tmp_path / "app.lock"
-    lock_file.write_text(f"{os.getppid()}:{os.name}:-", encoding="utf-8")
-
-    assert single_instance.try_lock(lock_file=lock_file) is False
-    assert single_instance._mutex_name(lock_file) not in single_instance._MUTEX_HANDLES
-
-    ro_lock = tmp_path / "ro.lock"
-    monkeypatch.setattr(single_instance, "_try_exclusive_acquire", lambda pid, target: None)
-    assert single_instance.try_lock(lock_file=ro_lock) is True
-    single_instance.unlock(lock_file=ro_lock)
-    assert single_instance._mutex_name(ro_lock) not in single_instance._MUTEX_HANDLES
 
 
 def test_plan_repository_rowcount_chunking_and_bindings_cleanup(tmp_path, monkeypatch):

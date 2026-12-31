@@ -14,17 +14,15 @@
 | [`core.constants`](/api/core/constants) | 全局常量（贸易中心 ID 映射） |
 | [`core.container`](/api/core/container) | IOC 容器 — 15+ 服务生命周期管理 |
 | [`core.eve_formulas`](/api/core/eve_formulas) | EVE Online 游戏公式（税率、经纪人费率、精炼产出率等） |
-| [`core.hot_reload`](/api/core/hot_reload) | dev.py 热重载支持 |
 | [`core.logger`](/api/core/logger) | 日志配置 |
 | [`core.paths`](/api/core/paths) | 所有路径集中管理 |
-| [`core.single_instance`](/api/core/single_instance) | 单实例锁（防止多开） |
 | [`core.version`](/api/core/version) | 单一版本源（`__version__`） |
 
 ## 业务层 — 核心服务（services/）
 
 | 模块 | 说明 |
 |------|------|
-| [`services.market.scoring_service`](/api/services/market/scoring_service) | 评分核心 — ScoringCache + 定价查询 + 制造/贸易/精炼评分 |
+| [`services.market.scoring_service`](/api/services/market/scoring_service) | 评分核心 — `TtlLRUCache` + 定价查询 + 制造/贸易/精炼评分 |
 | [`domain/formulas.py`](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/blob/main/domain/formulas.py) | 制造计算核心（材料用量/安装费/生产时长） |
 | [`services.market.pricing_service`](/api/services/market/pricing_service) | 统一定价 + 成交量 + 系统成本指数 |
 | [`services.industry.bom_expander`](/api/services/industry/bom_expander) | BOM 递归展开（T2/T3 产业链完整材料树） |
