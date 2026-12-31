@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { RhineBadge, RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -56,6 +57,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
   onChangeWhitelist,
   initialTab = "avoid",
 }) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const [tab, setTab] = useState<"avoid" | "whitelist">(initialTab);
   const [query, setQuery] = useState("");
@@ -78,7 +80,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
         if (active) setPresets(res.items || []);
       })
       .catch((err) => {
-        if (active) pushToast("加载高危预设失败", String(err), "error");
+        if (active) pushToast(t("contract.sysMgr.loadPresetsFailed"), String(err), "error");
       })
       .finally(() => {
         if (active) setPresetsLoading(false);
@@ -101,11 +103,11 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
       );
       setSearchResults(res.items || []);
     } catch (err) {
-      pushToast("搜索星系失败", String(err), "error");
+      pushToast(t("contract.sysMgr.searchFailed"), String(err), "error");
     } finally {
       setSearching(false);
     }
-  }, [pushToast]);
+  }, [pushToast, t]);
 
   useEffect(() => {
     if (!open) return;
@@ -157,7 +159,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
       added += 1;
     }
     onChangeAvoid(next);
-    pushToast("已加入黑名单", `新增 ${added} 个常见高危瓶颈星系`, "success");
+    pushToast(t("contract.sysMgr.addedToBlacklist"), t("contract.sysMgr.addedCount", { count: added }), "success");
   };
 
   const currentList = tab === "avoid" ? avoidSystems : whitelistSystems;
@@ -178,12 +180,12 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
         {/* 标题栏 */}
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--border)] bg-[var(--bg-surface-light)] shrink-0">
           <div className="flex items-center gap-2">
-            <span className="text-[13px] font-semibold">星系规避与白名单管理</span>
-            <RhineBadge tone="red">黑名单 {avoidSystems.length}</RhineBadge>
-            <RhineBadge tone="green">白名单 {whitelistSystems.length}</RhineBadge>
+            <span className="text-[13px] font-semibold">{t("contract.sysMgr.title")}</span>
+            <RhineBadge tone="red">{t("contract.sysMgr.blacklistBadge", { count: avoidSystems.length })}</RhineBadge>
+            <RhineBadge tone="green">{t("contract.sysMgr.whitelistBadge", { count: whitelistSystems.length })}</RhineBadge>
           </div>
           <RhineButton size="compact" onClick={onClose}>
-            关闭
+            {t("contract.sysMgr.close")}
           </RhineButton>
         </div>
 
@@ -198,7 +200,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                 : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            规避黑名单 ({avoidSystems.length})
+            {t("contract.sysMgr.tabAvoid", { count: avoidSystems.length })}
           </button>
           <button
             type="button"
@@ -209,7 +211,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                 : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            信任近道白名单 ({whitelistSystems.length})
+            {t("contract.sysMgr.tabWhitelist", { count: whitelistSystems.length })}
           </button>
         </div>
 
@@ -222,17 +224,17 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                 value={query}
                 onChange={setQuery}
                 onSubmit={() => void runSearch(query)}
-                placeholder="搜索星系名称或 ID（如 Uedama、Ahbazon、Tama）"
+                placeholder={t("contract.sysMgr.searchPlaceholder")}
                 className="flex-1"
               />
-              {searching && <span className="text-[var(--text-secondary)] shrink-0">搜索中…</span>}
+              {searching && <span className="text-[var(--text-secondary)] shrink-0">{t("contract.sysMgr.searching")}</span>}
             </div>
 
             {query.trim() && (
               <div className="border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface-light)] max-h-[200px] overflow-auto divide-y divide-[var(--border)]/40">
                 {searchResults.length === 0 ? (
                   <div className="p-3 text-center text-[var(--text-secondary)]">
-                    {searching ? "正在检索星系…" : "未找到匹配星系"}
+                    {searching ? t("contract.sysMgr.searchingList") : t("contract.sysMgr.noResults")}
                   </div>
                 ) : (
                   searchResults.map((item) => {
@@ -255,7 +257,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                           </RhineBadge>
                           <span className="text-[var(--text-secondary)]">{item.region_name}</span>
                           <span className="text-[10px] tabular-nums text-[var(--text-secondary)]">
-                            近1h 船损 {item.ship_kills} · 蛋损 {item.pod_kills}
+                            {t("contract.sysMgr.recentKills", { ship: item.ship_kills, pod: item.pod_kills })}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -269,7 +271,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                                 : "border-[var(--accent-red)]/60 text-[var(--accent-red)] hover:bg-[var(--accent-red)]/10"
                             }`}
                           >
-                            {inAvoid ? "已在黑名单" : "+ 加入黑名单"}
+                            {inAvoid ? t("contract.sysMgr.inBlacklist") : t("contract.sysMgr.addBlacklist")}
                           </button>
                           <button
                             type="button"
@@ -281,7 +283,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                                 : "border-[var(--accent-green)]/60 text-[var(--accent-green)] hover:bg-[var(--accent-green)]/10"
                             }`}
                           >
-                            {inWhite ? "已在白名单" : "+ 加入白名单"}
+                            {inWhite ? t("contract.sysMgr.inWhitelist") : t("contract.sysMgr.addWhitelist")}
                           </button>
                         </div>
                       </div>
@@ -302,10 +304,10 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                   className="flex items-center gap-1.5 font-semibold text-[var(--accent-yellow)] cursor-pointer"
                 >
                   <span>{presetsOpen ? "▾" : "▸"}</span>
-                  <span>常见高危瓶颈预设</span>
+                  <span>{t("contract.sysMgr.presetsTitle")}</span>
                   {presets.length > 0 && (
                     <span className="text-[10px] text-[var(--text-secondary)] font-normal">
-                      ({presets.length} 个)
+                      {t("contract.sysMgr.presetsCount", { count: presets.length })}
                     </span>
                   )}
                 </button>
@@ -314,22 +316,22 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                   disabled={presetsLoading || presets.length === 0}
                   onClick={addAllPresets}
                 >
-                  全部加入黑名单
+                  {t("contract.sysMgr.addAllPresets")}
                 </RhineButton>
               </div>
               {presetsOpen && (
                 <div className="p-2 flex flex-wrap gap-1.5">
                   {presetsLoading ? (
-                    <span className="text-[var(--text-secondary)]">加载高危预设中…</span>
+                    <span className="text-[var(--text-secondary)]">{t("contract.sysMgr.loadingPresets")}</span>
                   ) : presets.length === 0 ? (
-                    <span className="text-[var(--text-secondary)]">暂无预设数据</span>
+                    <span className="text-[var(--text-secondary)]">{t("contract.sysMgr.noPresets")}</span>
                   ) : (
                     presets.map((p) => {
                       const inAvoid = avoidIds.has(p.solar_system_id);
                       return (
                         <div
                           key={p.solar_system_id}
-                          title={p.note || `${p.name} (${p.security.toFixed(1)}) 船损 ${p.ship_kills} / 蛋损 ${p.pod_kills}`}
+                          title={p.note || t("contract.sysMgr.presetTip", { name: p.name, sec: p.security.toFixed(1), ship: p.ship_kills, pod: p.pod_kills })}
                           className="inline-flex items-center gap-1.5 px-2 py-1 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]"
                         >
                           <span className="font-medium">{p.name}</span>
@@ -355,7 +357,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                                 : "border-[var(--accent-red)]/50 text-[var(--accent-red)] hover:bg-[var(--accent-red)]/10"
                             }`}
                           >
-                            {inAvoid ? "已加" : "+"}
+                            {inAvoid ? t("contract.sysMgr.addedShort") : "+"}
                           </button>
                         </div>
                       );
@@ -370,7 +372,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
           <div className="border border-[var(--border)] rounded-[2px] overflow-hidden">
             <div className="flex items-center justify-between px-2.5 py-1.5 bg-[var(--bg-surface-light)] border-b border-[var(--border)]">
               <span className="font-semibold">
-                {tab === "avoid" ? "当前已规避星系" : "当前信任近道星系"} ({currentList.length})
+                {tab === "avoid" ? t("contract.sysMgr.currentAvoid") : t("contract.sysMgr.currentWhitelist")} ({currentList.length})
               </span>
               {currentList.length > 0 && (
                 <button
@@ -378,15 +380,15 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                   onClick={handleClear}
                   className="text-[10px] text-[var(--accent-red)] hover:underline cursor-pointer"
                 >
-                  清空
+                  {t("contract.sysMgr.clear")}
                 </button>
               )}
             </div>
             {currentList.length === 0 ? (
               <div className="p-4 text-center text-[var(--text-secondary)]">
                 {tab === "avoid"
-                  ? "暂无规避星系，可在上方搜索或从高危瓶颈预设添加"
-                  : "暂无信任近道白名单星系，加入后「安全近道」模式将允许穿过"}
+                  ? t("contract.sysMgr.emptyAvoid")
+                  : t("contract.sysMgr.emptyWhitelist")}
               </div>
             ) : (
               <div className="divide-y divide-[var(--border)]/40 max-h-[240px] overflow-auto">
@@ -409,7 +411,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
                       onClick={() => handleRemove(sys.system_id)}
                       className="text-[10px] px-1.5 py-0.5 rounded-[2px] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--accent-red)] hover:border-[var(--accent-red)]/60 cursor-pointer"
                     >
-                      移除
+                      {t("contract.sysMgr.remove")}
                     </button>
                   </div>
                 ))}

@@ -35,9 +35,9 @@ function renderSignedCompact(val: unknown) {
 
 function renderRiskBadges(row: Record<string, unknown>, t?: TFunction) {
   const flags = (row.risk_flags as string[] | undefined) ?? [];
-  if (!flags.length) return <RhineBadge tone="green">正常</RhineBadge>;
+  if (!flags.length) return <RhineBadge tone="green">{t ? t("contract.mainCols.normal") : "OK"}</RhineBadge>;
   const top = flags.filter((f) => f !== "no_items").slice(0, 2);
-  if (!top.length) return <RhineBadge tone="neutral">待补齐</RhineBadge>;
+  if (!top.length) return <RhineBadge tone="neutral">{t ? t("contract.mainCols.pendingFill") : "Pending"}</RhineBadge>;
   return (
     <div className="flex items-center gap-1 flex-wrap">
       {top.map((flag) => {
@@ -51,7 +51,7 @@ function renderRiskBadges(row: Record<string, unknown>, t?: TFunction) {
         const meta = RISK_FLAG_LABELS[flag];
         return (
           <RhineBadge key={flag} tone={meta?.tone ?? "neutral"}>
-            {meta?.zh ?? flag}
+            {meta?.zh && t ? t(meta.zh) : (meta?.zh ?? flag)}
           </RhineBadge>
         );
       })}
@@ -70,13 +70,13 @@ function renderCompositionAndBp(row: Record<string, unknown>, t?: TFunction) {
     const vNum = verdict !== null && verdict !== undefined && verdict !== "" ? Number(verdict) : null;
     return (
       <div className="flex items-center gap-1 min-w-0 text-[11px] tabular-nums">
-        <RhineBadge tone="yellow">{COMPOSITION_LABELS.mixed.zh}</RhineBadge>
+        <RhineBadge tone="yellow">{t ? t(COMPOSITION_LABELS.mixed.zh) : "Mixed"}</RhineBadge>
         {vNum !== null && !Number.isNaN(vNum) ? (
           <span className={vNum >= 0 ? "text-[var(--accent-green)] font-semibold" : "text-[var(--accent-red)] font-semibold"}>
-            蓝图{fmtCompactIsk(vNum)}
+            {t ? t("contract.mainCols.bpPrefix") : "BP "}{fmtCompactIsk(vNum)}
           </span>
         ) : (
-          <span className="text-[var(--text-secondary)]">待估</span>
+          <span className="text-[var(--text-secondary)]">{t ? t("contract.mainCols.pendingEval") : "TBD"}</span>
         )}
       </div>
     );
@@ -90,11 +90,11 @@ function renderCompositionAndBp(row: Record<string, unknown>, t?: TFunction) {
     const fallbackVal = hasBpo
       ? `BPO ${fmtCompactIskUnsigned(row.bpo_market_value)}`
       : hasBpc
-        ? `造利 ${fmtCompactIsk(row.bpc_mfg_value)}`
+        ? `${t ? t("contract.mainCols.mfgPrefix") : "Mfg "}${fmtCompactIsk(row.bpc_mfg_value)}`
         : DASH;
     return (
       <div className="flex items-center gap-1 min-w-0 text-[11px] tabular-nums">
-        <RhineBadge tone="cyan">{COMPOSITION_LABELS.blueprints_only.zh}</RhineBadge>
+        <RhineBadge tone="cyan">{t ? t(COMPOSITION_LABELS.blueprints_only.zh) : "BP"}</RhineBadge>
         {hasBpc && mfgNum !== null && !Number.isNaN(mfgNum) ? (
           <span className={mfgNum >= 0 ? "text-[var(--accent-green)] font-semibold" : "text-[var(--accent-red)] font-semibold"}>
             {t ? t("contract.audit.netShort") : "Net "}{fmtCompactIsk(mfgNum)}
@@ -123,7 +123,7 @@ const buildItemExchangeColumns = (t: TFunction): ColumnDef<Record<string, unknow
     cell: (c) => <ContractItemCell row={c.row.original} />,
   },
   {
-    header: "总成本(含交付)",
+    header: t("contract.mainCols.totalCost"),
     id: "effective_cost",
     accessorFn: (r) => r.effective_cost ?? r.entry_cost ?? 0,
     size: 122,
@@ -134,13 +134,13 @@ const buildItemExchangeColumns = (t: TFunction): ColumnDef<Record<string, unknow
       return (
         <div className="flex flex-col items-end leading-tight tabular-nums">
           <span>{fmtIskInt(c.getValue())}</span>
-          {ask > 0 && <span className="text-[10px] text-[var(--accent-red)]">含交付 {fmtCompactIskUnsigned(ask)}</span>}
+          {ask > 0 && <span className="text-[10px] text-[var(--accent-red)]">{t("contract.mainCols.inclAsk", { val: fmtCompactIskUnsigned(ask) })}</span>}
         </div>
       );
     },
   },
   {
-    header: "即卖净利(买单)",
+    header: t("contract.mainCols.instantProfit"),
     accessorKey: "instant_profit",
     size: 112,
     meta: { numeric: true },
@@ -158,14 +158,14 @@ const buildItemExchangeColumns = (t: TFunction): ColumnDef<Record<string, unknow
     },
   },
   {
-    header: "挂卖净利(卖单)",
+    header: t("contract.mainCols.retailProfit"),
     accessorKey: "retail_profit",
     size: 108,
     meta: { numeric: true },
     cell: (c) => renderSignedCompact(c.getValue()),
   },
   {
-    header: "即卖利润率",
+    header: t("contract.mainCols.instantRoi"),
     accessorKey: "instant_roi_pct",
     size: 82,
     meta: { numeric: true },
@@ -177,7 +177,7 @@ const buildItemExchangeColumns = (t: TFunction): ColumnDef<Record<string, unknow
     },
   },
   {
-    header: "构成 / 蓝图拆账",
+    header: t("contract.mainCols.compositionBp"),
     id: "bp_range",
     accessorFn: (r) =>
       String(r.composition ?? "") === "mixed"
@@ -187,7 +187,7 @@ const buildItemExchangeColumns = (t: TFunction): ColumnDef<Record<string, unknow
     cell: (c) => renderCompositionAndBp(c.row.original, t),
   },
   {
-    header: "风险状态",
+    header: t("contract.mainCols.riskStatus"),
     id: "risk_flags",
     accessorFn: (r) => ((r.risk_flags as string[] | undefined) ?? []).join(","),
     size: 146,
@@ -214,7 +214,7 @@ const buildAuctionColumns = (t: TFunction): ColumnDef<Record<string, unknown>, u
     cell: (c) => <ContractItemCell row={c.row.original} />,
   },
   {
-    header: "当前出价",
+    header: t("contract.columns.currentBid"),
     id: "current_bid",
     accessorFn: (r) => r.current_bid ?? r.price ?? 0,
     size: 124,
@@ -224,10 +224,10 @@ const buildAuctionColumns = (t: TFunction): ColumnDef<Record<string, unknown>, u
       const verified = Boolean(r.bid_verified);
       const bidCount = Number(r.bid_count ?? 0);
       const statusText = verified
-        ? `已核验(${bidCount})`
+        ? t("contract.mainCols.verifiedBids", { count: bidCount })
         : bidCount > 0
-          ? `实盘 ${bidCount} 次`
-          : "起拍价/待核验";
+          ? t("contract.mainCols.liveBids", { count: bidCount })
+          : t("contract.mainCols.startingUnverified");
       return (
         <div className="flex flex-col items-end leading-tight tabular-nums">
           <span>{fmtIskInt(c.getValue())}</span>
@@ -244,7 +244,7 @@ const buildAuctionColumns = (t: TFunction): ColumnDef<Record<string, unknown>, u
   },
   { header: t("contract.columns.buyout"), accessorKey: "buyout", size: 112, meta: { numeric: true }, cell: (c) => fmtIskInt(c.getValue()) },
   {
-    header: "即卖净利(买单)",
+    header: t("contract.mainCols.instantProfit"),
     accessorKey: "instant_profit",
     size: 112,
     meta: { numeric: true },
@@ -262,14 +262,14 @@ const buildAuctionColumns = (t: TFunction): ColumnDef<Record<string, unknown>, u
     },
   },
   {
-    header: "挂卖净利(卖单)",
+    header: t("contract.mainCols.retailProfit"),
     accessorKey: "retail_profit",
     size: 108,
     meta: { numeric: true },
     cell: (c) => renderSignedCompact(c.getValue()),
   },
   {
-    header: "即卖利润率",
+    header: t("contract.mainCols.instantRoi"),
     accessorKey: "instant_roi_pct",
     size: 82,
     meta: { numeric: true },
@@ -281,7 +281,7 @@ const buildAuctionColumns = (t: TFunction): ColumnDef<Record<string, unknown>, u
     },
   },
   {
-    header: "构成 / 蓝图拆账",
+    header: t("contract.mainCols.compositionBp"),
     id: "bp_range",
     accessorFn: (r) =>
       String(r.composition ?? "") === "mixed"
@@ -291,7 +291,7 @@ const buildAuctionColumns = (t: TFunction): ColumnDef<Record<string, unknown>, u
     cell: (c) => renderCompositionAndBp(c.row.original, t),
   },
   {
-    header: "风险状态",
+    header: t("contract.mainCols.riskStatus"),
     id: "risk_flags",
     accessorFn: (r) => ((r.risk_flags as string[] | undefined) ?? []).join(","),
     size: 146,

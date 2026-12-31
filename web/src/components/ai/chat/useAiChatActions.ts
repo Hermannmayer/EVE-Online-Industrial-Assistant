@@ -3,6 +3,7 @@
  */
 import { useCallback, useRef, type ChangeEvent, type ClipboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import i18n from "../../../i18n";
 import { copyToClipboard } from "../../../lib/desktop";
 import { apiFetch, apiGet, apiSend } from "../../../lib/api";
 import { publishAiBridge } from "../../../lib/aiBridge";
@@ -156,10 +157,10 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
   const handleDeleteSessionById = async (sid: string) => {
     if (!sid) return;
     const ok = await useShellStore.getState().openConfirm({
-      title: "删除对话",
-      message: "确认永久删除该对话及其历史消息？此操作无法撤销。",
-      confirmText: "删除",
-      cancelText: "取消",
+      title: i18n.t("common.ai.actions.deleteSessionTitle"),
+      message: i18n.t("common.ai.actions.deleteSessionMessage"),
+      confirmText: i18n.t("common.ai.actions.delete"),
+      cancelText: i18n.t("common.ai.actions.cancel"),
       danger: true,
     });
     if (!ok) return;

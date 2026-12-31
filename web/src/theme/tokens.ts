@@ -3,6 +3,8 @@
  * 数值与 ui_qml/theme/registry.py 与 ui_qml/constants.py 保持 1:1 一致。
  */
 
+import i18n from "../i18n";
+
 export type ThemeId = "rhine-lab-dark" | "rhine-lab-light";
 export type AccentId = "orange" | "green" | "blue" | "crimson";
 export type BgMode = "horizon" | "grid" | "clean";
@@ -37,10 +39,10 @@ export interface AccentPreset {
 }
 
 export const ACCENT_PRESETS: AccentPreset[] = [
-  { id: "orange", nameZh: "琥珀橙", dark: "#ff6b2b", light: "#e85a1c", textDark: "#0d1015", textLight: "#ffffff" },
-  { id: "green", nameZh: "生命绿", dark: "#2ee59d", light: "#168f5c", textDark: "#0d1015", textLight: "#ffffff" },
-  { id: "blue", nameZh: "深海蓝", dark: "#38bdf8", light: "#0284c7", textDark: "#0d1015", textLight: "#ffffff" },
-  { id: "crimson", nameZh: "绯红", dark: "#ff4d6d", light: "#d62849", textDark: "#0d1015", textLight: "#ffffff" },
+  { id: "orange", get nameZh() { return i18n.t("common.theme.accents.orange"); }, dark: "#ff6b2b", light: "#e85a1c", textDark: "#0d1015", textLight: "#ffffff" },
+  { id: "green", get nameZh() { return i18n.t("common.theme.accents.green"); }, dark: "#2ee59d", light: "#168f5c", textDark: "#0d1015", textLight: "#ffffff" },
+  { id: "blue", get nameZh() { return i18n.t("common.theme.accents.blue"); }, dark: "#38bdf8", light: "#0284c7", textDark: "#0d1015", textLight: "#ffffff" },
+  { id: "crimson", get nameZh() { return i18n.t("common.theme.accents.crimson"); }, dark: "#ff4d6d", light: "#d62849", textDark: "#0d1015", textLight: "#ffffff" },
 ];
 
 export type NavKey = "query" | "estimate" | "industry" | "trade" | "watchlist" | "contract" | "storage";
@@ -53,21 +55,21 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { key: "query", label: "物品查询", icon: "magnifying-glass", accentVar: "var(--primary)" },
-  { key: "estimate", label: "估价", icon: "coins", accentVar: "var(--accent-yellow)" },
-  { key: "industry", label: "工业制造", icon: "factory", accentVar: "var(--accent-orange)" },
-  { key: "trade", label: "市场贸易", icon: "chart-line", accentVar: "var(--accent-green)" },
-  { key: "watchlist", label: "市场监控", icon: "trend-up", accentVar: "var(--accent-red)" },
-  { key: "contract", label: "合同市场", icon: "file-text", accentVar: "var(--accent-purple)" },
-  { key: "storage", label: "仓库管理", icon: "package", accentVar: "var(--accent-cyan)" },
+  { key: "query", get label() { return i18n.t("common.theme.nav.query"); }, icon: "magnifying-glass", accentVar: "var(--primary)" },
+  { key: "estimate", get label() { return i18n.t("common.theme.nav.estimate"); }, icon: "coins", accentVar: "var(--accent-yellow)" },
+  { key: "industry", get label() { return i18n.t("common.theme.nav.industry"); }, icon: "factory", accentVar: "var(--accent-orange)" },
+  { key: "trade", get label() { return i18n.t("common.theme.nav.trade"); }, icon: "chart-line", accentVar: "var(--accent-green)" },
+  { key: "watchlist", get label() { return i18n.t("common.theme.nav.watchlist"); }, icon: "trend-up", accentVar: "var(--accent-red)" },
+  { key: "contract", get label() { return i18n.t("common.theme.nav.contract"); }, icon: "file-text", accentVar: "var(--accent-purple)" },
+  { key: "storage", get label() { return i18n.t("common.theme.nav.storage"); }, icon: "package", accentVar: "var(--accent-cyan)" },
 ];
 
 export const TRADE_HUBS = [
-  { name: "Jita", label: "吉他 (Jita)", color: "#22d3ee" },
-  { name: "Amarr", label: "艾玛 (Amarr)", color: "#f5b82e" },
-  { name: "Dodixie", label: "多迪谢 (Dodixie)", color: "#34d399" },
-  { name: "Rens", label: "伦斯 (Rens)", color: "#fb923c" },
-  { name: "Hek", label: "赫克 (Hek)", color: "#ff4d5a" },
+  { name: "Jita", get label() { return i18n.t("common.theme.hubs.Jita"); }, color: "#22d3ee" },
+  { name: "Amarr", get label() { return i18n.t("common.theme.hubs.Amarr"); }, color: "#f5b82e" },
+  { name: "Dodixie", get label() { return i18n.t("common.theme.hubs.Dodixie"); }, color: "#34d399" },
+  { name: "Rens", get label() { return i18n.t("common.theme.hubs.Rens"); }, color: "#fb923c" },
+  { name: "Hek", get label() { return i18n.t("common.theme.hubs.Hek"); }, color: "#ff4d5a" },
 ] as const;
 
 export const DURATION_FAST = 150;

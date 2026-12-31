@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { fmtEvePrice, fmtNum } from "../../lib/api";
 import { MarketTreeDrawer } from "../../components/commerce/MarketTreeDrawer";
@@ -110,6 +111,7 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
   scopeCartByTypeId,
   onToggleCartItem,
 }) => {
+  const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const virtualizer = useVirtualizer({
@@ -149,22 +151,20 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
 
       <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-hidden">
         <div className="grid grid-cols-[minmax(170px,1.9fr)_1.1fr_0.85fr_1fr_1.15fr_1.35fr_0.85fr_0.9fr] items-center px-3 py-1.5 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)] font-semibold shrink-0">
-          <div>{headerBtn("turnover_score", "物品（按周转推荐）", "left")}</div>
-          <div>{headerBtn("dst_price", "起 / 终点价")}</div>
-          <div>{headerBtn("net_margin_pct", "净利率")}</div>
-          <div>{headerBtn("cargo_m3", "装船 / m³")}</div>
-          <div>{headerBtn("trip_net_profit", "单趟净利 / 跳")}</div>
-          <div>{headerBtn("dst_daily_orders", "终点收卖诊断", "center")}</div>
-          <div>{headerBtn("est_days_to_sell", "清仓")}</div>
-          <div className="text-center">购物车</div>
+          <div>{headerBtn("turnover_score", t("trade.haulingResults.colItem"), "left")}</div>
+          <div>{headerBtn("dst_price", t("trade.haulingResults.colPrices"))}</div>
+          <div>{headerBtn("net_margin_pct", t("trade.haulingResults.colNetMargin"))}</div>
+          <div>{headerBtn("cargo_m3", t("trade.haulingResults.colCargo"))}</div>
+          <div>{headerBtn("trip_net_profit", t("trade.haulingResults.colTripProfit"))}</div>
+          <div>{headerBtn("dst_daily_orders", t("trade.haulingResults.colDstDiag"), "center")}</div>
+          <div>{headerBtn("est_days_to_sell", t("trade.haulingResults.colSellDays"))}</div>
+          <div className="text-center">{t("trade.haulingResults.colCart")}</div>
         </div>
 
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
           {rows.length === 0 ? (
             <div className="p-8 text-center text-[12px] text-[var(--text-secondary)]">
-              {loading
-                ? "正在扫描航线套利机会…"
-                : "暂无符合条件的跑商品种（可尝试放宽清仓天数、降低日额门槛或重置筛选）"}
+              {loading ? t("trade.haulingResults.scanning") : t("trade.haulingResults.empty")}
             </div>
           ) : (
             <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
@@ -208,8 +208,8 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                       <div className="min-w-0">
                         <div className="flex items-center gap-1 min-w-0">
                           <span className="truncate font-medium">{row.name}</span>
-                          {isSpike && <RhineBadge tone="red">虚高</RhineBadge>}
-                          {isBacklog && <RhineBadge tone="yellow">积压</RhineBadge>}
+                          {isSpike && <RhineBadge tone="red">{t("trade.haulingResults.spikeBadge")}</RhineBadge>}
+                          {isBacklog && <RhineBadge tone="yellow">{t("trade.haulingResults.backlogBadge")}</RhineBadge>}
                         </div>
                         <div className="text-[10px] text-[var(--text-secondary)] truncate">{row.en_name}</div>
                       </div>
@@ -220,7 +220,11 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                         className="text-[var(--accent-green)]"
                         title={
                           row.dst_7d_avg > 0
-                            ? `7日均价 ${fmtNum(row.dst_7d_avg, 2)} (偏离 ${row.price_deviation_pct > 0 ? "+" : ""}${row.price_deviation_pct}%)`
+                            ? t("trade.haulingResults.avg7dTip", {
+                                avg: fmtNum(row.dst_7d_avg, 2),
+                                sign: row.price_deviation_pct > 0 ? "+" : "",
+                                dev: row.price_deviation_pct,
+                              })
                             : undefined
                         }
                       >
@@ -229,7 +233,9 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                     </div>
                     <div className="text-right text-[11px]">
                       <div className="font-medium">{row.net_margin_pct.toFixed(1)}%</div>
-                      <div className="text-[10px] text-[var(--text-secondary)]">{fmtCompactIsk(row.unit_net_profit)}/件</div>
+                      <div className="text-[10px] text-[var(--text-secondary)]">
+                        {t("trade.haulingResults.unitProfitSuffix", { val: fmtCompactIsk(row.unit_net_profit) })}
+                      </div>
                     </div>
                     <div className="text-right leading-tight text-[11px]">
                       <div>{fmtNum(row.suggested_qty, 0)}</div>
@@ -240,25 +246,32 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                         {fmtCompactIsk(row.trip_net_profit)}
                       </div>
                       <div className="text-[10px] text-[var(--accent-cyan)]">
-                        {fmtCompactIsk(row.isk_per_jump)}/跳
+                        {t("trade.haulingResults.ipjSuffix", { val: fmtCompactIsk(row.isk_per_jump) })}
                       </div>
                     </div>
                     <div className="text-center leading-tight text-[10px]">
                       {strategy === "instant_flip" ? (
-                        <div className="text-[var(--accent-green)]">买单量 {fmtNum(row.dst_avail_vol, 0)}</div>
+                        <div className="text-[var(--accent-green)]">
+                          {t("trade.haulingResults.dstBuyVol", { val: fmtNum(row.dst_avail_vol, 0) })}
+                        </div>
                       ) : (
                         <>
                           <div className="text-[var(--text-primary)]">
-                            日均 {fmtNum(row.dst_daily_orders, 0)} 单 · {fmtCompactIsk(row.dst_daily_isk)}
+                            {t("trade.haulingResults.dstDailyAvg", {
+                              orders: fmtNum(row.dst_daily_orders, 0),
+                              isk: fmtCompactIsk(row.dst_daily_isk),
+                            })}
                           </div>
                           <div className={row.dst_backlog_days > 30 ? "text-[var(--accent-yellow)]" : "text-[var(--text-secondary)]"}>
-                            终点积压 {row.dst_backlog_days} 天
+                            {t("trade.haulingResults.dstBacklogDays", { days: row.dst_backlog_days })}
                           </div>
                         </>
                       )}
                     </div>
                     <div className={`text-right text-[11px] ${dayTone}`}>
-                      {row.est_days_to_sell === 0 ? "秒结" : `${row.est_days_to_sell} 天`}
+                      {row.est_days_to_sell === 0
+                        ? t("trade.haulingResults.instantSell")
+                        : t("trade.haulingResults.daysCount", { days: row.est_days_to_sell })}
                     </div>
                     <div className="text-center" onClick={(e) => e.stopPropagation()}>
                       <RhineButton
@@ -266,7 +279,7 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                         variant={inCart ? "primary" : "default"}
                         onClick={() => onToggleCartItem(row)}
                       >
-                        {inCart ? "已加入" : "+购物车"}
+                        {inCart ? t("trade.haulingResults.inCart") : t("trade.haulingResults.addCart")}
                       </RhineButton>
                     </div>
                   </div>
@@ -282,25 +295,27 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
           <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border)]">
             <div className="min-w-0">
               <div className="text-[12px] font-semibold truncate">{selectedRow.name}</div>
-              <div className="text-[10px] text-[var(--text-secondary)] truncate">实盘深度撮合验真</div>
+              <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                {t("trade.haulingResults.verifySubtitle")}
+              </div>
             </div>
             <button
               type="button"
               onClick={onCloseSelectedRow}
               className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              关闭
+              {t("trade.haulingResults.close")}
             </button>
           </div>
           <div className="p-3 flex-1 overflow-auto space-y-2 text-[12px] tabular-nums">
             {selectedRow.dst_7d_avg > 0 && (
               <div className="p-2 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)]/60 text-[11px] space-y-1">
                 <div className="flex justify-between">
-                  <span className="text-[var(--text-secondary)]">终点 7 日均价</span>
+                  <span className="text-[var(--text-secondary)]">{t("trade.haulingResults.dst7dAvg")}</span>
                   <span>{fmtEvePrice(selectedRow.dst_7d_avg)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[var(--text-secondary)]">现价偏离度</span>
+                  <span className="text-[var(--text-secondary)]">{t("trade.haulingResults.priceDeviation")}</span>
                   <span className={selectedRow.price_deviation_pct > 25 ? "text-[var(--accent-yellow)] font-semibold" : ""}>
                     {selectedRow.price_deviation_pct > 0 ? "+" : ""}
                     {selectedRow.price_deviation_pct}%
@@ -309,23 +324,25 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
               </div>
             )}
             {verifying ? (
-              <div className="text-center py-6 text-[var(--text-secondary)]">正在并发验真起终点订单簿…</div>
+              <div className="text-center py-6 text-[var(--text-secondary)]">
+                {t("trade.haulingResults.verifying")}
+              </div>
             ) : verifyData ? (
               <>
                 <div className="flex justify-between">
-                  <span className="text-[var(--text-secondary)]">可成交最大量</span>
+                  <span className="text-[var(--text-secondary)]">{t("trade.haulingResults.maxExecutableQty")}</span>
                   <span className="font-semibold">{fmtNum(verifyData.max_executable_qty, 0)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[var(--text-secondary)]">加权买入价</span>
+                  <span className="text-[var(--text-secondary)]">{t("trade.haulingResults.weightedBuy")}</span>
                   <span>{fmtEvePrice(verifyData.weighted_buy_price)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[var(--text-secondary)]">加权卖出价</span>
+                  <span className="text-[var(--text-secondary)]">{t("trade.haulingResults.weightedSell")}</span>
                   <span>{fmtEvePrice(verifyData.weighted_sell_price)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[var(--text-secondary)]">实盘净利</span>
+                  <span className="text-[var(--text-secondary)]">{t("trade.haulingResults.verifiedProfit")}</span>
                   <span
                     className={
                       verifyData.verified_net_profit > 0
@@ -337,7 +354,7 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[var(--text-secondary)]">实盘 ISK/跳</span>
+                  <span className="text-[var(--text-secondary)]">{t("trade.haulingResults.verifiedIpj")}</span>
                   <span className="text-[var(--accent-cyan)] font-semibold">
                     {fmtNum(verifyData.verified_isk_per_jump, 0)}
                   </span>
@@ -349,7 +366,7 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                 )}
                 {verifyData.warnings.length > 0 && (
                   <div className="p-2 rounded-[2px] border border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/10 text-[11px] text-[var(--accent-yellow)]">
-                    提示：{verifyData.warnings.join(" / ")}
+                    {t("trade.haulingResults.warningsPrefix", { msg: verifyData.warnings.join(" / ") })}
                   </div>
                 )}
                 <RhineButton
@@ -357,11 +374,15 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                   className="w-full"
                   onClick={() => onToggleCartItem(selectedRow, verifyData)}
                 >
-                  {scopeCartByTypeId.has(selectedRow.type_id) ? "从交易购物车移除" : "按实盘数量加入购物车"}
+                  {scopeCartByTypeId.has(selectedRow.type_id)
+                    ? t("trade.haulingResults.removeFromCart")
+                    : t("trade.haulingResults.addVerifiedToCart")}
                 </RhineButton>
               </>
             ) : (
-              <div className="text-center py-6 text-[var(--text-secondary)]">暂无深度数据</div>
+              <div className="text-center py-6 text-[var(--text-secondary)]">
+                {t("trade.haulingResults.noDepthData")}
+              </div>
             )}
           </div>
         </div>

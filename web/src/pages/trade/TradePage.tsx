@@ -176,7 +176,7 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
       setTotalMatched(res.total_matched || 0);
       setElapsedMs(res.elapsed_ms || 0);
     } catch (err) {
-      if (!ctrl.signal.aborted) pushToast("跑商扫描失败", String(err), "error");
+      if (!ctrl.signal.aborted) pushToast(i18n.t("trade.haulingPage.scanFailed"), String(err), "error");
     } finally {
       if (!ctrl.signal.aborted) setLoading(false);
     }
@@ -201,9 +201,13 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
     setSyncingHistory(true);
     try {
       await apiSend("POST", "/api/system/data-sync/history?force=true");
-      pushToast("已启动历史同步", "正在从 EVE Ref 补齐五大贸易中心近 30 天历史行情，完成后请点刷新", "success");
+      pushToast(
+        i18n.t("trade.haulingPage.historySyncStartedTitle"),
+        i18n.t("trade.haulingPage.historySyncStartedMsg"),
+        "success"
+      );
     } catch (err) {
-      pushToast("启动历史同步失败", String(err), "error");
+      pushToast(i18n.t("trade.haulingPage.historySyncFailed"), String(err), "error");
     } finally {
       setSyncingHistory(false);
     }
@@ -270,9 +274,9 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
           `/api/commerce/trade/cart/items?group_index=${existing.group_index}&row_index=${existing.row_index}`
         );
         setAllCartItems(res.items || []);
-        pushToast("已移出购物车", row.name, "info");
+        pushToast(i18n.t("trade.haulingPage.removedFromCart"), row.name, "info");
       } catch (err) {
-        pushToast("移出失败", String(err), "error");
+        pushToast(i18n.t("trade.haulingPage.removeFailed"), String(err), "error");
       }
       return;
     }
@@ -300,9 +304,9 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
         jumps: row.jumps,
       });
       setAllCartItems(res.items || []);
-      pushToast("已加入交易购物车", `${row.name} × ${qty}`, "success");
+      pushToast(i18n.t("trade.haulingPage.addedToCart"), `${row.name} × ${qty}`, "success");
     } catch (err) {
-      pushToast("加入失败", String(err), "error");
+      pushToast(i18n.t("trade.haulingPage.addFailed"), String(err), "error");
     }
     } finally {
       cartBusyRef.current = false;
@@ -359,9 +363,17 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
         items: picked,
       });
       setAllCartItems(res.items || []);
-      pushToast("已自动拼船写入购物车", `${srcRegion} → ${dstRegion} · 共 ${res.added_count ?? picked.length} 种`, "success");
+      pushToast(
+        i18n.t("trade.haulingPage.autoFilledTitle"),
+        i18n.t("trade.haulingPage.autoFilledMsg", {
+          from: srcRegion,
+          to: dstRegion,
+          count: res.added_count ?? picked.length,
+        }),
+        "success"
+      );
     } catch (err) {
-      pushToast("自动拼船失败", String(err), "error");
+      pushToast(i18n.t("trade.haulingPage.autoFillFailed"), String(err), "error");
     } finally {
       cartBusyRef.current = false;
     }
@@ -378,9 +390,9 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
       });
       const res = await apiSend<{ items?: CartRow[] }>("DELETE", `/api/commerce/trade/cart/scope?${qs.toString()}`);
       setAllCartItems(res.items || []);
-      pushToast("已清空本航线购物车", `${srcRegion} → ${dstRegion}`, "info");
+      pushToast(i18n.t("trade.haulingPage.routeCleared"), `${srcRegion} → ${dstRegion}`, "info");
     } catch (err) {
-      pushToast("清空失败", String(err), "error");
+      pushToast(i18n.t("trade.haulingPage.clearFailed"), String(err), "error");
     } finally {
       cartBusyRef.current = false;
     }
@@ -410,10 +422,12 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
       {strategy !== "instant_flip" && !routeUnreachable && dstHistoryCoverage !== null && dstHistoryCoverage < 500 && (
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/10 text-[11px] text-[var(--accent-yellow)] shrink-0">
           <span>
-            当前目的地（{dstRegion}）本地历史行情仅覆盖 {dstHistoryCoverage} 种物品，可能漏掉大量铺货机会（一份 EVE Ref 归档自带五大中心 30 天历史）。
+            {i18n.t("trade.haulingPage.lowHistoryBanner", { hub: dstRegion, count: dstHistoryCoverage })}
           </span>
           <RhineButton size="compact" variant="primary" disabled={syncingHistory} onClick={() => void triggerHistorySync()}>
-            {syncingHistory ? "同步中…" : "一键同步五大中心历史行情"}
+            {syncingHistory
+              ? i18n.t("trade.haulingPage.syncingHistory")
+              : i18n.t("trade.haulingPage.syncHistoryBtn")}
           </RhineButton>
         </div>
       )}
@@ -446,23 +460,34 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
       <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-t border-[var(--border)] bg-[var(--bg-surface)] flex-wrap text-[12px] tabular-nums">
         <div className="flex items-center gap-3 flex-wrap">
           <span className="font-semibold text-[var(--text-bright)]">
-            {srcRegion}→{dstRegion} ({currentListType === "hauling_order" ? "挂单蹲收" : "直买扫货"})：已加 {scopeSummary.count} 种
+            {i18n.t("trade.haulingPage.scopeSummaryPrefix", {
+              from: srcRegion,
+              to: dstRegion,
+              mode:
+                currentListType === "hauling_order"
+                  ? i18n.t("trade.haulingPage.scopeOrder")
+                  : i18n.t("trade.haulingPage.scopeBuy"),
+              count: scopeSummary.count,
+            })}
           </span>
           <span className="text-[var(--text-secondary)]">
-            货柜 <span className={scopeSummary.cargo > shipCap ? "text-[var(--accent-red)] font-semibold" : "text-[var(--text-primary)]"}>{fmtNum(scopeSummary.cargo, 0)}</span> / {fmtNum(shipCap, 0)} m³
+            {i18n.t("trade.haulingPage.cargoPrefix")}{" "}
+            <span className={scopeSummary.cargo > shipCap ? "text-[var(--accent-red)] font-semibold" : "text-[var(--text-primary)]"}>{fmtNum(scopeSummary.cargo, 0)}</span> / {fmtNum(shipCap, 0)} m³
           </span>
           <span className="text-[var(--text-secondary)]">
-            本金 <span className={scopeSummary.cost > Math.min(budgetIsk, maxCol) ? "text-[var(--accent-red)] font-semibold" : "text-[var(--text-primary)]"}>{fmtCompactIsk(scopeSummary.cost)}</span> / {fmtCompactIsk(Math.min(budgetIsk, maxCol))}
+            {i18n.t("trade.haulingPage.capitalPrefix")}{" "}
+            <span className={scopeSummary.cost > Math.min(budgetIsk, maxCol) ? "text-[var(--accent-red)] font-semibold" : "text-[var(--text-primary)]"}>{fmtCompactIsk(scopeSummary.cost)}</span> / {fmtCompactIsk(Math.min(budgetIsk, maxCol))}
           </span>
           <span className="text-[var(--text-secondary)]">
-            预计净利 <span className="text-[var(--accent-green)] font-semibold">+{fmtCompactIsk(scopeSummary.profit)}</span>
+            {i18n.t("trade.haulingPage.estNetProfitPrefix")}{" "}
+            <span className="text-[var(--accent-green)] font-semibold">+{fmtCompactIsk(scopeSummary.profit)}</span>
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {scopeCartItems.length > 0 && (
             <RhineButton size="compact" variant="danger" onClick={() => void clearScopeCart()}>
-              清空本航线
+              {i18n.t("trade.haulingPage.clearRoute")}
             </RhineButton>
           )}
         </div>

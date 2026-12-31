@@ -34,19 +34,69 @@ export interface HangarRow {
 }
 
 export const ESI_BINDING_MODE_OPTIONS: { value: HangarEsiMode; label: string }[] = [
-  { value: "manual", label: "纯手工（不自动同步）" },
-  { value: "personal", label: "个人 ESI 资产" },
-  { value: "corp", label: "军团 ESI 机库" },
+  {
+    value: "manual",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.esiMode.manual");
+    },
+  },
+  {
+    value: "personal",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.esiMode.personal");
+    },
+  },
+  {
+    value: "corp",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.esiMode.corp");
+    },
+  },
 ];
 
 export const CORP_DIVISION_OPTIONS: { value: string; label: string }[] = [
-  { value: "CorpSAG1", label: "分部 1 (CorpSAG1)" },
-  { value: "CorpSAG2", label: "分部 2 (CorpSAG2)" },
-  { value: "CorpSAG3", label: "分部 3 (CorpSAG3)" },
-  { value: "CorpSAG4", label: "分部 4 (CorpSAG4)" },
-  { value: "CorpSAG5", label: "分部 5 (CorpSAG5)" },
-  { value: "CorpSAG6", label: "分部 6 (CorpSAG6)" },
-  { value: "CorpSAG7", label: "分部 7 (CorpSAG7)" },
+  {
+    value: "CorpSAG1",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.corpDivision.CorpSAG1");
+    },
+  },
+  {
+    value: "CorpSAG2",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.corpDivision.CorpSAG2");
+    },
+  },
+  {
+    value: "CorpSAG3",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.corpDivision.CorpSAG3");
+    },
+  },
+  {
+    value: "CorpSAG4",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.corpDivision.CorpSAG4");
+    },
+  },
+  {
+    value: "CorpSAG5",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.corpDivision.CorpSAG5");
+    },
+  },
+  {
+    value: "CorpSAG6",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.corpDivision.CorpSAG6");
+    },
+  },
+  {
+    value: "CorpSAG7",
+    get label() {
+      return i18n.t("dialogs.config.hangarSchema.corpDivision.CorpSAG7");
+    },
+  },
   { value: "CorpDeliveries", label: "CorpDeliveries" },
 ];
 

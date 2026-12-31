@@ -249,7 +249,7 @@ export const HangarSettingsDialog: React.FC = () => {
                       <div className="p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-[var(--text-bright)]">
-                            ESI 数据源绑定
+                            {t("dialogs.config.hangarSettings.esiBindingTitle")}
                           </span>
                           {currentDraft.esi_binding.mode !== "manual" && (
                             <RhineButton
@@ -257,13 +257,17 @@ export const HangarSettingsDialog: React.FC = () => {
                               disabled={esiPreviewLoading}
                               onClick={() => void fetchEsiPreview(selectedId)}
                             >
-                              {esiPreviewLoading ? "拉取中…" : "拉取空间站与分部列表"}
+                              {esiPreviewLoading
+                                ? t("dialogs.config.hangarSettings.esiFetching")
+                                : t("dialogs.config.hangarSettings.esiFetchLocations")}
                             </RhineButton>
                           )}
                         </div>
 
                         <div className="grid grid-cols-[88px_1fr] gap-2 items-center">
-                          <span className="text-right text-[var(--text-secondary)]">数据源模式</span>
+                          <span className="text-right text-[var(--text-secondary)]">
+                            {t("dialogs.config.hangarSettings.esiModeLabel")}
+                          </span>
                           <RhineSelect
                             value={currentDraft.esi_binding.mode}
                             onChange={(val) => {
@@ -287,7 +291,9 @@ export const HangarSettingsDialog: React.FC = () => {
 
                           {currentDraft.esi_binding.mode !== "manual" && (
                             <>
-                              <span className="text-right text-[var(--text-secondary)]">授权角色</span>
+                              <span className="text-right text-[var(--text-secondary)]">
+                                {t("dialogs.config.hangarSettings.esiCharLabel")}
+                              </span>
                               <RhineSelect
                                 value={
                                   currentDraft.esi_binding.char_id
@@ -307,7 +313,7 @@ export const HangarSettingsDialog: React.FC = () => {
                                   });
                                 }}
                                 options={[
-                                  { value: "", label: "默认授权角色" },
+                                  { value: "", label: t("dialogs.config.hangarSettings.esiDefaultChar") },
                                   ...esiChars.map((c) => ({
                                     value: String(c.character_id),
                                     label: c.character_name,
@@ -316,7 +322,9 @@ export const HangarSettingsDialog: React.FC = () => {
                                 className="w-[240px]"
                               />
 
-                              <span className="text-right text-[var(--text-secondary)]">空间站/建筑</span>
+                              <span className="text-right text-[var(--text-secondary)]">
+                                {t("dialogs.config.hangarSettings.esiLocationLabel")}
+                              </span>
                               <RhineSelect
                                 value={
                                   currentDraft.esi_binding.location_id
@@ -361,7 +369,7 @@ export const HangarSettingsDialog: React.FC = () => {
                                     );
                                   }
                                   return [
-                                    { value: "", label: "不限 / 请先拉取列表" },
+                                    { value: "", label: t("dialogs.config.hangarSettings.esiLocationAny") },
                                     ...Array.from(map.entries()).map(([id, name]) => ({
                                       value: String(id),
                                       label: name,
@@ -373,7 +381,9 @@ export const HangarSettingsDialog: React.FC = () => {
 
                               {currentDraft.esi_binding.mode === "corp" && (
                                 <>
-                                  <span className="text-right text-[var(--text-secondary)]">军团分部</span>
+                                  <span className="text-right text-[var(--text-secondary)]">
+                                    {t("dialogs.config.hangarSettings.esiDivisionLabel")}
+                                  </span>
                                   <RhineSelect
                                     value={currentDraft.esi_binding.location_flag || currentDraft.esi_binding.division || ""}
                                     onChange={(val) => {
@@ -428,7 +438,7 @@ export const HangarSettingsDialog: React.FC = () => {
                         )}
 
                         <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                          ESI 同步仅更新数量与蓝图属性，严格保留本地手工记录的账面成本价。
+                          {t("dialogs.config.hangarSettings.esiSyncHint")}
                         </div>
                       </div>
 

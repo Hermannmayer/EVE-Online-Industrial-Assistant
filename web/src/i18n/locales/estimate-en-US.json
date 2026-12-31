@@ -31,7 +31,20 @@
       "unmatchedBadge": "Unmatched rows: {{count}}",
       "refineFailedBadge": "Reprocessing failed for {{count}} row(s)",
       "pastePlaceholder": "Paste your EVE item list here (Tab, multiple spaces, or Quantity×Name supported; Ctrl+Enter to appraise now)...",
-      "parseAndAppraise": "Parse & appraise"
+      "parseAndAppraise": "Parse & appraise",
+      "manualInput": "Manual input",
+      "history": "History",
+      "recentHistoryTitle": "Recent appraisals (up to 20)",
+      "noHistory": "No history yet",
+      "historyRowCount": "{{matched}}/{{total}} rows",
+      "sellShort": "Sell {{value}}",
+      "buyShort": "Buy {{value}}",
+      "discountPresetTitle": "Discount multiplier",
+      "sourceBadge": "Source: {{label}}",
+      "mergedGroupsBadge": "Merged {{count}} group(s)",
+      "manualInputHint": "Manual input (Ctrl+Enter to parse, supports dropping .txt files)",
+      "clearText": "Clear text",
+      "collapse": "Collapse"
     },
     "columns": {
       "icon": "Icon",
@@ -52,7 +65,16 @@
       "tooltipNotReprocessable": "This item cannot be reprocessed",
       "tooltipRefineBatches": "Reprocessing batches: {{batches}} ({{portion}} per batch)",
       "tooltipRefineYield": "Yield {{yield}}%",
-      "tooltipOreSkill": "Ore skill: {{skill}}"
+      "tooltipOreSkill": "Ore skill: {{skill}}",
+      "runsCount": "{{count}} runs",
+      "mfgCost": "Build {{value}}",
+      "mfgProfit": "Profit {{value}}",
+      "mergedStacks": "Merged {{count}} stacks",
+      "mergedBadge": "×{{count}} stacks",
+      "runsSuffix": " · {{count}}r",
+      "refineBetterTooltip": "Reprocess +{{value}} better",
+      "directSellBetterTooltip": "Direct sell better ({{value}})",
+      "directSellBadge": "Sell"
     },
     "contextMenu": {
       "viewDetail": "View item details",
@@ -69,10 +91,12 @@
       "copyTypeId": "Copy Type ID",
       "copyRowDetail": "Copy row details",
       "deleteRow": "Delete row",
-      "clearTable": "Clear table"
+      "clearTable": "Clear table",
+      "openMarketInGame": "Open market in game"
     },
     "empty": {
-      "table": "Copy an item list from the game, then click “Paste from clipboard”, or click “Paste manually” to enter it"
+      "table": "Copy an item list from the game, then click “Paste from clipboard”, or click “Paste manually” to enter it",
+      "tableV2": "Copy an item list from the game and click Paste Clipboard, press Ctrl+V anywhere, or click Manual Input"
     },
     "totals": {
       "volumeBeforeRefine": "Volume (before reprocessing)",
@@ -84,7 +108,11 @@
       "copySell": "Copy sell total",
       "copyBuy": "Copy buy total",
       "hangar": "Hangar",
-      "addToHangar": "Add to hangar"
+      "addToHangar": "Add to hangar",
+      "refineBetter": "Reprocess +{{value}}",
+      "directSellBetter": "Direct sell better",
+      "sendingToPlan": "Sending...",
+      "sendToPlan": "Send to Industry"
     },
     "dialogs": {
       "common": {
@@ -143,7 +171,21 @@
       "hangarSuccessTitle": "Added to hangar",
       "hangarSuccessMsg": "Added {{added}} item(s) to “{{hangar}}” using {{basis}}",
       "hangarSkipped": " ({{skipped}} skipped)",
-      "hangarFailedTitle": "Failed to add to hangar"
+      "hangarFailedTitle": "Failed to add to hangar",
+      "noCopyableTitle": "Nothing to copy",
+      "noCopyableMsg": "Appraise and match items first.",
+      "multibuyCopiedTitle": "Copied Multibuy",
+      "multibuyCopiedMsg": "{{count}} item(s) copied",
+      "noSelectedForPlanTitle": "No items selected",
+      "noSelectedForPlanMsg": "Select blueprints or products to send to Industry.",
+      "sendToPlanErrors": ", {{count}} failed",
+      "sendToPlanOkTitle": "Sent to Industry",
+      "sendToPlanPartialTitle": "Partially sent to Industry",
+      "sendToPlanMsg": "Created {{created}}, skipped {{skipped}}{{errSuffix}}",
+      "sendToPlanFailTitle": "Failed to send to Industry",
+      "openMarketSentTitle": "In-game command sent",
+      "openMarketSentMsg": "Opened {{name}} market in game",
+      "openMarketFailTitle": "Failed to open market in game"
     },
     "status": {
       "recalculated": "Rows recalculated: {{rows}} at {{hub}} · discount {{discount}} · {{mode}}",
@@ -168,6 +210,15 @@
       "deselectTitle": "Deselect row (not added to hangar, excluded from selected totals)",
       "selectTitle": "Select this row"
     },
-    "watchlistNote": "From the appraisal page"
+    "watchlistNote": "From the appraisal page",
+    "sourceFormat": {
+      "hangar": "Hangar/Cargo",
+      "contract": "Contract",
+      "eft": "EFT Fit",
+      "multibuy": "Multibuy",
+      "wallet": "Wallet",
+      "market": "Market Orders",
+      "plain": "Plain Text"
+    }
   }
 }

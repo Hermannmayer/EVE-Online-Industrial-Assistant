@@ -45,7 +45,7 @@ export const GeneralSettingsTab: React.FC<{
     aboutVisible,
     setAboutVisible,
   } = general;
-  const systemLangLabel = detectSystemLanguage() === "en-US" ? "English" : "简体中文";
+  const systemLangLabel = detectSystemLanguage() === "en-US" ? "English" : t("dialogs.settings.generalSettings.langZhCN");
 
   return (
 
@@ -80,22 +80,22 @@ export const GeneralSettingsTab: React.FC<{
 
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-3">
                   <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                    界面语言
+                    {t("dialogs.settings.generalSettings.languageTitle")}
                   </div>
                   <div className="flex items-center gap-2">
                     <RhineSelect
-                      ariaLabel="界面语言"
+                      ariaLabel={t("dialogs.settings.generalSettings.languageTitle")}
                       value={languagePref}
                       onChange={(v) => setLanguagePref(v as LanguagePreference)}
                       className="w-64"
                       options={[
-                        { value: "auto", label: `跟随系统（当前：${systemLangLabel}）` },
-                        { value: "zh-CN", label: "简体中文" },
+                        { value: "auto", label: t("dialogs.settings.generalSettings.langFollowSystem", { lang: systemLangLabel }) },
+                        { value: "zh-CN", label: t("dialogs.settings.generalSettings.langZhCN") },
                         { value: "en-US", label: "English" },
                       ]}
                     />
                     <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                      保存后立即生效
+                      {t("dialogs.settings.generalSettings.langSaveHint")}
                     </span>
                   </div>
                 </div>
@@ -103,10 +103,10 @@ export const GeneralSettingsTab: React.FC<{
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                      版本与更新
+                      {t("dialogs.settings.generalSettings.versionUpdateTitle")}
                     </div>
                     <span className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
-                      当前版本：{currentVersion || "—"}
+                      {t("dialogs.settings.generalSettings.currentVersion", { version: currentVersion || "—" })}
                     </span>
                   </div>
 
@@ -118,19 +118,19 @@ export const GeneralSettingsTab: React.FC<{
                         onChange={(e) => setAutoUpdateCheckDraft(e.target.checked)}
                         className="accent-[var(--primary)]"
                       />
-                      启动时自动检查更新（每 12 小时一次）
+                      {t("dialogs.settings.generalSettings.autoUpdateCheck")}
                     </label>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[var(--text-secondary)] shrink-0" style={{ fontSize: "var(--fs-sm)" }}>
-                      下载加速镜像（可选）
+                      {t("dialogs.settings.generalSettings.updateMirrorLabel")}
                     </span>
                     <RhineInput
-                      aria-label="下载加速镜像"
+                      aria-label={t("dialogs.settings.generalSettings.updateMirrorAria")}
                       value={updateMirrorDraft}
                       onChange={(e) => setUpdateMirrorDraft(e.target.value)}
-                      placeholder="留空默认内置 6 条国内加速源 + GitHub 直连；多条用逗号分隔，填 none 仅直连"
+                      placeholder={t("dialogs.settings.generalSettings.updateMirrorPlaceholder")}
                       className="flex-1 min-w-[200px]"
                     />
                   </div>
@@ -142,7 +142,9 @@ export const GeneralSettingsTab: React.FC<{
                       disabled={checkingUpdate}
                       onClick={() => void checkForUpdates()}
                     >
-                      {checkingUpdate ? "检查中..." : "立即检查"}
+                      {checkingUpdate
+                        ? t("dialogs.settings.generalSettings.checking")
+                        : t("dialogs.settings.generalSettings.checkNow")}
                     </RhineButton>
                     {updateInfo?.has_update && (
                       <>
@@ -151,7 +153,11 @@ export const GeneralSettingsTab: React.FC<{
                           disabled={downloadingUpdate}
                           onClick={() => void startDownloadUpdate()}
                         >
-                          {downloadingUpdate ? "下载中..." : `下载 ${updateInfo.latest_version || "新版本"}`}
+                          {downloadingUpdate
+                            ? t("dialogs.settings.generalSettings.downloading")
+                            : t("dialogs.settings.generalSettings.downloadVersion", {
+                                version: updateInfo.latest_version || t("dialogs.settings.generalSettings.newVersionFallback"),
+                              })}
                         </RhineButton>
                         {downloadingUpdate && (
                           <RhineButton
@@ -173,7 +179,7 @@ export const GeneralSettingsTab: React.FC<{
                           }
                         }}
                       >
-                        打开 Release 页
+                        {t("dialogs.settings.generalSettings.openReleasePage")}
                       </RhineButton>
                     )}
                     {downloadCompleted ? (
@@ -203,8 +209,10 @@ export const GeneralSettingsTab: React.FC<{
                     >
                       <div className="text-[var(--text-bright)] font-medium">
                         {updateInfo.has_update
-                          ? `发现新版本：${updateInfo.latest_version || "未知"}`
-                          : "当前已是最新版本"}
+                          ? t("dialogs.settings.generalSettings.newVersionFound", {
+                              version: updateInfo.latest_version || t("dialogs.settings.generalSettings.unknownVersion"),
+                            })
+                          : t("dialogs.settings.generalSettings.alreadyLatest")}
                       </div>
                       {updateInfo.release_notes && (
                         <ReleaseNotesView notes={updateInfo.release_notes} maxHeightClass="max-h-48" />
@@ -223,7 +231,7 @@ export const GeneralSettingsTab: React.FC<{
                         </div>
                       )}
                       <div className="flex items-center justify-between gap-2 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                        <span className="truncate">{downloadMessage || downloadedPath || "下载进行中..."}</span>
+                        <span className="truncate">{downloadMessage || downloadedPath || t("dialogs.settings.generalSettings.downloadingProgress")}</span>
                         {downloadProgress !== null && <span className="tabular-nums shrink-0">{downloadProgress}%</span>}
                       </div>
                     </div>

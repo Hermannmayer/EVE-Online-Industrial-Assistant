@@ -20,11 +20,11 @@ export interface ContractTabsBarProps {
   loadContracts: () => Promise<void>;
 }
 
-const TAB_SUBTITLES: Record<ContractTabKey, string> = {
-  item_exchange: "一口价捡漏 · 蓝图套利 · 防反向索取",
-  auction: "临期狙击 · 实盘出价核验",
-  public_courier: "防私有堡垒 · 高安多单拼船",
-  my_contracts: "角色发起/接收 · 游戏内打开",
+const TAB_SUBTITLE_KEYS: Record<ContractTabKey, string> = {
+  item_exchange: "contract.tabsBar.subtitleExchange",
+  auction: "contract.tabsBar.subtitleAuction",
+  public_courier: "contract.tabsBar.subtitleCourier",
+  my_contracts: "contract.tabsBar.subtitleMyContracts",
 };
 
 export const ContractTabsBar: React.FC<ContractTabsBarProps> = ({
@@ -55,7 +55,7 @@ export const ContractTabsBar: React.FC<ContractTabsBarProps> = ({
           return {
             key: tabDef.key,
             label: tabDef.label ?? t(tabDef.labelKey),
-            subtitle: TAB_SUBTITLES[tabDef.key],
+            subtitle: t(TAB_SUBTITLE_KEYS[tabDef.key]),
             badge:
               count > 0 ? (
                 <span className="text-[10px] font-mono px-1.5 rounded-[2px] tabular-nums bg-[var(--bg-surface-light)] border border-[var(--border)]/70 text-[var(--text-secondary)]">
@@ -70,8 +70,8 @@ export const ContractTabsBar: React.FC<ContractTabsBarProps> = ({
         <div className="flex items-center justify-end gap-2 px-3 py-1.5 border-b border-[var(--border)] flex-wrap">
           {itemsTotalCount > 0 && (
             <span className="text-[11px] font-mono px-2 py-0.5 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-secondary)] tabular-nums">
-              物品已补齐 {itemsFilledCount}/{itemsTotalCount}
-              {elapsedMs > 0 ? ` · ${elapsedMs}ms${cached ? " (缓存)" : ""}` : ""}
+              {t("contract.tabsBar.itemsFilled", { filled: itemsFilledCount, total: itemsTotalCount })}
+              {elapsedMs > 0 ? ` · ${elapsedMs}ms${cached ? t("contract.tabsBar.cachedSuffix") : ""}` : ""}
             </span>
           )}
           <RhineSearchField

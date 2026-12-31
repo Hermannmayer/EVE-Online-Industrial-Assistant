@@ -3,6 +3,8 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import i18n from "../../../i18n";
 import { apiGet, apiSend } from "../../../lib/api";
 import { TRADE_HUBS } from "../../../theme/tokens";
 import { useShellStore, type SyncDomain } from "../../../stores/useShellStore";
@@ -42,78 +44,81 @@ interface DomainMeta {
 const DOMAIN_LIST: DomainMeta[] = [
   {
     key: "prices",
-    label: "市场订单与行情",
-    source: "ESI / 市场缓存",
-    description: "贸易中心买卖单快照与基准价格。",
+    get label() { return i18n.t("dialogs.settings.syncConfig.domains.prices.label"); },
+    get source() { return i18n.t("dialogs.settings.syncConfig.domains.prices.source"); },
+    get description() { return i18n.t("dialogs.settings.syncConfig.domains.prices.description"); },
   },
   {
     key: "contracts",
-    label: "公开合同市场",
-    source: "EVE Ref / ESI",
-    description: "全服公开物品兑换、拍卖与快递合同。",
+    get label() { return i18n.t("dialogs.settings.syncConfig.domains.contracts.label"); },
+    get source() { return i18n.t("dialogs.settings.syncConfig.domains.contracts.source"); },
+    get description() { return i18n.t("dialogs.settings.syncConfig.domains.contracts.description"); },
   },
   {
     key: "system_kills",
-    label: "星系击杀与跳数",
-    source: "ESI",
-    description: "过去一小时星系舰船/太空舱击杀与跃迁热力。",
+    get label() { return i18n.t("dialogs.settings.syncConfig.domains.system_kills.label"); },
+    get source() { return i18n.t("dialogs.settings.syncConfig.domains.system_kills.source"); },
+    get description() { return i18n.t("dialogs.settings.syncConfig.domains.system_kills.description"); },
   },
   {
     key: "character_esi",
-    label: "角色资产与订单",
-    source: "ESI (授权)",
-    description: "已绑定角色钱包、资产、市场订单与技能快照。",
+    get label() { return i18n.t("dialogs.settings.syncConfig.domains.character_esi.label"); },
+    get source() { return i18n.t("dialogs.settings.syncConfig.domains.character_esi.source"); },
+    get description() { return i18n.t("dialogs.settings.syncConfig.domains.character_esi.description"); },
   },
   {
     key: "industry",
-    label: "工业指数与设施",
-    source: "ESI",
-    description: "星系工业成本指数与公开建筑加成。",
+    get label() { return i18n.t("dialogs.settings.syncConfig.domains.industry.label"); },
+    get source() { return i18n.t("dialogs.settings.syncConfig.domains.industry.source"); },
+    get description() { return i18n.t("dialogs.settings.syncConfig.domains.industry.description"); },
   },
   {
     key: "history",
-    label: "历史价格曲线",
-    source: "ESI / EVE Ref",
-    description: "按日聚合的历史成交价与成交量缓存。",
+    get label() { return i18n.t("dialogs.settings.syncConfig.domains.history.label"); },
+    get source() { return i18n.t("dialogs.settings.syncConfig.domains.history.source"); },
+    get description() { return i18n.t("dialogs.settings.syncConfig.domains.history.description"); },
   },
   {
     key: "lp_store",
-    label: "LP 商店兑换表",
-    source: "ESI",
-    description: "各势力军团忠诚点商店兑换比例与所需物品。",
+    get label() { return i18n.t("dialogs.settings.syncConfig.domains.lp_store.label"); },
+    get source() { return i18n.t("dialogs.settings.syncConfig.domains.lp_store.source"); },
+    get description() { return i18n.t("dialogs.settings.syncConfig.domains.lp_store.description"); },
   },
 ];
 
 const TTL_OPTIONS: RhineSelectOption[] = [
-  { value: "300", label: "5 分钟" },
-  { value: "900", label: "15 分钟" },
-  { value: "1800", label: "30 分钟" },
-  { value: "3600", label: "1 小时" },
-  { value: "7200", label: "2 小时" },
-  { value: "21600", label: "6 小时" },
-  { value: "43200", label: "12 小时" },
-  { value: "86400", label: "24 小时" },
-  { value: "259200", label: "3 天" },
-  { value: "604800", label: "7 天" },
+  { value: "300", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.300"); } },
+  { value: "900", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.900"); } },
+  { value: "1800", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.1800"); } },
+  { value: "3600", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.3600"); } },
+  { value: "7200", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.7200"); } },
+  { value: "21600", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.21600"); } },
+  { value: "43200", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.43200"); } },
+  { value: "86400", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.86400"); } },
+  { value: "259200", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.259200"); } },
+  { value: "604800", get label() { return i18n.t("dialogs.settings.syncConfig.ttl.604800"); } },
 ];
 
 const CONTRACT_SOURCE_OPTIONS: RhineSelectOption[] = [
-  { value: "everef", label: "EVE Ref 全服极速快照 (推荐)" },
-  { value: "esi", label: "ESI 实时拉取" },
+  { value: "everef", get label() { return i18n.t("dialogs.settings.syncConfig.contractSource.everef"); } },
+  { value: "esi", get label() { return i18n.t("dialogs.settings.syncConfig.contractSource.esi"); } },
 ];
 
 const HISTORY_DAYS_OPTIONS: RhineSelectOption[] = [
-  { value: "14", label: "14 天" },
-  { value: "30", label: "30 天" },
-  { value: "60", label: "60 天" },
-  { value: "90", label: "90 天" },
+  { value: "14", get label() { return i18n.t("dialogs.settings.syncConfig.historyDays.14"); } },
+  { value: "30", get label() { return i18n.t("dialogs.settings.syncConfig.historyDays.30"); } },
+  { value: "60", get label() { return i18n.t("dialogs.settings.syncConfig.historyDays.60"); } },
+  { value: "90", get label() { return i18n.t("dialogs.settings.syncConfig.historyDays.90"); } },
 ];
 
 function buildTtlOptions(currentTtl: number): RhineSelectOption[] {
   const str = String(currentTtl);
   if (TTL_OPTIONS.some((o) => o.value === str)) return TTL_OPTIONS;
   const mins = Math.round(currentTtl / 60);
-  const customLabel = mins >= 60 ? `${(currentTtl / 3600).toFixed(1)} 小时` : `${mins} 分钟`;
+  const customLabel =
+    mins >= 60
+      ? i18n.t("dialogs.settings.syncConfig.ttlCustomHours", { hours: (currentTtl / 3600).toFixed(1) })
+      : i18n.t("dialogs.settings.syncConfig.ttlCustomMins", { mins });
   return [...TTL_OPTIONS, { value: str, label: customLabel }];
 }
 
@@ -151,6 +156,7 @@ interface SyncConfigDialogProps {
  * @param props.onSaved 配置保存或恢复默认成功后的回调（用于刷新顶栏状态）。
  */
 export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) => {
+  const { t } = useTranslation();
   const activeDialog = useShellStore((s) => s.activeDialog);
   const closeDialog = useShellStore((s) => s.closeDialog);
   const pushToast = useShellStore((s) => s.pushToast);
@@ -177,7 +183,7 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
       })
       .catch((err) => {
         if (cancelled) return;
-        setError(`加载同步配置失败：${String(err)}`);
+        setError(t("dialogs.settings.syncConfig.loadFailed", { error: String(err) }));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -220,7 +226,11 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
     const cur = getPriceRegions(draft.domains.prices?.options ?? {});
     if (cur.includes(region)) {
       if (cur.length <= 1) {
-        pushToast("同步策略", "至少保留 1 个行情贸易中心星域", "warning");
+        pushToast(
+          t("dialogs.settings.syncConfig.toastTitle"),
+          t("dialogs.settings.syncConfig.minOneRegion"),
+          "warning"
+        );
         return;
       }
       updateDomainOption("prices", "regions", cur.filter((r) => r !== region));
@@ -241,11 +251,15 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
         setSyncDomains(res.statuses);
       }
       useShellStore.setState({ autoUpdateEnabled: draft.auto_sync_enabled });
-      pushToast("同步策略", "同步周期与数据源配置已保存", "success");
+      pushToast(
+        t("dialogs.settings.syncConfig.toastTitle"),
+        t("dialogs.settings.syncConfig.savedMsg"),
+        "success"
+      );
       onSaved?.();
       closeDialog();
     } catch (err) {
-      setError(`保存失败：${String(err)}`);
+      setError(t("dialogs.settings.syncConfig.saveFailed", { error: String(err) }));
     } finally {
       setSaving(false);
     }
@@ -262,10 +276,14 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
         setSyncDomains(res.statuses);
       }
       useShellStore.setState({ autoUpdateEnabled: nextCfg.auto_sync_enabled });
-      pushToast("同步策略", "已恢复默认生命周期配置", "info");
+      pushToast(
+        t("dialogs.settings.syncConfig.toastTitle"),
+        t("dialogs.settings.syncConfig.resetMsg"),
+        "info"
+      );
       onSaved?.();
     } catch (err) {
-      setError(`恢复默认失败：${String(err)}`);
+      setError(t("dialogs.settings.syncConfig.resetFailed", { error: String(err) }));
     } finally {
       setResetting(false);
     }
@@ -282,8 +300,8 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
       onOpenChange={(nextOpen) => {
         if (!nextOpen) closeDialog();
       }}
-      title="同步策略配置"
-      subtitle="统一管理各数据域的刷新周期（TTL）、自动巡检开关与数据源"
+      title={t("dialogs.settings.syncConfig.title")}
+      subtitle={t("dialogs.settings.syncConfig.subtitle")}
       sizeKey="sync-config-dialog"
       width={720}
       height="min(84vh, 720px)"
@@ -298,18 +316,18 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
             disabled={loading || saving || resetting}
             onClick={() => void handleReset()}
           >
-            {resetting ? "恢复中..." : "恢复默认生命周期"}
+            {resetting ? t("dialogs.settings.syncConfig.resetting") : t("dialogs.settings.syncConfig.resetDefaults")}
           </RhineButton>
           <div className="flex items-center gap-2">
             <RhineButton disabled={saving || resetting} onClick={closeDialog}>
-              取消
+              {t("dialogs.settings.syncConfig.cancel")}
             </RhineButton>
             <RhineButton
               variant="primary"
               disabled={loading || saving || resetting}
               onClick={() => void handleSave()}
             >
-              {saving ? "保存中..." : "保存配置"}
+              {saving ? t("dialogs.settings.syncConfig.saving") : t("dialogs.settings.syncConfig.save")}
             </RhineButton>
           </div>
         </div>
@@ -327,13 +345,15 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
           />
           <div className="flex-1 min-w-0 space-y-0.5">
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-[var(--text-bright)]">全局自动同步总开关</span>
+              <span className="font-semibold text-[var(--text-bright)]">{t("dialogs.settings.syncConfig.autoSyncTitle")}</span>
               <RhineBadge tone={draft.auto_sync_enabled ? "green" : "neutral"}>
-                {draft.auto_sync_enabled ? "运行中" : "已暂停"}
+                {draft.auto_sync_enabled
+                  ? t("dialogs.settings.syncConfig.running")
+                  : t("dialogs.settings.syncConfig.paused")}
               </RhineBadge>
             </div>
             <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
-              开启后后端每分钟自动巡检并静默补齐下方勾选且超期的域；关闭则仅手动触发。
+              {t("dialogs.settings.syncConfig.autoSyncDesc")}
             </p>
           </div>
         </label>
@@ -342,7 +362,7 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
         {loading ? (
           <div className="flex items-center justify-center py-12 text-[var(--text-secondary)] gap-2">
             <RhineIcon name="arrows-clockwise" size={14} className="animate-spin" />
-            <span>正在加载同步策略配置...</span>
+            <span>{t("dialogs.settings.syncConfig.loading")}</span>
           </div>
         ) : (
           <div className="space-y-2">
@@ -393,7 +413,7 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
                                 isFresh ? "text-[var(--accent-green)]" : "text-[var(--accent-yellow)]"
                               }`}
                             >
-                              {ageText || (isFresh ? "新鲜" : "待更新")}
+                              {ageText || (isFresh ? t("dialogs.settings.syncConfig.fresh") : t("dialogs.settings.syncConfig.stale"))}
                             </span>
                           )}
                         </div>
@@ -402,13 +422,13 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
                     </label>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] text-[var(--text-secondary)] whitespace-nowrap">刷新周期</span>
+                      <span className="text-[11px] text-[var(--text-secondary)] whitespace-nowrap">{t("dialogs.settings.syncConfig.ttlLabel")}</span>
                       <RhineSelect
                         size="compact"
                         value={String(cfg.ttl_seconds)}
                         onChange={(val) => updateDomain(fallbackMeta.key, { ttl_seconds: Number(val) || 3600 })}
                         options={buildTtlOptions(cfg.ttl_seconds)}
-                        ariaLabel={`${label} 刷新周期`}
+                        ariaLabel={t("dialogs.settings.syncConfig.ttlAria", { label })}
                         className="w-[104px]"
                       />
                     </div>
@@ -417,7 +437,7 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
                   {/* 专属自定义选项 */}
                   {fallbackMeta.key === "prices" && (
                     <div className="pl-6 pt-1 border-t border-[var(--border)]/50 flex items-center flex-wrap gap-1.5">
-                      <span className="text-[11px] text-[var(--text-secondary)] mr-1">同步星域（至少 1 个）：</span>
+                      <span className="text-[11px] text-[var(--text-secondary)] mr-1">{t("dialogs.settings.syncConfig.regionsLabel")}</span>
                       {TRADE_HUBS.map((hub) => {
                         const selected = getPriceRegions(cfg.options).includes(hub.name);
                         return (
@@ -444,13 +464,13 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
 
                   {fallbackMeta.key === "contracts" && (
                     <div className="pl-6 pt-1 border-t border-[var(--border)]/50 flex items-center gap-2">
-                      <span className="text-[11px] text-[var(--text-secondary)] shrink-0">数据源：</span>
+                      <span className="text-[11px] text-[var(--text-secondary)] shrink-0">{t("dialogs.settings.syncConfig.sourceLabel")}</span>
                       <RhineSelect
                         size="compact"
                         value={String(cfg.options.source ?? "everef")}
                         onChange={(val) => updateDomainOption("contracts", "source", val)}
                         options={CONTRACT_SOURCE_OPTIONS}
-                        ariaLabel="合同市场数据源"
+                        ariaLabel={t("dialogs.settings.syncConfig.contractSourceAria")}
                         className="w-[230px]"
                       />
                     </div>
@@ -458,13 +478,13 @@ export const SyncConfigDialog: React.FC<SyncConfigDialogProps> = ({ onSaved }) =
 
                   {fallbackMeta.key === "history" && (
                     <div className="pl-6 pt-1 border-t border-[var(--border)]/50 flex items-center gap-2">
-                      <span className="text-[11px] text-[var(--text-secondary)] shrink-0">补齐天数：</span>
+                      <span className="text-[11px] text-[var(--text-secondary)] shrink-0">{t("dialogs.settings.syncConfig.historyDaysLabel")}</span>
                       <RhineSelect
                         size="compact"
                         value={String(cfg.options.days ?? 30)}
                         onChange={(val) => updateDomainOption("history", "days", Number(val) || 30)}
                         options={HISTORY_DAYS_OPTIONS}
-                        ariaLabel="历史价格补齐天数"
+                        ariaLabel={t("dialogs.settings.syncConfig.historyDaysAria")}
                         className="w-[104px]"
                       />
                     </div>

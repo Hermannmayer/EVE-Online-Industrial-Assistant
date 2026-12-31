@@ -31,7 +31,20 @@
       "unmatchedBadge": "未匹配 {{count}} 行",
       "refineFailedBadge": "精炼计算异常 {{count}} 行",
       "pastePlaceholder": "在此粘贴 EVE 游戏物品清单（支持 Tab / 多空格 / 数量×名称，Ctrl+Enter 立即估价）...",
-      "parseAndAppraise": "解析估价"
+      "parseAndAppraise": "解析估价",
+      "manualInput": "手动输入",
+      "history": "历史",
+      "recentHistoryTitle": "最近估价记录（最多 20 条）",
+      "noHistory": "暂无历史记录",
+      "historyRowCount": "{{matched}}/{{total}} 条",
+      "sellShort": "卖 {{value}}",
+      "buyShort": "买 {{value}}",
+      "discountPresetTitle": "折扣倍率",
+      "sourceBadge": "来源: {{label}}",
+      "mergedGroupsBadge": "已合并 {{count}} 组",
+      "manualInputHint": "手动输入（Ctrl+Enter 立即解析，支持拖入 .txt 文本文件）",
+      "clearText": "清空文本",
+      "collapse": "收起"
     },
     "columns": {
       "icon": "图标",
@@ -52,7 +65,16 @@
       "tooltipNotReprocessable": "该物品不可精炼",
       "tooltipRefineBatches": "精炼批次 {{batches}} (每批 {{portion}})",
       "tooltipRefineYield": "产率 {{yield}}%",
-      "tooltipOreSkill": "矿石技能：{{skill}}"
+      "tooltipOreSkill": "矿石技能：{{skill}}",
+      "runsCount": "{{count}} 流程",
+      "mfgCost": "造价 {{value}}",
+      "mfgProfit": "造利 {{value}}",
+      "mergedStacks": "已合并 {{count}} 堆",
+      "mergedBadge": "合并{{count}}堆",
+      "runsSuffix": " · {{count}}次",
+      "refineBetterTooltip": "精炼多赚 +{{value}}",
+      "directSellBetterTooltip": "直卖划算 ({{value}})",
+      "directSellBadge": "直卖"
     },
     "contextMenu": {
       "viewDetail": "查看物品详情",
@@ -69,10 +91,12 @@
       "copyTypeId": "复制物品 ID",
       "copyRowDetail": "复制单行明细",
       "deleteRow": "删除条目",
-      "clearTable": "清空表格"
+      "clearTable": "清空表格",
+      "openMarketInGame": "游戏内打开市场"
     },
     "empty": {
-      "table": "从游戏内复制物品列表后点击「粘贴剪贴板」，或点击「手动粘贴」输入"
+      "table": "从游戏内复制物品列表后点击「粘贴剪贴板」，或点击「手动粘贴」输入",
+      "tableV2": "从游戏内复制物品列表后点击「粘贴剪贴板」，按 Ctrl+V 即贴即算，或点击「手动输入」填写"
     },
     "totals": {
       "volumeBeforeRefine": "体积（精炼前）",
@@ -84,7 +108,11 @@
       "copySell": "卖价到剪贴板",
       "copyBuy": "买价到剪贴板",
       "hangar": "机库",
-      "addToHangar": "添加到机库"
+      "addToHangar": "添加到机库",
+      "refineBetter": "精炼多赚 +{{value}}",
+      "directSellBetter": "直卖划算",
+      "sendingToPlan": "转排产中...",
+      "sendToPlan": "转工业排产"
     },
     "dialogs": {
       "common": {
@@ -143,7 +171,21 @@
       "hangarSuccessTitle": "入库成功",
       "hangarSuccessMsg": "按{{basis}}写入 {{added}} 项至「{{hangar}}」",
       "hangarSkipped": "（跳过 {{skipped}} 项）",
-      "hangarFailedTitle": "入库失败"
+      "hangarFailedTitle": "入库失败",
+      "noCopyableTitle": "暂无可复制项",
+      "noCopyableMsg": "请先估价并匹配到物品。",
+      "multibuyCopiedTitle": "已复制 Multibuy",
+      "multibuyCopiedMsg": "共 {{count}} 条物品",
+      "noSelectedForPlanTitle": "未选中物品",
+      "noSelectedForPlanMsg": "请先勾选要转入工业排产的蓝图或成品。",
+      "sendToPlanErrors": "，失败 {{count}} 条",
+      "sendToPlanOkTitle": "已转入工业排产",
+      "sendToPlanPartialTitle": "转工业排产部分失败",
+      "sendToPlanMsg": "创建 {{created}} 条，跳过 {{skipped}} 条{{errSuffix}}",
+      "sendToPlanFailTitle": "转工业排产失败",
+      "openMarketSentTitle": "已发送游戏内指令",
+      "openMarketSentMsg": "已在游戏内打开 {{name}} 市场页面",
+      "openMarketFailTitle": "打开游戏内市场失败"
     },
     "status": {
       "recalculated": "已按 {{hub}} · 折扣 {{discount}} · {{mode}} 重算 {{rows}} 行",
@@ -168,6 +210,15 @@
       "deselectTitle": "取消勾选（不入库/不计入已选汇总）",
       "selectTitle": "勾选此行"
     },
-    "watchlistNote": "来自估价页"
+    "watchlistNote": "来自估价页",
+    "sourceFormat": {
+      "hangar": "机库/货舱",
+      "contract": "合同详情",
+      "eft": "EFT 装配",
+      "multibuy": "多买清单",
+      "wallet": "钱包记录",
+      "market": "市场订单",
+      "plain": "自由文本"
+    }
   }
 }

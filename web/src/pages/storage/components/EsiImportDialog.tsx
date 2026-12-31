@@ -3,6 +3,8 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import i18n from "../../../i18n";
 import { getHangarDisplayLabel, type HangarOption } from "../../../components/dialogs/StorageDialogs";
 import { RhineBadge, RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
@@ -88,25 +90,25 @@ function classifyEsiError(rawError: string, httpStatus?: number): {
 
   if (isRoleMissing) {
     return {
-      title: "缺少游戏内军团角色权限",
-      detail: rawError || "当前角色缺少 Director 或 Factory Manager 角色，无法读取军团资产或蓝图。",
+      title: i18n.t("storage.esiImport.errRoleTitle"),
+      detail: rawError || i18n.t("storage.esiImport.errRoleDetail"),
       isScopeMissing: false,
       isRoleMissing: true,
     };
   }
   if (isScopeMissing || httpStatus === 403) {
     return {
-      title: httpStatus === 403 ? "ESI 权限不足（HTTP 403）" : "缺少对应 ESI Scope 授权",
+      title: httpStatus === 403 ? i18n.t("storage.esiImport.err403Title") : i18n.t("storage.esiImport.errScopeTitle"),
       detail:
         rawError ||
-        "当前角色未勾选个人/军团仓库与蓝图对应的 ESI Scope，或游戏内角色权限不足。请前往 ESI 授权管理重新授权。",
+        i18n.t("storage.esiImport.errScopeDetail"),
       isScopeMissing: true,
       isRoleMissing: false,
     };
   }
   return {
-    title: "拉取 ESI 预览失败",
-    detail: rawError || "请检查网络连接、ESI 令牌有效性以及当前角色是否已完成授权。",
+    title: i18n.t("storage.esiImport.errPreviewTitle"),
+    detail: rawError || i18n.t("storage.esiImport.errPreviewDetail"),
     isScopeMissing: false,
     isRoleMissing: false,
   };
@@ -121,6 +123,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
   defaultHangarId,
   onApplied,
 }) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const openDialog = useShellStore((s) => s.openDialog);
 
@@ -251,11 +254,11 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
 
   const handleApply = async () => {
     if (!targetHangarId) {
-      pushToast("请选择目标机库", "当前没有可用的目标机库。", "warning");
+      pushToast(t("storage.esiImport.noTargetTitle"), t("storage.esiImport.noTargetMsg"), "warning");
       return;
     }
     if (selectedKeys.length === 0) {
-      pushToast("请至少选择一个分组", "勾选至少一个空间站或分部后再执行导入。", "warning");
+      pushToast(t("storage.esiImport.noGroupTitle"), t("storage.esiImport.noGroupMsg"), "warning");
       return;
     }
     setApplying(true);
@@ -274,13 +277,16 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
       }
       const res = await apiSend<EsiApplyResponse>("POST", "/api/inventory/esi/apply", payload);
       if (res.ok === false) {
-        setErrorInfo(classifyEsiError(res.error || res.message || "导入失败"));
+        setErrorInfo(classifyEsiError(res.error || res.message || t("storage.esiImport.importFailed")));
         return;
       }
       pushToast(
-        kind === "items" ? "ESI 物品同步完成" : "ESI 蓝图同步完成",
+        kind === "items" ? t("storage.esiImport.doneItems") : t("storage.esiImport.doneBlueprints"),
         res.message ||
-          `已导入 ${res.applied ?? selectedCount} 条${res.skipped ? `，跳过 ${res.skipped} 条` : ""}`,
+          t("storage.esiImport.doneMsg", {
+            applied: res.applied ?? selectedCount,
+            skipped: res.skipped ? t("storage.esiImport.skippedSuffix", { count: res.skipped }) : "",
+          }),
         "success"
       );
       onApplied();
@@ -303,33 +309,36 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
 
   const charOptions = useMemo(
     () => [
-      { value: "", label: "自动选择默认授权角色" },
+      { value: "", label: t("storage.esiImport.autoSelectChar") },
       ...accounts.map((a) => ({
         value: String(a.character_id),
         label: `${a.character_name} (${a.character_id})`,
       })),
     ],
-    [accounts]
+    [accounts, t]
   );
 
-  const title = kind === "items" ? "从 ESI 同步仓库物品" : "从 ESI 同步蓝图库";
+  const title = kind === "items" ? t("storage.esiImport.titleItems") : t("storage.esiImport.titleBlueprints");
+  const scopeWord = scope === "corp" ? t("storage.esiImport.scopeCorp") : t("storage.esiImport.scopePersonal");
+  const kindWord = kind === "items" ? t("storage.esiImport.kindItems") : t("storage.esiImport.kindBlueprints");
+  const kindAssetWord = kind === "items" ? t("storage.esiImport.kindAssets") : t("storage.esiImport.kindBlueprints");
 
   return (
     <RhineDialog
       open={open}
       onOpenChange={onOpenChange}
       title={title}
-      subtitle="按空间站/建筑与军团机库分部（CorpSAG1~CorpSAG7）选择要同步的数据"
+      subtitle={t("storage.esiImport.subtitle")}
       width={720}
       height={540}
       footer={
         <div className="flex items-center justify-between gap-2 w-full">
           <span className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
-            已选 {selectedKeys.length} 个分组 · 共 {selectedCount} 条记录
+            {t("storage.esiImport.selectedSummary", { groups: selectedKeys.length, count: selectedCount })}
           </span>
           <div className="flex items-center gap-2">
             <RhineButton onClick={() => onOpenChange(false)} disabled={applying}>
-              取消
+              {t("storage.esiImport.cancel")}
             </RhineButton>
             <RhineButton
               variant="primary"
@@ -337,10 +346,10 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
               onClick={() => void handleApply()}
             >
               {applying
-                ? "导入中…"
+                ? t("storage.esiImport.importing")
                 : mode === "full"
-                ? "全量覆盖导入"
-                : "增量累加导入"}
+                ? t("storage.esiImport.modeFullBtn")
+                : t("storage.esiImport.modeIncBtn")}
             </RhineButton>
           </div>
         </div>
@@ -350,7 +359,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
         {/* 顶层控制条：个人/军团 + 角色 + 目标机库 + 模式 */}
         <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-2 p-2 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)]">
           <div className="flex items-center gap-2">
-            <span className="text-[var(--text-secondary)] whitespace-nowrap w-14 shrink-0">来源</span>
+            <span className="text-[var(--text-secondary)] whitespace-nowrap w-14 shrink-0">{t("storage.esiImport.source")}</span>
             <div className="inline-flex rounded-[2px] border border-[var(--border)] overflow-hidden">
               <button
                 type="button"
@@ -361,7 +370,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
                     : "bg-[var(--bg-surface-light)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                 }`}
               >
-                个人
+                {t("storage.esiImport.scopePersonal")}
               </button>
               <button
                 type="button"
@@ -372,7 +381,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
                     : "bg-[var(--bg-surface-light)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                 }`}
               >
-                小军团
+                {t("storage.esiImport.scopeCorp")}
               </button>
             </div>
             <RhineButton
@@ -381,45 +390,45 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
               disabled={loading || applying}
               onClick={() => void loadPreview(scope, charId)}
             >
-              刷新预览
+              {t("storage.esiImport.refreshPreview")}
             </RhineButton>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[var(--text-secondary)] whitespace-nowrap w-14 shrink-0">授权角色</span>
+            <span className="text-[var(--text-secondary)] whitespace-nowrap w-14 shrink-0">{t("storage.esiImport.authChar")}</span>
             <RhineSelect
               value={charId}
               onChange={setCharId}
               options={charOptions}
-              ariaLabel="选择 ESI 授权角色"
+              ariaLabel={t("storage.esiImport.authCharAria")}
               className="flex-1 min-w-0"
               disabled={loading || applying}
             />
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[var(--text-secondary)] whitespace-nowrap w-14 shrink-0">目标机库</span>
+            <span className="text-[var(--text-secondary)] whitespace-nowrap w-14 shrink-0">{t("storage.esiImport.targetHangar")}</span>
             <RhineSelect
               value={targetHangarId !== null ? String(targetHangarId) : ""}
               onChange={(v) => setTargetHangarId(v ? Number(v) : null)}
               options={hangarOptions}
-              placeholder="请先创建机库"
-              ariaLabel="选择目标机库"
+              placeholder={t("storage.esiImport.createHangarFirst")}
+              ariaLabel={t("storage.esiImport.targetHangarAria")}
               className="flex-1 min-w-0"
               disabled={applying}
             />
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[var(--text-secondary)] whitespace-nowrap w-14 shrink-0">导入模式</span>
+            <span className="text-[var(--text-secondary)] whitespace-nowrap w-14 shrink-0">{t("storage.esiImport.importMode")}</span>
             <RhineSelect
               value={mode}
               onChange={(v) => setMode(v === "full" ? "full" : "incremental")}
               options={[
-                { value: "incremental", label: "增量累加（保留现有记录）" },
-                { value: "full", label: "全量覆盖（替换当前机库）" },
+                { value: "incremental", label: t("storage.esiImport.modeIncOpt") },
+                { value: "full", label: t("storage.esiImport.modeFullOpt") },
               ]}
-              ariaLabel="选择导入模式"
+              ariaLabel={t("storage.esiImport.importModeAria")}
               className="flex-1 min-w-0"
               disabled={applying}
             />
@@ -440,7 +449,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
                 </div>
                 {scope === "corp" && (
                   <div className="text-[var(--text-secondary)] leading-snug" style={{ fontSize: "var(--fs-xs)" }}>
-                    提示：小军团资产/蓝图需同时满足两项条件：① 在 ESI 授权管理中勾选军团 Scope；② 该角色在游戏内拥有 Director 或 Factory Manager 角色。
+                    {t("storage.esiImport.corpHint")}
                   </div>
                 )}
               </div>
@@ -449,7 +458,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
                 variant="primary"
                 onClick={handleGoToEsiAuth}
               >
-                前往 ESI 授权管理
+                {t("storage.esiImport.goToEsiAuth")}
               </RhineButton>
             </div>
           </div>
@@ -467,12 +476,12 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
                 className="accent-[var(--primary)] cursor-pointer"
               />
               <span className="font-medium text-[var(--text-primary)]">
-                全选分组（{groups.length}）
+                {t("storage.esiImport.selectAllGroups", { count: groups.length })}
               </span>
             </label>
             {preview?.corp_id && scope === "corp" && (
               <RhineBadge tone="cyan" className="!text-[10px] tabular-nums">
-                军团 ID: {preview.corp_id}
+                {t("storage.esiImport.corpIdBadge", { id: preview.corp_id })}
               </RhineBadge>
             )}
           </div>
@@ -480,18 +489,18 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
           <div className="flex-1 min-h-0 overflow-auto p-1.5 space-y-1">
             {loading ? (
               <div className="h-full flex items-center justify-center text-[var(--text-secondary)] py-10">
-                正在从 ESI 拉取{scope === "corp" ? "小军团" : "个人"}{kind === "items" ? "资产" : "蓝图"}分组…
+                {t("storage.esiImport.loadingGroups", { scope: scopeWord, kind: kindAssetWord })}
               </div>
             ) : errorInfo ? (
               <div className="h-full flex flex-col items-center justify-center gap-2 text-[var(--text-secondary)] py-10">
-                <span>无法显示分组列表，请先解决上方权限或授权问题。</span>
+                <span>{t("storage.esiImport.errorEmptyGroups")}</span>
                 <RhineButton size="compact" onClick={handleGoToEsiAuth}>
-                  前往 ESI 授权管理
+                  {t("storage.esiImport.goToEsiAuth")}
                 </RhineButton>
               </div>
             ) : groups.length === 0 ? (
               <div className="h-full flex items-center justify-center text-[var(--text-secondary)] py-10">
-                当前{scope === "corp" ? "小军团" : "个人"}暂无可同步的{kind === "items" ? "物品" : "蓝图"}分组。
+                {t("storage.esiImport.noGroups", { scope: scopeWord, kind: kindWord })}
               </div>
             ) : (
               groups.map((g) => {
@@ -531,7 +540,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
                       </div>
                     </div>
                     <RhineBadge tone={checked ? "primary" : "neutral"} className="tabular-nums shrink-0">
-                      {g.count} 条
+                      {t("storage.esiImport.rowCount", { count: g.count })}
                     </RhineBadge>
                   </label>
                 );

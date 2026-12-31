@@ -88,7 +88,7 @@ export const ContractDetailPane: React.FC<ContractDetailPaneProps> = ({
               ? t("contract.detail.titleSelected", { id: String(selectedContract.contract_id) })
               : t("contract.detail.titleUnselected")}
           </span>
-          {s && compMeta && <RhineBadge tone={compMeta.tone}>{compMeta.zh}</RhineBadge>}
+          {s && compMeta && <RhineBadge tone={compMeta.tone}>{t(compMeta.zh)}</RhineBadge>}
         </div>
         <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
           {selectedContract && (
@@ -99,10 +99,10 @@ export const ContractDetailPane: React.FC<ContractDetailPaneProps> = ({
                 disabled={openingInGame}
                 onClick={() => void openContractInGame(cid, issuerName)}
               >
-                {openingInGame ? "打开中..." : "游戏内打开合同"}
+                {openingInGame ? t("contract.detail.opening") : t("contract.detail.openInGame")}
               </RhineButton>
               <RhineButton size="compact" onClick={() => copySelectedIssuer(selectedContract)}>
-                复制发行人
+                {t("contract.detail.copyIssuer")}
               </RhineButton>
               {tab === "auction" && (
                 <RhineButton
@@ -110,11 +110,11 @@ export const ContractDetailPane: React.FC<ContractDetailPaneProps> = ({
                   disabled={verifyingBids}
                   onClick={() => void verifyAuctionBids(cid)}
                 >
-                  {verifyingBids ? "核验中..." : "核验实盘出价"}
+                  {verifyingBids ? t("contract.detail.verifying") : t("contract.detail.verifyBids")}
                 </RhineButton>
               )}
               <RhineButton size="compact" onClick={() => handleAskAiContract(selectedContract)}>
-                AI 验真防骗
+                {t("contract.detail.aiAudit")}
               </RhineButton>
             </>
           )}
@@ -142,24 +142,24 @@ export const ContractDetailPane: React.FC<ContractDetailPaneProps> = ({
           {isMixed ? (
             <>
               <span>
-                合同总价：<b>{fmtIskInt(entryCost)}</b>
+                {t("contract.detail.summaryTotalCost")}<b>{fmtIskInt(entryCost)}</b>
                 {askVal > 0 && (
                   <span className="ml-1 text-[var(--accent-red)] font-semibold">
-                    (含交付 {fmtCompactIskUnsigned(askVal)})
+                    {t("contract.detail.summaryInclAsk", { val: fmtCompactIskUnsigned(askVal) })}
                   </span>
                 )}
               </span>
               <span className="text-[var(--text-secondary)]">|</span>
               <span>
-                普通物品净值：<b>{fmtCompactIskUnsigned(s.non_bp_retail_net)}</b>
+                {t("contract.detail.summaryNonBpNet")}<b>{fmtCompactIskUnsigned(s.non_bp_retail_net)}</b>
                 <span className="text-[var(--text-secondary)]">
-                  {" "}/ 即卖 {fmtCompactIskUnsigned(s.non_bp_instant_net)}
+                  {" "}{t("contract.detail.summaryInstantSlash", { val: fmtCompactIskUnsigned(s.non_bp_instant_net) })}
                 </span>
               </span>
               <span className="text-[var(--text-secondary)]">|</span>
               <span>
-                隐含蓝图买入：<b>{fmtCompactIskUnsigned(s.implied_bp_cost_retail)}</b>
-                {" "}vs 蓝图价值：<b>{fmtCompactIskUnsigned(s.bp_value_retail)}</b>
+                {t("contract.detail.summaryImpliedBp")}<b>{fmtCompactIskUnsigned(s.implied_bp_cost_retail)}</b>
+                {" "}{t("contract.detail.summaryVsBpValue")}<b>{fmtCompactIskUnsigned(s.bp_value_retail)}</b>
                 {bpVerdictNum !== null && !Number.isNaN(bpVerdictNum) && (
                   <span
                     className={`ml-1.5 px-1.5 py-0.5 rounded-[2px] font-semibold ${
@@ -168,26 +168,26 @@ export const ContractDetailPane: React.FC<ContractDetailPaneProps> = ({
                         : "bg-[var(--accent-red)]/15 text-[var(--accent-red)]"
                     }`}
                   >
-                    {bpVerdictNum >= 0 ? "蓝图划算 " : "蓝图溢价 "}
+                    {bpVerdictNum >= 0 ? t("contract.detail.summaryBpDeal") : t("contract.detail.summaryBpPremium")}
                     {fmtCompactIsk(bpVerdictNum)}
                   </span>
                 )}
               </span>
               <span className="text-[var(--text-secondary)]">|</span>
               <span>
-                整单综合净利(含制造成本)：{renderSigned(s.mfg_profit)}
+                {t("contract.detail.summaryCombinedMfg")}{renderSigned(s.mfg_profit)}
               </span>
             </>
           ) : isBlueprintsOnly ? (
             <>
               <span>
-                蓝图/合同价：<b>{fmtCompactIskUnsigned(entryCost)}</b>
-                {" "}+ 制造成本：<b>{fmtCompactIskUnsigned(s.total_mfg_material_cost)}</b>
-                {" "}= 总投入：<b>{fmtCompactIskUnsigned(s.bp_plus_mfg_cost)}</b>
+                {t("contract.detail.summaryBpPrice")}<b>{fmtCompactIskUnsigned(entryCost)}</b>
+                {" "}{t("contract.detail.summaryPlusMfgCost")}<b>{fmtCompactIskUnsigned(s.total_mfg_material_cost)}</b>
+                {" "}{t("contract.detail.summaryTotalInput")}<b>{fmtCompactIskUnsigned(s.bp_plus_mfg_cost)}</b>
               </span>
               <span className="text-[var(--text-secondary)]">|</span>
               <span>
-                成品挂卖总价：<b>{fmtCompactIskUnsigned(s.total_mfg_product_sell)}</b>
+                {t("contract.detail.summaryProductSell")}<b>{fmtCompactIskUnsigned(s.total_mfg_product_sell)}</b>
                 {Number(s.sell_tax_fee ?? 0) > 0 && (
                   <>
                     {" "}- {t("contract.audit.taxFee")}: <b>{fmtCompactIskUnsigned(s.sell_tax_fee)}</b>
@@ -220,19 +220,19 @@ export const ContractDetailPane: React.FC<ContractDetailPaneProps> = ({
           ) : (
             <>
               <span>
-                买方总成本：<b>{fmtIskInt(entryCost)}</b>
+                {t("contract.detail.summaryBuyerCost")}<b>{fmtIskInt(entryCost)}</b>
                 {askVal > 0 && (
                   <span className="ml-1 text-[var(--accent-red)] font-semibold">
-                    (含买方交付 {fmtCompactIskUnsigned(askVal)})
+                    {t("contract.detail.summaryInclBuyerAsk", { val: fmtCompactIskUnsigned(askVal) })}
                   </span>
                 )}
               </span>
               <span>
-                即卖净值/利：<b>{fmtCompactIskUnsigned(s.instant_net_value)}</b>{" "}
+                {t("contract.detail.summaryInstantNet")}<b>{fmtCompactIskUnsigned(s.instant_net_value)}</b>{" "}
                 ({renderSigned(s.instant_profit)})
               </span>
               <span>
-                挂卖净值/利：<b>{fmtCompactIskUnsigned(s.retail_net_value)}</b>{" "}
+                {t("contract.detail.summaryRetailNet")}<b>{fmtCompactIskUnsigned(s.retail_net_value)}</b>{" "}
                 ({renderSigned(s.retail_profit)})
               </span>
             </>
@@ -244,7 +244,7 @@ export const ContractDetailPane: React.FC<ContractDetailPaneProps> = ({
                 const meta = RISK_FLAG_LABELS[flag];
                 return (
                   <RhineBadge key={flag} tone={meta?.tone ?? "neutral"}>
-                    ⚠ {meta?.zh ?? flag}
+                    ⚠ {meta?.zh ? t(meta.zh) : flag}
                   </RhineBadge>
                 );
               })}

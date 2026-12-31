@@ -80,12 +80,12 @@ export const ContractMainPane: React.FC<ContractMainPaneProps> = ({
               onRowDoubleClick={(row) => copySelectedIssuer(row)}
               getContextMenu={(row) => [
                 {
-                  label: "游戏内打开合同",
+                  label: t("contract.main.openInGame"),
                   onClick: () => void openContractInGame(Number(row.contract_id ?? 0), String(row.issuer_name ?? "")),
                 },
                 { label: t("contract.main.viewItems"), onClick: () => void loadDetail(row, items.indexOf(row)) },
                 ...(tab === "auction"
-                  ? [{ label: "核验实盘出价", onClick: () => void verifyAuctionBids(Number(row.contract_id ?? 0)) }]
+                  ? [{ label: t("contract.main.verifyBids"), onClick: () => void verifyAuctionBids(Number(row.contract_id ?? 0)) }]
                   : []),
                 { label: t("contract.main.copyIssuer"), onClick: () => copySelectedIssuer(row) },
                 { label: t("contract.main.copyContractId"), onClick: () => void copyToClipboard(String(row.contract_id ?? "")) },

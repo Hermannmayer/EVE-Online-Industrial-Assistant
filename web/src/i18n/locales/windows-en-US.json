@@ -327,7 +327,10 @@
         "adviceTitle": "Buy / sell advice (click to copy)",
         "copyBuyAdvice": "Buy advice",
         "copySellAdvice": "Sell advice",
-        "rationale": "Rationale"
+        "rationale": "Rationale",
+        "unknown": "unknown",
+        "aiPromptItem": "Further evaluate item \"{{name}}\" (#{{typeId}}, {{hub}}) based on: verdict={{verdict}}, suggested buy={{buyPrice}}, suggested sell={{sellPrice}}, spread={{spreadPct}}, net spread={{netSpreadPct}}, 7d avg vol={{dayVolume}}, safe daily vol={{safeDailyVolume}}, 90d percentile={{percentile90d}}%.",
+        "aiPromptWatchlist": "Based on current watchlist spreads and high ISK/LP store entries, recommend today's best trading and manufacturing opportunities."
       }
     },
     "launcher": {
@@ -415,7 +418,11 @@
         "noteLabel": "Note",
         "notePlaceholder": "Enter plan note...",
         "saveNote": "Save note"
-      }
+      },
+      "toolbarAiPrompt": "Diagnose the launch order for the current Line Launcher view (category: {{category}}, character: {{char}}, occupancy summary: {{occupancy}}). Prioritize high ISK/h jobs that can start immediately without slot conflicts.",
+      "allCategories": "All",
+      "allChars": "All characters",
+      "none": "None"
     },
     "procurement": {
       "tabs": {
@@ -533,7 +540,8 @@
       },
       "fallback": {
         "plan": "Plan #{{id}}"
-      }
+      },
+      "toolbarAiPrompt": "Optimize this procurement list (hub {{hub}}, price basis {{priceType}}, {{count}} items to buy, est. volume {{volume}} m³) with advice on batching, buy orders, and cross-hub sourcing."
     },
     "commerce": {
       "mfg": {
@@ -720,7 +728,85 @@
           "markPurchased": "Mark as purchased",
           "removeFromCart": "Remove from cart"
         }
+      },
+      "mfgAiPrompt": "Analyze the current Manufacturable Items filter results (hub {{hub}}, facility tax {{tax}}%, {{totalMatched}} matched, showing {{rowCount}}{{treeClause}}) and propose a product mix and build order.",
+      "mfgAiPromptTreeClause": ", category \"{{name}}\"",
+      "tradeCart": {
+        "title": "Trade Cart",
+        "tabs": {
+          "haulingBuy": "Hauling · Instant Buy",
+          "haulingOrder": "Hauling · Buy Orders",
+          "stationBuy": "Station · Buy Orders",
+          "stationSell": "Station · Sell / Liquidate"
+        },
+        "loadFailed": "Failed to load trade cart",
+        "copied": "Copied",
+        "updateCheckedFailed": "Failed to update checked state",
+        "removeFailed": "Failed to remove item",
+        "groupCleared": "Group cleared",
+        "clearGroupFailed": "Failed to clear group",
+        "verifyDoneTitle": "Verification complete",
+        "verifyDoneMsg": "Verified {{count}} live orderbooks for {{fromHub}} → {{toHub}}",
+        "verifyFailed": "Verification failed",
+        "noPendingTitle": "No pending items",
+        "noPendingMsg": "This group has no items to copy",
+        "copiedMultibuyTitle": "Copied group Multibuy",
+        "copiedMultibuyMsg": "{{label}} · {{count}} lines ({{lang}})",
+        "refresh": "Refresh",
+        "emptyTab": "No pending items in this section (different workflows and routes are automatically isolated)",
+        "itemsCount": "{{count}} items",
+        "jumpsCount": "{{count}} jumps",
+        "verifying": "Verifying…",
+        "verifyLiveDepth": "Verify live depth",
+        "copyGroupMultibuy": "Copy group Multibuy",
+        "clearGroup": "Clear group",
+        "cargoLabel": "Cargo m³",
+        "valueLabel": "Value",
+        "netProfitLabel": "Net {{value}}",
+        "ipjLabel": "ISK/jump {{value}}",
+        "copyFieldName": "Name",
+        "copyFieldQty": "Qty",
+        "clickCopyQty": "Click to copy quantity",
+        "copyFieldTargetPrice": "Target Price",
+        "clickCopyTargetPrice": "Click to copy target price",
+        "remove": "Remove",
+        "liqTitle": "ESI Liquidation Radar & P/L Ratio",
+        "liqRefresh": "Refresh diagnostics",
+        "liqNetProfitDays": "{{days}}d realized net profit",
+        "liqAvgRoi": "Avg ROI",
+        "liqFeeRatio": "Relist fee / gross profit",
+        "liqOverCompetitive": " · Over-competitive",
+        "liqNoAuthHint": "Current character lacks order/wallet read scopes; liquidation radar gracefully degraded to empty.",
+        "liqRemainAndAge": "×{{qty}} · {{days}}d",
+        "liqFlagUnderwater": "Underwater",
+        "liqFlagStale": "Stale",
+        "liqFlagUndercut": "Undercut",
+        "liqBreakevenCopy": "Breakeven exit price",
+        "liqBreakevenLabel": "Breakeven",
+        "liqMatchSellCopy": "Match best sell price",
+        "liqMatchSellLabel": "Match Sell",
+        "liqDumpBuyCopy": "Dump to buy price",
+        "liqDumpBuyLabel": "Dump Buy"
       }
+    },
+    "titles": {
+      "launcher": "Line Launcher",
+      "procurement": "Procurement Helper",
+      "tradeCart": "Trade Cart",
+      "manufacturable": "Manufacturable Items",
+      "allItems": "All Items Browser",
+      "planMaterials": "Plan Materials",
+      "marketAdvice": "Market Advice",
+      "compare": "Compare Items",
+      "costBreakdown": "Cost Breakdown",
+      "researchCost": "Research Cost",
+      "materialsSummary": "Materials Summary",
+      "outputsSummary": "Outputs Summary",
+      "blueprintsSummary": "Blueprints Summary",
+      "charUsage": "Character Usage",
+      "materialCoverage": "Material Coverage",
+      "aiAssistant": "AI Assistant",
+      "initWizard": "Setup Wizard"
     }
   }
 }

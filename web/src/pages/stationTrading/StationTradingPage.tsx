@@ -15,9 +15,9 @@ import { OrderbookDrawer } from "./components/OrderbookDrawer";
 import { STATION_HUB_OPTIONS, useStationTrading } from "./hooks/useStationTrading";
 
 const EASE_META = {
-  fast: { tone: "green" as const, buyLabel: "好收", sellLabel: "好卖" },
-  medium: { tone: "yellow" as const, buyLabel: "一般", sellLabel: "一般" },
-  slow: { tone: "red" as const, buyLabel: "难收", sellLabel: "难卖" },
+  fast: { tone: "green" as const, buyKey: "trade.station.page.ease.fastBuy", sellKey: "trade.station.page.ease.fastSell" },
+  medium: { tone: "yellow" as const, buyKey: "trade.station.page.ease.medium", sellKey: "trade.station.page.ease.medium" },
+  slow: { tone: "red" as const, buyKey: "trade.station.page.ease.slowBuy", sellKey: "trade.station.page.ease.slowSell" },
 };
 
 function fmtCompactIsk(v: number): string {
@@ -92,7 +92,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
             value={st.selectedCharName}
             onChange={st.selectCharacter}
             options={[
-              { value: "", label: "默认税率（未选角色）" },
+              { value: "", label: t("trade.station.page.defaultTaxChar") },
               ...st.characters.map((c) => ({
                 value: c.character_name,
                 label: c.character_name,
@@ -104,20 +104,30 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
           {st.profile && (
             <div
               className="inline-flex items-center gap-1.5 text-[11px] tabular-nums"
-              title={`会计学 Lv${st.profile.accounting_level} · 经纪人关系学 Lv${st.profile.broker_relations_level} · 高级经纪人 Lv${st.profile.advanced_broker_relations_level}\n势力声望 ${st.profile.faction_standing.toFixed(2)} · 军团声望 ${st.profile.corp_standing.toFixed(2)}`}
+              title={t("trade.station.page.profileTooltip", {
+                acc: st.profile.accounting_level,
+                brk: st.profile.broker_relations_level,
+                adv: st.profile.advanced_broker_relations_level,
+                fac: st.profile.faction_standing.toFixed(2),
+                corp: st.profile.corp_standing.toFixed(2),
+              })}
             >
-              <RhineBadge tone="cyan">税 {(st.profile.sales_tax_rate * 100).toFixed(2)}%</RhineBadge>
-              <RhineBadge tone="neutral">中介 {(st.profile.npc_broker_rate * 100).toFixed(2)}%</RhineBadge>
+              <RhineBadge tone="cyan">
+                {t("trade.station.page.salesTaxBadge", { pct: (st.profile.sales_tax_rate * 100).toFixed(2) })}
+              </RhineBadge>
+              <RhineBadge tone="neutral">
+                {t("trade.station.page.brokerBadge", { pct: (st.profile.npc_broker_rate * 100).toFixed(2) })}
+              </RhineBadge>
               {st.profile.standings_source === "esi" && (
-                <RhineBadge tone="green">ESI 实盘声望</RhineBadge>
+                <RhineBadge tone="green">{t("trade.station.page.esiStandingBadge")}</RhineBadge>
               )}
               {st.profile.standings_source === "char_config" && (
-                <RhineBadge tone="neutral">使用人物设置声望</RhineBadge>
+                <RhineBadge tone="neutral">{t("trade.station.page.settingsStandingBadge")}</RhineBadge>
               )}
               {st.profile.standings_source !== "esi" &&
                 st.profile.standings_source !== "char_config" &&
                 st.profile.needs_reauth && (
-                  <RhineBadge tone="yellow">无声望权限，按 0.0 估算</RhineBadge>
+                  <RhineBadge tone="yellow">{t("trade.station.page.noStandingBadge")}</RhineBadge>
                 )}
             </div>
           )}
@@ -129,7 +139,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
                 checked={st.useSatelliteBuy}
                 onChange={(e) => st.setUseSatelliteBuy(e.target.checked)}
               />
-              <span>{st.currentHub.satellite} 1跳星城收单</span>
+              <span>{t("trade.station.page.satelliteLabel", { name: st.currentHub.satellite })}</span>
               {st.useSatelliteBuy && (
                 <input
                   type="number"
@@ -139,7 +149,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
                   value={st.satelliteOwnerTaxPct}
                   onChange={(e) => st.setSatelliteOwnerTaxPct(Math.max(0, Number(e.target.value) || 0))}
                   className="w-11 text-right bg-[var(--bg-dark)] border border-[var(--border)] rounded-[2px] px-1 text-[11px] tabular-nums"
-                  title="星城建筑主税率 %"
+                  title={t("trade.station.page.citadelTaxTitle")}
                 />
               )}
             </label>
@@ -179,7 +189,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
       <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--border)]/60 flex-wrap shrink-0">
         <div className="flex items-center gap-2 flex-wrap">
           <RhineButton size="compact" onClick={() => st.setTreeOpen((v) => !v)}>
-            {st.treeOpen ? "收起分类树" : "分类树"}
+            {st.treeOpen ? t("trade.station.page.collapseTree") : t("trade.station.page.openTree")}
           </RhineButton>
           {st.selectedGroupId !== null && (
             <button
@@ -189,9 +199,9 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
                 st.setSelectedGroupName("");
               }}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[var(--primary)]/60 bg-[var(--primary)]/12 text-[11px] text-[var(--primary)] cursor-pointer hover:bg-[var(--primary)]/20"
-              title="点击清除分类筛选"
+              title={t("trade.station.page.clearGroupTitle")}
             >
-              <span>分类: {st.selectedGroupName || `#${st.selectedGroupId}`}</span>
+              <span>{t("trade.station.page.groupChip", { name: st.selectedGroupName || `#${st.selectedGroupId}` })}</span>
               <span>×</span>
             </button>
           )}
@@ -201,10 +211,10 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
           <div className="inline-flex border border-[var(--border)] rounded-[2px] overflow-hidden">
             {(
               [
-                ["", "全部"],
-                ["balanced", "好收又好卖"],
-                ["easy_buy", "优先好收"],
-                ["easy_sell", "优先好卖"],
+                ["", t("trade.station.page.fillBias.all")],
+                ["balanced", t("trade.station.page.fillBias.balanced")],
+                ["easy_buy", t("trade.station.page.fillBias.easyBuy")],
+                ["easy_sell", t("trade.station.page.fillBias.easySell")],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -223,13 +233,13 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
           </div>
 
           <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-            <span>净利率</span>
+            <span>{t("trade.station.page.netMargin")}</span>
             <RhineSelect
               size="compact"
               value={String(st.minNetMarginPct)}
               onChange={(val) => st.setMinNetMarginPct(Number(val))}
               options={[
-                { value: "0", label: "不限" },
+                { value: "0", label: t("trade.station.page.unlimited") },
                 { value: "3", label: "≥3%" },
                 { value: "5", label: "≥5%" },
                 { value: "10", label: "≥10%" },
@@ -241,13 +251,13 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
           </label>
 
           <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-            <span>日成交额</span>
+            <span>{t("trade.station.page.dailyIsk")}</span>
             <RhineSelect
               size="compact"
               value={String(st.minDailyIsk)}
               onChange={(val) => st.setMinDailyIsk(Number(val))}
               options={[
-                { value: "0", label: "不限" },
+                { value: "0", label: t("trade.station.page.unlimited") },
                 { value: String(10_000_000), label: "≥10M" },
                 { value: String(50_000_000), label: "≥50M" },
                 { value: String(200_000_000), label: "≥200M" },
@@ -258,13 +268,13 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
           </label>
 
           <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-            <span>日单数</span>
+            <span>{t("trade.station.page.dailyOrders")}</span>
             <RhineSelect
               size="compact"
               value={String(st.minDailyOrders)}
               onChange={(val) => st.setMinDailyOrders(Number(val))}
               options={[
-                { value: "0", label: "不限" },
+                { value: "0", label: t("trade.station.page.unlimited") },
                 { value: "5", label: "≥5" },
                 { value: "10", label: "≥10" },
                 { value: "25", label: "≥25" },
@@ -279,34 +289,41 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
               checked={st.filterAnomalies}
               onChange={(e) => st.setFilterAnomalies(e.target.checked)}
             />
-            <span>过滤操纵单</span>
+            <span>{t("trade.station.page.filterAnomaly")}</span>
             <HelpPopover label={t("trade.station.anomalyHelp")}>
               <div className="whitespace-pre-line text-[11px]">
-                {`防操纵规则（满足任一即剔除）：\n1. 当前卖一价高于近 7/30 日历史均价 > ${st.maxPriceDeviationPct}%（防止扫空挂高价钓鱼）\n2. 净利率 > ${st.maxMarginAnomalyPct}%（异常宽差价）\n可在「更多筛选」调整这两个阈值`}
+                {t("trade.station.page.anomalyRuleTip", {
+                  dev: st.maxPriceDeviationPct,
+                  margin: st.maxMarginAnomalyPct,
+                })}
               </div>
             </HelpPopover>
           </label>
 
           <RhineButton size="compact" onClick={() => setMoreOpen((v) => !v)}>
-            {moreOpen ? "收起筛选" : `更多筛选${moreActiveCount > 0 ? ` (${moreActiveCount})` : ""}`}
+            {moreOpen
+              ? t("trade.station.page.collapseFilters")
+              : moreActiveCount > 0
+                ? t("trade.station.page.moreFiltersCount", { count: moreActiveCount })
+                : t("trade.station.page.moreFilters")}
           </RhineButton>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-            命中 {st.totalMatched} 项 · {st.elapsedMs}ms
+            {t("trade.station.page.matchedSummary", { count: st.totalMatched, ms: st.elapsedMs })}
           </span>
           <RhineSearchField
             value={st.keyword}
             onChange={st.setKeyword}
             onSubmit={() => void st.reload()}
-            placeholder="搜索物品名/type_id"
+            placeholder={t("trade.station.page.searchPlaceholder")}
             className="w-[180px]"
           />
           <RhineButton
             size="compact"
             icon="arrows-clockwise"
-            title="刷新列表"
+            title={t("trade.station.page.refreshTitle")}
             disabled={st.loading}
             onClick={() => void st.reload()}
           />
@@ -316,7 +333,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
       {moreOpen && (
         <div className="flex items-center gap-3 px-3 py-1.5 border-b border-[var(--border)]/60 bg-[var(--bg-surface)]/70 flex-wrap shrink-0 text-[11px] text-[var(--text-secondary)]">
           <label className="inline-flex items-center gap-1">
-            <span>最低日成交量(件)</span>
+            <span>{t("trade.station.page.minDailyVol")}</span>
             <input
               type="number"
               min={0}
@@ -326,12 +343,12 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
             />
           </label>
           <label className="inline-flex items-center gap-1">
-            <span>单价区间(M)</span>
+            <span>{t("trade.station.page.priceRangeM")}</span>
             <input
               type="number"
               min={0}
               step={0.5}
-              placeholder="最小"
+              placeholder={t("trade.station.page.minPlaceholder")}
               value={st.minBuyPrice > 0 ? st.minBuyPrice / 1_000_000 : ""}
               onChange={(e) => st.setMinBuyPrice(Math.max(0, Number(e.target.value) || 0) * 1_000_000)}
               className="w-16 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
@@ -341,14 +358,14 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
               type="number"
               min={0}
               step={1}
-              placeholder="不限"
+              placeholder={t("trade.station.page.unlimited")}
               value={st.maxBuyPrice > 0 ? st.maxBuyPrice / 1_000_000 : ""}
               onChange={(e) => st.setMaxBuyPrice(Math.max(0, Number(e.target.value) || 0) * 1_000_000)}
               className="w-16 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
             />
           </label>
           <label className="inline-flex items-center gap-1">
-            <span>最低保本改单</span>
+            <span>{t("trade.station.page.minBreakevenRelists")}</span>
             <input
               type="number"
               min={0}
@@ -356,10 +373,10 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
               onChange={(e) => st.setMinBreakevenRelists(Math.max(0, Number(e.target.value) || 0))}
               className="w-14 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
             />
-            <span>次</span>
+            <span>{t("trade.station.page.timesUnit")}</span>
           </label>
           <label className="inline-flex items-center gap-1">
-            <span>单品上限(M)</span>
+            <span>{t("trade.station.page.maxCapitalM")}</span>
             <input
               type="number"
               min={1}
@@ -368,8 +385,8 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
               className="w-20 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1.5 py-0.5 tabular-nums text-[var(--text-primary)]"
             />
           </label>
-          <label className="inline-flex items-center gap-1" title="卖一价相对历史均价允许的最大上涨偏离百分比">
-            <span>操纵偏离≤(%)</span>
+          <label className="inline-flex items-center gap-1" title={t("trade.station.page.maxDevTip")}>
+            <span>{t("trade.station.page.maxDevLabel")}</span>
             <input
               type="number"
               min={5}
@@ -379,8 +396,8 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
               className="w-14 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
             />
           </label>
-          <label className="inline-flex items-center gap-1" title="净利率超过该值视为异常宽差价操纵单">
-            <span>异常净利率≤(%)</span>
+          <label className="inline-flex items-center gap-1" title={t("trade.station.page.maxMarginTip")}>
+            <span>{t("trade.station.page.maxMarginLabel")}</span>
             <input
               type="number"
               min={10}
@@ -391,7 +408,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
             />
           </label>
           <RhineButton size="compact" onClick={st.resetFilters}>
-            重置筛选
+            {t("trade.station.page.resetFilters")}
           </RhineButton>
         </div>
       )}
@@ -411,13 +428,13 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
         <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--bg-surface)] overflow-x-auto overflow-y-hidden">
           <div className="min-w-[880px] flex-1 min-h-0 flex flex-col">
           <div className="grid grid-cols-[minmax(180px,2fr)_1.2fr_1fr_0.85fr_0.8fr_1fr_1.45fr] items-center px-3 py-1.5 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)] font-semibold shrink-0">
-            <div>物品</div>
-            <div>{headerBtn("rec_sell_price", "推荐买 / 卖价")}</div>
-            <div>{headerBtn("unit_net_profit", "单件净利")}</div>
-            <div>{headerBtn("net_margin_pct", "净利率")}</div>
-            <div>{headerBtn("breakeven_relists", "保本改单")}</div>
-            <div>{headerBtn("daily_net_profit", "预估日净利")}</div>
-            <div>{headerBtn("daily_orders", "收/卖成交诊断", "center")}</div>
+            <div>{t("trade.station.page.colItem")}</div>
+            <div>{headerBtn("rec_sell_price", t("trade.station.page.colRecPrice"))}</div>
+            <div>{headerBtn("unit_net_profit", t("trade.station.page.colUnitProfit"))}</div>
+            <div>{headerBtn("net_margin_pct", t("trade.station.page.colNetMargin"))}</div>
+            <div>{headerBtn("breakeven_relists", t("trade.station.page.colBreakeven"))}</div>
+            <div>{headerBtn("daily_net_profit", t("trade.station.page.colDailyProfit"))}</div>
+            <div>{headerBtn("daily_orders", t("trade.station.page.colEaseDiag"), "center")}</div>
           </div>
 
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
@@ -425,7 +442,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
               <div className="p-6 text-center text-[12px] text-[var(--accent-red)]">{st.error}</div>
             ) : st.rows.length === 0 ? (
               <div className="p-8 text-center text-[12px] text-[var(--text-secondary)]">
-                {st.loading ? "正在扫描本地行情…" : "无符合条件的做市品种（可尝试调低最低日单数或切换筛选）"}
+                {st.loading ? t("trade.station.page.scanning") : t("trade.station.page.empty")}
               </div>
             ) : (
               <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
@@ -456,7 +473,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
                         <div className="min-w-0">
                           <div className="flex items-center gap-1 min-w-0">
                             <span className="truncate font-medium">{row.name}</span>
-                            {isSpike && <RhineBadge tone="red">异常</RhineBadge>}
+                            {isSpike && <RhineBadge tone="red">{t("trade.station.page.spikeBadge")}</RhineBadge>}
                           </div>
                           <div className="text-[10px] text-[var(--text-secondary)] truncate">{row.en_name}</div>
                         </div>
@@ -472,21 +489,28 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
                           row.breakeven_relists <= 5 ? "text-[var(--accent-red)] font-semibold" : ""
                         }`}
                       >
-                        {row.breakeven_relists} 次
+                        {t("trade.station.page.relistsValue", { count: row.breakeven_relists })}
                       </div>
                       <div className="text-right font-semibold text-[var(--accent-green)]">
                         {fmtCompactIsk(row.daily_net_profit)}
                       </div>
                       <div
                         className="flex flex-col items-center justify-center leading-tight gap-0.5"
-                        title={`近7日成交价重心: ${(row.fill_bias * 100).toFixed(0)}%（越靠近0%越偏买一/好收，越靠近100%越偏卖一/好卖）`}
+                        title={t("trade.station.page.fillBiasTip", { pct: (row.fill_bias * 100).toFixed(0) })}
                       >
                         <div className="flex items-center gap-1">
-                          <RhineBadge tone={buyEase.tone}>收:{buyEase.buyLabel}</RhineBadge>
-                          <RhineBadge tone={sellEase.tone}>卖:{sellEase.sellLabel}</RhineBadge>
+                          <RhineBadge tone={buyEase.tone}>
+                            {t("trade.station.page.buyPrefix", { label: t(buyEase.buyKey) })}
+                          </RhineBadge>
+                          <RhineBadge tone={sellEase.tone}>
+                            {t("trade.station.page.sellPrefix", { label: t(sellEase.sellKey) })}
+                          </RhineBadge>
                         </div>
                         <div className="text-[10px] text-[var(--text-secondary)]">
-                          日均 {fmtNum(row.daily_orders, 0)} 单 · {fmtCompactIsk(row.daily_isk)}
+                          {t("trade.station.page.dailyAvgMeta", {
+                            orders: fmtNum(row.daily_orders, 0),
+                            isk: fmtCompactIsk(row.daily_isk),
+                          })}
                         </div>
                       </div>
                     </div>

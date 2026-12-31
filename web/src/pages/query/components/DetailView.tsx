@@ -71,9 +71,9 @@ export const DetailView: React.FC<DetailViewProps> = ({
             <RhineButton
               size="compact"
               onClick={onOpenMarketInGame}
-              title="在游戏客户端中打开该物品的市场详情"
+              title={t("query.detail.openMarketInGameTip")}
             >
-              游戏内打开市场
+              {t("query.detail.openMarketInGame")}
             </RhineButton>
           )}
           <RhineButton

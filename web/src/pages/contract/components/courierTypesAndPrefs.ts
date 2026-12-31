@@ -165,33 +165,33 @@ export const SHIP_PRESETS: { labelKey: string; cap: number; col: number }[] = [
 ];
 
 export const ROUTE_MODES: { value: RouteMode; label: string }[] = [
-  { value: "highsec", label: "纯高安" },
-  { value: "safe_shortcut", label: "安全近道" },
-  { value: "shortest", label: "最短路径" },
+  { value: "highsec", label: "contract.courierOpts.routeHighsec" },
+  { value: "safe_shortcut", label: "contract.courierOpts.routeShortcut" },
+  { value: "shortest", label: "contract.courierOpts.routeShortest" },
 ];
 
 export const STRATEGY_OPTIONS: { value: DispatchStrategy; label: string }[] = [
-  { value: "balanced", label: "综合最优" },
-  { value: "corridor", label: "沿途顺路带货" },
-  { value: "roundtrip", label: "往返不空车" },
-  { value: "quick", label: "短途快跑" },
+  { value: "balanced", label: "contract.courierOpts.strategyBalanced" },
+  { value: "corridor", label: "contract.courierOpts.strategyCorridor" },
+  { value: "roundtrip", label: "contract.courierOpts.strategyRoundtrip" },
+  { value: "quick", label: "contract.courierOpts.strategyQuick" },
 ];
 
 export const ROUTE_MODE_LABEL: Record<RouteMode, string> = {
-  highsec: "纯高安",
-  safe_shortcut: "安全近道",
-  shortest: "最短路径",
+  highsec: "contract.courierOpts.routeHighsec",
+  safe_shortcut: "contract.courierOpts.routeShortcut",
+  shortest: "contract.courierOpts.routeShortest",
 };
 
 export const SORT_OPTIONS = [
-  { value: "isk_per_jump", label: "按 ISK/跳" },
-  { value: "total_isk_per_jump", label: "按总 ISK/跳" },
-  { value: "approach_jumps", label: "离我最近" },
-  { value: "detour_jumps", label: "绕路最少" },
-  { value: "isk_per_detour_jump", label: "按 ISK/绕路跳" },
-  { value: "reward", label: "按报酬" },
-  { value: "isk_per_m3_jump", label: "按 ISK/(m³·跳)" },
-  { value: "jumps", label: "按跳数升序" },
+  { value: "isk_per_jump", label: "contract.courierOpts.sortIskPerJump" },
+  { value: "total_isk_per_jump", label: "contract.courierOpts.sortTotalIskPerJump" },
+  { value: "approach_jumps", label: "contract.courierOpts.sortApproach" },
+  { value: "detour_jumps", label: "contract.courierOpts.sortDetour" },
+  { value: "isk_per_detour_jump", label: "contract.courierOpts.sortIskPerDetour" },
+  { value: "reward", label: "contract.courierOpts.sortReward" },
+  { value: "isk_per_m3_jump", label: "contract.courierOpts.sortIskPerM3Jump" },
+  { value: "jumps", label: "contract.courierOpts.sortJumpsAsc" },
 ];
 
 /**

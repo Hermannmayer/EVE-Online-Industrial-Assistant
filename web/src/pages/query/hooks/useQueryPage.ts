@@ -503,18 +503,18 @@ export function useQueryPage(active = true) {
         { type_id: selectedId }
       );
       if (res?.ok === false) {
-        pushToast("游戏内打开市场失败", res.error || res.message || "请求未成功", "error");
+        pushToast(t("query.toasts.openMarketFailed"), res.error || res.message || t("query.toasts.requestFailed"), "error");
         return;
       }
       pushToast(
-        "已发送打开市场指令",
-        res?.message || `已在游戏客户端请求打开 #${selectedId} 市场详情`,
+        t("query.toasts.openMarketSent"),
+        res?.message || t("query.toasts.openMarketSentMsg", { id: selectedId }),
         "success"
       );
     } catch (err) {
-      pushToast("游戏内打开市场失败", String(err), "error");
+      pushToast(t("query.toasts.openMarketFailed"), String(err), "error");
     }
-  }, [selectedId, pushToast]);
+  }, [selectedId, pushToast, t]);
   const handleRefreshLiveOrders = () => {
     if (selectedId) void loadLiveOrders(selectedId, region, true);
   };

@@ -3,6 +3,8 @@ import React, { useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useTranslation } from "react-i18next";
+import i18n from "../../../i18n";
 import { copyToClipboard } from "../../../lib/desktop";
 
 export type MarkdownEntityType = "plan" | "contract" | "item";
@@ -52,7 +54,15 @@ function renderTextWithEntities(
           e.stopPropagation();
           onEntityClick({ type, value });
         }}
-        title={`查看${type === "contract" ? "合同" : type === "item" ? "物品" : "计划"} ${token}`}
+        title={i18n.t("common.ai.markdown.viewEntity", {
+          type:
+            type === "contract"
+              ? i18n.t("common.ai.markdown.entityContract")
+              : type === "item"
+                ? i18n.t("common.ai.markdown.entityItem")
+                : i18n.t("common.ai.markdown.entityPlan"),
+          token,
+        })}
         className="inline-flex items-center px-1 py-0 mx-0.5 rounded-[2px] border border-[var(--accent-cyan)]/60 bg-[var(--bg-surface-light)] text-[var(--accent-cyan)] hover:border-[var(--accent-cyan)] hover:bg-[var(--bg-surface)] cursor-pointer font-mono leading-tight align-baseline"
         style={{ fontSize: "var(--fs-xs)" }}
       >
@@ -133,6 +143,7 @@ function matrixToMarkdown(headers: string[], rows: string[][]): string {
 }
 
 const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, code }) => {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -153,7 +164,7 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
           onClick={() => void handleCopy()}
           className="px-1.5 py-0 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--primary)] hover:text-[var(--text-bright)] cursor-pointer transition-colors"
         >
-          {copied ? "已复制" : "复制"}
+          {copied ? t("common.ai.markdown.copied") : t("common.ai.markdown.copy")}
         </button>
       </div>
       <pre
@@ -167,6 +178,7 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
 };
 
 const MarkdownTable: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
+  const { t } = useTranslation();
   const tableRef = useRef<HTMLTableElement | null>(null);
   const [copiedType, setCopiedType] = useState<"csv" | "md" | null>(null);
 
@@ -192,14 +204,14 @@ const MarkdownTable: React.FC<{ children?: React.ReactNode }> = ({ children }) =
             onClick={() => void handleExport("csv")}
             className="px-1.5 py-0 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--primary)] hover:text-[var(--text-bright)] cursor-pointer transition-colors"
           >
-            {copiedType === "csv" ? "已复制 CSV" : "复制 CSV"}
+            {copiedType === "csv" ? t("common.ai.markdown.copiedCsv") : t("common.ai.markdown.copyCsv")}
           </button>
           <button
             type="button"
             onClick={() => void handleExport("md")}
             className="px-1.5 py-0 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--primary)] hover:text-[var(--text-bright)] cursor-pointer transition-colors"
           >
-            {copiedType === "md" ? "已复制 Markdown" : "复制 Markdown"}
+            {copiedType === "md" ? t("common.ai.markdown.copiedMd") : t("common.ai.markdown.copyMd")}
           </button>
         </div>
       </div>

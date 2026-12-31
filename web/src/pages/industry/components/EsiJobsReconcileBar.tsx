@@ -3,6 +3,7 @@
  */
 
 import React, { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 
 export interface EsiJobItem {
@@ -76,8 +77,8 @@ function isReadyJob(job: EsiJobItem): boolean {
   return String(job.status || "").toLowerCase() === "ready";
 }
 
-function formatDiffText(diff: EsiReconcileDiff): { head: string; body: string } {
-  const head = diff.title || diff.product_name || diff.kind || "对账差异";
+function formatDiffText(diff: EsiReconcileDiff, fallbackHead: string): { head: string; body: string } {
+  const head = diff.title || diff.product_name || diff.kind || fallbackHead;
   const body = diff.message || diff.detail || "";
   return { head, body };
 }
@@ -90,6 +91,7 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
   onRefresh,
   onClose,
 }) => {
+  const { t } = useTranslation();
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
 
   const summary = data?.summary ?? { total: 0, personal: 0, corp: 0, ready: 0, active: 0 };
@@ -109,20 +111,20 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
       {/* 头部汇总与筛选 */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--border)]/70 bg-[var(--bg-surface-light)]/50">
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
-          <span className="font-semibold text-[var(--text-bright)]">ESI 实盘产线对账</span>
+          <span className="font-semibold text-[var(--text-bright)]">{t("industry.esiReconcile.title")}</span>
           <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-            共 {summary.total} 条（个人 {summary.personal} · 军团 {summary.corp} · 在制 {summary.active}）
+            {t("industry.esiReconcile.summary", { total: summary.total, personal: summary.personal, corp: summary.corp, active: summary.active })}
           </span>
           {summary.ready > 0 && (
-            <RhineBadge tone="yellow">可交付 {summary.ready}</RhineBadge>
+            <RhineBadge tone="yellow">{t("industry.esiReconcile.readyBadge", { count: summary.ready })}</RhineBadge>
           )}
           {diffs.length > 0 ? (
-            <RhineBadge tone="red">差异 {diffs.length}</RhineBadge>
+            <RhineBadge tone="red">{t("industry.esiReconcile.diffBadge", { count: diffs.length })}</RhineBadge>
           ) : (
-            data && <RhineBadge tone="green">无差异</RhineBadge>
+            data && <RhineBadge tone="green">{t("industry.esiReconcile.noDiffBadge")}</RhineBadge>
           )}
           <span className="text-[10px] text-[var(--text-secondary)]">
-            仅对账展示，不会自动修改本地计划
+            {t("industry.esiReconcile.readOnlyHint")}
           </span>
         </div>
 
@@ -130,9 +132,9 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
           <div className="inline-flex items-center rounded-[2px] border border-[var(--border)] overflow-hidden bg-[var(--bg-dark)]/40">
             {(
               [
-                ["all", `全部 (${summary.total})`],
-                ["personal", `个人 (${summary.personal})`],
-                ["corp", `军团 (${summary.corp})`],
+                ["all", t("industry.esiReconcile.filterAll", { count: summary.total })],
+                ["personal", t("industry.esiReconcile.filterPersonal", { count: summary.personal })],
+                ["corp", t("industry.esiReconcile.filterCorp", { count: summary.corp })],
               ] as const
             ).map(([k, label]) => {
               const active = scopeFilter === k;
@@ -153,10 +155,10 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
             })}
           </div>
           <RhineButton size="compact" disabled={loading} onClick={onRefresh}>
-            {loading ? "同步中…" : "刷新"}
+            {loading ? t("industry.esiReconcile.syncing") : t("industry.esiReconcile.refresh")}
           </RhineButton>
           <RhineButton size="compact" onClick={onClose}>
-            收起
+            {t("industry.esiReconcile.collapse")}
           </RhineButton>
         </div>
       </div>
@@ -165,10 +167,10 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
       {diffs.length > 0 && (
         <div className="px-3 py-2 bg-[var(--accent-red)]/10 border-b border-[var(--accent-red)]/35 space-y-1 max-h-[110px] overflow-auto">
           <div className="text-[11px] font-semibold text-[var(--accent-red)]">
-            检测到 {diffs.length} 项双轨对账差异
+            {t("industry.esiReconcile.diffDetected", { count: diffs.length })}
           </div>
           {diffs.map((diff, idx) => {
-            const { head, body } = formatDiffText(diff);
+            const { head, body } = formatDiffText(diff, t("industry.esiReconcile.diffFallback"));
             const isWarn = diff.severity === "warning";
             return (
               <div
@@ -200,15 +202,15 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
       <div className="max-h-[210px] overflow-auto p-2">
         {error ? (
           <div className="py-4 text-center text-[11px] text-[var(--accent-red)]">
-            拉取 ESI 实盘产线失败：{error}
+            {t("industry.esiReconcile.fetchError", { error })}
           </div>
         ) : loading && !data ? (
           <div className="py-4 text-center text-[11px] text-[var(--text-secondary)]">
-            正在拉取个人与军团 ESI 作业…
+            {t("industry.esiReconcile.loading")}
           </div>
         ) : filteredJobs.length === 0 ? (
           <div className="py-4 text-center text-[11px] text-[var(--text-secondary)]">
-            当前筛选下暂无 ESI 在制或可交付作业
+            {t("industry.esiReconcile.empty")}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-1.5">
@@ -216,10 +218,10 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
               const corp = isCorpJob(job);
               const ready = isReadyJob(job);
               const pct = Math.max(0, Math.min(100, Number(job.progress_pct ?? (ready ? 100 : 0))));
-              const title = job.product_name || job.blueprint_name || `作业 #${job.job_id ?? idx}`;
+              const title = job.product_name || job.blueprint_name || t("industry.esiReconcile.jobFallback", { id: job.job_id ?? idx });
               const owner = corp
-                ? job.installer_name || job.character_name || "军团"
-                : job.character_name || "个人角色";
+                ? job.installer_name || job.character_name || t("industry.esiReconcile.scopeCorp")
+                : job.character_name || t("industry.esiReconcile.personalChar");
               const actLabel = job.activity_label || "";
               return (
                 <div
@@ -242,11 +244,11 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
                             : "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface-light)]"
                         }`}
                       >
-                        {corp ? "军团" : "个人"}
+                        {corp ? t("industry.esiReconcile.scopeCorp") : t("industry.esiReconcile.scopePersonal")}
                       </span>
                       {ready && (
                         <span className="px-1 py-0 rounded-[2px] text-[10px] border border-[var(--accent-orange)]/60 text-[var(--accent-orange)] bg-[var(--accent-orange)]/15 font-medium">
-                          可交付
+                          {t("industry.esiReconcile.ready")}
                         </span>
                       )}
                     </div>
@@ -255,10 +257,10 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
                     <span className="truncate">
                       {owner}
                       {actLabel ? ` · ${actLabel}` : ""}
-                      {job.runs ? ` · ${job.runs}轮` : ""}
+                      {job.runs ? ` · ${t("industry.esiReconcile.runs", { count: job.runs })}` : ""}
                     </span>
                     <span className="shrink-0 tabular-nums">
-                      {ready ? "已完成" : job.remaining_text || `${pct.toFixed(0)}%`}
+                      {ready ? t("industry.esiReconcile.completed") : job.remaining_text || `${pct.toFixed(0)}%`}
                     </span>
                   </div>
                   <div className="h-[5px] w-full bg-[var(--bg-hover)]/60 rounded-[1px] overflow-hidden">

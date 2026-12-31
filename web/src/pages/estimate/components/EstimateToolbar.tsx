@@ -190,7 +190,7 @@ export function EstimateToolbar({
               variant={pasteOpen ? "primary" : "ghost"}
               onClick={onTogglePaste}
             >
-              手动输入
+              {t("estimate.toolbar.manualInput")}
             </RhineButton>
             <RhineButton
               disabled={rowsCount === 0}
@@ -204,25 +204,25 @@ export function EstimateToolbar({
                 variant={historyOpen ? "primary" : "ghost"}
                 onClick={() => setHistoryOpen((v) => !v)}
               >
-                历史{history.length > 0 ? ` (${history.length})` : ""}
+                {t("estimate.toolbar.history")}{history.length > 0 ? ` (${history.length})` : ""}
               </RhineButton>
               {historyOpen && (
                 <div className="absolute left-0 top-full mt-1 z-50 w-[340px] max-h-[300px] overflow-y-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1 flex flex-col gap-0.5">
                   <div className="flex items-center justify-between px-2 py-1 border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)]">
-                    <span>最近估价记录（最多 20 条）</span>
+                    <span>{t("estimate.toolbar.recentHistoryTitle")}</span>
                     {history.length > 0 && (
                       <button
                         type="button"
                         onClick={() => onClearHistory()}
                         className="text-[var(--accent-red)] hover:underline cursor-pointer"
                       >
-                        清空
+                        {t("estimate.toolbar.clear")}
                       </button>
                     )}
                   </div>
                   {history.length === 0 ? (
                     <div className="px-2 py-3 text-center text-[11px] text-[var(--text-secondary)]">
-                      暂无历史记录
+                      {t("estimate.toolbar.noHistory")}
                     </div>
                   ) : (
                     history.map((entry) => (
@@ -237,7 +237,7 @@ export function EstimateToolbar({
                       >
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span className="text-[var(--text-primary)] tabular-nums">
-                            {fmtHistoryTime(entry.ts)} · {entry.matchedCount}/{entry.rowCount} 条
+                            {fmtHistoryTime(entry.ts)} · {t("estimate.toolbar.historyRowCount", { matched: entry.matchedCount, total: entry.rowCount })}
                           </span>
                           {entry.sourceFormat && (
                             <span className="text-[10px] text-[var(--accent-cyan)] truncate">
@@ -246,8 +246,8 @@ export function EstimateToolbar({
                           )}
                         </div>
                         <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums text-[var(--text-secondary)]">
-                          <span>卖 {fmtShortIsk(entry.sellTotal)}</span>
-                          <span>买 {fmtShortIsk(entry.buyTotal)}</span>
+                          <span>{t("estimate.toolbar.sellShort", { value: fmtShortIsk(entry.sellTotal) })}</span>
+                          <span>{t("estimate.toolbar.buyShort", { value: fmtShortIsk(entry.buyTotal) })}</span>
                           <span className="truncate max-w-[140px] opacity-80">
                             {entry.rawText.split(/\r?\n/)[0]}
                           </span>
@@ -299,7 +299,7 @@ export function EstimateToolbar({
                   <button
                     key={preset.label}
                     type="button"
-                    title="折扣倍率"
+                    title={t("estimate.toolbar.discountPresetTitle")}
                     onClick={() => onDiscountPreset(preset.value)}
                     className={`h-[24px] px-2 text-[11px] rounded-[var(--radius-control)] border tabular-nums transition-colors cursor-pointer ${
                       active
@@ -358,10 +358,10 @@ export function EstimateToolbar({
           )}
 
           {sourceLabel && (
-            <RhineBadge tone="cyan">来源: {sourceLabel}</RhineBadge>
+            <RhineBadge tone="cyan">{t("estimate.toolbar.sourceBadge", { label: sourceLabel })}</RhineBadge>
           )}
           {mergedGroups > 0 && (
-            <RhineBadge tone="neutral">已合并 {mergedGroups} 组</RhineBadge>
+            <RhineBadge tone="neutral">{t("estimate.toolbar.mergedGroupsBadge", { count: mergedGroups })}</RhineBadge>
           )}
           {unmatchedCount > 0 && (
             <RhineBadge tone="yellow">{t("estimate.toolbar.unmatchedBadge", { count: unmatchedCount })}</RhineBadge>
@@ -393,15 +393,15 @@ export function EstimateToolbar({
           }`}
         >
           <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
-            <span>手动输入（Ctrl+Enter 立即解析，支持拖入 .txt 文本文件）</span>
+            <span>{t("estimate.toolbar.manualInputHint")}</span>
             <div className="flex items-center gap-1.5">
               {rawText && (
                 <RhineButton size="compact" variant="ghost" onClick={() => onRawTextChange("")}>
-                  清空文本
+                  {t("estimate.toolbar.clearText")}
                 </RhineButton>
               )}
               <RhineButton size="compact" onClick={onClosePaste}>
-                收起
+                {t("estimate.toolbar.collapse")}
               </RhineButton>
               <RhineButton
                 size="compact"

@@ -38,8 +38,8 @@ describe("MyContractsTabPane", () => {
 
     expect(await screen.findByText("Sell Hull")).toBeInTheDocument();
     expect(seenUrl).toContain("character_id=987654");
-    expect(screen.getByText("发起")).toBeInTheDocument();
-    expect(screen.getByText("接收")).toBeInTheDocument();
+    expect(screen.getByText("contract.my.dirOutgoing")).toBeInTheDocument();
+    expect(screen.getByText("contract.my.dirIncoming")).toBeInTheDocument();
   });
 
   it("返回 403 缺少权限时展示引导并点击跳转 char-settings 弹窗", async () => {
@@ -52,7 +52,7 @@ describe("MyContractsTabPane", () => {
 
     render(<MyContractsTabPane charName="PilotX" characterId={987654} />);
 
-    const btn = await screen.findByRole("button", { name: "前往 ESI 授权" });
+    const btn = await screen.findByRole("button", { name: "contract.my.goToAuth" });
     fireEvent.click(btn);
 
     await waitFor(() => {

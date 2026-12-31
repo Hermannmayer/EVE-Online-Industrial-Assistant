@@ -19,14 +19,16 @@ function formatRemaining(seconds: number): string {
   if (mins >= 60) {
     const hours = Math.floor(mins / 60);
     const remMins = mins % 60;
-    return remMins > 0 ? `${hours} 时 ${remMins} 分` : `${hours} 时`;
+    return remMins > 0
+      ? i18n.t("dialogs.config.esiAuth.hoursMins", { hours, mins: remMins })
+      : i18n.t("dialogs.config.esiAuth.hoursOnly", { hours });
   }
-  return `${mins} 分`;
+  return i18n.t("dialogs.config.esiAuth.minsOnly", { mins });
 }
 
 /** 格式化 ISO 时间字符串为本机短时间文本。 */
 function formatUpdatedAt(iso: string): string {
-  if (!iso) return "未知";
+  if (!iso) return i18n.t("dialogs.config.esiAuth.unknownTime");
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString(i18n.language || "zh-CN", {
@@ -75,7 +77,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
         setScopesInitialized(true);
       }
     } catch (err) {
-      setError(`读取 ESI 授权状态失败：${String(err)}`);
+      setError(t("dialogs.config.esiAuth.loadStatusFailed", { error: String(err) }));
     } finally {
       setLoading(false);
     }
@@ -90,13 +92,15 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
         { client_id: clientIdInput.trim() }
       );
       pushToast(
-        "已保存 Client ID",
-        res.is_custom_client_id ? "已切换为自定义 CCP 应用 Client ID" : "已恢复为内置默认 Client ID",
+        t("dialogs.config.esiAuth.clientIdSavedTitle"),
+        res.is_custom_client_id
+          ? t("dialogs.config.esiAuth.clientIdCustomSaved")
+          : t("dialogs.config.esiAuth.clientIdDefaultRestored"),
         "success"
       );
       await loadStatus();
     } catch (err) {
-      pushToast("保存 Client ID 失败", String(err), "error");
+      pushToast(t("dialogs.config.esiAuth.clientIdSaveFailed"), String(err), "error");
     } finally {
       setSavingClientId(false);
     }
@@ -143,7 +147,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
     handleCancelAuthorize,
   } = useEsiAuthPolling({
     selectedScopes,
-    emptyScopesError: "请至少勾选一项授权权限。",
+    emptyScopesError: t("dialogs.config.esiAuth.emptyScopesError"),
     t,
     pushToast,
     setError,
@@ -172,9 +176,13 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
           };
         });
       }
-      pushToast("验活成功", `已刷新「${characterName}」访问令牌`, "success");
+      pushToast(
+        t("dialogs.config.esiAuth.refreshOkTitle"),
+        t("dialogs.config.esiAuth.refreshOkMsg", { name: characterName }),
+        "success"
+      );
     } catch (err) {
-      setError(`刷新「${characterName}」令牌失败：${String(err)}`);
+      setError(t("dialogs.config.esiAuth.refreshFailed", { name: characterName, error: String(err) }));
     } finally {
       setRefreshingId(null);
     }
@@ -204,16 +212,16 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
         };
       });
       pushToast(
-        "已撤销授权",
+        t("dialogs.config.esiAuth.revokeOkTitle"),
         res.message ||
           (res.remote_revoked
-            ? `已注销并移除「${characterName}」的远端与本机令牌`
-            : `已移除「${characterName}」的本机令牌`),
+            ? t("dialogs.config.esiAuth.revokeRemoteMsg", { name: characterName })
+            : t("dialogs.config.esiAuth.revokeLocalMsg", { name: characterName })),
         res.remote_revoked ? "success" : "info"
       );
       onAuthChanged?.();
     } catch (err) {
-      setError(`撤销「${characterName}」授权失败：${String(err)}`);
+      setError(t("dialogs.config.esiAuth.revokeFailed", { name: characterName, error: String(err) }));
     } finally {
       setRevokingId(null);
     }
@@ -246,7 +254,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
               onClick={() => void loadStatus()}
               disabled={loading || anyBusy}
             >
-              {loading ? "刷新中…" : "刷新状态"}
+              {loading ? t("dialogs.config.esiAuth.refreshing") : t("dialogs.config.esiAuth.refreshStatus")}
             </RhineButton>
             <RhineButton
               size="compact"
@@ -266,8 +274,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
         </div>
         {privacyOpen && (
           <p className="text-[var(--text-primary)] leading-snug pt-1 border-t border-[var(--accent-cyan)]/25" style={{ fontSize: "var(--fs-xs)" }}>
-            {status?.privacy_notice ||
-              "所有 ESI 令牌均通过 Windows DPAPI / 系统钥匙串加密，仅保存在本机 user.db 中，绝不上传至任何第三方服务器。核心 5 项权限均为「纯只读」（无法转移 ISK、无法修改合同/挂单/制造任务）。"}
+            {status?.privacy_notice || t("dialogs.config.esiAuth.privacyNoticeFallback")}
           </p>
         )}
       </div>
@@ -315,26 +322,26 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <div className="font-bold text-[var(--primary)]" style={{ fontSize: "var(--fs-md)" }}>
-            已授权角色（{accounts.length}）
+            {t("dialogs.config.esiAuth.authorizedAccountsTitle", { count: accounts.length })}
           </div>
           {status?.callback_url && (
             <span className="text-[var(--text-secondary)] truncate max-w-[360px]" style={{ fontSize: "var(--fs-xs)" }} title={status.callback_url}>
-              回调：{status.callback_url}
+              {t("dialogs.config.esiAuth.callbackLabel", { url: status.callback_url })}
             </span>
           )}
         </div>
 
         {loading && !status ? (
           <div className="p-4 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] text-center text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-            正在读取已授权角色状态…
+            {t("dialogs.config.esiAuth.loadingAccounts")}
           </div>
         ) : accounts.length === 0 ? (
           <div className="p-4 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] text-center space-y-1">
             <div className="text-[var(--text-primary)] font-medium" style={{ fontSize: "var(--fs-sm)" }}>
-              暂无已授权的 ESI 角色
+              {t("dialogs.config.esiAuth.noAccountsTitle")}
             </div>
             <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-              请在下方确认需要的权限范围后，点击「按所选权限授权 / 添加新角色」完成 OAuth 登录。
+              {t("dialogs.config.esiAuth.noAccountsHint")}
             </div>
           </div>
         ) : (
@@ -363,11 +370,13 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                       </RhineBadge>
                       {acc.access_valid ? (
                         <RhineBadge tone="green" className="!text-[10px] tabular-nums">
-                          有效 · 剩余 {formatRemaining(acc.access_remaining_seconds)}
+                          {t("dialogs.config.esiAuth.validRemaining", { time: formatRemaining(acc.access_remaining_seconds) })}
                         </RhineBadge>
                       ) : (
                         <RhineBadge tone="yellow" className="!text-[10px]">
-                          {acc.has_refresh_token ? "已过期 · 可静默续期" : "已过期 · 需重新授权"}
+                          {acc.has_refresh_token
+                            ? t("dialogs.config.esiAuth.expiredRefreshable")
+                            : t("dialogs.config.esiAuth.expiredReauth")}
                         </RhineBadge>
                       )}
                     </div>
@@ -378,15 +387,15 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                         disabled={anyBusy}
                         onClick={() => void handleRefresh(acc.character_id, acc.character_name)}
                       >
-                        {isRefreshing ? "验活中…" : "刷新验活"}
+                        {isRefreshing ? t("dialogs.config.esiAuth.verifying") : t("dialogs.config.esiAuth.verifyToken")}
                       </RhineButton>
                       <RhineButton
                         size="compact"
                         disabled={anyBusy}
                         onClick={() => void handleAuthorize(acc.character_name)}
-                        title="按下方当前勾选的权限范围重新发起授权"
+                        title={t("dialogs.config.esiAuth.reauthTitle")}
                       >
-                        {isReauthing ? "授权中…" : "重新授权"}
+                        {isReauthing ? t("dialogs.config.esiAuth.reauthorizing") : t("dialogs.config.esiAuth.reauth")}
                       </RhineButton>
                       {isConfirming ? (
                         <>
@@ -396,14 +405,14 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                             disabled={anyBusy}
                             onClick={() => void handleRevoke(acc.character_id, acc.character_name)}
                           >
-                            {isRevoking ? "撤销中…" : "确认撤销"}
+                            {isRevoking ? t("dialogs.config.esiAuth.revoking") : t("dialogs.config.esiAuth.confirmRevoke")}
                           </RhineButton>
                           <RhineButton
                             size="compact"
                             disabled={isRevoking}
                             onClick={() => setConfirmRevokeId(null)}
                           >
-                            取消
+                            {t("dialogs.config.esiAuth.cancel")}
                           </RhineButton>
                         </>
                       ) : (
@@ -413,7 +422,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                           disabled={anyBusy}
                           onClick={() => setConfirmRevokeId(acc.character_id)}
                         >
-                          撤销授权
+                          {t("dialogs.config.esiAuth.revokeAuth")}
                         </RhineButton>
                       )}
                     </div>
@@ -421,9 +430,9 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
                     <div className="flex flex-wrap items-center gap-1">
-                      <span className="shrink-0 mr-0.5">已获权限：</span>
+                      <span className="shrink-0 mr-0.5">{t("dialogs.config.esiAuth.grantedScopesLabel")}</span>
                       {acc.granted_scopes.length === 0 ? (
-                        <span>无</span>
+                        <span>{t("dialogs.config.esiAuth.noScopes")}</span>
                       ) : (
                         acc.granted_scopes.map((scope) => {
                           const meta = scopeMap.get(scope);
@@ -437,7 +446,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                             >
                               <span>{meta?.label || scope}</span>
                               <span className={isUi ? "text-[var(--accent-yellow)]" : "text-[var(--accent-green)]"}>
-                                {isUi ? "UI交互" : "只读"}
+                                {isUi ? t("dialogs.config.esiAuth.scopeUiAction") : t("dialogs.config.esiAuth.scopeReadOnly")}
                               </span>
                             </span>
                           );
@@ -445,7 +454,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                       )}
                     </div>
                     <span className="shrink-0 tabular-nums">
-                      最近刷新：{formatUpdatedAt(acc.updated_at)}
+                      {t("dialogs.config.esiAuth.lastRefreshed", { time: formatUpdatedAt(acc.updated_at) })}
                     </span>
                   </div>
                 </div>
@@ -459,7 +468,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
       <div className="p-2.5 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="font-bold text-[var(--primary)]" style={{ fontSize: "var(--fs-md)" }}>
-            授权权限范围定制
+            {t("dialogs.config.esiAuth.scopeCustomTitle")}
           </div>
           <div className="flex items-center gap-2">
             <RhineButton
@@ -468,10 +477,10 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                 setSelectedScopes(scopeGroups.core.map((i) => i.scope))
               }
             >
-              仅选核心 (5项)
+              {t("dialogs.config.esiAuth.selectCoreOnly")}
             </RhineButton>
             <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-              已选 {selectedScopes.length} 项权限
+              {t("dialogs.config.esiAuth.selectedScopesCount", { count: selectedScopes.length })}
             </span>
           </div>
         </div>
@@ -485,7 +494,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
               className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer flex items-center gap-1.5"
             >
               <span>{clientIdOpen ? "▼" : "▶"} {t("dialogs.config.esiAuth.clientIdToggle")}</span>
-              {status?.is_custom_client_id && <RhineBadge tone="green">自定义</RhineBadge>}
+              {status?.is_custom_client_id && <RhineBadge tone="green">{t("dialogs.config.esiAuth.customBadge")}</RhineBadge>}
             </button>
           </div>
           {clientIdOpen && (
@@ -496,8 +505,10 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                 onChange={(e) => setClientIdInput(e.target.value)}
                 placeholder={
                   status?.default_client_id
-                    ? `留空使用内置默认（${status.default_client_id.slice(0, 8)}…）`
-                    : "留空使用内置默认"
+                    ? t("dialogs.config.esiAuth.clientIdPlaceholderWithDefault", {
+                        prefix: status.default_client_id.slice(0, 8),
+                      })
+                    : t("dialogs.config.esiAuth.clientIdPlaceholder")
                 }
                 className="flex-1 min-w-[220px] h-[24px] px-2 text-[11px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] outline-none focus:border-[var(--primary)] font-mono"
               />
@@ -506,7 +517,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                 disabled={savingClientId}
                 onClick={() => void handleSaveClientId()}
               >
-                {savingClientId ? "保存中…" : "保存 Client ID"}
+                {savingClientId ? t("dialogs.config.esiAuth.savingClientId") : t("dialogs.config.esiAuth.saveClientId")}
               </RhineButton>
               <div className="w-full text-[10px] text-[var(--text-secondary)] leading-relaxed">
                 {t("dialogs.config.esiAuth.clientIdHint")}{" "}
@@ -522,24 +533,24 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
         {[
           {
             key: "core" as const,
-            title: "核心基础（必选）",
-            subtitle: "默认勾选，已验证可用，均为基础只读/常用能力",
+            title: t("dialogs.config.esiAuth.coreGroupTitle"),
+            subtitle: t("dialogs.config.esiAuth.coreGroupSubtitle"),
             items: scopeGroups.core,
             borderActive: "border-[var(--primary)]/50 bg-[var(--primary)]/5",
             cardClass: "border-[var(--border)] bg-[var(--bg-surface-light)]/25",
           },
           {
             key: "personal_industry" as const,
-            title: "个人仓库与工业（可选）",
-            subtitle: "按需勾选即可授权读取个人资产、蓝图与工业产线",
+            title: t("dialogs.config.esiAuth.personalGroupTitle"),
+            subtitle: t("dialogs.config.esiAuth.personalGroupSubtitle"),
             items: scopeGroups.personal,
             borderActive: "border-[var(--accent-cyan)]/50 bg-[var(--accent-cyan)]/5",
             cardClass: "border-[var(--accent-cyan)]/35 bg-[var(--accent-cyan)]/5",
           },
           {
             key: "corp_industry" as const,
-            title: "小军团仓库与工业（可选）",
-            subtitle: "按需勾选即可授权；角色在游戏内需具备标注的军团权限",
+            title: t("dialogs.config.esiAuth.corpGroupTitle"),
+            subtitle: t("dialogs.config.esiAuth.corpGroupSubtitle"),
             items: scopeGroups.corp,
             borderActive: "border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/5",
             cardClass: "border-[var(--accent-yellow)]/35 bg-[var(--accent-yellow)]/5",
@@ -565,7 +576,10 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                     {group.title}
                   </span>
                   <span className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "10px" }}>
-                    {group.items.filter((i) => selectedScopes.includes(i.scope)).length}/{group.items.length} 已选
+                    {t("dialogs.config.esiAuth.groupSelectedRatio", {
+                      selected: group.items.filter((i) => selectedScopes.includes(i.scope)).length,
+                      total: group.items.length,
+                    })}
                   </span>
                 </div>
                 <div className="text-[var(--text-secondary)] leading-snug" style={{ fontSize: "var(--fs-xs)" }}>
@@ -600,7 +614,9 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
                             tone={item.access_type === "ui_action" ? "yellow" : "green"}
                             className="!text-[10px]"
                           >
-                            {item.access_type === "ui_action" ? "UI交互" : "只读"}
+                            {item.access_type === "ui_action"
+                              ? t("dialogs.config.esiAuth.scopeUiAction")
+                              : t("dialogs.config.esiAuth.scopeReadOnly")}
                           </RhineBadge>
                           {item.required_role && (
                             <RhineBadge tone="cyan" className="!text-[10px]">
@@ -635,7 +651,7 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
             disabled={anyBusy || selectedScopes.length === 0}
             onClick={() => void handleAuthorize()}
           >
-            {authorizingKey === "new" ? t("dialogs.config.esiAuth.authorizingBtn") : "按所选权限授权 / 添加新角色"}
+            {authorizingKey === "new" ? t("dialogs.config.esiAuth.authorizingBtn") : t("dialogs.config.esiAuth.authorizeNewBtn")}
           </RhineButton>
         </div>
       </div>

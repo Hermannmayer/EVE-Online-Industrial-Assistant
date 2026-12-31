@@ -87,7 +87,44 @@
       "updateAutoInstallLabel": "下载后自动安装",
       "updateAutoInstallCountdown": "{{seconds}} 秒后自动安装...",
       "updateCancelAutoInstall": "取消自动安装",
-      "updateEtaRemaining": "剩余 {{eta}}"
+      "updateEtaRemaining": "剩余 {{eta}}",
+      "autoUpdateEnabledMsg": "已开启自动巡检同步",
+      "autoUpdatePausedMsg": "已暂停自动巡检同步",
+      "aiSidebarResizeHint": "拖拽调整 AI 侧栏宽度（双击重置为 420px）",
+      "toolbar": {
+        "unsynced": "未同步",
+        "dataFresh": "数据新鲜",
+        "staleCount": "{{count}} 项待更新",
+        "needsUpdate": "待更新",
+        "paused": "已暂停",
+        "enabled": "已开启",
+        "syncingPrefix": "同步中: {{msg}}",
+        "syncStale": "补齐过期项",
+        "forceFull": "强制全量",
+        "autoSyncSwitch": "自动同步总开关",
+        "manualTag": "手动",
+        "customizeSync": "自定义同步周期与数据源"
+      },
+      "update": {
+        "securityTipTitle": "安全提示",
+        "openInstallerFailedTitle": "打开安装包失败",
+        "shaVerified": "SHA-256 校验通过",
+        "shaFailed": "SHA-256 校验失败，请谨慎安装",
+        "shaMissing": "Release 未提供 SHA-256",
+        "downloadCompletedTitle": "更新下载完成",
+        "defaultMirror": "默认线路",
+        "downloadFailedTitle": "下载更新失败",
+        "allMirrorsFailed": "所有下载线路均失败，请打开 Release 页面手动下载",
+        "manualDownloadHint": "请尝试打开 Release 页面手动下载",
+        "openDirFailedTitle": "打开目录失败",
+        "newVersionAvailable": "发现新版本 {{version}}",
+        "currentVersion": "当前 {{version}}",
+        "downloading": "下载中...",
+        "oneClickDownload": "一键下载",
+        "openReleasePage": "打开 Release 页",
+        "ignoreVersion": "忽略此版本",
+        "closeTemporarily": "暂时关闭"
+      }
     },
     "ai": {
       "localReadonlyConfirm": "本地只读 · 写入需确认",
@@ -124,7 +161,10 @@
         "attach": "附图",
         "replace": "换图",
         "placeholderIdle": "问点什么…（Enter 发送，Ctrl+V 贴图）",
-        "placeholderRunning": "正在查询…"
+        "placeholderRunning": "正在查询…",
+        "dropToAttach": "松开添加截图",
+        "visionDisabled": "当前模型未开启视觉能力",
+        "enableInSettings": "前往 AI 设置开启"
       },
       "context": {
         "compacting": "压缩中…",
@@ -142,7 +182,21 @@
         "imageAlt": "附件预览",
         "goTo": "点击前往 {{nav}}",
         "reasoning": "思考过程（{{count}} 字）",
-        "thinking": "思考与检索中…"
+        "thinking": "思考与检索中…",
+        "online": "在线",
+        "offline": "离线",
+        "toolCount": "{{count}} 个工具",
+        "requestFailedCode": "请求失败 ({{code}})",
+        "requestFailed": "请求失败",
+        "hintPrefix": "建议：{{hint}}",
+        "retry": "重试",
+        "compactAndRetry": "压缩上下文后重试",
+        "openSettings": "打开 AI 设置",
+        "actionFallback": "已执行操作",
+        "actionUndonePrefix": "已撤销 · ",
+        "actionDonePrefix": "已执行 · ",
+        "undo": "撤销",
+        "view": "前往查看"
       },
       "proposal": {
         "itemsCount": "{{count}} 项",
@@ -247,6 +301,64 @@
         "abortedMarkdown": "*[已中止生成]*",
         "requestFailed": "请求失败",
         "streamFailed": "流式请求失败：{{error}}"
+      },
+      "markdown": {
+        "entityContract": "合同",
+        "entityItem": "物品",
+        "entityPlan": "计划",
+        "viewEntity": "查看{{type}} {{token}}",
+        "copied": "已复制",
+        "copy": "复制",
+        "copiedCsv": "已复制 CSV",
+        "copyCsv": "复制 CSV",
+        "copiedMd": "已复制 Markdown",
+        "copyMd": "复制 Markdown"
+      },
+      "sessions": {
+        "pinned": "置顶",
+        "today": "今天",
+        "week": "7 天内",
+        "earlier": "更早",
+        "collapseHistory": "收起历史",
+        "searchPlaceholder": "搜索对话...",
+        "clearSearch": "清空搜索",
+        "noMatches": "没有匹配的对话",
+        "emptyHistory": "暂无历史对话",
+        "generating": "正在生成",
+        "newReplyReady": "有新回复完成",
+        "unpin": "取消置顶",
+        "pin": "置顶",
+        "rename": "重命名"
+      },
+      "actions": {
+        "deleteSessionTitle": "删除对话",
+        "deleteSessionMessage": "确认永久删除该对话及其历史消息？此操作无法撤销。",
+        "delete": "删除",
+        "cancel": "取消"
+      }
+    },
+    "theme": {
+      "accents": {
+        "orange": "琥珀橙",
+        "green": "生命绿",
+        "blue": "深海蓝",
+        "crimson": "绯红"
+      },
+      "nav": {
+        "query": "物品查询",
+        "estimate": "估价",
+        "industry": "工业制造",
+        "trade": "市场贸易",
+        "watchlist": "市场监控",
+        "contract": "合同市场",
+        "storage": "仓库管理"
+      },
+      "hubs": {
+        "Jita": "吉他 (Jita)",
+        "Amarr": "艾玛 (Amarr)",
+        "Dodixie": "多迪谢 (Dodixie)",
+        "Rens": "伦斯 (Rens)",
+        "Hek": "赫克 (Hek)"
       }
     }
   }

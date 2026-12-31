@@ -199,12 +199,22 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
         setDownloadMessage(i18n.t("common.shell.updateReadyLocal"));
       }
       if (res?.has_update && res.latest_version) {
-        pushToast("发现新版本", `最新版本 ${res.latest_version}`, "info");
+        pushToast(
+          i18n.t("dialogs.settings.generalSettings.updateFoundToastTitle"),
+          i18n.t("dialogs.settings.generalSettings.updateFoundToastMsg", { version: res.latest_version }),
+          "info"
+        );
       } else {
-        pushToast("已是最新版本", res?.current_version ? `当前版本 ${res.current_version}` : "未检测到新版本", "success");
+        pushToast(
+          i18n.t("dialogs.settings.generalSettings.updateLatestToastTitle"),
+          res?.current_version
+            ? i18n.t("dialogs.settings.generalSettings.updateLatestToastMsg", { version: res.current_version })
+            : i18n.t("dialogs.settings.generalSettings.updateLatestNone"),
+          "success"
+        );
       }
     } catch (err) {
-      pushToast("检查更新失败", String(err), "error");
+      pushToast(i18n.t("dialogs.settings.generalSettings.checkUpdateFailed"), String(err), "error");
     } finally {
       setCheckingUpdate(false);
     }
@@ -237,7 +247,9 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
                 ? i18n.t("common.shell.updateEtaRemaining", { eta: `${Math.round(st.eta_seconds)}s` })
                 : "";
             const extra = [speedStr, etaStr].filter(Boolean).join(" · ");
-            const baseMsg = line ? `正在通过 ${line} 下载...` : "正在下载更新...";
+            const baseMsg = line
+              ? i18n.t("dialogs.settings.generalSettings.downloadingVia", { line })
+              : i18n.t("dialogs.settings.generalSettings.downloadingGeneric");
             setDownloadMessage(extra ? `${baseMsg} (${extra})` : baseMsg);
           } else if (st?.status === "cancelled") {
             stopPolling();
@@ -250,17 +262,19 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
             setDownloadCompleted(true);
             setDownloadProgress(100);
             const verifiedHint =
-              st.sha256_verified === true ? "SHA-256 校验通过" : "Release 未提供 SHA-256";
-            const msg = `${st.mirror_label || "默认线路"} · ${verifiedHint}${p ? ` · ${p}` : ""}`;
-            setDownloadMessage(`下载完成：${msg}`);
-            pushToast("更新下载完成", msg, "success");
+              st.sha256_verified === true
+                ? i18n.t("dialogs.settings.generalSettings.sha256Passed")
+                : i18n.t("dialogs.settings.generalSettings.sha256Missing");
+            const msg = `${st.mirror_label || i18n.t("dialogs.settings.generalSettings.defaultRoute")} · ${verifiedHint}${p ? ` · ${p}` : ""}`;
+            setDownloadMessage(i18n.t("dialogs.settings.generalSettings.downloadCompleted", { msg }));
+            pushToast(i18n.t("dialogs.settings.generalSettings.downloadCompletedTitle"), msg, "success");
           } else if (st?.status === "failed") {
             stopPolling();
             setDownloadingUpdate(false);
             setDownloadCompleted(false);
-            const errMsg = st.error || "所有下载线路均失败，请手动打开 Release 页面下载";
+            const errMsg = st.error || i18n.t("dialogs.settings.generalSettings.allRoutesFailed");
             setDownloadMessage(errMsg);
-            pushToast("下载更新失败", errMsg, "error");
+            pushToast(i18n.t("dialogs.settings.generalSettings.downloadFailedTitle"), errMsg, "error");
           }
         })
         .catch(() => {
@@ -279,7 +293,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     setDownloadingUpdate(true);
     setDownloadCompleted(false);
     setDownloadProgress(0);
-    setDownloadMessage("正在请求下载更新...");
+    setDownloadMessage(i18n.t("dialogs.settings.generalSettings.requestingDownload"));
     try {
       const res = await apiSend<UpdateStatusResult & { ok?: boolean }>("POST", "/api/system/update/download", {
         mirror: updateMirrorDraft.trim() || undefined,
@@ -287,15 +301,19 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
         version: updateInfo?.latest_version || undefined,
       });
       if (res?.ok === false) {
-        setDownloadMessage(res.error || res.message || "下载失败");
-        pushToast("下载更新失败", res.error || res.message || "请重试或手动打开 Release 页面", "error");
+        setDownloadMessage(res.error || res.message || i18n.t("dialogs.settings.generalSettings.downloadFailed"));
+        pushToast(
+          i18n.t("dialogs.settings.generalSettings.downloadFailedTitle"),
+          res.error || res.message || i18n.t("dialogs.settings.generalSettings.downloadFailedRetry"),
+          "error"
+        );
         setDownloadingUpdate(false);
         return;
       }
       startPollingDownload();
     } catch (err) {
       setDownloadMessage(String(err));
-      pushToast("下载更新失败", String(err), "error");
+      pushToast(i18n.t("dialogs.settings.generalSettings.downloadFailedTitle"), String(err), "error");
       setDownloadingUpdate(false);
     }
   };
@@ -323,7 +341,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
         silent: true,
       });
       if (res?.unverified && res.message) {
-        pushToast("安全提示", res.message, "warning");
+        pushToast(i18n.t("dialogs.settings.generalSettings.securityWarningTitle"), res.message, "warning");
         return;
       }
       if (res?.ok && res.mode === "installer") {
@@ -340,7 +358,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
         }
       }
     } catch (err) {
-      pushToast("打开安装包失败", String(err), "error");
+      pushToast(i18n.t("dialogs.settings.generalSettings.openInstallerFailed"), String(err), "error");
     }
   };
 
@@ -348,7 +366,7 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
     try {
       await apiSend("POST", "/api/system/update/open-dir");
     } catch (err) {
-      pushToast("打开目录失败", String(err), "error");
+      pushToast(i18n.t("dialogs.settings.generalSettings.openDirFailed"), String(err), "error");
     }
   };
 

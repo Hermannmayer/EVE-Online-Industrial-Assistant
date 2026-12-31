@@ -15,8 +15,8 @@ type HangarOptionWithBinding = HangarOption & {
   esi_binding?: HangarEsiBinding | string | null;
 };
 
-function formatBindingBadge(binding: HangarEsiBinding): string {
-  const scopeLabel = binding.mode === "corp" ? "军团" : "个人";
+function formatBindingBadge(binding: HangarEsiBinding, scopeCorp: string, scopePersonal: string): string {
+  const scopeLabel = binding.mode === "corp" ? scopeCorp : scopePersonal;
   if (binding.mode === "corp" && binding.division_label) {
     return `${scopeLabel} · ${binding.division_label}`;
   }
@@ -79,20 +79,21 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
         mode: "full",
       });
       if (res.ok === false) {
-        pushToast("按绑定同步失败", res.error || res.message || "ESI 同步未成功", "error");
+        pushToast(t("storage.header.bindingSyncFailed"), res.error || res.message || t("storage.header.esiSyncFailed"), "error");
         return;
       }
       pushToast(
-        "已按绑定同步",
+        t("storage.header.bindingSyncOk"),
         res.message ||
-          `同步${kind === "blueprints" ? "蓝图" : "物品"}完成${
-            res.applied != null ? `（更新 ${res.applied} 项）` : ""
-          }`,
+          t("storage.header.bindingSyncDone", {
+            kind: kind === "blueprints" ? t("storage.header.kindBlueprints") : t("storage.header.kindItems"),
+            suffix: res.applied != null ? t("storage.header.bindingSyncUpdated", { count: res.applied }) : "",
+          }),
         "success"
       );
       onRefresh();
     } catch (err) {
-      pushToast("按绑定同步失败", String(err), "error");
+      pushToast(t("storage.header.bindingSyncFailed"), String(err), "error");
     } finally {
       setSyncingBinding(false);
     }
@@ -122,7 +123,7 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
           {activeBinding && (
             <>
               <RhineBadge tone={activeBinding.mode === "corp" ? "yellow" : "cyan"}>
-                {formatBindingBadge(activeBinding)}
+                {formatBindingBadge(activeBinding, t("storage.header.scopeCorp"), t("storage.header.scopePersonal"))}
               </RhineBadge>
               <RhineButton
                 size="compact"
@@ -130,7 +131,7 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
                 disabled={syncingBinding}
                 onClick={() => void handleSyncBinding()}
               >
-                {syncingBinding ? "同步中…" : "按绑定同步"}
+                {syncingBinding ? t("storage.header.syncing") : t("storage.header.syncByBinding")}
               </RhineButton>
             </>
           )}

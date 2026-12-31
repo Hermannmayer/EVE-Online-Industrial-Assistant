@@ -194,7 +194,7 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
               size="compact"
               variant={esiReconcileOpen ? "primary" : "default"}
               onClick={onToggleEsiReconcile}
-              title="查看个人与军团 ESI 实盘产线并与本地计划进行双轨对账"
+              title={t("industry.esiReconcile.toggleTip")}
               className={
                 !esiReconcileOpen && esiDiffCount > 0
                   ? "border-[var(--accent-red)]/60 text-[var(--accent-red)] bg-[var(--accent-red)]/10"
@@ -204,10 +204,10 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
               }
             >
               {esiDiffCount > 0
-                ? `ESI 实盘产线（差异 ${esiDiffCount}）`
+                ? t("industry.esiReconcile.toggleDiff", { count: esiDiffCount })
                 : esiReadyCount > 0
-                ? `ESI 实盘产线（可交付 ${esiReadyCount}）`
-                : "ESI 实盘产线（个人+军团）"}
+                ? t("industry.esiReconcile.toggleReady", { count: esiReadyCount })
+                : t("industry.esiReconcile.toggleDefault")}
             </RhineButton>
           )}
         </div>

@@ -87,7 +87,44 @@
       "updateAutoInstallLabel": "Auto-install",
       "updateAutoInstallCountdown": "Installing in {{seconds}}s...",
       "updateCancelAutoInstall": "Cancel",
-      "updateEtaRemaining": "{{eta}} left"
+      "updateEtaRemaining": "{{eta}} left",
+      "autoUpdateEnabledMsg": "Automatic background sync enabled",
+      "autoUpdatePausedMsg": "Automatic background sync paused",
+      "aiSidebarResizeHint": "Drag to resize AI sidebar (double-click to reset to 420px)",
+      "toolbar": {
+        "unsynced": "Not synced",
+        "dataFresh": "Data fresh",
+        "staleCount": "{{count}} pending update",
+        "needsUpdate": "Update needed",
+        "paused": "Paused",
+        "enabled": "Enabled",
+        "syncingPrefix": "Syncing: {{msg}}",
+        "syncStale": "Sync stale items",
+        "forceFull": "Force full sync",
+        "autoSyncSwitch": "Auto-sync master switch",
+        "manualTag": "Manual",
+        "customizeSync": "Customize sync intervals & sources"
+      },
+      "update": {
+        "securityTipTitle": "Security Notice",
+        "openInstallerFailedTitle": "Failed to open installer",
+        "shaVerified": "SHA-256 verified",
+        "shaFailed": "SHA-256 verification failed, install with caution",
+        "shaMissing": "SHA-256 not provided by release",
+        "downloadCompletedTitle": "Update download complete",
+        "defaultMirror": "Default mirror",
+        "downloadFailedTitle": "Update download failed",
+        "allMirrorsFailed": "All download mirrors failed; please download manually from the Release page",
+        "manualDownloadHint": "Please try downloading manually from the Release page",
+        "openDirFailedTitle": "Failed to open folder",
+        "newVersionAvailable": "New version {{version}} available",
+        "currentVersion": "Current {{version}}",
+        "downloading": "Downloading...",
+        "oneClickDownload": "Download",
+        "openReleasePage": "Open Release Page",
+        "ignoreVersion": "Ignore Version",
+        "closeTemporarily": "Dismiss"
+      }
     },
     "ai": {
       "localReadonlyConfirm": "Local read-only · writes need confirmation",
@@ -124,7 +161,10 @@
         "attach": "Attach",
         "replace": "Replace",
         "placeholderIdle": "Ask something… (Enter to send, Ctrl+V to paste an image)",
-        "placeholderRunning": "Querying…"
+        "placeholderRunning": "Querying…",
+        "dropToAttach": "Release to attach screenshot",
+        "visionDisabled": "Vision is not enabled for the current model",
+        "enableInSettings": "Enable in AI Settings"
       },
       "context": {
         "compacting": "Compacting…",
@@ -142,7 +182,21 @@
         "imageAlt": "Attachment preview",
         "goTo": "Open {{nav}}",
         "reasoning": "Reasoning ({{count}} character(s))",
-        "thinking": "Thinking and searching…"
+        "thinking": "Thinking and searching…",
+        "online": "Online",
+        "offline": "Offline",
+        "toolCount": "{{count}} tools",
+        "requestFailedCode": "Request failed ({{code}})",
+        "requestFailed": "Request failed",
+        "hintPrefix": "Hint: {{hint}}",
+        "retry": "Retry",
+        "compactAndRetry": "Compact context & retry",
+        "openSettings": "Open AI Settings",
+        "actionFallback": "Action executed",
+        "actionUndonePrefix": "Undone · ",
+        "actionDonePrefix": "Executed · ",
+        "undo": "Undo",
+        "view": "View"
       },
       "proposal": {
         "itemsCount": "{{count}} item(s)",
@@ -247,6 +301,64 @@
         "abortedMarkdown": "*[Generation stopped]*",
         "requestFailed": "Request failed",
         "streamFailed": "Streaming request failed: {{error}}"
+      },
+      "markdown": {
+        "entityContract": "contract",
+        "entityItem": "item",
+        "entityPlan": "plan",
+        "viewEntity": "View {{type}} {{token}}",
+        "copied": "Copied",
+        "copy": "Copy",
+        "copiedCsv": "CSV copied",
+        "copyCsv": "Copy CSV",
+        "copiedMd": "Markdown copied",
+        "copyMd": "Copy Markdown"
+      },
+      "sessions": {
+        "pinned": "Pinned",
+        "today": "Today",
+        "week": "Last 7 days",
+        "earlier": "Earlier",
+        "collapseHistory": "Collapse history",
+        "searchPlaceholder": "Search conversations...",
+        "clearSearch": "Clear search",
+        "noMatches": "No matching conversations",
+        "emptyHistory": "No conversation history",
+        "generating": "Generating",
+        "newReplyReady": "New reply ready",
+        "unpin": "Unpin",
+        "pin": "Pin",
+        "rename": "Rename"
+      },
+      "actions": {
+        "deleteSessionTitle": "Delete Conversation",
+        "deleteSessionMessage": "Permanently delete this conversation and its history? This cannot be undone.",
+        "delete": "Delete",
+        "cancel": "Cancel"
+      }
+    },
+    "theme": {
+      "accents": {
+        "orange": "Amber Orange",
+        "green": "Rhine Green",
+        "blue": "Deep Blue",
+        "crimson": "Crimson"
+      },
+      "nav": {
+        "query": "Item Search",
+        "estimate": "Appraisal",
+        "industry": "Industry",
+        "trade": "Market Trade",
+        "watchlist": "Watchlist",
+        "contract": "Contracts",
+        "storage": "Storage"
+      },
+      "hubs": {
+        "Jita": "Jita",
+        "Amarr": "Amarr",
+        "Dodixie": "Dodixie",
+        "Rens": "Rens",
+        "Hek": "Hek"
       }
     }
   }

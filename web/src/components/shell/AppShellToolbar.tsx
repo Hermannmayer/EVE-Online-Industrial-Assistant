@@ -26,7 +26,7 @@ function getDomainFresh(d: SyncDomain): boolean {
 function getDomainAgeText(d: SyncDomain, t: TFunction): string {
   if (typeof d.ageText === "string" && d.ageText.trim()) return d.ageText;
   if (typeof d.last_updated === "string" && d.last_updated.trim()) return d.last_updated;
-  return getDomainFresh(d) ? t("shell.fresh") : "未同步";
+  return getDomainFresh(d) ? t("shell.fresh") : t("common.shell.toolbar.unsynced");
 }
 
 interface AppShellToolbarProps {
@@ -104,15 +104,23 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
   const shortAge = formatShortPriceAge(priceFreshness, t);
   const idleSummaryParts: string[] = [];
   if (hasDomains) {
-    idleSummaryParts.push(allFresh ? "数据新鲜" : `${staleCount} 项待更新`);
+    idleSummaryParts.push(
+      allFresh
+        ? t("common.shell.toolbar.dataFresh")
+        : t("common.shell.toolbar.staleCount", { count: staleCount })
+    );
   } else {
-    idleSummaryParts.push(priceFreshness.level === "fresh" ? "数据新鲜" : "待更新");
+    idleSummaryParts.push(
+      priceFreshness.level === "fresh"
+        ? t("common.shell.toolbar.dataFresh")
+        : t("common.shell.toolbar.needsUpdate")
+    );
   }
   if (shortAge) {
     idleSummaryParts.push(shortAge);
   }
   if (!autoUpdateEnabled) {
-    idleSummaryParts.push("已暂停");
+    idleSummaryParts.push(t("common.shell.toolbar.paused"));
   }
   const idleSummaryText = idleSummaryParts.join(" · ");
 
@@ -212,7 +220,9 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
             style={{ fontSize: "var(--fs-sm)" }}
           >
             {isSyncBusy
-              ? `同步中: ${activeSyncJob?.message || activeSyncJob?.title || t("shell.processing")}`
+              ? t("common.shell.toolbar.syncingPrefix", {
+                  msg: activeSyncJob?.message || activeSyncJob?.title || t("shell.processing"),
+                })
               : idleSummaryText}
           </span>
           <RhineIcon name="caret-down" size={11} />
@@ -251,7 +261,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                   className="px-2.5 py-1.5 rounded-[2px] bg-[var(--primary)]/15 hover:bg-[var(--primary)]/25 border border-[var(--primary)]/50 cursor-pointer flex items-center justify-center gap-1.5 transition-colors text-[var(--text-bright)] font-medium text-[12px]"
                 >
                   <RhineIcon name="lightning" size={13} className="text-[var(--primary)]" />
-                  <span>补齐过期项</span>
+                  <span>{t("common.shell.toolbar.syncStale")}</span>
                 </button>
                 <button
                   type="button"
@@ -259,7 +269,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                   className="px-2.5 py-1.5 rounded-[2px] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] border border-[var(--border)] cursor-pointer flex items-center justify-center gap-1.5 transition-colors text-[var(--text-primary)] text-[12px]"
                 >
                   <RhineIcon name="arrows-clockwise" size={12} />
-                  <span>强制全量</span>
+                  <span>{t("common.shell.toolbar.forceFull")}</span>
                 </button>
               </div>
             )}
@@ -272,7 +282,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
             >
               <span className="flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
                 <RhineIcon name="clock" size={12} />
-                <span>自动同步总开关</span>
+                <span>{t("common.shell.toolbar.autoSyncSwitch")}</span>
               </span>
               <span
                 className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded-[2px] border ${
@@ -287,7 +297,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                     backgroundColor: autoUpdateEnabled ? "var(--accent-green)" : "var(--text-secondary)",
                   }}
                 />
-                {autoUpdateEnabled ? "已开启" : "已暂停"}
+                {autoUpdateEnabled ? t("common.shell.toolbar.enabled") : t("common.shell.toolbar.paused")}
               </span>
             </button>
 
@@ -317,7 +327,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                         </span>
                         {manualOnly && (
                           <span className="shrink-0 px-1 py-0 text-[10px] rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)]">
-                            手动
+                            {t("common.shell.toolbar.manualTag")}
                           </span>
                         )}
                       </div>
@@ -352,7 +362,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                 className="w-full px-2.5 py-1.5 rounded-[2px] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] border border-[var(--border)] hover:border-[var(--primary)]/50 cursor-pointer flex items-center justify-center gap-1.5 text-[12px] text-[var(--text-primary)] transition-colors"
               >
                 <RhineIcon name="gear-six" size={13} />
-                <span>自定义同步周期与数据源</span>
+                <span>{t("common.shell.toolbar.customizeSync")}</span>
               </button>
             </div>
           </div>

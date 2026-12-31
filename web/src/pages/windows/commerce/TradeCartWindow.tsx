@@ -58,11 +58,11 @@ const COPY_LANG_KEY = "eve_trade_copy_lang";
 const CARGO_LIMIT_DEFAULT = 62500;
 const COLLATERAL_LIMIT_DEFAULT = 1_500_000_000;
 
-const CART_TABS: Array<{ key: CartTab; label: string }> = [
-  { key: "hauling_buy", label: "跑商·直买扫货" },
-  { key: "hauling_order", label: "跑商·挂单蹲收" },
-  { key: "station_buy", label: "蹲站·挂买单" },
-  { key: "station_sell", label: "蹲站·挂卖/清仓" },
+const CART_TABS: Array<{ key: CartTab; labelKey: string }> = [
+  { key: "hauling_buy", labelKey: "windows.commerce.tradeCart.tabs.haulingBuy" },
+  { key: "hauling_order", labelKey: "windows.commerce.tradeCart.tabs.haulingOrder" },
+  { key: "station_buy", labelKey: "windows.commerce.tradeCart.tabs.stationBuy" },
+  { key: "station_sell", labelKey: "windows.commerce.tradeCart.tabs.stationSell" },
 ];
 
 function normalizeListType(raw?: string): CartTab {
@@ -98,7 +98,7 @@ export const TradeCartWindow: React.FC = () => {
       setGroups(res.groups || []);
       setSummary(res.summary || { count: 0, amount: 0, volume: 0, profit: 0 });
     } catch (err) {
-      pushToast("加载交易购物车失败", String(err), "error");
+      pushToast(i18n.t("windows.commerce.tradeCart.loadFailed"), String(err), "error");
     } finally {
       setLoading(false);
     }
@@ -139,7 +139,7 @@ export const TradeCartWindow: React.FC = () => {
     void copyToClipboard(value);
     setFlashKey(key);
     window.setTimeout(() => setFlashKey((cur) => (cur === key ? "" : cur)), 650);
-    pushToast("已复制", `${label}: ${value}`, "success");
+    pushToast(i18n.t("windows.commerce.tradeCart.copied"), `${label}: ${value}`, "success");
   };
 
   const tabCounts = useMemo(() => {
@@ -208,7 +208,7 @@ export const TradeCartWindow: React.FC = () => {
       setGroups(res.groups || []);
       setSummary(res.summary || summary);
     } catch (err) {
-      pushToast("更新勾选状态失败", String(err), "error");
+      pushToast(i18n.t("windows.commerce.tradeCart.updateCheckedFailed"), String(err), "error");
     }
   };
 
@@ -221,7 +221,7 @@ export const TradeCartWindow: React.FC = () => {
       setGroups(res.groups || []);
       setSummary(res.summary || summary);
     } catch (err) {
-      pushToast("移除条目失败", String(err), "error");
+      pushToast(i18n.t("windows.commerce.tradeCart.removeFailed"), String(err), "error");
     }
   };
 
@@ -239,9 +239,9 @@ export const TradeCartWindow: React.FC = () => {
       );
       setGroups(res.groups || []);
       setSummary(res.summary || summary);
-      pushToast("已清空本组", label, "info");
+      pushToast(i18n.t("windows.commerce.tradeCart.groupCleared"), label, "info");
     } catch (err) {
-      pushToast("清空本组失败", String(err), "error");
+      pushToast(i18n.t("windows.commerce.tradeCart.clearGroupFailed"), String(err), "error");
     }
   };
 
@@ -316,9 +316,13 @@ export const TradeCartWindow: React.FC = () => {
         });
       }
       await loadCart();
-      pushToast("核验完成", `已核验 ${fromHub} → ${toHub} 的 ${byId.size} 项实盘订单簿`, "success");
+      pushToast(
+        i18n.t("windows.commerce.tradeCart.verifyDoneTitle"),
+        i18n.t("windows.commerce.tradeCart.verifyDoneMsg", { fromHub, toHub, count: byId.size }),
+        "success"
+      );
     } catch (err) {
-      pushToast("核验失败", String(err), "error");
+      pushToast(i18n.t("windows.commerce.tradeCart.verifyFailed"), String(err), "error");
     } finally {
       setVerifyingGroupKey("");
     }
@@ -329,11 +333,23 @@ export const TradeCartWindow: React.FC = () => {
       .filter((r) => !(r.checked || r.purchased))
       .map((r) => `${copyLang === "EN" && r.en_name ? r.en_name : r.name}\t${r.qty}`);
     if (lines.length === 0) {
-      pushToast("无未完成项", "该组没有可复制的条目", "info");
+      pushToast(
+        i18n.t("windows.commerce.tradeCart.noPendingTitle"),
+        i18n.t("windows.commerce.tradeCart.noPendingMsg"),
+        "info"
+      );
       return;
     }
     void copyToClipboard(lines.join("\n"));
-    pushToast("已复制本组 Multibuy", `${label} · ${lines.length} 行 (${copyLang})`, "success");
+    pushToast(
+      i18n.t("windows.commerce.tradeCart.copiedMultibuyTitle"),
+      i18n.t("windows.commerce.tradeCart.copiedMultibuyMsg", {
+        label,
+        count: lines.length,
+        lang: copyLang,
+      }),
+      "success"
+    );
   };
 
   const isHaulingTab = tab === "hauling_buy" || tab === "hauling_order";
@@ -343,7 +359,7 @@ export const TradeCartWindow: React.FC = () => {
       {/* 顶栏 */}
       <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
         <div className="flex items-center gap-2">
-          <h1 className="text-[13px] font-semibold">交易购物车</h1>
+          <h1 className="text-[13px] font-semibold">{i18n.t("windows.commerce.tradeCart.title")}</h1>
           <div className="inline-flex border border-[var(--border)] rounded-[var(--radius-control)] overflow-hidden text-[11px]">
             <button
               type="button"
@@ -371,7 +387,7 @@ export const TradeCartWindow: React.FC = () => {
         </div>
         <div className="flex items-center gap-1.5">
           <RhineButton size="compact" onClick={() => void loadCart()} disabled={loading}>
-            刷新
+            {i18n.t("windows.commerce.tradeCart.refresh")}
           </RhineButton>
         </div>
       </div>
@@ -389,7 +405,7 @@ export const TradeCartWindow: React.FC = () => {
                 : "text-[var(--text-secondary)] bg-[var(--bg-surface)] hover:bg-[var(--row-hover-bg)]"
             }`}
           >
-            {t.label}
+            {i18n.t(t.labelKey)}
             {tabCounts[t.key] > 0 && <span className="ml-1 opacity-85">({tabCounts[t.key]})</span>}
           </button>
         ))}
@@ -399,7 +415,7 @@ export const TradeCartWindow: React.FC = () => {
       <div className="flex-1 min-h-0 overflow-auto space-y-2.5">
         {scopedGroups.length === 0 && tab !== "station_sell" ? (
           <div className="p-8 text-center text-[12px] text-[var(--text-secondary)] border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)]">
-            当前分区暂无待执行条目（不同业务线与航线已自动隔离）
+            {i18n.t("windows.commerce.tradeCart.emptyTab")}
           </div>
         ) : (
           scopedGroups.map((grp) => {
@@ -414,8 +430,14 @@ export const TradeCartWindow: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--bg-surface-light)] border-b border-[var(--border)] flex-wrap">
                   <div className="flex items-center gap-2 text-[12px] font-semibold">
                     <span>{grp.label}</span>
-                    <RhineBadge tone="cyan">{grp.rows.length} 项</RhineBadge>
-                    {isHaulingTab && grp.jumps > 0 && <RhineBadge tone="neutral">{grp.jumps} 跳</RhineBadge>}
+                    <RhineBadge tone="cyan">
+                      {i18n.t("windows.commerce.tradeCart.itemsCount", { count: grp.rows.length })}
+                    </RhineBadge>
+                    {isHaulingTab && grp.jumps > 0 && (
+                      <RhineBadge tone="neutral">
+                        {i18n.t("windows.commerce.tradeCart.jumpsCount", { count: grp.jumps })}
+                      </RhineBadge>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5">
                     {isHaulingTab && (
@@ -424,14 +446,16 @@ export const TradeCartWindow: React.FC = () => {
                         disabled={verifyingGroupKey === grp.key}
                         onClick={() => void verifyGroupDepth(grp.key, grp.fromHub, grp.toHub, grp.rows)}
                       >
-                        {verifyingGroupKey === grp.key ? "核验中…" : "核验实盘深度"}
+                        {verifyingGroupKey === grp.key
+                          ? i18n.t("windows.commerce.tradeCart.verifying")
+                          : i18n.t("windows.commerce.tradeCart.verifyLiveDepth")}
                       </RhineButton>
                     )}
                     <RhineButton size="compact" onClick={() => copyGroupMultibuy(grp.rows, grp.label)}>
-                      复制本组 Multibuy
+                      {i18n.t("windows.commerce.tradeCart.copyGroupMultibuy")}
                     </RhineButton>
                     <RhineButton size="compact" variant="danger" onClick={() => void clearGroup(grp.fromHub, grp.toHub)}>
-                      清空本组
+                      {i18n.t("windows.commerce.tradeCart.clearGroup")}
                     </RhineButton>
                   </div>
                 </div>
@@ -441,7 +465,9 @@ export const TradeCartWindow: React.FC = () => {
                   <div className="grid grid-cols-3 gap-2 px-2.5 py-1.5 border-b border-[var(--border)]/50 text-[11px] tabular-nums">
                     <div>
                       <div className="flex justify-between mb-0.5">
-                        <span className="text-[var(--text-secondary)]">货柜 m³</span>
+                        <span className="text-[var(--text-secondary)]">
+                          {i18n.t("windows.commerce.tradeCart.cargoLabel")}
+                        </span>
                         <span>{fmtNum(grp.vol, 0)} / {fmtNum(CARGO_LIMIT_DEFAULT, 0)}</span>
                       </div>
                       <div className="h-1 bg-[var(--bg-dark)] rounded-[1px] overflow-hidden">
@@ -450,7 +476,9 @@ export const TradeCartWindow: React.FC = () => {
                     </div>
                     <div>
                       <div className="flex justify-between mb-0.5">
-                        <span className="text-[var(--text-secondary)]">货值</span>
+                        <span className="text-[var(--text-secondary)]">
+                          {i18n.t("windows.commerce.tradeCart.valueLabel")}
+                        </span>
                         <span>{fmtNum(grp.col / 1_000_000, 0)}M / 1,500M</span>
                       </div>
                       <div className="h-1 bg-[var(--bg-dark)] rounded-[1px] overflow-hidden">
@@ -458,8 +486,12 @@ export const TradeCartWindow: React.FC = () => {
                       </div>
                     </div>
                     <div className="flex flex-col justify-center items-end leading-tight">
-                      <span className="text-[var(--accent-green)] font-semibold">净利 {fmtNum(grp.profit, 0)}</span>
-                      <span className="text-[10px] text-[var(--accent-cyan)]">ISK/跳 {fmtNum(grp.ipj, 0)}</span>
+                      <span className="text-[var(--accent-green)] font-semibold">
+                        {i18n.t("windows.commerce.tradeCart.netProfitLabel", { value: fmtNum(grp.profit, 0) })}
+                      </span>
+                      <span className="text-[10px] text-[var(--accent-cyan)]">
+                        {i18n.t("windows.commerce.tradeCart.ipjLabel", { value: fmtNum(grp.ipj, 0) })}
+                      </span>
                     </div>
                   </div>
                 )}
@@ -485,7 +517,7 @@ export const TradeCartWindow: React.FC = () => {
                         <ItemIcon typeId={row.type_id} url={row.icon_url} size={22} />
                         <button
                           type="button"
-                          onClick={() => flashCopy(`${rk}-name`, copyName, "名称")}
+                          onClick={() => flashCopy(`${rk}-name`, copyName, i18n.t("windows.commerce.tradeCart.copyFieldName"))}
                           className={`flex-1 min-w-0 text-left cursor-pointer px-1 rounded-[2px] hover:bg-[var(--row-hover-bg)] ${
                             flashKey === `${rk}-name` ? "bg-[var(--accent-green)]/25" : ""
                           }`}
@@ -495,21 +527,27 @@ export const TradeCartWindow: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => flashCopy(`${rk}-qty`, String(row.qty), "数量")}
+                          onClick={() => flashCopy(`${rk}-qty`, String(row.qty), i18n.t("windows.commerce.tradeCart.copyFieldQty"))}
                           className={`px-2 py-0.5 rounded-[2px] border border-[var(--border)] text-[11px] tabular-nums cursor-pointer hover:border-[var(--primary)] ${
                             flashKey === `${rk}-qty` ? "bg-[var(--accent-green)]/25" : ""
                           }`}
-                          title="点击复制数量"
+                          title={i18n.t("windows.commerce.tradeCart.clickCopyQty")}
                         >
                           × {fmtNum(row.qty, 0)}
                         </button>
                         <button
                           type="button"
-                          onClick={() => flashCopy(`${rk}-price`, fmtEvePrice(targetP), "目标价")}
+                          onClick={() =>
+                            flashCopy(
+                              `${rk}-price`,
+                              fmtEvePrice(targetP),
+                              i18n.t("windows.commerce.tradeCart.copyFieldTargetPrice")
+                            )
+                          }
                           className={`px-2 py-0.5 rounded-[2px] border border-[var(--border)] text-[11px] tabular-nums cursor-pointer hover:border-[var(--accent-green)] text-[var(--accent-green)] ${
                             flashKey === `${rk}-price` ? "bg-[var(--accent-green)]/25" : ""
                           }`}
-                          title="点击复制目标报价"
+                          title={i18n.t("windows.commerce.tradeCart.clickCopyTargetPrice")}
                         >
                           {fmtEvePrice(targetP)}
                         </button>
@@ -517,7 +555,7 @@ export const TradeCartWindow: React.FC = () => {
                           type="button"
                           onClick={() => void removeRow(row)}
                           className="px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer"
-                          title="移除"
+                          title={i18n.t("windows.commerce.tradeCart.remove")}
                         >
                           ✕
                         </button>
@@ -534,39 +572,51 @@ export const TradeCartWindow: React.FC = () => {
         {tab === "station_sell" && (
           <div className="pt-2 border-t border-[var(--border)] space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold">ESI 滞销清仓雷达与盈亏比</span>
+              <span className="text-[12px] font-semibold">
+                {i18n.t("windows.commerce.tradeCart.liqTitle")}
+              </span>
               <RhineButton size="compact" onClick={() => void loadLiquidation()} disabled={liqLoading}>
-                刷新清仓诊断
+                {i18n.t("windows.commerce.tradeCart.liqRefresh")}
               </RhineButton>
             </div>
             {liqData && (
               <>
                 <div className="grid grid-cols-3 gap-2 p-2 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)] text-[11px] tabular-nums">
                   <div>
-                    <div className="text-[var(--text-secondary)]">近{liqData.kpi.period_days}日实现净利</div>
+                    <div className="text-[var(--text-secondary)]">
+                      {i18n.t("windows.commerce.tradeCart.liqNetProfitDays", {
+                        days: liqData.kpi.period_days,
+                      })}
+                    </div>
                     <div className="font-semibold text-[var(--accent-green)]">
                       {fmtNum(liqData.kpi.realized_net_profit, 0)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[var(--text-secondary)]">平均回报率</div>
+                    <div className="text-[var(--text-secondary)]">
+                      {i18n.t("windows.commerce.tradeCart.liqAvgRoi")}
+                    </div>
                     <div className="font-semibold">{liqData.kpi.avg_roi_pct.toFixed(1)}%</div>
                   </div>
                   <div>
-                    <div className="text-[var(--text-secondary)]">改单费/毛利占比</div>
+                    <div className="text-[var(--text-secondary)]">
+                      {i18n.t("windows.commerce.tradeCart.liqFeeRatio")}
+                    </div>
                     <div
                       className={`font-semibold ${
                         liqData.kpi.over_competitive_warning ? "text-[var(--accent-red)]" : "text-[var(--accent-cyan)]"
                       }`}
                     >
                       {liqData.kpi.relist_fee_to_gross_pct.toFixed(1)}%
-                      {liqData.kpi.over_competitive_warning ? " · 过度卷价" : ""}
+                      {liqData.kpi.over_competitive_warning
+                        ? i18n.t("windows.commerce.tradeCart.liqOverCompetitive")
+                        : ""}
                     </div>
                   </div>
                 </div>
                 {liqData.needs_reauth && (
                   <div className="p-2 rounded-[2px] border border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/10 text-[11px] text-[var(--accent-yellow)]">
-                    当前角色未授权订单/钱包读取，清仓雷达已优雅降级为空列表。
+                    {i18n.t("windows.commerce.tradeCart.liqNoAuthHint")}
                   </div>
                 )}
                 {liqData.items.map((it) => (
@@ -578,12 +628,21 @@ export const TradeCartWindow: React.FC = () => {
                       <div className="flex items-center gap-2 min-w-0">
                         <ItemIcon typeId={it.type_id} url={it.icon_url} size={20} />
                         <span className="font-medium truncate">{it.name}</span>
-                        <span className="text-[var(--text-secondary)]">×{it.volume_remain} · {it.age_days}天</span>
+                        <span className="text-[var(--text-secondary)]">
+                          {i18n.t("windows.commerce.tradeCart.liqRemainAndAge", {
+                            qty: it.volume_remain,
+                            days: it.age_days,
+                          })}
+                        </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         {it.flags.map((f) => (
                           <RhineBadge key={f} tone={f === "underwater" ? "red" : f === "stale" ? "yellow" : "neutral"}>
-                            {f === "underwater" ? "倒挂" : f === "stale" ? "滞销" : "被压价"}
+                            {f === "underwater"
+                              ? i18n.t("windows.commerce.tradeCart.liqFlagUnderwater")
+                              : f === "stale"
+                                ? i18n.t("windows.commerce.tradeCart.liqFlagStale")
+                                : i18n.t("windows.commerce.tradeCart.liqFlagUndercut")}
                           </RhineBadge>
                         ))}
                       </div>
@@ -591,26 +650,50 @@ export const TradeCartWindow: React.FC = () => {
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
-                        onClick={() => flashCopy(`liq-be-${it.order_id}`, fmtEvePrice(it.breakeven_price), "保本撤退价")}
+                        onClick={() =>
+                          flashCopy(
+                            `liq-be-${it.order_id}`,
+                            fmtEvePrice(it.breakeven_price),
+                            i18n.t("windows.commerce.tradeCart.liqBreakevenCopy")
+                          )
+                        }
                         className="p-1 border border-[var(--border)] rounded-[2px] hover:border-[var(--accent-cyan)] cursor-pointer text-left"
                       >
-                        <div className="text-[10px] text-[var(--text-secondary)]">保本价</div>
+                        <div className="text-[10px] text-[var(--text-secondary)]">
+                          {i18n.t("windows.commerce.tradeCart.liqBreakevenLabel")}
+                        </div>
                         <div>{fmtEvePrice(it.breakeven_price)}</div>
                       </button>
                       <button
                         type="button"
-                        onClick={() => flashCopy(`liq-ms-${it.order_id}`, fmtEvePrice(it.match_sell_price), "贴卖一清仓价")}
+                        onClick={() =>
+                          flashCopy(
+                            `liq-ms-${it.order_id}`,
+                            fmtEvePrice(it.match_sell_price),
+                            i18n.t("windows.commerce.tradeCart.liqMatchSellCopy")
+                          )
+                        }
                         className="p-1 border border-[var(--border)] rounded-[2px] hover:border-[var(--accent-yellow)] cursor-pointer text-left"
                       >
-                        <div className="text-[10px] text-[var(--text-secondary)]">贴卖一</div>
+                        <div className="text-[10px] text-[var(--text-secondary)]">
+                          {i18n.t("windows.commerce.tradeCart.liqMatchSellLabel")}
+                        </div>
                         <div>{fmtEvePrice(it.match_sell_price)}</div>
                       </button>
                       <button
                         type="button"
-                        onClick={() => flashCopy(`liq-db-${it.order_id}`, fmtEvePrice(it.dump_buy_price), "砸买一止损价")}
+                        onClick={() =>
+                          flashCopy(
+                            `liq-db-${it.order_id}`,
+                            fmtEvePrice(it.dump_buy_price),
+                            i18n.t("windows.commerce.tradeCart.liqDumpBuyCopy")
+                          )
+                        }
                         className="p-1 border border-[var(--border)] rounded-[2px] hover:border-[var(--accent-red)] cursor-pointer text-left"
                       >
-                        <div className="text-[10px] text-[var(--text-secondary)]">砸买一</div>
+                        <div className="text-[10px] text-[var(--text-secondary)]">
+                          {i18n.t("windows.commerce.tradeCart.liqDumpBuyLabel")}
+                        </div>
                         <div>{fmtEvePrice(it.dump_buy_price)}</div>
                       </button>
                     </div>

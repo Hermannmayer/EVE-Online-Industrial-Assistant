@@ -64,18 +64,18 @@ export function buildEstimateColumns({
           if (row.is_blueprint) {
             parts.push(row.is_bpc ? "BPC" : "BPO");
             parts.push(`ME${row.me}/TE${row.te}`);
-            if (row.runs && row.runs > 0) parts.push(`${row.runs} 流程`);
+            if (row.runs && row.runs > 0) parts.push(t("estimate.columns.runsCount", { count: row.runs }));
             if (row.mfg_cost !== null && row.mfg_cost !== undefined) {
-              parts.push(`造价 ${fmtExact(row.mfg_cost)}`);
+              parts.push(t("estimate.columns.mfgCost", { value: fmtExact(row.mfg_cost) }));
             }
             if (row.mfg_profit !== null && row.mfg_profit !== undefined) {
-              parts.push(`造利 ${row.mfg_profit >= 0 ? "+" : ""}${fmtExact(row.mfg_profit)}`);
+              parts.push(t("estimate.columns.mfgProfit", { value: `${row.mfg_profit >= 0 ? "+" : ""}${fmtExact(row.mfg_profit)}` }));
             }
           } else if (row.me || row.te) {
             parts.push(`ME${row.me}/TE${row.te}`);
           }
           if (row.merged_count && row.merged_count > 1) {
-            parts.push(`已合并 ${row.merged_count} 堆`);
+            parts.push(t("estimate.columns.mergedStacks", { count: row.merged_count }));
           }
           if (row.custom_price !== null) {
             parts.push(t("estimate.columns.tooltipCustomPrice", { price: fmtExact(row.custom_price) }));
@@ -108,13 +108,13 @@ export function buildEstimateColumns({
             )}
             {row.merged_count && row.merged_count > 1 && (
               <span className="shrink-0 px-1 py-0 text-[10px] rounded-[2px] border border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface-light)] tabular-nums">
-                合并{row.merged_count}堆
+                {t("estimate.columns.mergedBadge", { count: row.merged_count })}
               </span>
             )}
             {row.is_blueprint ? (
               <span className="shrink-0 px-1 py-0 text-[10px] rounded-[2px] border border-[var(--accent-cyan)]/50 text-[var(--accent-cyan)] bg-[var(--accent-cyan)]/10 tabular-nums">
                 {row.is_bpc ? "BPC" : "BPO"} · ME{row.me}/TE{row.te}
-                {row.runs && row.runs > 0 ? ` · ${row.runs}次` : ""}
+                {row.runs && row.runs > 0 ? t("estimate.columns.runsSuffix", { count: row.runs }) : ""}
               </span>
             ) : (row.me > 0 || row.te > 0) ? (
               <span className="shrink-0 px-1 py-0 text-[10px] rounded-[2px] border border-[var(--accent-cyan)]/50 text-[var(--accent-cyan)] bg-[var(--accent-cyan)]/10 tabular-nums">
@@ -129,7 +129,7 @@ export function buildEstimateColumns({
                     : "border-[var(--accent-red)]/50 text-[var(--accent-red)] bg-[var(--accent-red)]/10"
                 }`}
               >
-                造利 {bpProfit >= 0 ? "+" : ""}{fmtShortIsk(bpProfit)}
+                {t("estimate.columns.mfgProfit", { value: `${bpProfit >= 0 ? "+" : ""}${fmtShortIsk(bpProfit)}` })}
               </span>
             )}
             {row.custom_price !== null && (
@@ -274,7 +274,7 @@ export function buildEstimateColumns({
             bits.push(t("estimate.columns.tooltipOreSkill", { skill: row.ore_skill_name }));
           }
           const delta = row.refine_value - row.sell_total;
-          bits.push(delta > 0 ? `精炼多赚 +${fmtExact(delta)}` : `直卖划算 (${fmtExact(delta)})`);
+          bits.push(delta > 0 ? t("estimate.columns.refineBetterTooltip", { value: fmtExact(delta) }) : t("estimate.columns.directSellBetterTooltip", { value: fmtExact(delta) }));
           return bits.join(" · ");
         },
       },
@@ -298,7 +298,7 @@ export function buildEstimateColumns({
                     : "border-[var(--border)] text-[var(--text-secondary)] bg-[var(--bg-surface-light)]"
                 }`}
               >
-                {refineBetter ? `+${fmtShortIsk(delta)}` : "直卖"}
+                {refineBetter ? `+${fmtShortIsk(delta)}` : t("estimate.columns.directSellBadge")}
               </span>
             )}
           </div>

@@ -106,26 +106,26 @@ export function buildItemContextMenu(
       : []),
     { separator: true, label: "" },
     {
-      label: targetRows.length > 1 ? `送去估价台 (${targetRows.length})` : "送去估价台",
+      label: targetRows.length > 1 ? t("storage.menus.item.sendToEstimate", { count: targetRows.length }) : t("storage.menus.item.sendToEstimateSingle"),
       icon: "coins",
       onClick: () => handlers.onSendToEstimate(targetRows),
     },
     ...(single
       ? [
           {
-            label: "查看物品盘口",
+            label: t("storage.menus.item.viewDetails"),
             icon: "magnifying-glass",
             onClick: () => handlers.onViewDetails(row),
           },
           {
-            label: "游戏内打开市场",
+            label: t("storage.menus.item.openMarketInGame"),
             icon: "arrow-square-out",
             onClick: () => handlers.onOpenMarketInGame(row),
           },
         ]
       : []),
     {
-      label: targetRows.length > 1 ? `复制 Multibuy (${targetRows.length})` : "复制 Multibuy",
+      label: targetRows.length > 1 ? t("storage.menus.item.copyMultibuy", { count: targetRows.length }) : t("storage.menus.item.copyMultibuySingle"),
       icon: "copy",
       onClick: () => handlers.onCopyMultibuy(targetRows),
     },
@@ -205,13 +205,13 @@ export function buildBlueprintContextMenu(
     { separator: true, label: "" },
     {
       label: single
-        ? "一键加入工业排产"
-        : `一键加入工业排产 (${targetRows.length})`,
+        ? t("storage.menus.blueprint.batchAddToMfgSingle")
+        : t("storage.menus.blueprint.batchAddToMfg", { count: targetRows.length }),
       icon: "factory",
       onClick: () => handlers.onBatchAddToManufacturingPlan(targetRows),
     },
     {
-      label: targetRows.length > 1 ? `送去估价对比 (${targetRows.length})` : "送去估价对比",
+      label: targetRows.length > 1 ? t("storage.menus.blueprint.sendToEstimate", { count: targetRows.length }) : t("storage.menus.blueprint.sendToEstimateSingle"),
       icon: "coins",
       onClick: () => handlers.onSendToEstimate(targetRows),
     },

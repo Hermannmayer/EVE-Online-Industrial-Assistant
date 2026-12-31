@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet, apiSend, fmtNum } from "../../../lib/api";
 import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { copyToClipboard } from "../../../lib/desktop";
@@ -19,6 +20,7 @@ export interface OrderbookDrawerProps {
 }
 
 export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubName, row, onClose }) => {
+  const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
   const [data, setData] = useState<StationOrderbookResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -56,7 +58,7 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
 
   const copyVal = (label: string, val: string) => {
     void copyToClipboard(val);
-    pushToast("已复制", `${label}: ${val}`, "success");
+    pushToast(t("trade.station.orderbook.copiedTitle"), `${label}: ${val}`, "success");
   };
 
   const addToList = async (listType: "station_buy" | "station_sell") => {
@@ -83,18 +85,22 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
         breakeven_price: row.rec_sell_price,
         jumps: 0,
       });
-      pushToast("已加入交易购物车", `${row.name} (${listType === "station_buy" ? "蹲站·挂买单" : "蹲站·挂卖单"})`, "success");
+      pushToast(
+        t("trade.station.orderbook.addedTitle"),
+        `${row.name} (${listType === "station_buy" ? t("trade.station.orderbook.scopeBuy") : t("trade.station.orderbook.scopeSell")})`,
+        "success"
+      );
     } catch (err) {
-      pushToast("加入失败", String(err), "error");
+      pushToast(t("trade.station.orderbook.addFailedTitle"), String(err), "error");
     }
   };
 
   const compBadge =
     data?.competition_tag === "fierce"
-      ? { tone: "red" as const, text: `激烈 · 近1h ${data.competition_1h} 单` }
+      ? { tone: "red" as const, text: t("trade.station.orderbook.compIntense", { count: data.competition_1h }) }
       : data?.competition_tag === "active"
-      ? { tone: "yellow" as const, text: `活跃 · 近1h ${data.competition_1h} 单` }
-      : { tone: "green" as const, text: `温和 · 近1h ${data?.competition_1h ?? 0} 单` };
+      ? { tone: "yellow" as const, text: t("trade.station.orderbook.compActive", { count: data.competition_1h }) }
+      : { tone: "green" as const, text: t("trade.station.orderbook.compMild", { count: data?.competition_1h ?? 0 }) };
 
   return (
     <div className="w-[380px] shrink-0 h-full flex flex-col border border-[var(--border)] bg-[var(--bg-surface)] rounded-[2px] overflow-hidden">
@@ -111,7 +117,7 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
           onClick={onClose}
           className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
         >
-          关闭
+          {t("trade.station.orderbook.close")}
         </button>
       </div>
 
@@ -119,27 +125,27 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
         <div className="flex items-center justify-between gap-2">
           <RhineBadge tone={compBadge.tone}>{compBadge.text}</RhineBadge>
           <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-            保本改单: {row.breakeven_relists} 次
+            {t("trade.station.orderbook.breakevenRelists", { count: row.breakeven_relists })}
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => copyVal("推荐买价", String(data?.rec_buy_price || row.rec_buy_price))}
+            onClick={() => copyVal(t("trade.station.orderbook.recBuyCopyLabel"), String(data?.rec_buy_price || row.rec_buy_price))}
             className="text-left p-2 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:border-[var(--accent-green)] cursor-pointer"
           >
-            <div className="text-[10px] text-[var(--text-secondary)]">推荐买一价（点击复制）</div>
+            <div className="text-[10px] text-[var(--text-secondary)]">{t("trade.station.orderbook.recBuyHint")}</div>
             <div className="text-[13px] font-semibold text-[var(--accent-green)] tabular-nums">
               {fmtNum(data?.rec_buy_price || row.rec_buy_price, 2)}
             </div>
           </button>
           <button
             type="button"
-            onClick={() => copyVal("推荐卖价", String(data?.rec_sell_price || row.rec_sell_price))}
+            onClick={() => copyVal(t("trade.station.orderbook.recSellCopyLabel"), String(data?.rec_sell_price || row.rec_sell_price))}
             className="text-left p-2 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:border-[var(--accent-orange)] cursor-pointer"
           >
-            <div className="text-[10px] text-[var(--text-secondary)]">推荐卖一价（点击复制）</div>
+            <div className="text-[10px] text-[var(--text-secondary)]">{t("trade.station.orderbook.recSellHint")}</div>
             <div className="text-[13px] font-semibold text-[var(--accent-orange)] tabular-nums">
               {fmtNum(data?.rec_sell_price || row.rec_sell_price, 2)}
             </div>
@@ -148,32 +154,32 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
 
         <div className="flex gap-1.5">
           <RhineButton size="compact" variant="primary" className="flex-1" onClick={() => void addToList("station_buy")}>
-            + 买单购物车
+            {t("trade.station.orderbook.addBuyCart")}
           </RhineButton>
           <RhineButton size="compact" className="flex-1" onClick={() => void addToList("station_sell")}>
-            + 卖单购物车
+            {t("trade.station.orderbook.addSellCart")}
           </RhineButton>
         </div>
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto p-2.5 space-y-3 text-[11px]">
         {loading ? (
-          <div className="text-center py-6 text-[var(--text-secondary)]">正在拉取实时 ESI 订单簿…</div>
+          <div className="text-center py-6 text-[var(--text-secondary)]">{t("trade.station.orderbook.loading")}</div>
         ) : !data ? (
-          <div className="text-center py-6 text-[var(--text-secondary)]">暂无实时盘口数据</div>
+          <div className="text-center py-6 text-[var(--text-secondary)]">{t("trade.station.orderbook.empty")}</div>
         ) : (
           <>
             <div>
               <div className="font-semibold text-[var(--accent-orange)] mb-1">
-                卖单前 8 档（共 {data.sell_order_count} 单）
+                {t("trade.station.orderbook.sellTop8", { count: data.sell_order_count })}
               </div>
               <table className="w-full border-collapse tabular-nums">
                 <thead className="text-[10px] text-[var(--text-secondary)]">
                   <tr>
-                    <th className="text-right py-0.5">价格</th>
-                    <th className="text-right py-0.5">数量</th>
-                    <th className="text-center py-0.5">地点</th>
-                    <th className="text-right py-0.5">改价</th>
+                    <th className="text-right py-0.5">{t("trade.station.orderbook.colPrice")}</th>
+                    <th className="text-right py-0.5">{t("trade.station.orderbook.colQty")}</th>
+                    <th className="text-center py-0.5">{t("trade.station.orderbook.colLocation")}</th>
+                    <th className="text-right py-0.5">{t("trade.station.orderbook.colIssued")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -190,7 +196,7 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
                       <td className="text-right py-0.5">{fmtNum(o.volume_remain, 0)}</td>
                       <td className="text-center py-0.5">
                         {o.is_structure ? (
-                          <span className="text-[var(--accent-yellow)]">星城</span>
+                          <span className="text-[var(--accent-yellow)]">{t("trade.station.orderbook.citadelTag")}</span>
                         ) : (
                           <span className="text-[var(--text-secondary)]">NPC</span>
                         )}
@@ -206,15 +212,15 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
 
             <div>
               <div className="font-semibold text-[var(--accent-green)] mb-1">
-                买单前 8 档（共 {data.buy_order_count} 单）
+                {t("trade.station.orderbook.buyTop8", { count: data.buy_order_count })}
               </div>
               <table className="w-full border-collapse tabular-nums">
                 <thead className="text-[10px] text-[var(--text-secondary)]">
                   <tr>
-                    <th className="text-right py-0.5">价格</th>
-                    <th className="text-right py-0.5">数量</th>
-                    <th className="text-center py-0.5">地点/范围</th>
-                    <th className="text-right py-0.5">改价</th>
+                    <th className="text-right py-0.5">{t("trade.station.orderbook.colPrice")}</th>
+                    <th className="text-right py-0.5">{t("trade.station.orderbook.colQty")}</th>
+                    <th className="text-center py-0.5">{t("trade.station.orderbook.colLocationRange")}</th>
+                    <th className="text-right py-0.5">{t("trade.station.orderbook.colIssued")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -231,7 +237,7 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
                       <td className="text-right py-0.5">{fmtNum(o.volume_remain, 0)}</td>
                       <td className="text-center py-0.5">
                         {o.is_structure ? (
-                          <span className="text-[var(--accent-yellow)]">星城</span>
+                          <span className="text-[var(--accent-yellow)]">{t("trade.station.orderbook.citadelTag")}</span>
                         ) : (
                           <span className="text-[var(--text-secondary)]">NPC</span>
                         )}

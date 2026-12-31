@@ -48,7 +48,7 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
       .map((r) => `${itemDisplayName(r)}\t${Math.max(1, Math.round(Number(r.quantity || 1)))}`)
       .join("\n");
     void copyToClipboard(text);
-    pushToast("已复制 Multibuy", `共 ${rows.length} 种物品（名\\t量）`, "success");
+    pushToast(t("storage.toasts.multibuyCopiedTitle"), t("storage.toasts.multibuyCopiedMsg", { count: rows.length }), "success");
   };
 
   const handleSendItemsToEstimate = (rows: InventoryItemRow[]) => {
@@ -74,13 +74,13 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
     )
       .then((res) => {
         pushToast(
-          res.ok === false ? "游戏内打开市场失败" : "已发送打开市场指令",
+          res.ok === false ? t("storage.toasts.openMarketFailed") : t("storage.toasts.openMarketSent"),
           res.message || res.error || `${name} (#${row.type_id})`,
           res.ok === false ? "warning" : "success"
         );
       })
       .catch((err) => {
-        pushToast("游戏内打开市场失败", String(err), "error");
+        pushToast(t("storage.toasts.openMarketFailed"), String(err), "error");
       });
   };
 

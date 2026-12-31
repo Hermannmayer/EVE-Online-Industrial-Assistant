@@ -422,17 +422,17 @@ export function useEstimatePage(active = true) {
     const scope = selectedCount > 0 ? rows.filter((r) => r.matched && r.selected) : rows.filter((r) => r.matched);
     const text = buildMultibuyText(scope);
     if (!text) {
-      pushToast("暂无可复制项", "请先估价并匹配到物品。", "warning");
+      pushToast(t("estimate.toasts.noCopyableTitle"), t("estimate.toasts.noCopyableMsg"), "warning");
       return;
     }
     if (!(await copyToClipboard(text))) return;
-    pushToast("已复制 Multibuy", `共 ${scope.length} 条物品`, "success");
+    pushToast(t("estimate.toasts.multibuyCopiedTitle"), t("estimate.toasts.multibuyCopiedMsg", { count: scope.length }), "success");
   };
 
   const handleSendToPlan = async () => {
     const targetRows = rows.filter((r) => r.matched && r.selected);
     if (targetRows.length === 0) {
-      pushToast("未选中物品", "请先勾选要转入工业排产的蓝图或成品。", "warning");
+      pushToast(t("estimate.toasts.noSelectedForPlanTitle"), t("estimate.toasts.noSelectedForPlanMsg"), "warning");
       return;
     }
     setSendingToPlan(true);
@@ -441,14 +441,14 @@ export function useEstimatePage(active = true) {
         items: targetRows,
         hub,
       });
-      const errSuffix = res.errors && res.errors.length > 0 ? `，失败 ${res.errors.length} 条` : "";
+      const errSuffix = res.errors && res.errors.length > 0 ? t("estimate.toasts.sendToPlanErrors", { count: res.errors.length }) : "";
       pushToast(
-        res.ok ? "已转入工业排产" : "转工业排产部分失败",
-        `创建 ${res.created} 条，跳过 ${res.skipped} 条${errSuffix}`,
+        res.ok ? t("estimate.toasts.sendToPlanOkTitle") : t("estimate.toasts.sendToPlanPartialTitle"),
+        t("estimate.toasts.sendToPlanMsg", { created: res.created, skipped: res.skipped, errSuffix }),
         res.ok ? "success" : "warning"
       );
     } catch (err) {
-      pushToast("转工业排产失败", String(err), "error");
+      pushToast(t("estimate.toasts.sendToPlanFailTitle"), String(err), "error");
     } finally {
       setSendingToPlan(false);
     }

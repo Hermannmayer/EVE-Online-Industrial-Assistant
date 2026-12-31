@@ -192,13 +192,13 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
           <SystemPickerDropdown
-            label="起点"
+            label={t("contract.courierCtrl.origin")}
             system={startSystem}
-            placeholder="选择起点"
+            placeholder={t("contract.courierCtrl.selectOrigin")}
             onSelect={onSelectStart}
           />
           <RhineButton size="compact" onClick={onReadCharLocation} disabled={locatingChar}>
-            {locatingChar ? "读取中…" : "读角色位置"}
+            {locatingChar ? t("contract.courierCtrl.locating") : t("contract.courierCtrl.readCharLoc")}
           </RhineButton>
           {charOptions && charOptions.length > 0 && onChangeChar && (
             <RhineSelect
@@ -220,17 +220,17 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
             type="button"
             onClick={onSwapStartDest}
             disabled={!destSystem}
-            title="互换起点与目的地"
-            aria-label="互换起点与目的地"
+            title={t("contract.courierCtrl.swapTip")}
+            aria-label={t("contract.courierCtrl.swapTip")}
             className="inline-flex items-center justify-center w-[26px] h-[26px] rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] hover:border-[var(--primary)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             ⇄
           </button>
 
           <SystemPickerDropdown
-            label="目的地"
+            label={t("contract.courierCtrl.dest")}
             system={destSystem}
-            placeholder="不限方向"
+            placeholder={t("contract.courierCtrl.anyDirection")}
             clearable
             onSelect={onSelectDest}
             onClear={() => onSelectDest(null)}
@@ -275,7 +275,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
           </div>
 
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-            <span>舱容m³</span>
+            <span>{t("contract.courierCtrl.cargoCap")}</span>
             <input
               type="number"
               value={shipCap}
@@ -284,7 +284,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
             />
           </label>
           <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-            <span>抵押上限M</span>
+            <span>{t("contract.courierCtrl.maxCollateral")}</span>
             <input
               type="number"
               value={Math.round(maxCol / 1_000_000)}
@@ -301,23 +301,23 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
       {destSystem && (
         <div className="flex items-center justify-between gap-2 flex-wrap px-2 py-1 rounded-[2px] border border-[var(--accent-cyan)]/40 bg-[var(--accent-cyan)]/8 text-[11px]">
           <div className="flex items-center gap-2 flex-wrap">
-            <RhineBadge tone="cyan">主干线</RhineBadge>
+            <RhineBadge tone="cyan">{t("contract.courierCtrl.corridorBadge")}</RhineBadge>
             <span>
-              主干线 <b>{corridor?.start_system_name ?? startSystem.name}</b> →{" "}
+              {t("contract.courierCtrl.corridorLabel")} <b>{corridor?.start_system_name ?? startSystem.name}</b> →{" "}
               <b>{corridor?.dest_system_name ?? destSystem.name}</b>：
-              {ROUTE_MODE_LABEL[corridor?.route_mode ?? routeMode]}{" "}
-              <b className="tabular-nums">{corridor?.base_jumps ?? corridor?.corridor_jumps ?? "—"}</b> 跳
+              {t(ROUTE_MODE_LABEL[corridor?.route_mode ?? routeMode])}{" "}
+              <b className="tabular-nums">{corridor?.base_jumps ?? corridor?.corridor_jumps ?? "—"}</b> {t("contract.courierCtrl.jumpsUnit")}
               {typeof (corridor?.highsec_base_jumps ?? corridor?.highsec_jumps) === "number" && (
                 <span className="text-[var(--text-secondary)]">
-                  （纯高安 <span className="tabular-nums">{corridor?.highsec_base_jumps ?? corridor?.highsec_jumps}</span> 跳）
+                  {t("contract.courierCtrl.highsecJumpsHint", { jumps: corridor?.highsec_base_jumps ?? corridor?.highsec_jumps })}
                 </span>
               )}
-              {" · "}以下列出允许绕路 ≤ <b className="tabular-nums">{maxDetourJumps}</b> 跳的顺路快递
+              {" · "}{t("contract.courierCtrl.detourHintPrefix")} <b className="tabular-nums">{maxDetourJumps}</b> {t("contract.courierCtrl.detourHintSuffix")}
             </span>
           </div>
           <div className="flex items-center gap-2">
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-              <span>绕路≤</span>
+              <span>{t("contract.courierCtrl.detourLe")}</span>
               <input
                 type="number"
                 min={0}
@@ -326,7 +326,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                 onChange={(e) => onChangeMaxDetourJumps(Math.max(0, Number(e.target.value) || 0))}
                 className="w-11 text-right bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
               />
-              <span>跳</span>
+              <span>{t("contract.courierCtrl.jumpsUnit")}</span>
             </label>
             <label className="inline-flex items-center gap-1 cursor-pointer select-none">
               <input
@@ -335,7 +335,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                 onChange={(e) => onChangeCorridorOnly(e.target.checked)}
                 className="accent-[var(--primary)]"
               />
-              <span>仅看沿途顺路</span>
+              <span>{t("contract.courierCtrl.corridorOnly")}</span>
             </label>
           </div>
         </div>
@@ -358,14 +358,14 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                       : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  {m.label}
+                  {t(m.label)}
                 </button>
               );
             })}
           </div>
           {routeMode === "safe_shortcut" && (
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-              <span>近道击杀≤</span>
+              <span>{t("contract.courierCtrl.shortcutMaxKills")}</span>
               <input
                 type="number"
                 min={0}
@@ -382,7 +382,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
             onClick={onOpenManager}
             className="px-2 min-h-[24px] rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] text-[11px] cursor-pointer"
           >
-            规避/白名单管理 (黑{avoidCount}/白{whitelistCount})
+            {t("contract.courierCtrl.manageSystems", { avoid: avoidCount, white: whitelistCount })}
           </button>
 
           <ToolbarDivider />
@@ -394,7 +394,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
               onChange={(e) => onChangeNpcOnly(e.target.checked)}
               className="accent-[var(--primary)]"
             />
-            <span>仅NPC站</span>
+            <span>{t("contract.courierCtrl.npcOnly")}</span>
           </label>
           <label className="inline-flex items-center gap-1 cursor-pointer">
             <input
@@ -403,7 +403,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
               onChange={(e) => onChangeAvoidGank(e.target.checked)}
               className="accent-[var(--primary)]"
             />
-            <span>避高损(≥5)</span>
+            <span>{t("contract.courierCtrl.avoidGank")}</span>
           </label>
         </div>
 
@@ -437,17 +437,17 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
           )}
           <RhineSelect
             size="compact"
-            ariaLabel="排序方式"
+            ariaLabel={t("contract.courierCtrl.sortAria")}
             value={sortBy}
             onChange={onChangeSortBy}
-            options={SORT_OPTIONS}
+            options={SORT_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }))}
             className="min-w-[116px]"
           />
           <RhineSearchField
             value={keyword}
             onChange={onChangeKeyword}
             onSubmit={onSubmitSearch}
-            placeholder="搜星系/空间站/合同ID"
+            placeholder={t("contract.courierCtrl.searchPlaceholder")}
             className="w-[150px]"
           />
 
@@ -458,23 +458,23 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
               onClick={handleDispatchTrigger}
               disabled={recommending}
             >
-              {recommending ? "派单计算中…" : "一键智能派单"}
+              {recommending ? t("contract.courierCtrl.dispatching") : t("contract.courierCtrl.smartDispatch")}
             </RhineButton>
             <RhineButton
               size="compact"
               onClick={() => setDispatchMenuOpen((v) => !v)}
               aria-expanded={dispatchMenuOpen}
-              aria-label="派单设置"
+              aria-label={t("contract.courierCtrl.dispatchSettings")}
               className="gap-1"
             >
               <RhineIcon name="gear-six" size={13} />
-              <span>派单设置</span>
+              <span>{t("contract.courierCtrl.dispatchSettings")}</span>
             </RhineButton>
 
             {dispatchMenuOpen && (
               <div className="absolute right-0 top-full mt-1 z-50 w-[280px] p-2.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-elevated)] shadow-2xl space-y-2 text-[11px]">
                 <div className="flex items-center justify-between border-b border-[var(--border)]/70 pb-1">
-                  <span className="font-semibold text-[var(--text-primary)]">智能派单参数</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{t("contract.courierCtrl.dispatchParamsTitle")}</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -483,15 +483,15 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                     }}
                     className="text-[10px] text-[var(--text-secondary)] hover:text-[var(--primary)] cursor-pointer"
                   >
-                    重置默认
+                    {t("contract.courierCtrl.resetDefault")}
                   </button>
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-secondary)] shrink-0">派单策略</span>
+                  <span className="text-[var(--text-secondary)] shrink-0">{t("contract.courierCtrl.strategy")}</span>
                   <RhineSelect
                     size="compact"
-                    ariaLabel="派单策略"
+                    ariaLabel={t("contract.courierCtrl.strategy")}
                     value={dispatchPrefs.strategy}
                     onChange={(val) =>
                       onChangeDispatchPrefs((prev) => ({
@@ -499,13 +499,13 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                         strategy: val as DispatchStrategy,
                       }))
                     }
-                    options={STRATEGY_OPTIONS}
+                    options={STRATEGY_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }))}
                     className="w-[148px]"
                   />
                 </div>
 
                 <label className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">单链最多拼单数</span>
+                  <span className="text-[var(--text-secondary)]">{t("contract.courierCtrl.maxContracts")}</span>
                   <input
                     type="number"
                     min={1}
@@ -522,7 +522,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                 </label>
 
                 <label className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">总跳数上限 (0=不限)</span>
+                  <span className="text-[var(--text-secondary)]">{t("contract.courierCtrl.maxTotalJumps")}</span>
                   <input
                     type="number"
                     min={0}
@@ -539,7 +539,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                 </label>
 
                 <label className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">单笔最低报酬 (M ISK)</span>
+                  <span className="text-[var(--text-secondary)]">{t("contract.courierCtrl.minRewardM")}</span>
                   <input
                     type="number"
                     min={0}
@@ -556,7 +556,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                 </label>
 
                 <label className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-secondary)]">最大允许绕路跳数</span>
+                  <span className="text-[var(--text-secondary)]">{t("contract.courierCtrl.maxDetourJumps")}</span>
                   <input
                     type="number"
                     min={0}
@@ -607,7 +607,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
 
                 <div className="pt-1 border-t border-[var(--border)]/60 flex justify-end gap-1.5">
                   <RhineButton size="compact" onClick={() => setDispatchMenuOpen(false)}>
-                    关闭
+                    {t("contract.courierCtrl.close")}
                   </RhineButton>
                   <RhineButton
                     size="compact"
@@ -615,7 +615,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
                     onClick={handleDispatchTrigger}
                     disabled={recommending}
                   >
-                    立即派单
+                    {t("contract.courierCtrl.runNow")}
                   </RhineButton>
                 </div>
               </div>
@@ -627,7 +627,7 @@ export const CourierControlBar: React.FC<CourierControlBarProps> = ({
             onClick={onPlanSelected}
             disabled={planning || selectedCount === 0}
           >
-            规划所选 ({selectedCount}/20)
+            {t("contract.courierCtrl.planSelected", { count: selectedCount })}
           </RhineButton>
         </div>
       </div>

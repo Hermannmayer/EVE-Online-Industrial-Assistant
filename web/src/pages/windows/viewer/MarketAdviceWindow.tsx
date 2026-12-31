@@ -153,14 +153,22 @@ export const MarketAdviceWindow: React.FC = () => {
   const handleAskAi = () => {
     if (activeTypeId && hasAdvice) {
       dispatchAskAiFromToolWindow(
-        `请基于以下数据进一步研判物品「${displayName}」(#${activeTypeId}, ${hub})：` +
-          `结论=${advice?.title || advice?.verdict}，建议买价=${fmtPrice(advice?.suggestedBuyPrice)}，` +
-          `建议卖价=${fmtPrice(advice?.suggestedSellPrice)}，价差=${fmtPct(advice?.spreadPct)}，` +
-          `净价差=${fmtPct(advice?.net_spread_pct)}，近7天日均=${advice?.dayVolume ?? "未知"}，` +
-          `安全日量=${advice?.safe_daily_volume ?? "未知"}，90日分位=${advice?.percentile_90d ?? "未知"}%。`
+        t("windows.viewer.marketAdvice.aiPromptItem", {
+          name: displayName,
+          typeId: activeTypeId,
+          hub,
+          verdict: advice?.title || advice?.verdict,
+          buyPrice: fmtPrice(advice?.suggestedBuyPrice),
+          sellPrice: fmtPrice(advice?.suggestedSellPrice),
+          spreadPct: fmtPct(advice?.spreadPct),
+          netSpreadPct: fmtPct(advice?.net_spread_pct),
+          dayVolume: advice?.dayVolume ?? t("windows.viewer.marketAdvice.unknown"),
+          safeDailyVolume: advice?.safe_daily_volume ?? t("windows.viewer.marketAdvice.unknown"),
+          percentile90d: advice?.percentile_90d ?? t("windows.viewer.marketAdvice.unknown"),
+        })
       );
     } else {
-      dispatchAskAiFromToolWindow("请结合当前关注列表价差与高汇率 LP 商店条目，给出今天最值得执行的交易与制造建议");
+      dispatchAskAiFromToolWindow(t("windows.viewer.marketAdvice.aiPromptWatchlist"));
     }
   };
 

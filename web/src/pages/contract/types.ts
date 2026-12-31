@@ -111,16 +111,16 @@ export const DEFAULT_TECH_LEVELS: TechLevelOption[] = [
   { value: "t1", label: "T1" },
   { value: "t2", label: "T2" },
   { value: "t3", label: "T3" },
-  { value: "faction", label: "势力" },
-  { value: "deadspace", label: "死亡" },
-  { value: "officer", label: "官员" },
+  { value: "faction", label: "contract.techLevel.faction" },
+  { value: "deadspace", label: "contract.techLevel.deadspace" },
+  { value: "officer", label: "contract.techLevel.officer" },
 ];
 
 export const PRESET_FILTERS: PresetFilterDef[] = [
   {
     id: "instant_arb",
-    label: "即卖秒赚",
-    description: "物品交换页，按即卖净利降序",
+    label: "contract.presets.instantArbLabel",
+    description: "contract.presets.instantArbDesc",
     tab: "item_exchange",
     profitMode: "instant",
     composition: "all",
@@ -132,8 +132,8 @@ export const PRESET_FILTERS: PresetFilterDef[] = [
   },
   {
     id: "retail_arb",
-    label: "挂单套利",
-    description: "物品交换页，按挂卖净利降序",
+    label: "contract.presets.retailArbLabel",
+    description: "contract.presets.retailArbDesc",
     tab: "item_exchange",
     profitMode: "retail",
     composition: "items_only",
@@ -145,8 +145,8 @@ export const PRESET_FILTERS: PresetFilterDef[] = [
   },
   {
     id: "bp_mfg",
-    label: "蓝图制造赚",
-    description: "蓝图/混杂合同，按综合制造净利降序",
+    label: "contract.presets.bpMfgLabel",
+    description: "contract.presets.bpMfgDesc",
     tab: "item_exchange",
     profitMode: "mfg",
     composition: "all",
@@ -157,8 +157,8 @@ export const PRESET_FILTERS: PresetFilterDef[] = [
   },
   {
     id: "expiring_auction",
-    label: "临期拍卖捡漏",
-    description: "拍卖页，按剩余时间升序",
+    label: "contract.presets.expiringAuctionLabel",
+    description: "contract.presets.expiringAuctionDesc",
     tab: "auction",
     profitMode: "any",
     composition: "all",
@@ -192,24 +192,24 @@ export const TAB_DEFS: { key: ContractTabKey; labelKey: string; label?: string }
   { key: "item_exchange", labelKey: "contract.tabs.itemExchange" },
   { key: "auction", labelKey: "contract.tabs.auction" },
   { key: "public_courier", labelKey: "contract.tabs.publicCourier" },
-  { key: "my_contracts", labelKey: "", label: "我的合同" },
+  { key: "my_contracts", labelKey: "contract.tabs.myContracts" },
 ];
 
 export const RISK_FLAG_LABELS: Record<string, { zh: string; tone: "red" | "yellow" | "cyan" }> = {
-  buyer_gives_items: { zh: "买方需交付物品", tone: "red" },
-  low_liquidity_inflated: { zh: "疑似操纵/冷门", tone: "red" },
+  buyer_gives_items: { zh: "contract.risk.buyerGivesItems", tone: "red" },
+  low_liquidity_inflated: { zh: "contract.risk.lowLiquidityInflated", tone: "red" },
   buy_inverted: { zh: "buy_inverted", tone: "red" },
-  has_abyssal: { zh: "含深渊装", tone: "yellow" },
-  partial_price: { zh: "部分缺价", tone: "yellow" },
-  no_price: { zh: "无市价", tone: "yellow" },
-  no_items: { zh: "未补齐物品", tone: "cyan" },
-  unverified_bid: { zh: "出价待核验", tone: "cyan" },
+  has_abyssal: { zh: "contract.risk.hasAbyssal", tone: "yellow" },
+  partial_price: { zh: "contract.risk.partialPrice", tone: "yellow" },
+  no_price: { zh: "contract.risk.noPrice", tone: "yellow" },
+  no_items: { zh: "contract.risk.noItems", tone: "cyan" },
+  unverified_bid: { zh: "contract.risk.unverifiedBid", tone: "cyan" },
 };
 
 export const COMPOSITION_LABELS: Record<string, { zh: string; tone: "neutral" | "cyan" | "yellow" }> = {
-  items_only: { zh: "纯物品", tone: "neutral" },
-  blueprints_only: { zh: "纯蓝图", tone: "cyan" },
-  mixed: { zh: "混杂", tone: "yellow" },
+  items_only: { zh: "contract.composition.itemsOnly", tone: "neutral" },
+  blueprints_only: { zh: "contract.composition.blueprintsOnly", tone: "cyan" },
+  mixed: { zh: "contract.composition.mixed", tone: "yellow" },
 };
 
 export function fmtCompactIsk(val: unknown): string {

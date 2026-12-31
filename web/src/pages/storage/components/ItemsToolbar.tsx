@@ -45,8 +45,8 @@ export const ItemsToolbar: React.FC<ItemsToolbarProps> = ({
         >
           {t("storage.itemsToolbar.wallet")}
         </RhineButton>
-        <RhineButton onClick={onOpenEsiImport} title="从 ESI 同步个人或小军团资产">
-          从 ESI 同步
+        <RhineButton onClick={onOpenEsiImport} title={t("storage.itemsToolbar.esiSyncTip")}>
+          {t("storage.itemsToolbar.esiSync")}
         </RhineButton>
         <RhineButton onClick={onOpenCoverage}>
           {t("storage.itemsToolbar.coverage")}

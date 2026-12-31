@@ -85,7 +85,7 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
                 if (seg.value <= 0) return null;
                 const isInventory = seg.key === "inventory";
                 const tip = `${seg.label}：${fmtExact(seg.value)} ISK（${seg.pct.toFixed(1)}%）${
-                  isInventory && setNav ? " · 点击前往仓库管理" : ""
+                  isInventory && setNav ? t("query.asset.clickToStorage") : ""
                 }`;
                 return (
                   <div
@@ -107,7 +107,7 @@ export const AssetChartPanel: React.FC<AssetChartPanelProps> = ({
               {segments.items.map((seg) => {
                 const isInventory = seg.key === "inventory";
                 const tip = `${seg.label}：${fmtExact(seg.value)} ISK（${seg.pct.toFixed(1)}%）${
-                  isInventory && setNav ? " · 点击前往仓库管理" : ""
+                  isInventory && setNav ? t("query.asset.clickToStorage") : ""
                 }`;
                 if (isInventory && setNav) {
                   return (

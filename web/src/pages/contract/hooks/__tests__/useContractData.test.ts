@@ -37,7 +37,7 @@ describe("useContractRegions", () => {
       result.current.selectUniverseAll();
     });
     expect(result.current.selectedRegionIds).toEqual([]);
-    expect(result.current.regionLabel).toBe("全宇宙");
+    expect(result.current.regionLabel).toBe("contract.region.allUniverse");
 
     act(() => {
       result.current.selectOnlyRegion(10000043);

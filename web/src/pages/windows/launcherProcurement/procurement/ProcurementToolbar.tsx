@@ -111,10 +111,12 @@ export const ProcurementToolbar: React.FC<ProcurementToolbarProps> = ({
           icon="star"
           onClick={() =>
             dispatchAskAiFromToolWindow(
-              `请帮我优化采购清单（采购中心 ${hub}，价格口径 ${priceType}，需采购 ${needBuyCount} 项，估重 ${fmtNum(
-                totalBuyVol,
-                1
-              )} m³），结合体积与价格波动给出分批采购、挂单与跨区拿货建议。`
+              t("windows.procurement.toolbarAiPrompt", {
+                hub,
+                priceType,
+                count: needBuyCount,
+                volume: fmtNum(totalBuyVol, 1),
+              })
             )
           }
         >

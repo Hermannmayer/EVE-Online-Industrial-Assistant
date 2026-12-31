@@ -85,13 +85,13 @@ export const MarketTreeDrawer: React.FC<MarketTreeDrawerProps> = ({
   return (
     <div className="w-[240px] shrink-0 h-full flex flex-col border border-[var(--border)] bg-[var(--bg-surface)] rounded-[2px] overflow-hidden">
       <div className="flex items-center justify-between px-2.5 py-2 border-b border-[var(--border)]">
-        <span className="text-[12px] font-semibold">{t("commerce.tree.title", { defaultValue: "市场分类树" })}</span>
+        <span className="text-[12px] font-semibold">{t("commerce.tree.title")}</span>
         <button
           type="button"
           onClick={onClose}
           className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
         >
-          {t("commerce.tree.close", { defaultValue: "收起" })}
+          {t("commerce.tree.close")}
         </button>
       </div>
       <div className="p-2 border-b border-[var(--border)]/60 flex gap-1.5">
@@ -99,7 +99,7 @@ export const MarketTreeDrawer: React.FC<MarketTreeDrawerProps> = ({
           type="text"
           value={filterText}
           onChange={(e) => setFilterText(e.target.value)}
-          placeholder={t("commerce.tree.search", { defaultValue: "过滤分类…" })}
+          placeholder={t("commerce.tree.search")}
           className="flex-1 min-w-0 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 py-1 text-[11px] outline-none focus:border-[var(--primary)]"
         />
         {selectedGroupId !== null && (
@@ -108,7 +108,7 @@ export const MarketTreeDrawer: React.FC<MarketTreeDrawerProps> = ({
             onClick={() => onSelect(null)}
             className="px-1.5 text-[11px] border border-[var(--border)] rounded-[2px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
           >
-            {t("commerce.tree.all", { defaultValue: "全部" })}
+            {t("commerce.tree.all")}
           </button>
         )}
       </div>

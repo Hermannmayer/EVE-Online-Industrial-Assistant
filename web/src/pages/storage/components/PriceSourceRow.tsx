@@ -89,14 +89,14 @@ export const PriceSourceRow: React.FC<PriceSourceRowProps> = ({
         value={hub}
         onChange={(val) => onChange({ [hubKey]: val })}
         options={hubOptions}
-        ariaLabel={`${label} 枢纽`}
+        ariaLabel={t("storage.price.hubAria", { label })}
         className="min-w-[96px]"
       />
       <RhineSelect
         value={priceType}
         onChange={(val) => onChange({ [typeKey]: val as "sell" | "buy" | "avg" | "tiered" })}
         options={priceTypeOptions}
-        ariaLabel={`${label} 价格类型`}
+        ariaLabel={t("storage.price.typeAria", { label })}
         className="min-w-[96px]"
       />
       <input

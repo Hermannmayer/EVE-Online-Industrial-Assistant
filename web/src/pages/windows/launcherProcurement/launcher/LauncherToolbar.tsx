@@ -59,9 +59,11 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
         icon="star"
         onClick={() =>
           dispatchAskAiFromToolWindow(
-            `请对产线启动器当前视图做启动顺序诊断（类别筛选：${categoryFilter || "全部"}，人物筛选：${
-              charFilter || "全部人物"
-            }，产线占用摘要：${occupancySummary ?? "无"}），优先列出高时薪、可立即开工且不抢槽位的启动顺序。`
+            t("windows.launcher.toolbarAiPrompt", {
+              category: categoryFilter || t("windows.launcher.allCategories"),
+              char: charFilter || t("windows.launcher.allChars"),
+              occupancy: occupancySummary ?? t("windows.launcher.none"),
+            })
           )
         }
       >

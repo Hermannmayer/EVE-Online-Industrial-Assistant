@@ -1,6 +1,7 @@
 /** AI 助手停靠栏的单条消息：图片、工具步骤、思考过程、Markdown 正文、结构化错误卡片与自动执行审计条。 */
 import React from "react";
 import { useTranslation } from "react-i18next";
+import i18n from "../../../i18n";
 import { copyToClipboard } from "../../../lib/desktop";
 import type { NavKey } from "../../../theme/tokens";
 import { RhineButton } from "../../ui/RhineControls";
@@ -80,12 +81,12 @@ function formatMeta(meta: ExtendedMeta | undefined): string {
   } else if (typeof meta.status === "string" && meta.status.trim()) {
     parts.push(meta.status.trim());
   } else if (typeof meta.online === "boolean") {
-    parts.push(meta.online ? "在线" : "离线");
+    parts.push(meta.online ? i18n.t("common.ai.message.online") : i18n.t("common.ai.message.offline"));
   }
 
   const toolCount = Number(meta.tool_count ?? meta.toolCount ?? 0);
   if (Number.isFinite(toolCount) && toolCount > 0) {
-    parts.push(`${toolCount} 个工具`);
+    parts.push(i18n.t("common.ai.message.toolCount", { count: toolCount }));
   }
 
   const tokens = Number(meta.tokens ?? meta.total_tokens ?? meta.totalTokens ?? 0);
@@ -124,7 +125,11 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const { t } = useTranslation();
   const metaText = formatMeta(msg.meta);
   const showErrorCard = !isUser && (Boolean(msg.failed) || Boolean(msg.errorInfo));
-  const errorTitle = msg.errorInfo?.title || (msg.errorInfo?.code ? `请求失败 (${msg.errorInfo.code})` : "请求失败");
+  const errorTitle =
+    msg.errorInfo?.title ||
+    (msg.errorInfo?.code
+      ? t("common.ai.message.requestFailedCode", { code: msg.errorInfo.code })
+      : t("common.ai.message.requestFailed"));
   const errorReason = msg.errorInfo?.reason || msg.errorInfo?.message || (msg.failed ? msg.content : "");
   const errorHint = msg.errorInfo?.hint;
 
@@ -261,7 +266,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           )}
           {errorHint && (
             <div className="text-[var(--text-secondary)] break-words leading-relaxed" style={{ fontSize: "var(--fs-xs)" }}>
-              建议：{errorHint}
+              {t("common.ai.message.hintPrefix", { hint: errorHint })}
             </div>
           )}
           {!running && (prevUser || onCompactRetry || onOpenSettings) && (
@@ -271,17 +276,17 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   size="compact"
                   onClick={() => void sendPrompt(prevUser.content, prevUser.image || null, { regenerate: true })}
                 >
-                  重试
+                  {t("common.ai.message.retry")}
                 </RhineButton>
               )}
               {onCompactRetry && (
                 <RhineButton size="compact" onClick={onCompactRetry}>
-                  压缩上下文后重试
+                  {t("common.ai.message.compactAndRetry")}
                 </RhineButton>
               )}
               {onOpenSettings && (
                 <RhineButton size="compact" onClick={onOpenSettings}>
-                  打开 AI 设置
+                  {t("common.ai.message.openSettings")}
                 </RhineButton>
               )}
             </div>
@@ -319,7 +324,13 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       {msg.executedActions && msg.executedActions.length > 0 && (
         <div className="pt-1.5 border-t border-[var(--border)]/60 space-y-1">
           {msg.executedActions.map((action, idx) => {
-            const label = action.note || action.summary || action.title || action.label || action.kind || "已执行操作";
+            const label =
+              action.note ||
+              action.summary ||
+              action.title ||
+              action.label ||
+              action.kind ||
+              t("common.ai.message.actionFallback");
             const navRaw = action.targetNav || action.target_nav;
             const targetNav = navRaw ? normalizeNav(navRaw) : null;
             const undoToken = action.undoToken || action.undo_token;
@@ -330,7 +341,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 style={{ fontSize: "var(--fs-xs)" }}
               >
                 <span className="truncate text-[var(--text-secondary)]">
-                  {action.undone ? "已撤销 · " : "已执行 · "}
+                  {action.undone ? t("common.ai.message.actionUndonePrefix") : t("common.ai.message.actionDonePrefix")}
                   <span className="text-[var(--text-primary)]">{label}</span>
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
@@ -340,7 +351,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                       onClick={() => onUndoAction?.(action, idx)}
                       disabled={!onUndoAction}
                     >
-                      撤销
+                      {t("common.ai.message.undo")}
                     </RhineButton>
                   )}
                   {targetNav && (
@@ -351,7 +362,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                         else setNav(targetNav);
                       }}
                     >
-                      前往查看
+                      {t("common.ai.message.view")}
                     </RhineButton>
                   )}
                 </div>

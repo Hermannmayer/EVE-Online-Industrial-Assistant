@@ -197,9 +197,15 @@ export function MfgToolbar({
           icon="star"
           onClick={() =>
             onAskAi(
-              `请结合可制造物品浏览器当前筛选结果（中心 ${hub}，设施税 ${tax}%，匹配 ${totalMatched} 项，当前展示 ${rowCount} 项${
-                selectedTreeName ? `，分类「${selectedTreeName}」` : ""
-              }），帮我做组合选品并输出建单提案。`
+              t("windows.commerce.mfgAiPrompt", {
+                hub,
+                tax,
+                totalMatched,
+                rowCount,
+                treeClause: selectedTreeName
+                  ? t("windows.commerce.mfgAiPromptTreeClause", { name: selectedTreeName })
+                  : "",
+              })
             )
           }
         >

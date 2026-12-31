@@ -202,7 +202,7 @@ export function useHangarSettings() {
       }>(`/api/inventory/esi/preview?${params.toString()}`);
       if (res.ok === false) {
         setEsiPreviewGroups([]);
-        setEsiPreviewError(res.error || res.message || "拉取 ESI 空间站与分部列表失败");
+        setEsiPreviewError(res.error || res.message || t("dialogs.config.useHangarSettings.esiPreviewFailed"));
         return;
       }
       if (res.corp_id && cur.esi_binding.mode === "corp") {
@@ -212,10 +212,14 @@ export function useHangarSettings() {
       setEsiPreviewGroups(groups);
       const warns = [...(res.warnings ?? []), ...(res.divisions_warning ? [res.divisions_warning] : [])].filter(Boolean);
       if (groups.length === 0) {
-        setEsiPreviewError("未找到可用的空间站或军团机库分部数据");
+        setEsiPreviewError(t("dialogs.config.useHangarSettings.esiPreviewEmpty"));
       } else {
-        if (warns.length > 0) setEsiPreviewError(warns.join("；"));
-        pushToast("已拉取 ESI 列表", `共获取 ${groups.length} 个分组`, "success");
+        if (warns.length > 0) setEsiPreviewError(warns.join(t("dialogs.config.useHangarSettings.esiPreviewWarnSep")));
+        pushToast(
+          t("dialogs.config.useHangarSettings.esiPreviewSuccessTitle"),
+          t("dialogs.config.useHangarSettings.esiPreviewSuccessMsg", { count: groups.length }),
+          "success"
+        );
       }
     } catch (err) {
       setEsiPreviewGroups([]);

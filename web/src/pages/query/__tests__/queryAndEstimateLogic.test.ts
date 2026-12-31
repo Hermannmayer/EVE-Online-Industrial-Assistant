@@ -74,6 +74,8 @@ describe("useEstimatePage", () => {
       await result.current.handleSendToPlan();
     });
 
-    expect(useShellStore.getState().toasts.some((t) => t.title === "转工业排产失败" && t.level === "error")).toBe(true);
+    expect(
+      useShellStore.getState().toasts.some((t) => t.title === "estimate.toasts.sendToPlanFailTitle" && t.level === "error")
+    ).toBe(true);
   });
 });

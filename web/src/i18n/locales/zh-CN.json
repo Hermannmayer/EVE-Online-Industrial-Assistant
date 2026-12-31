@@ -730,6 +730,37 @@
       "tabParams": "参数与工具",
       "tabProcurement": "缺料采购",
       "title": "决策工作台"
+    },
+    "esiReconcile": {
+      "loadFailed": "无法读取 ESI 实盘产线",
+      "title": "ESI 实盘产线对账",
+      "summary": "共 {{total}} 条（个人 {{personal}} · 军团 {{corp}} · 在制 {{active}}）",
+      "readyBadge": "可交付 {{count}}",
+      "diffBadge": "差异 {{count}}",
+      "noDiffBadge": "无差异",
+      "readOnlyHint": "仅对账展示，不会自动修改本地计划",
+      "filterAll": "全部 ({{count}})",
+      "filterPersonal": "个人 ({{count}})",
+      "filterCorp": "军团 ({{count}})",
+      "syncing": "同步中…",
+      "refresh": "刷新",
+      "collapse": "收起",
+      "diffDetected": "检测到 {{count}} 项双轨对账差异",
+      "diffFallback": "对账差异",
+      "fetchError": "拉取 ESI 实盘产线失败：{{error}}",
+      "loading": "正在拉取个人与军团 ESI 作业…",
+      "empty": "当前筛选下暂无 ESI 在制或可交付作业",
+      "jobFallback": "作业 #{{id}}",
+      "scopeCorp": "军团",
+      "scopePersonal": "个人",
+      "personalChar": "个人角色",
+      "ready": "可交付",
+      "runs": "{{count}}轮",
+      "completed": "已完成",
+      "toggleTip": "查看个人与军团 ESI 实盘产线并与本地计划进行双轨对账",
+      "toggleDiff": "ESI 实盘产线（差异 {{count}}）",
+      "toggleReady": "ESI 实盘产线（可交付 {{count}}）",
+      "toggleDefault": "ESI 实盘产线（个人+军团）"
     }
   },
   "query": {
@@ -763,7 +794,8 @@
       "segSell": "卖单",
       "segBuy": "买单",
       "segInventory": "机库库存",
-      "segLines": "在制产线"
+      "segLines": "在制产线",
+      "clickToStorage": " · 点击前往仓库管理"
     },
     "charts": {
       "avgPrice": "均价",
@@ -808,7 +840,9 @@
       "hideHistory": "隐藏90日趋势",
       "historyTitle": "90 日历史行情（{{engine}}）",
       "showHistory": "90日趋势图",
-      "volume": "体积 {{value}} m³"
+      "volume": "体积 {{value}} m³",
+      "openMarketInGame": "游戏内打开市场",
+      "openMarketInGameTip": "在游戏客户端中打开该物品的市场详情"
     },
     "hub": {
       "buy": "买单 ↓",
@@ -990,7 +1024,11 @@
       "orderCheckFailed": "挂单核对失败",
       "pinTitle": "置顶切换",
       "pinUnsupported": "当前浏览器模式不支持 OS 级置顶",
-      "queryFailed": "查询失败"
+      "queryFailed": "查询失败",
+      "openMarketFailed": "游戏内打开市场失败",
+      "openMarketSent": "已发送打开市场指令",
+      "openMarketSentMsg": "已在游戏客户端请求打开 #{{id}} 市场详情",
+      "requestFailed": "请求未成功"
     },
     "toolbar": {
       "advice": "盘口挂单建议",
@@ -1023,7 +1061,18 @@
       "refresh": "刷新",
       "tabItems": "机库管理",
       "tabBlueprints": "蓝图管理",
-      "unconfiguredHangar": "未配置机库"
+      "unconfiguredHangar": "未配置机库",
+      "scopeCorp": "军团",
+      "scopePersonal": "个人",
+      "bindingSyncFailed": "按绑定同步失败",
+      "esiSyncFailed": "ESI 同步未成功",
+      "bindingSyncOk": "已按绑定同步",
+      "kindBlueprints": "蓝图",
+      "kindItems": "物品",
+      "bindingSyncDone": "同步{{kind}}完成{{suffix}}",
+      "bindingSyncUpdated": "（更新 {{count}} 项）",
+      "syncing": "同步中…",
+      "syncByBinding": "按绑定同步"
     },
     "columns": {
       "icon": "图标",
@@ -1067,7 +1116,9 @@
       "material": "材料",
       "product": "成品",
       "multiplierTip": "价格调整倍率（0.10 ~ 10.00）",
-      "unreliableTip": "该物品的市场深度立不住价：卖侧挂单量极小（或根本没有买盘），「最低卖单价」不代表能卖到的价；本行按卖单价的估值已不计入总额。"
+      "unreliableTip": "该物品的市场深度立不住价：卖侧挂单量极小（或根本没有买盘），「最低卖单价」不代表能卖到的价；本行按卖单价的估值已不计入总额。",
+      "hubAria": "{{label}} 枢纽",
+      "typeAria": "{{label}} 价格类型"
     },
     "hubs": {
       "Jita": "吉他 (Jita)",
@@ -1101,7 +1152,9 @@
       "count": "共 {{count}} 项",
       "sellValue": "按卖单价格: {{value}} ISK",
       "unreliable": "⚠ {{count}} 项市价不可信，{{value}} ISK 未计入",
-      "bookCost": "账面总成本：<bold>{{value}} ISK</bold>"
+      "bookCost": "账面总成本：<bold>{{value}} ISK</bold>",
+      "esiSync": "从 ESI 同步",
+      "esiSyncTip": "从 ESI 同步个人或小军团资产"
     },
     "itemsTable": {
       "searchPlaceholder": "搜索物品名称或 物品 ID...",
@@ -1121,7 +1174,11 @@
       "onlyUnused": "仅看未使用",
       "searchPlaceholder": "输入蓝图/产物名称...",
       "autoFill": "批量填充 T2/T3 蓝图成本",
-      "autoFillTip": "对当前筛选列表中的 T2/T3 蓝图拷贝按发明期望成本批量填写「蓝图成本」列（多选后右键也可仅填充选中项）"
+      "autoFillTip": "对当前筛选列表中的 T2/T3 蓝图拷贝按发明期望成本批量填写「蓝图成本」列（多选后右键也可仅填充选中项）",
+      "esiSync": "从 ESI 同步",
+      "esiSyncTip": "从 ESI 同步个人或小军团蓝图",
+      "onlyProfitable": "仅看盈利",
+      "onlyReady": "可开工"
     },
     "blueprintsTable": {
       "loading": "加载蓝图数据中...",
@@ -1141,9 +1198,14 @@
         "deleteSingle": "删除",
         "pickFromOther": "从其他机库移入…",
         "copyName": "复制名称",
-        "viewDetails": "查看物品详情",
+        "viewDetails": "查看物品盘口",
         "addWatchlist": "加入关注",
-        "askAi": "问 AI 分析此物品"
+        "askAi": "问 AI 分析此物品",
+        "sendToEstimate": "送去估价台 ({{count}})",
+        "sendToEstimateSingle": "送去估价台",
+        "openMarketInGame": "游戏内打开市场",
+        "copyMultibuy": "复制 Multibuy ({{count}})",
+        "copyMultibuySingle": "复制 Multibuy"
       },
       "blueprint": {
         "research": "研究分析",
@@ -1160,7 +1222,11 @@
         "addToResearch": "加入效率研究规划",
         "editLevels": "修改蓝图等级 (ME/TE)",
         "editRuns": "修改流程数",
-        "editAll": "编辑全部蓝图参数…"
+        "editAll": "编辑全部蓝图参数…",
+        "batchAddToMfgSingle": "一键加入工业排产",
+        "batchAddToMfg": "一键加入工业排产 ({{count}})",
+        "sendToEstimate": "送去估价对比 ({{count}})",
+        "sendToEstimateSingle": "送去估价对比"
       }
     },
     "dialogs": {
@@ -1295,7 +1361,11 @@
       "loadHangarsFailed": "加载机库列表失败",
       "loadItemsFailed": "加载机库物品失败",
       "loadBlueprintsFailed": "加载蓝图库失败",
-      "priceSettingsFailed": "更新价格源设置失败"
+      "priceSettingsFailed": "更新价格源设置失败",
+      "multibuyCopiedTitle": "已复制 Multibuy",
+      "multibuyCopiedMsg": "共 {{count}} 种物品（名\\t量）",
+      "openMarketFailed": "游戏内打开市场失败",
+      "openMarketSent": "已发送打开市场指令"
     },
     "ai": {
       "hangarPill": "机库：{{hangar}}",
@@ -1309,7 +1379,58 @@
       "researchPrompt": "请分析蓝图「{{name}}」(ID={{id}}, {{kind}}, ME{{me}}/TE{{te}}) 的制造、拷贝、发明与效率研究性价比。",
       "itemPrompt": "请帮我分析 {{name}} (type_id={{id}}) 的当前库存成本（{{cost}} ISK，共 {{quantity}} 个）、近期市场行情与处理建议（留用、制造还是出售）。"
     },
-    "watchlistNote": "源自机库：{{hangar}}"
+    "watchlistNote": "源自机库：{{hangar}}",
+    "esiImport": {
+      "errRoleTitle": "缺少游戏内军团角色权限",
+      "errRoleDetail": "当前角色缺少 Director 或 Factory Manager 角色，无法读取军团资产或蓝图。",
+      "err403Title": "ESI 权限不足（HTTP 403）",
+      "errScopeTitle": "缺少对应 ESI Scope 授权",
+      "errScopeDetail": "当前角色未勾选个人/军团仓库与蓝图对应的 ESI Scope，或游戏内角色权限不足。请前往 ESI 授权管理重新授权。",
+      "errPreviewTitle": "拉取 ESI 预览失败",
+      "errPreviewDetail": "请检查网络连接、ESI 令牌有效性以及当前角色是否已完成授权。",
+      "noTargetTitle": "请选择目标机库",
+      "noTargetMsg": "当前没有可用的目标机库。",
+      "noGroupTitle": "请至少选择一个分组",
+      "noGroupMsg": "勾选至少一个空间站或分部后再执行导入。",
+      "importFailed": "导入失败",
+      "doneItems": "ESI 物品同步完成",
+      "doneBlueprints": "ESI 蓝图同步完成",
+      "doneMsg": "已导入 {{applied}} 条{{skipped}}",
+      "skippedSuffix": "，跳过 {{count}} 条",
+      "autoSelectChar": "自动选择默认授权角色",
+      "titleItems": "从 ESI 同步仓库物品",
+      "titleBlueprints": "从 ESI 同步蓝图库",
+      "scopeCorp": "小军团",
+      "scopePersonal": "个人",
+      "kindItems": "物品",
+      "kindBlueprints": "蓝图",
+      "kindAssets": "资产",
+      "subtitle": "按空间站/建筑与军团机库分部（CorpSAG1~CorpSAG7）选择要同步的数据",
+      "selectedSummary": "已选 {{groups}} 个分组 · 共 {{count}} 条记录",
+      "cancel": "取消",
+      "importing": "导入中…",
+      "modeFullBtn": "全量覆盖导入",
+      "modeIncBtn": "增量累加导入",
+      "source": "来源",
+      "refreshPreview": "刷新预览",
+      "authChar": "授权角色",
+      "authCharAria": "选择 ESI 授权角色",
+      "targetHangar": "目标机库",
+      "createHangarFirst": "请先创建机库",
+      "targetHangarAria": "选择目标机库",
+      "importMode": "导入模式",
+      "modeIncOpt": "增量累加（保留现有记录）",
+      "modeFullOpt": "全量覆盖（替换当前机库）",
+      "importModeAria": "选择导入模式",
+      "corpHint": "提示：小军团资产/蓝图需同时满足两项条件：① 在 ESI 授权管理中勾选军团 Scope；② 该角色在游戏内拥有 Director 或 Factory Manager 角色。",
+      "goToEsiAuth": "前往 ESI 授权管理",
+      "selectAllGroups": "全选分组（{{count}}）",
+      "corpIdBadge": "军团 ID: {{id}}",
+      "loadingGroups": "正在从 ESI 拉取{{scope}}{{kind}}分组…",
+      "errorEmptyGroups": "无法显示分组列表，请先解决上方权限或授权问题。",
+      "noGroups": "当前{{scope}}暂无可同步的{{kind}}分组。",
+      "rowCount": "{{count}} 条"
+    }
   },
   "errorBoundary": {
     "title": "界面出现异常",

@@ -72,8 +72,8 @@ describe("OrderbookDrawer", () => {
       <OrderbookDrawer regionId={10000002} hubName="Jita" row={SAMPLE_ROW_B} onClose={vi.fn()} />
     );
 
-    expect(await screen.findByText("激烈 · 近1h 7 单")).toBeInTheDocument();
-    expect(screen.getByText("保本改单: 3 次")).toBeInTheDocument();
+    expect(await screen.findByText("trade.station.orderbook.compIntense")).toBeInTheDocument();
+    expect(screen.getByText("trade.station.orderbook.breakevenRelists")).toBeInTheDocument();
     expect(screen.getByText("15m")).toBeInTheDocument();
     expect(screen.getByText("120m")).toBeInTheDocument();
 
@@ -93,7 +93,7 @@ describe("OrderbookDrawer", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("激烈 · 近1h 7 单")).toBeInTheDocument();
+      expect(screen.getByText("trade.station.orderbook.compIntense")).toBeInTheDocument();
     });
   });
 
@@ -122,7 +122,7 @@ describe("OrderbookDrawer", () => {
 
     render(<OrderbookDrawer regionId={10000002} hubName="Jita" row={SAMPLE_ROW_A} onClose={vi.fn()} />);
 
-    const buyBtn = await screen.findByText(/推荐买一价/);
+    const buyBtn = await screen.findByText("trade.station.orderbook.recBuyHint");
     fireEvent.click(buyBtn.closest("button") as HTMLButtonElement);
     expect(writeText).toHaveBeenCalledWith("4.55");
   });

@@ -3,6 +3,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import i18n from "../../../i18n";
 import { apiGet } from "../../../lib/api";
 import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import type { StationTradingRow, TradeProfile } from "../types";
@@ -13,11 +14,11 @@ export interface CharacterOption {
 }
 
 export const STATION_HUB_OPTIONS = [
-  { id: 10000002, name: "Jita", label: "吉他 (Jita)", satellite: "Perimeter" },
-  { id: 10000043, name: "Amarr", label: "艾玛 (Amarr)", satellite: "Ashab" },
-  { id: 10000032, name: "Dodixie", label: "多迪谢 (Dodixie)", satellite: "Botane" },
-  { id: 10000030, name: "Rens", label: "伦斯 (Rens)", satellite: null },
-  { id: 10000042, name: "Hek", label: "赫克 (Hek)", satellite: null },
+  { id: 10000002, name: "Jita", get label() { return i18n.t("trade.station.hubs.Jita"); }, satellite: "Perimeter" },
+  { id: 10000043, name: "Amarr", get label() { return i18n.t("trade.station.hubs.Amarr"); }, satellite: "Ashab" },
+  { id: 10000032, name: "Dodixie", get label() { return i18n.t("trade.station.hubs.Dodixie"); }, satellite: "Botane" },
+  { id: 10000030, name: "Rens", get label() { return i18n.t("trade.station.hubs.Rens"); }, satellite: null },
+  { id: 10000042, name: "Hek", get label() { return i18n.t("trade.station.hubs.Hek"); }, satellite: null },
 ] as const;
 
 export function useStationTrading() {

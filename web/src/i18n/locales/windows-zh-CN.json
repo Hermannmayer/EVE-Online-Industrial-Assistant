@@ -327,7 +327,10 @@
         "adviceTitle": "买 / 卖建议（点击复制）",
         "copyBuyAdvice": "买入建议",
         "copySellAdvice": "卖出建议",
-        "rationale": "依据"
+        "rationale": "依据",
+        "unknown": "未知",
+        "aiPromptItem": "请基于以下数据进一步研判物品「{{name}}」(#{{typeId}}, {{hub}})：结论={{verdict}}，建议买价={{buyPrice}}，建议卖价={{sellPrice}}，价差={{spreadPct}}，净价差={{netSpreadPct}}，近7天日均={{dayVolume}}，安全日量={{safeDailyVolume}}，90日分位={{percentile90d}}%。",
+        "aiPromptWatchlist": "请结合当前关注列表价差与高汇率 LP 商店条目，给出今天最值得执行的交易与制造建议"
       }
     },
     "launcher": {
@@ -415,7 +418,11 @@
         "noteLabel": "备注内容",
         "notePlaceholder": "输入计划备注...",
         "saveNote": "保存备注"
-      }
+      },
+      "toolbarAiPrompt": "请对产线启动器当前视图做启动顺序诊断（类别筛选：{{category}}，人物筛选：{{char}}，产线占用摘要：{{occupancy}}），优先列出高时薪、可立即开工且不抢槽位的启动顺序。",
+      "allCategories": "全部",
+      "allChars": "全部人物",
+      "none": "无"
     },
     "procurement": {
       "tabs": {
@@ -533,7 +540,8 @@
       },
       "fallback": {
         "plan": "计划 #{{id}}"
-      }
+      },
+      "toolbarAiPrompt": "请帮我优化采购清单（采购中心 {{hub}}，价格口径 {{priceType}}，需采购 {{count}} 项，估重 {{volume}} m³），结合体积与价格波动给出分批采购、挂单与跨区拿货建议。"
     },
     "commerce": {
       "mfg": {
@@ -720,7 +728,85 @@
           "markPurchased": "标记为已购买",
           "removeFromCart": "从购物车移除"
         }
+      },
+      "mfgAiPrompt": "请结合可制造物品浏览器当前筛选结果（中心 {{hub}}，设施税 {{tax}}%，匹配 {{totalMatched}} 项，当前展示 {{rowCount}} 项{{treeClause}}），帮我做组合选品并输出建单提案。",
+      "mfgAiPromptTreeClause": "，分类「{{name}}」",
+      "tradeCart": {
+        "title": "交易购物车",
+        "tabs": {
+          "haulingBuy": "跑商·直买扫货",
+          "haulingOrder": "跑商·挂单蹲收",
+          "stationBuy": "蹲站·挂买单",
+          "stationSell": "蹲站·挂卖/清仓"
+        },
+        "loadFailed": "加载交易购物车失败",
+        "copied": "已复制",
+        "updateCheckedFailed": "更新勾选状态失败",
+        "removeFailed": "移除条目失败",
+        "groupCleared": "已清空本组",
+        "clearGroupFailed": "清空本组失败",
+        "verifyDoneTitle": "核验完成",
+        "verifyDoneMsg": "已核验 {{fromHub}} → {{toHub}} 的 {{count}} 项实盘订单簿",
+        "verifyFailed": "核验失败",
+        "noPendingTitle": "无未完成项",
+        "noPendingMsg": "该组没有可复制的条目",
+        "copiedMultibuyTitle": "已复制本组 Multibuy",
+        "copiedMultibuyMsg": "{{label}} · {{count}} 行 ({{lang}})",
+        "refresh": "刷新",
+        "emptyTab": "当前分区暂无待执行条目（不同业务线与航线已自动隔离）",
+        "itemsCount": "{{count}} 项",
+        "jumpsCount": "{{count}} 跳",
+        "verifying": "核验中…",
+        "verifyLiveDepth": "核验实盘深度",
+        "copyGroupMultibuy": "复制本组 Multibuy",
+        "clearGroup": "清空本组",
+        "cargoLabel": "货柜 m³",
+        "valueLabel": "货值",
+        "netProfitLabel": "净利 {{value}}",
+        "ipjLabel": "ISK/跳 {{value}}",
+        "copyFieldName": "名称",
+        "copyFieldQty": "数量",
+        "clickCopyQty": "点击复制数量",
+        "copyFieldTargetPrice": "目标价",
+        "clickCopyTargetPrice": "点击复制目标报价",
+        "remove": "移除",
+        "liqTitle": "ESI 滞销清仓雷达与盈亏比",
+        "liqRefresh": "刷新清仓诊断",
+        "liqNetProfitDays": "近{{days}}日实现净利",
+        "liqAvgRoi": "平均回报率",
+        "liqFeeRatio": "改单费/毛利占比",
+        "liqOverCompetitive": " · 过度卷价",
+        "liqNoAuthHint": "当前角色未授权订单/钱包读取，清仓雷达已优雅降级为空列表。",
+        "liqRemainAndAge": "×{{qty}} · {{days}}天",
+        "liqFlagUnderwater": "倒挂",
+        "liqFlagStale": "滞销",
+        "liqFlagUndercut": "被压价",
+        "liqBreakevenCopy": "保本撤退价",
+        "liqBreakevenLabel": "保本价",
+        "liqMatchSellCopy": "贴卖一清仓价",
+        "liqMatchSellLabel": "贴卖一",
+        "liqDumpBuyCopy": "砸买一止损价",
+        "liqDumpBuyLabel": "砸买一"
       }
+    },
+    "titles": {
+      "launcher": "产线启动器",
+      "procurement": "采购小助手",
+      "tradeCart": "交易购物车",
+      "manufacturable": "可制造物品",
+      "allItems": "全物品浏览",
+      "planMaterials": "计划材料",
+      "marketAdvice": "市场建议",
+      "compare": "物品对比",
+      "costBreakdown": "成本拆解",
+      "researchCost": "研发成本",
+      "materialsSummary": "材料汇总",
+      "outputsSummary": "产出汇总",
+      "blueprintsSummary": "蓝图汇总",
+      "charUsage": "人物占用",
+      "materialCoverage": "材料覆盖率",
+      "aiAssistant": "AI 助手",
+      "initWizard": "初始化向导"
     }
   }
 }

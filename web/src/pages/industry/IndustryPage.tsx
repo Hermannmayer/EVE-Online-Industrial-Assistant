@@ -60,14 +60,14 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
       if (res && res.ok !== false) {
         setEsiJobsData(res);
       } else if (!silent) {
-        setEsiJobsError(res?.error || "无法读取 ESI 实盘产线");
+        setEsiJobsError(res?.error || t("industry.esiReconcile.loadFailed"));
       }
     } catch (err) {
       if (!silent) setEsiJobsError(String(err));
     } finally {
       if (!silent) setEsiJobsLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadEsiJobs(true);

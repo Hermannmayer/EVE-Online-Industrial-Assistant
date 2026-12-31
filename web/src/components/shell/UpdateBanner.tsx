@@ -150,7 +150,7 @@ export const UpdateBanner: React.FC = () => {
         silent: true,
       });
       if (res?.unverified && res.message) {
-        pushToast("安全提示", res.message, "warning");
+        pushToast(i18n.t("common.shell.update.securityTipTitle"), res.message, "warning");
         return;
       }
       if (res?.ok && res.mode === "installer") {
@@ -167,7 +167,7 @@ export const UpdateBanner: React.FC = () => {
         }
       }
     } catch (err) {
-      pushToast("打开安装包失败", String(err), "error");
+      pushToast(i18n.t("common.shell.update.openInstallerFailedTitle"), String(err), "error");
     }
   }, [pushToast]);
 
@@ -221,13 +221,13 @@ export const UpdateBanner: React.FC = () => {
             setSpeedText("");
             const verifiedHint =
               st.sha256_verified === true
-                ? "SHA-256 校验通过"
+                ? i18n.t("common.shell.update.shaVerified")
                 : st.sha256_verified === false
-                  ? "SHA-256 校验失败，请谨慎安装"
-                  : "Release 未提供 SHA-256";
+                  ? i18n.t("common.shell.update.shaFailed")
+                  : i18n.t("common.shell.update.shaMissing");
             pushToast(
-              "更新下载完成",
-              `${st.mirror_label || "默认线路"} · ${verifiedHint}`,
+              i18n.t("common.shell.update.downloadCompletedTitle"),
+              `${st.mirror_label || i18n.t("common.shell.update.defaultMirror")} · ${verifiedHint}`,
               "success"
             );
             if (autoInstallRef.current && st.sha256_verified === true) {
@@ -246,8 +246,8 @@ export const UpdateBanner: React.FC = () => {
             setDownloaded(false);
             setSpeedText("");
             pushToast(
-              "下载更新失败",
-              st.error || "所有下载线路均失败，请打开 Release 页面手动下载",
+              i18n.t("common.shell.update.downloadFailedTitle"),
+              st.error || i18n.t("common.shell.update.allMirrorsFailed"),
               "error"
             );
           }
@@ -327,7 +327,11 @@ export const UpdateBanner: React.FC = () => {
       });
       if (res?.ok === false) {
         setDownloading(false);
-        pushToast("下载更新失败", res.error || res.message || "请尝试打开 Release 页面手动下载", "error");
+        pushToast(
+          i18n.t("common.shell.update.downloadFailedTitle"),
+          res.error || res.message || i18n.t("common.shell.update.manualDownloadHint"),
+          "error"
+        );
         return;
       }
       if (res?.mirror_label) {
@@ -347,7 +351,7 @@ export const UpdateBanner: React.FC = () => {
       startPollingStatus();
     } catch (err) {
       setDownloading(false);
-      pushToast("下载更新失败", String(err), "error");
+      pushToast(i18n.t("common.shell.update.downloadFailedTitle"), String(err), "error");
     }
   };
 
@@ -377,7 +381,7 @@ export const UpdateBanner: React.FC = () => {
     try {
       await apiSend("POST", "/api/system/update/open-dir");
     } catch (err) {
-      pushToast("打开目录失败", String(err), "error");
+      pushToast(i18n.t("common.shell.update.openDirFailedTitle"), String(err), "error");
     }
   };
 
@@ -396,11 +400,11 @@ export const UpdateBanner: React.FC = () => {
       <div className="flex items-center gap-2.5 px-3 py-1.5">
         <RhineIcon name="arrows-clockwise" size={14} color="var(--primary)" />
         <span className="shrink-0 font-semibold text-[var(--text-bright)] tabular-nums">
-          发现新版本 {latestVersion}
+          {i18n.t("common.shell.update.newVersionAvailable", { version: latestVersion })}
         </span>
         {currentVersion && (
           <span className="shrink-0 text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
-            当前 {currentVersion}
+            {i18n.t("common.shell.update.currentVersion", { version: currentVersion })}
           </span>
         )}
         {summary && (
@@ -443,7 +447,9 @@ export const UpdateBanner: React.FC = () => {
                 {i18n.t("common.shell.updateAutoInstallLabel")}
               </label>
               <RhineButton size="compact" variant="primary" disabled={downloading} onClick={() => void handleDownload()}>
-                {downloading ? "下载中..." : "一键下载"}
+                {downloading
+                  ? i18n.t("common.shell.update.downloading")
+                  : i18n.t("common.shell.update.oneClickDownload")}
               </RhineButton>
               {downloading && (
                 <RhineButton size="compact" variant="ghost" onClick={() => void handleCancelDownload()}>
@@ -473,15 +479,15 @@ export const UpdateBanner: React.FC = () => {
           )}
           {info.release_url && /^https:\/\//i.test(info.release_url) && (
             <RhineButton size="compact" onClick={handleOpenRelease}>
-              打开 Release 页
+              {i18n.t("common.shell.update.openReleasePage")}
             </RhineButton>
           )}
           <RhineButton size="compact" variant="ghost" onClick={handleDismiss}>
-            忽略此版本
+            {i18n.t("common.shell.update.ignoreVersion")}
           </RhineButton>
           <button
             type="button"
-            title="暂时关闭"
+            title={i18n.t("common.shell.update.closeTemporarily")}
             onClick={() => setHidden(true)}
             className="w-5 h-5 flex items-center justify-center rounded-[2px] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >

@@ -169,13 +169,13 @@ describe("SyncConfigDialog", () => {
 
     render(React.createElement(SyncConfigDialog, { onSaved }));
 
-    expect(await screen.findByText("已暂停")).toBeInTheDocument();
+    expect(await screen.findByText("dialogs.settings.syncConfig.paused")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("恢复默认生命周期"));
+    fireEvent.click(screen.getByText("dialogs.settings.syncConfig.resetDefaults"));
 
     await waitFor(() => {
       expect(resetCalled).toBe(1);
-      expect(screen.getByText("运行中")).toBeInTheDocument();
+      expect(screen.getByText("dialogs.settings.syncConfig.running")).toBeInTheDocument();
       expect(onSaved).toHaveBeenCalledTimes(1);
     });
   });

@@ -24,11 +24,11 @@ interface SessionDrawerProps {
 
 type GroupKey = "pinned" | "today" | "week" | "earlier";
 
-const GROUP_LABELS: Record<GroupKey, string> = {
-  pinned: "置顶",
-  today: "今天",
-  week: "7 天内",
-  earlier: "更早",
+const GROUP_LABEL_KEYS: Record<GroupKey, string> = {
+  pinned: "common.ai.sessions.pinned",
+  today: "common.ai.sessions.today",
+  week: "common.ai.sessions.week",
+  earlier: "common.ai.sessions.earlier",
 };
 
 const GROUP_ORDER: GroupKey[] = ["pinned", "today", "week", "earlier"];
@@ -165,7 +165,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
           {!pinnedOpen && (
             <button
               type="button"
-              title="收起历史"
+              title={t("common.ai.sessions.collapseHistory")}
               onClick={onClose}
               className="w-7 h-7 inline-flex items-center justify-center rounded-[2px] text-[var(--text-secondary)] hover:text-[var(--text-bright)] hover:bg-[var(--bg-hover)] cursor-pointer"
             >
@@ -184,7 +184,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索对话..."
+            placeholder={t("common.ai.sessions.searchPlaceholder")}
             className="w-full h-7 pl-6 pr-6 rounded-[2px] bg-[var(--bg-dark)] border border-[var(--border)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/70 outline-none focus:border-[var(--primary)]"
             style={{ fontSize: "var(--fs-xs)" }}
           />
@@ -193,7 +193,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
               type="button"
               onClick={() => setQuery("")}
               className="absolute right-1.5 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
-              aria-label="清空搜索"
+              aria-label={t("common.ai.sessions.clearSearch")}
             >
               <RhineIcon name="x" size={11} />
             </button>
@@ -207,7 +207,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
             className="px-2 py-6 text-center text-[var(--text-secondary)] opacity-80"
             style={{ fontSize: "var(--fs-xs)" }}
           >
-            {query.trim() ? "没有匹配的对话" : "暂无历史对话"}
+            {query.trim() ? t("common.ai.sessions.noMatches") : t("common.ai.sessions.emptyHistory")}
           </div>
         ) : (
           GROUP_ORDER.map((groupKey) => {
@@ -219,7 +219,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
                   className="px-1.5 py-0.5 text-[var(--text-secondary)] opacity-75 font-medium tracking-wide"
                   style={{ fontSize: "10px" }}
                 >
-                  {GROUP_LABELS[groupKey]}
+                  {t(GROUP_LABEL_KEYS[groupKey])}
                 </div>
                 {list.map((s) => {
                   const isActive = s.id === activeSessionId;
@@ -245,12 +245,12 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
                         {isRunning ? (
                           <span
                             className="w-1.5 h-1.5 rounded-full bg-[var(--accent-yellow)] animate-pulse"
-                            title="正在生成"
+                            title={t("common.ai.sessions.generating")}
                           />
                         ) : hasUnread ? (
                           <span
                             className="w-1.5 h-1.5 rounded-full bg-[var(--accent-green)]"
-                            title="有新回复完成"
+                            title={t("common.ai.sessions.newReplyReady")}
                           />
                         ) : s.pinned ? (
                           <RhineIcon name="push-pin" size={10} className="text-[var(--primary)]" />
@@ -289,7 +289,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
                         <div className="hidden group-hover:flex items-center gap-0.5 shrink-0 bg-inherit pl-1">
                           <button
                             type="button"
-                            title={s.pinned ? "取消置顶" : "置顶"}
+                            title={s.pinned ? t("common.ai.sessions.unpin") : t("common.ai.sessions.pin")}
                             onClick={(e) => {
                               e.stopPropagation();
                               onTogglePinSession(s.id, !s.pinned);
@@ -304,7 +304,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
                           </button>
                           <button
                             type="button"
-                            title="重命名"
+                            title={t("common.ai.sessions.rename")}
                             onClick={(e) => {
                               e.stopPropagation();
                               startEditing(s);

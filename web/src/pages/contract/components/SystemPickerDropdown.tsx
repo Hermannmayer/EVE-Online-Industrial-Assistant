@@ -3,6 +3,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { RhineBadge, RhineSearchField } from "../../../components/ui/RhineControls";
 import type { ManagedSystem } from "./CourierSystemManagerModal";
@@ -25,6 +26,7 @@ export const SystemPickerDropdown: React.FC<SystemPickerDropdownProps> = ({
   onSelect,
   onClear,
 }) => {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SystemSearchItem[]>([]);
@@ -103,8 +105,8 @@ export const SystemPickerDropdown: React.FC<SystemPickerDropdownProps> = ({
         {clearable && system && onClear && (
           <button
             type="button"
-            title={`清空${label}`}
-            aria-label={`清空${label}`}
+            title={t("contract.sysPicker.clearTitle", { label })}
+            aria-label={t("contract.sysPicker.clearTitle", { label })}
             onClick={onClear}
             className="px-1.5 py-0.5 h-full rounded-r-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent-red)] cursor-pointer"
           >
@@ -117,16 +119,16 @@ export const SystemPickerDropdown: React.FC<SystemPickerDropdownProps> = ({
           <RhineSearchField
             value={query}
             onChange={setQuery}
-            placeholder={`输入星系名切换${label}…`}
+            placeholder={t("contract.sysPicker.placeholder", { label })}
             className="w-full"
           />
           <div className="max-h-[200px] overflow-auto divide-y divide-[var(--border)]/40">
             {searching ? (
-              <div className="p-2 text-center text-[var(--text-secondary)]">搜索中…</div>
+              <div className="p-2 text-center text-[var(--text-secondary)]">{t("contract.sysPicker.searching")}</div>
             ) : query.trim() && results.length === 0 ? (
-              <div className="p-2 text-center text-[var(--text-secondary)]">无匹配星系</div>
+              <div className="p-2 text-center text-[var(--text-secondary)]">{t("contract.sysPicker.noResults")}</div>
             ) : !query.trim() ? (
-              <div className="p-2 text-center text-[var(--text-secondary)]">输入关键词检索{label}星系</div>
+              <div className="p-2 text-center text-[var(--text-secondary)]">{t("contract.sysPicker.hint", { label })}</div>
             ) : (
               results.map((sys) => (
                 <button

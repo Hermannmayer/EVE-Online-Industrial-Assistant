@@ -67,8 +67,8 @@ export function EstimateTotalsBar({
             {refineComparableSell > 0 && (
               <RhineBadge tone={refineDelta > 0 ? "green" : "cyan"}>
                 {refineDelta > 0
-                  ? `精炼多赚 +${fmtShortIsk(refineDelta)}`
-                  : "直卖划算"}
+                  ? t("estimate.totals.refineBetter", { value: fmtShortIsk(refineDelta) })
+                  : t("estimate.totals.directSellBetter")}
               </RhineBadge>
             )}
           </div>
@@ -138,7 +138,7 @@ export function EstimateTotalsBar({
           disabled={sendingToPlan || selectedCount === 0}
           onClick={() => void onSendToPlan()}
         >
-          {sendingToPlan ? "转排产中..." : "转工业排产"}
+          {sendingToPlan ? t("estimate.totals.sendingToPlan") : t("estimate.totals.sendToPlan")}
         </RhineButton>
       </div>
     </div>

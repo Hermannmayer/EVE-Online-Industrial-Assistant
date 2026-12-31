@@ -4,24 +4,25 @@
 
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import i18n from "../../../i18n";
 import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { PROTOCOL_OPTIONS } from "./helpers";
 import type { AiSettingsController } from "./useAiSettings";
 
 function describeTemperature(temp: number): string {
-  if (temp <= 0.3) return "严谨算账";
-  if (temp <= 0.8) return "均衡分析";
-  return "发散创意";
+  if (temp <= 0.3) return i18n.t("dialogs.settings.aiSettings.tempStrict");
+  if (temp <= 0.8) return i18n.t("dialogs.settings.aiSettings.tempBalanced");
+  return i18n.t("dialogs.settings.aiSettings.tempCreative");
 }
 
 function groupToolNames(names: string[]): Array<{ label: string; count: number; items: string[] }> {
   const buckets: Array<{ label: string; prefixes: string[]; items: string[] }> = [
-    { label: "工业", prefixes: ["industry", "plan", "blueprint", "bp_", "prod", "manufacture", "queue"], items: [] },
-    { label: "市场", prefixes: ["market", "price", "order", "trade", "arbitrage", "stale"], items: [] },
-    { label: "合同", prefixes: ["contract"], items: [] },
-    { label: "快递", prefixes: ["courier", "haul", "freight", "shipping"], items: [] },
-    { label: "界面遥控", prefixes: ["ui", "nav", "navigate", "page", "window", "view", "theme", "tab"], items: [] },
-    { label: "ESI 联动", prefixes: ["esi", "waypoint", "open_window", "char", "character"], items: [] },
+    { label: i18n.t("dialogs.settings.aiSettings.toolGroupIndustry"), prefixes: ["industry", "plan", "blueprint", "bp_", "prod", "manufacture", "queue"], items: [] },
+    { label: i18n.t("dialogs.settings.aiSettings.toolGroupMarket"), prefixes: ["market", "price", "order", "trade", "arbitrage", "stale"], items: [] },
+    { label: i18n.t("dialogs.settings.aiSettings.toolGroupContract"), prefixes: ["contract"], items: [] },
+    { label: i18n.t("dialogs.settings.aiSettings.toolGroupCourier"), prefixes: ["courier", "haul", "freight", "shipping"], items: [] },
+    { label: i18n.t("dialogs.settings.aiSettings.toolGroupUi"), prefixes: ["ui", "nav", "navigate", "page", "window", "view", "theme", "tab"], items: [] },
+    { label: i18n.t("dialogs.settings.aiSettings.toolGroupEsi"), prefixes: ["esi", "waypoint", "open_window", "char", "character"], items: [] },
   ];
   const others: string[] = [];
 
@@ -36,7 +37,7 @@ function groupToolNames(names: string[]): Array<{ label: string; count: number; 
     .filter((b) => b.items.length > 0)
     .map((b) => ({ label: b.label, count: b.items.length, items: b.items }));
   if (others.length > 0) {
-    out.push({ label: "其他", count: others.length, items: others });
+    out.push({ label: i18n.t("dialogs.settings.aiSettings.toolGroupOther"), count: others.length, items: others });
   }
   return out;
 }
@@ -45,7 +46,7 @@ function formatAuditTime(ts?: string): string {
   if (!ts) return "—";
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return ts;
-  return d.toLocaleString("zh-CN", {
+  return d.toLocaleString(i18n.language || "zh-CN", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -54,43 +55,49 @@ function formatAuditTime(ts?: string): string {
 }
 
 /** 本地模型服务探测按钮：触发自动识别本机 Ollama / LM Studio 服务。 */
-export const AiLocalDetectButton: React.FC<{ onDetect: () => Promise<void> | void }> = ({ onDetect }) => (
-  <RhineButton size="compact" onClick={() => void onDetect()} className="shrink-0">
-    探测本地 Ollama/LM Studio
-  </RhineButton>
-);
+export const AiLocalDetectButton: React.FC<{ onDetect: () => Promise<void> | void }> = ({ onDetect }) => {
+  const { t } = useTranslation();
+  return (
+    <RhineButton size="compact" onClick={() => void onDetect()} className="shrink-0">
+      {t("dialogs.settings.aiSettings.detectLocalFull")}
+    </RhineButton>
+  );
+};
 
 /** 视觉能力开关与服务商补充提示块。 */
 export const AiVisionCapabilityRow: React.FC<{
   supportsImage: boolean;
   providerHint: string;
   onToggleImage: (checked: boolean) => void;
-}> = ({ supportsImage, providerHint, onToggleImage }) => (
-  <>
-    <label className="flex items-start gap-2 pt-1.5 border-t border-[var(--border)]/60 cursor-pointer">
-      <input
-        type="checkbox"
-        checked={supportsImage}
-        onChange={(e) => onToggleImage(e.target.checked)}
-        className="mt-0.5 accent-[var(--primary)]"
-      />
-      <span className="space-y-0.5">
-        <span className="block text-[var(--text-primary)]">允许截图粘贴（视觉支持）</span>
-        <span className="block text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-          开启后可在 AI 对话框直接 Ctrl+V 粘贴截图
+}> = ({ supportsImage, providerHint, onToggleImage }) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      <label className="flex items-start gap-2 pt-1.5 border-t border-[var(--border)]/60 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={supportsImage}
+          onChange={(e) => onToggleImage(e.target.checked)}
+          className="mt-0.5 accent-[var(--primary)]"
+        />
+        <span className="space-y-0.5">
+          <span className="block text-[var(--text-primary)]">{t("dialogs.settings.aiSettings.allowImageTitle")}</span>
+          <span className="block text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+            {t("dialogs.settings.aiSettings.allowImageDesc")}
+          </span>
         </span>
-      </span>
-    </label>
+      </label>
 
-    {providerHint && (
-      <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-        {providerHint === "localNoKey" && "当前为本地服务预设，无需填写 API Key。"}
-        {providerHint === "noModelList" && "该服务商不支持自动拉取模型列表，请手动输入模型名称。"}
-        {providerHint === "localDetected" && "已自动填入本地服务地址，保存后即可使用。"}
-      </div>
-    )}
-  </>
-);
+      {providerHint && (
+        <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+          {providerHint === "localNoKey" && t("dialogs.settings.aiSettings.hintLocalNoKey")}
+          {providerHint === "noModelList" && t("dialogs.settings.aiSettings.hintNoModelList")}
+          {providerHint === "localDetected" && t("dialogs.settings.aiSettings.hintLocalDetected")}
+        </div>
+      )}
+    </>
+  );
+};
 
 /** 卡片 3：高级模型参数（默认折叠），覆盖协议驱动、快模型、温度、窗口与计费。 */
 export const AiAdvancedParamsCard: React.FC<{
@@ -128,7 +135,10 @@ export const AiAdvancedParamsCard: React.FC<{
         value: opt.value,
         label:
           opt.value === "" && aiEffectiveProtocol
-            ? `${t(opt.labelKey)}（当前：${aiEffectiveProtocol}）`
+            ? t("dialogs.settings.aiSettings.protocolCurrent", {
+                label: t(opt.labelKey),
+                current: aiEffectiveProtocol,
+              })
             : t(opt.labelKey),
       })),
     [t, aiEffectiveProtocol]
@@ -140,14 +150,14 @@ export const AiAdvancedParamsCard: React.FC<{
         className="px-3 py-2.5 cursor-pointer select-none flex items-center justify-between text-[var(--text-bright)] font-semibold hover:bg-[var(--bg-hover)]/40"
         style={{ fontSize: "var(--fs-md)" }}
       >
-        <span>高级模型参数</span>
+        <span>{t("dialogs.settings.aiSettings.advancedParamsTitle")}</span>
         <span className="text-[var(--text-secondary)] font-normal" style={{ fontSize: "var(--fs-sm)" }}>
-          协议、快模型、温度与计费
+          {t("dialogs.settings.aiSettings.advancedParamsSubtitle")}
         </span>
       </summary>
       <div className="px-3 pb-3 pt-2 border-t border-[var(--border)]/60 space-y-3">
         <div className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-2 items-center">
-          <span className="text-[var(--text-secondary)]">协议驱动</span>
+          <span className="text-[var(--text-secondary)]">{t("dialogs.settings.aiSettings.protocol")}</span>
           <RhineSelect
             value={aiProtocol}
             onChange={(val) => {
@@ -155,11 +165,11 @@ export const AiAdvancedParamsCard: React.FC<{
               setAiDirty(true);
             }}
             options={protocolOptions}
-            ariaLabel="选择 API 协议驱动"
+            ariaLabel={t("dialogs.settings.aiSettings.selectProtocolAria")}
             className="w-full"
           />
 
-          <span className="text-[var(--text-secondary)]">轻量快模型</span>
+          <span className="text-[var(--text-secondary)]">{t("dialogs.settings.aiSettings.fastModelShort")}</span>
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <input
@@ -168,7 +178,7 @@ export const AiAdvancedParamsCard: React.FC<{
                   setAiFastModel(e.target.value);
                   setAiDirty(true);
                 }}
-                placeholder="留空则沿用主模型"
+                placeholder={t("dialogs.settings.aiSettings.fastModelPlaceholderNew")}
                 className="flex-1 h-[28px] bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] px-2 text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
               />
               <RhineSelect
@@ -181,13 +191,13 @@ export const AiAdvancedParamsCard: React.FC<{
                   }
                 }}
                 options={modelSelectOptions}
-                placeholder="选择"
-                ariaLabel="从已拉取列表选择轻量快模型"
+                placeholder={t("dialogs.settings.aiSettings.selectPlaceholder")}
+                ariaLabel={t("dialogs.settings.aiSettings.selectFastModelAria")}
                 className="w-[120px] shrink-0"
               />
             </div>
             <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-              用于自动压缩摘要与会话命名
+              {t("dialogs.settings.aiSettings.fastModelHint")}
             </div>
           </div>
 
@@ -229,7 +239,7 @@ export const AiAdvancedParamsCard: React.FC<{
           />
           <div className="space-y-0.5">
             <RhineInput
-              label="上下文窗口"
+              label={t("dialogs.settings.aiSettings.contextWindow")}
               type="number"
               min={0}
               step={4096}
@@ -241,11 +251,11 @@ export const AiAdvancedParamsCard: React.FC<{
               className="w-full"
             />
             <div className="text-[var(--text-secondary)] pl-1" style={{ fontSize: "var(--fs-sm)" }}>
-              0 = 自动探测
+              {t("dialogs.settings.aiSettings.contextWindowAutoHint")}
             </div>
           </div>
           <RhineInput
-            label="超时（秒）"
+            label={t("dialogs.settings.aiSettings.timeoutLabel")}
             type="number"
             min={10}
             max={300}
@@ -258,7 +268,7 @@ export const AiAdvancedParamsCard: React.FC<{
             className="w-full"
           />
           <RhineInput
-            label="输入单价(¥/M)"
+            label={t("dialogs.settings.aiSettings.inputPriceShort")}
             type="number"
             step={0.01}
             min={0}
@@ -270,7 +280,7 @@ export const AiAdvancedParamsCard: React.FC<{
             className="w-full"
           />
           <RhineInput
-            label="输出单价(¥/M)"
+            label={t("dialogs.settings.aiSettings.outputPriceShort")}
             type="number"
             step={0.01}
             min={0}
@@ -293,7 +303,7 @@ export const AiAdvancedParamsCard: React.FC<{
             }}
             className="accent-[var(--primary)]"
           />
-          <span>允许连接局域网私网地址（如 192.168.x.x）</span>
+          <span>{t("dialogs.settings.aiSettings.allowLanDesc")}</span>
         </label>
       </div>
     </details>
@@ -302,6 +312,7 @@ export const AiAdvancedParamsCard: React.FC<{
 
 /** 卡片 4：工具能力与诊断（默认折叠），含工具分组、System Prompt 预览与操作审计日志。 */
 export const AiDiagnosticsCard: React.FC<{ ai: AiSettingsController }> = ({ ai }) => {
+  const { t } = useTranslation();
   const {
     aiToolNames,
     aiToolsLoading,
@@ -329,23 +340,29 @@ export const AiDiagnosticsCard: React.FC<{ ai: AiSettingsController }> = ({ ai }
         className="px-3 py-2.5 cursor-pointer select-none flex items-center justify-between text-[var(--text-bright)] font-semibold hover:bg-[var(--bg-hover)]/40"
         style={{ fontSize: "var(--fs-md)" }}
       >
-        <span>工具能力与诊断</span>
+        <span>{t("dialogs.settings.aiSettings.diagnosticsTitle")}</span>
         <span className="text-[var(--text-secondary)] font-normal" style={{ fontSize: "var(--fs-sm)" }}>
-          工具分组、System Prompt 与审计日志
+          {t("dialogs.settings.aiSettings.diagnosticsSubtitle")}
         </span>
       </summary>
       <div className="px-3 pb-3 pt-2 border-t border-[var(--border)]/60 space-y-3">
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="text-[var(--text-primary)] font-medium">
-              可用工具：{aiToolsLoading ? "加载中…" : `${aiToolNames.length} 个`}
+              {t("dialogs.settings.aiSettings.availableToolsLabel", {
+                value: aiToolsLoading
+                  ? t("dialogs.settings.aiSettings.loadingEllipsis")
+                  : t("dialogs.settings.aiSettings.toolsCount", { count: aiToolNames.length }),
+              })}
             </div>
             <div className="flex items-center gap-2">
               <RhineButton size="compact" disabled={aiToolsLoading} onClick={() => void loadDiagnostics()}>
-                刷新
+                {t("dialogs.settings.aiSettings.refresh")}
               </RhineButton>
               <RhineButton size="compact" onClick={() => void togglePromptPreview()}>
-                {promptPreviewVisible ? "隐藏 System Prompt" : "查看 System Prompt"}
+                {promptPreviewVisible
+                  ? t("dialogs.settings.aiSettings.hideSystemPrompt")
+                  : t("dialogs.settings.aiSettings.showSystemPrompt")}
               </RhineButton>
             </div>
           </div>
@@ -371,14 +388,14 @@ export const AiDiagnosticsCard: React.FC<{ ai: AiSettingsController }> = ({ ai }
         )}
 
         <div className="space-y-1.5 pt-1 border-t border-[var(--border)]/60">
-          <div className="text-[var(--text-primary)] font-medium">最近操作审计日志</div>
+          <div className="text-[var(--text-primary)] font-medium">{t("dialogs.settings.aiSettings.recentAuditLogs")}</div>
           {aiAuditLoading ? (
             <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-              加载审计日志中…
+              {t("dialogs.settings.aiSettings.loadingAuditLogs")}
             </div>
           ) : aiAuditItems.length === 0 ? (
             <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-              暂无操作审计记录
+              {t("dialogs.settings.aiSettings.noAuditLogs")}
             </div>
           ) : (
             <div className="max-h-[180px] overflow-y-auto border border-[var(--border)] rounded-[2px] divide-y divide-[var(--border)]/60">
@@ -392,14 +409,14 @@ export const AiDiagnosticsCard: React.FC<{ ai: AiSettingsController }> = ({ ai }
                     {formatAuditTime(item.ts)}
                   </span>
                   <RhineBadge tone="primary" className="shrink-0">
-                    {item.kind || "操作"}
+                    {item.kind || t("dialogs.settings.aiSettings.auditActionDefault")}
                   </RhineBadge>
                   <span className="flex-1 min-w-0 truncate text-[var(--text-secondary)]" title={item.note || ""}>
                     {item.note || "—"}
                   </span>
                   {item.undone && (
                     <RhineBadge tone="yellow" className="shrink-0">
-                      已撤销
+                      {t("dialogs.settings.aiSettings.auditUndone")}
                     </RhineBadge>
                   )}
                 </div>

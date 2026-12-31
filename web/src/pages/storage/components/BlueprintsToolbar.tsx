@@ -77,8 +77,8 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
         <RhineButton variant="primary" onClick={onOpenImport}>
           {t("storage.blueprintsToolbar.import")}
         </RhineButton>
-        <RhineButton onClick={onOpenEsiImport} title="从 ESI 同步个人或小军团蓝图">
-          从 ESI 同步
+        <RhineButton onClick={onOpenEsiImport} title={t("storage.blueprintsToolbar.esiSyncTip")}>
+          {t("storage.blueprintsToolbar.esiSync")}
         </RhineButton>
         <RhineButton onClick={onRefresh} disabled={bpsLoading}>
           {bpsLoading
@@ -193,7 +193,7 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
               : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
-          仅看盈利
+          {t("storage.blueprintsToolbar.onlyProfitable")}
         </button>
 
         <button
@@ -206,7 +206,7 @@ export const BlueprintsToolbar: React.FC<BlueprintsToolbarProps> = ({
               : "border-[var(--border)] bg-[var(--bg-surface-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
-          可开工
+          {t("storage.blueprintsToolbar.onlyReady")}
         </button>
 
         <label

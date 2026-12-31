@@ -70,16 +70,16 @@ export interface ContractFiltersProps {
 }
 
 const COMPOSITION_MODES: { value: CompositionMode; label: string }[] = [
-  { value: "all", label: "全部" },
-  { value: "items_only", label: "仅物品" },
-  { value: "blueprints_only", label: "仅蓝图" },
-  { value: "mixed", label: "混杂" },
+  { value: "all", label: "contract.filters.compAll" },
+  { value: "items_only", label: "contract.filters.compItemsOnly" },
+  { value: "blueprints_only", label: "contract.filters.compBlueprintsOnly" },
+  { value: "mixed", label: "contract.filters.compMixed" },
 ];
 
 const BP_MODES: { value: BlueprintMode; label: string }[] = [
-  { value: "all", label: "全部" },
-  { value: "bpo", label: "仅 BPO" },
-  { value: "bpc", label: "仅 BPC" },
+  { value: "all", label: "contract.filters.bpAll" },
+  { value: "bpo", label: "contract.filters.bpOnlyBpo" },
+  { value: "bpc", label: "contract.filters.bpOnlyBpc" },
 ];
 
 export const ContractFilters: React.FC<ContractFiltersProps> = ({
@@ -154,7 +154,7 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
               <button
                 key={preset.id}
                 type="button"
-                title={preset.description}
+                title={t(preset.description)}
                 onClick={() => applyPreset(preset.id)}
                 className={`px-2.5 h-[24px] rounded-[var(--radius-control)] text-[11px] font-medium border cursor-pointer transition-colors whitespace-nowrap ${
                   active
@@ -162,7 +162,7 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
                     : "bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                 }`}
               >
-                {preset.label}
+                {t(preset.label)}
               </button>
             );
           })}
@@ -171,21 +171,21 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
         <span className="w-[1px] h-4 bg-[var(--border)]/80" />
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>盈利</span>
+          <span>{t("contract.filters.profit")}</span>
           <RhineSelect
             size="compact"
-            ariaLabel="盈利模式"
+            ariaLabel={t("contract.filters.profitAria")}
             value={profitMode}
             onChange={(val) => {
               setActivePreset(null);
               setProfitMode(val as ProfitMode);
             }}
             options={[
-              { value: "all", label: "不限" },
-              { value: "any", label: "任意盈利" },
-              { value: "instant", label: "仅即卖盈利" },
-              { value: "retail", label: "仅挂卖盈利" },
-              { value: "mfg", label: "仅制造盈利" },
+              { value: "all", label: t("contract.filters.unlimited") },
+              { value: "any", label: t("contract.filters.profitAny") },
+              { value: "instant", label: t("contract.filters.profitInstant") },
+              { value: "retail", label: t("contract.filters.profitRetail") },
+              { value: "mfg", label: t("contract.filters.profitMfg") },
             ]}
             className="min-w-[88px]"
           />
@@ -207,7 +207,7 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
                   : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              {m.label}
+              {t(m.label)}
             </button>
           ))}
         </div>
@@ -228,7 +228,7 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
                     : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {m.label}
+                {t(m.label)}
               </button>
             ))}
           </div>
@@ -237,17 +237,17 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
 
       <div className="flex items-center gap-2 flex-wrap">
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>分类</span>
+          <span>{t("contract.filters.category")}</span>
           <RhineSelect
             size="compact"
-            ariaLabel="一级分类"
+            ariaLabel={t("contract.filters.categoryAria")}
             value={categoryId !== null ? String(categoryId) : ""}
             onChange={(val) => {
               setCategoryId(val ? Number(val) : null);
               setSubCategoryId(null);
             }}
             options={[
-              { value: "", label: "全部大类" },
+              { value: "", label: t("contract.filters.allCategories") },
               ...categories.map((cat) => ({ value: String(cat.id), label: cat.name })),
             ]}
             className="min-w-[92px] max-w-[120px]"
@@ -256,12 +256,12 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
 
         <RhineSelect
           size="compact"
-          ariaLabel="二级子类"
+          ariaLabel={t("contract.filters.subCategoryAria")}
           value={subCategoryId !== null ? String(subCategoryId) : ""}
           disabled={!categoryId || subCategories.length === 0}
           onChange={(val) => setSubCategoryId(val ? Number(val) : null)}
           options={[
-            { value: "", label: "全部子类" },
+            { value: "", label: t("contract.filters.allSubCategories") },
             ...subCategories.map((sub) => ({ value: String(sub.id), label: sub.name })),
           ]}
           className="min-w-[92px] max-w-[130px]"
@@ -281,21 +281,21 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
                     : "bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {opt.label}
+                {t(opt.label, { defaultValue: opt.label })}
               </button>
             );
           })}
         </div>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>最低净利</span>
+          <span>{t("contract.filters.minProfit")}</span>
           <RhineSelect
             size="compact"
-            ariaLabel="最低净利"
+            ariaLabel={t("contract.filters.minProfit")}
             value={minProfit}
             onChange={setMinProfit}
             options={[
-              { value: "", label: "不限" },
+              { value: "", label: t("contract.filters.unlimited") },
               { value: "10000000", label: "≥ 10M" },
               { value: "50000000", label: "≥ 50M" },
               { value: "200000000", label: "≥ 200M" },
@@ -305,14 +305,14 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
         </label>
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-          <span>利润率</span>
+          <span>{t("contract.filters.minRoi")}</span>
           <RhineSelect
             size="compact"
-            ariaLabel="最低利润率"
+            ariaLabel={t("contract.filters.minRoiAria")}
             value={minRoiPct}
             onChange={setMinRoiPct}
             options={[
-              { value: "", label: "不限" },
+              { value: "", label: t("contract.filters.unlimited") },
               { value: "5", label: "≥ 5%" },
               { value: "15", label: "≥ 15%" },
               { value: "30", label: "≥ 30%" },
@@ -328,13 +328,13 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
             onChange={(e) => setFilterScam(e.target.checked)}
             className="accent-[var(--primary)]"
           />
-          <span>过滤操纵/骗局</span>
+          <span>{t("contract.filters.filterScam")}</span>
         </label>
 
         <div className="relative">
           <button
             type="button"
-            title="防骗与防操纵规则说明"
+            title={t("contract.filters.scamHelpTip")}
             onClick={() => setHelpOpen((v) => !v)}
             className="w-[18px] h-[18px] rounded-full border border-[var(--border)] text-[11px] leading-none flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
           >
@@ -342,18 +342,18 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
           </button>
           {helpOpen && (
             <div className="absolute left-0 top-full mt-1 z-50 w-[300px] p-2.5 rounded-[2px] border border-[var(--border)] bg-[var(--bg-elevated)] shadow-2xl text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              <div className="font-semibold text-[var(--text-primary)] mb-1">合同防骗与防操纵规则</div>
+              <div className="font-semibold text-[var(--text-primary)] mb-1">{t("contract.filters.scamHelpTitle")}</div>
               <ul className="list-disc pl-4 space-y-0.5">
-                <li><b>买方需交付物</b>：强制将 <code>is_included=0</code> 物品估值计入总成本，拦截假 0 ISK 交换骗局。</li>
-                <li><b>低流动性操纵</b>：占比 ≥25% 的单品若日成交额低于阈值、卖价高于 30 天均价偏离阈值或卖/买比 &gt;2.5×，自动标红并过滤。</li>
-                <li><b>深渊突触装备</b>：属性随机无法按市场均价估值，自动标注需人工估价。</li>
+                <li><b>{t("contract.filters.scamRule1Title")}</b>{t("contract.filters.scamRule1Body")}</li>
+                <li><b>{t("contract.filters.scamRule2Title")}</b>{t("contract.filters.scamRule2Body")}</li>
+                <li><b>{t("contract.filters.scamRule3Title")}</b>{t("contract.filters.scamRule3Body")}</li>
               </ul>
             </div>
           )}
         </div>
 
         <RhineButton size="compact" onClick={() => setMoreOpen((v) => !v)}>
-          {moreOpen ? "收起筛选" : "更多筛选"}
+          {moreOpen ? t("contract.filters.collapseMore") : t("contract.filters.expandMore")}
         </RhineButton>
 
         <div className="flex-1" />
@@ -397,7 +397,7 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
           />
           <span className="text-[var(--text-secondary)]">{t("contract.filters.hours")}</span>
 
-          <span className="text-[var(--text-secondary)]">最低日成交额</span>
+          <span className="text-[var(--text-secondary)]">{t("contract.filters.minDailyIsk")}</span>
           <RhineInput
             type="number"
             value={minDailyIsk}
@@ -405,7 +405,7 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
             className="w-24"
           />
 
-          <span className="text-[var(--text-secondary)]">偏离阈值(%)</span>
+          <span className="text-[var(--text-secondary)]">{t("contract.filters.maxDeviationPct")}</span>
           <RhineInput
             type="number"
             value={maxDeviationPct}

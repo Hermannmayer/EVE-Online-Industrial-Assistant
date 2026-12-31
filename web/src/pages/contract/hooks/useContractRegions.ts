@@ -3,6 +3,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import {
   DEFAULT_SAVED_REGIONS,
@@ -64,6 +65,7 @@ function loadSelectedRegionIdsFromStorage(): number[] {
  * @returns 星域状态与操作方法集合
  */
 export function useContractRegions(defaultLabel: string): ContractRegionsState {
+  const { t } = useTranslation();
   const regionBoxRef = useRef<HTMLDivElement>(null);
   const regionSuggestReqRef = useRef(0);
 
@@ -99,7 +101,7 @@ export function useContractRegions(defaultLabel: string): ContractRegionsState {
 
   useEffect(() => {
     if (selectedRegionIds.length === 0) {
-      setRegionLabel("全宇宙");
+      setRegionLabel(t("contract.region.allUniverse"));
       return;
     }
     if (selectedRegionIds.length === 1) {
@@ -109,8 +111,8 @@ export function useContractRegions(defaultLabel: string): ContractRegionsState {
       }
       return;
     }
-    setRegionLabel(`已选 ${selectedRegionIds.length} 个星域`);
-  }, [selectedRegionIds, savedRegions]);
+    setRegionLabel(t("contract.region.selectedCount", { count: selectedRegionIds.length }));
+  }, [selectedRegionIds, savedRegions, t]);
 
   useEffect(() => {
     const q = regionQuery.trim();

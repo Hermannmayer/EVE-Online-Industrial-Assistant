@@ -293,8 +293,11 @@ export function useCharSettings() {
       setRenamingChar(false);
       setRenameDraft("");
       pushToast(
-        "重命名成功",
-        `已改为「${res.new_name}」，同步更新 ${res.updated_plans ?? 0} 条产线`,
+        t("dialogs.config.useCharSettings.renameSuccessTitle"),
+        t("dialogs.config.useCharSettings.renameSuccessMsg", {
+          name: res.new_name,
+          count: res.updated_plans ?? 0,
+        }),
         "success"
       );
     } catch (err) {
@@ -323,10 +326,12 @@ export function useCharSettings() {
       });
       applyCharSyncResponse(res, res.character_name);
       pushToast(
-        mergeFrom ? "已恢复并合并人物" : "已恢复人物",
         mergeFrom
-          ? `已将「${mergeFrom}」恢复为「${res.character_name}」`
-          : `已创建「${res.character_name}」默认配置`,
+          ? t("dialogs.config.useCharSettings.adoptMergedTitle")
+          : t("dialogs.config.useCharSettings.adoptCreatedTitle"),
+        mergeFrom
+          ? t("dialogs.config.useCharSettings.adoptMergedMsg", { from: mergeFrom, to: res.character_name })
+          : t("dialogs.config.useCharSettings.adoptCreatedMsg", { name: res.character_name }),
         "success"
       );
     } catch (err) {

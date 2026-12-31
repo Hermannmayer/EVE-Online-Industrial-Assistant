@@ -1,5 +1,6 @@
 /** 估价页的数值格式化与工具栏常量。 */
 
+import i18n from "../../i18n";
 import type { EstimateHistoryEntry, EstimateRow, EstimateTotals } from "./types";
 
 export const REFINE_MODES = [
@@ -30,30 +31,31 @@ export const PENDING_ESTIMATE_TEXT_KEY = "eve_pending_estimate_text";
 export const ESTIMATE_HISTORY_KEY = "eve_estimate_history_v1";
 export const ESTIMATE_HISTORY_LIMIT = 20;
 
-const SOURCE_FORMAT_LABELS: Record<string, string> = {
-  hangar: "机库/货舱",
-  cargo: "机库/货舱",
-  inventory: "机库/货舱",
-  assets: "机库/货舱",
-  contract: "合同详情",
-  contracts: "合同详情",
-  eft: "EFT 装配",
-  fit: "EFT 装配",
-  fitting: "EFT 装配",
-  multibuy: "多买清单",
-  wallet: "钱包记录",
-  journal: "钱包记录",
-  transactions: "钱包记录",
-  market: "市场订单",
-  plain: "自由文本",
-  text: "自由文本",
+const SOURCE_FORMAT_KEYS: Record<string, string> = {
+  hangar: "estimate.sourceFormat.hangar",
+  cargo: "estimate.sourceFormat.hangar",
+  inventory: "estimate.sourceFormat.hangar",
+  assets: "estimate.sourceFormat.hangar",
+  contract: "estimate.sourceFormat.contract",
+  contracts: "estimate.sourceFormat.contract",
+  eft: "estimate.sourceFormat.eft",
+  fit: "estimate.sourceFormat.eft",
+  fitting: "estimate.sourceFormat.eft",
+  multibuy: "estimate.sourceFormat.multibuy",
+  wallet: "estimate.sourceFormat.wallet",
+  journal: "estimate.sourceFormat.wallet",
+  transactions: "estimate.sourceFormat.wallet",
+  market: "estimate.sourceFormat.market",
+  plain: "estimate.sourceFormat.plain",
+  text: "estimate.sourceFormat.plain",
 };
 
 /** 将后端返回的 source_format 转换为可读中文标签。 */
 export function formatSourceLabel(raw?: string | null): string {
   const key = String(raw || "").trim();
   if (!key) return "";
-  return SOURCE_FORMAT_LABELS[key.toLowerCase()] || key;
+  const i18nKey = SOURCE_FORMAT_KEYS[key.toLowerCase()];
+  return i18nKey ? i18n.t(i18nKey) : key;
 }
 
 /** 紧凑格式化 ISK 数值（带 K/M/B 后缀）。 */

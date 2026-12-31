@@ -219,7 +219,7 @@ export const Composer: React.FC<ComposerProps> = ({
           className="pointer-events-none absolute inset-1 z-20 flex items-center justify-center rounded-[2px] border border-dashed border-[var(--primary)] bg-[var(--bg-dark)]/85 text-[var(--primary)] font-medium"
           style={{ fontSize: "var(--fs-sm)" }}
         >
-          松开添加截图
+          {t("common.ai.composer.dropToAttach")}
         </div>
       )}
 
@@ -243,14 +243,14 @@ export const Composer: React.FC<ComposerProps> = ({
                 className="flex-1 min-w-[180px] rounded-[2px] border border-[var(--accent-orange)] bg-[var(--bg-dark)] px-2 py-1 text-[var(--accent-orange)] flex items-center justify-between gap-2 flex-wrap"
                 style={{ fontSize: "var(--fs-xs)" }}
               >
-                <span>当前模型未开启视觉能力</span>
+                <span>{t("common.ai.composer.visionDisabled")}</span>
                 {onOpenSettings && (
                   <button
                     type="button"
                     onClick={onOpenSettings}
                     className="underline font-medium text-[var(--primary)] hover:text-[var(--text-bright)] cursor-pointer"
                   >
-                    前往 AI 设置开启
+                    {t("common.ai.composer.enableInSettings")}
                   </button>
                 )}
               </div>

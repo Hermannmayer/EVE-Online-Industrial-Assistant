@@ -6,13 +6,13 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 
 export const META_GROUP_OPTIONS = [
-  { id: 1, key: "t1", fallback: "T1" },
-  { id: 2, key: "t2", fallback: "T2" },
-  { id: 14, key: "t3", fallback: "T3" },
-  { id: 4, key: "faction", fallback: "势力" },
-  { id: 6, key: "deadspace", fallback: "死亡" },
-  { id: 5, key: "officer", fallback: "官员" },
-  { id: 3, key: "storyline", fallback: "故事线" },
+  { id: 1, key: "t1" },
+  { id: 2, key: "t2" },
+  { id: 14, key: "t3" },
+  { id: 4, key: "faction" },
+  { id: 6, key: "deadspace" },
+  { id: 5, key: "officer" },
+  { id: 3, key: "storyline" },
 ] as const;
 
 export interface MetaGroupFilterProps {
@@ -46,7 +46,7 @@ export const MetaGroupFilter: React.FC<MetaGroupFilterProps> = ({ selectedIds, o
                 : "bg-[var(--bg-surface-light)] border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            {t(`commerce.meta.${opt.key}`, { defaultValue: opt.fallback })}
+            {t(`commerce.meta.${opt.key}`)}
           </button>
         );
       })}
@@ -56,7 +56,7 @@ export const MetaGroupFilter: React.FC<MetaGroupFilterProps> = ({ selectedIds, o
           onClick={() => onChange([])}
           className="px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
         >
-          {t("commerce.meta.clear", { defaultValue: "清除" })}
+          {t("commerce.meta.clear")}
         </button>
       )}
     </div>

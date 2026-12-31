@@ -292,7 +292,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
       });
     pushToast(
       t("store.autoUpdateTitle"),
-      next ? "已开启自动巡检同步" : "已暂停自动巡检同步",
+      next ? t("common.shell.autoUpdateEnabledMsg") : t("common.shell.autoUpdatePausedMsg"),
       "info"
     );
   };
@@ -457,7 +457,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
             <div
               onMouseDown={startAiResize}
               onDoubleClick={() => setAiWidth(420)}
-              title="拖拽调整 AI 侧栏宽度（双击重置为 420px）"
+              title={t("common.shell.aiSidebarResizeHint")}
               className="group w-[8px] -ml-[4px] z-20 shrink-0 cursor-col-resize flex items-center justify-center bg-transparent hover:bg-[var(--primary)]/15 transition-colors select-none"
             >
               <span className="w-[2px] h-10 rounded-full bg-[var(--border)] group-hover:bg-[var(--primary)] group-hover:h-16 transition-all" />

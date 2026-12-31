@@ -139,13 +139,13 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
         sde_files: selectedSde,
       });
       const freed = typeof res?.freed_mb === "number" ? res.freed_mb.toFixed(2) : "0.00";
-      const msg = res?.message || `已释放 ${freed} MB`;
+      const msg = res?.message || t("dialogs.settings.backupSettings.freedMessage", { freed });
       setLastFreedMsg(msg);
-      pushToast("一键瘦身完成", msg, "success");
+      pushToast(t("dialogs.settings.backupSettings.cleanupDoneTitle"), msg, "success");
       setSelectedSde([]);
       await loadStorageStats();
     } catch (err) {
-      pushToast("一键瘦身失败", String(err), "error");
+      pushToast(t("dialogs.settings.backupSettings.cleanupFailedTitle"), String(err), "error");
     } finally {
       setCleaning(false);
     }
@@ -312,16 +312,18 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                 <div className="p-3 bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-md)" }}>
-                      存储空间与一键瘦身
+                      {t("dialogs.settings.backupSettings.storageTitle")}
                     </div>
                     <RhineButton size="compact" disabled={storageLoading} onClick={() => void loadStorageStats()}>
-                      {storageLoading ? "刷新中..." : "刷新"}
+                      {storageLoading
+                        ? t("dialogs.settings.backupSettings.refreshing")
+                        : t("dialogs.settings.backupSettings.refresh")}
                     </RhineButton>
                   </div>
 
                   {storageError && (
                     <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
-                      暂时无法获取存储统计：{storageError}
+                      {t("dialogs.settings.backupSettings.storageLoadFailed", { error: storageError })}
                     </div>
                   )}
 
@@ -353,7 +355,7 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                   {marketTables.length > 0 && (
                     <div className="space-y-1">
                       <div className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                        market.db 主要表行数
+                        {t("dialogs.settings.backupSettings.marketTablesTitle")}
                       </div>
                       <div className="flex flex-wrap gap-2 text-[11px] tabular-nums">
                         {marketTables.map((tb) => (
@@ -361,7 +363,10 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                             key={tb.name}
                             className="px-2 py-0.5 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] text-[var(--text-primary)]"
                           >
-                            {tb.name}: {tb.rows.toLocaleString("zh-CN")} 行
+                            {t("dialogs.settings.backupSettings.rowCount", {
+                              name: tb.name,
+                              count: tb.rows.toLocaleString("zh-CN"),
+                            })}
                           </span>
                         ))}
                       </div>
@@ -371,21 +376,21 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                   {sdeFiles.length > 0 && (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
-                        <span>可清理的 data/ SDE 原始包</span>
+                        <span>{t("dialogs.settings.backupSettings.cleanableSdeTitle")}</span>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => setSelectedSde(sdeFiles.map((f) => f.path || f.name || ""))}
                             className="text-[var(--primary)] hover:underline cursor-pointer"
                           >
-                            全选
+                            {t("dialogs.settings.backupSettings.selectAll")}
                           </button>
                           <button
                             type="button"
                             onClick={() => setSelectedSde([])}
                             className="hover:underline cursor-pointer"
                           >
-                            清空
+                            {t("dialogs.settings.backupSettings.clearSelection")}
                           </button>
                         </div>
                       </div>
@@ -428,7 +433,9 @@ export const BackupSettingsTab: React.FC<{ backup: BackupSettingsController }> =
                       disabled={cleaning}
                       onClick={() => void handleCleanup()}
                     >
-                      {cleaning ? "清理中..." : "一键瘦身"}
+                      {cleaning
+                        ? t("dialogs.settings.backupSettings.cleaning")
+                        : t("dialogs.settings.backupSettings.cleanupButton")}
                     </RhineButton>
                     {lastFreedMsg && (
                       <span className="text-[var(--accent-green)] tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>

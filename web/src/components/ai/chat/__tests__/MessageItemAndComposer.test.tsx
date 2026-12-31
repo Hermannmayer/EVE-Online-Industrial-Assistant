@@ -57,7 +57,7 @@ describe("MessageItem", () => {
       />
     );
 
-    expect(screen.getByText("请求失败 (503)")).toBeInTheDocument();
+    expect(screen.getByText("common.ai.message.requestFailedCode")).toBeInTheDocument();
     expect(screen.getByText("上游超时")).toBeInTheDocument();
     expect(screen.getByText("已生成的部分结论")).toBeInTheDocument();
   });

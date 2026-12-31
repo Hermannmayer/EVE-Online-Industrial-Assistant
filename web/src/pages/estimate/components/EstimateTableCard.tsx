@@ -38,17 +38,17 @@ function buildRowContextMenu(
       onClick: () => props.onJumpDetail(row),
     },
     {
-      label: "游戏内打开市场",
+      label: t("estimate.contextMenu.openMarketInGame"),
       disabled: !row.matched || !row.type_id,
       onClick: () => {
         if (!row.type_id) return;
         const pushToast = useShellStore.getState().pushToast;
         void apiSend("POST", "/api/query/open-market-in-game", { type_id: row.type_id })
           .then(() => {
-            pushToast("已发送游戏内指令", `已在游戏内打开 ${row.name} 市场页面`, "success");
+            pushToast(t("estimate.toasts.openMarketSentTitle"), t("estimate.toasts.openMarketSentMsg", { name: row.name }), "success");
           })
           .catch((err) => {
-            pushToast("打开游戏内市场失败", String(err), "error");
+            pushToast(t("estimate.toasts.openMarketFailTitle"), String(err), "error");
           });
       },
     },
@@ -126,7 +126,7 @@ export function EstimateTableCard(props: EstimateTableCardProps) {
         persistKey="estimate_table_v3"
         rowHeight={36}
         getRowId={(r) => String(r.row_index)}
-        emptyText="从游戏内复制物品列表后点击「粘贴剪贴板」，按 Ctrl+V 即贴即算，或点击「手动输入」填写"
+        emptyText={t("estimate.empty.tableV2")}
         onRowDoubleClick={(row, _index, columnId) => {
           if (columnId === "qty") {
             props.onStartQtyEdit(row);

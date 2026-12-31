@@ -64,9 +64,9 @@ export function buildDetailColumns(
             <span className={`truncate ${isBuyerAsk ? "text-[var(--accent-red)] font-semibold" : ""}`}>
               {String(c.getValue() || DASH)}
             </span>
-            {isBuyerAsk && <RhineBadge tone="red">买方交付</RhineBadge>}
-            {isInflated && <RhineBadge tone="red">疑似操纵</RhineBadge>}
-            {isAbyssal && <RhineBadge tone="yellow">深渊</RhineBadge>}
+            {isBuyerAsk && <RhineBadge tone="red">{t("contract.detailCols.buyerAsk")}</RhineBadge>}
+            {isInflated && <RhineBadge tone="red">{t("contract.detailCols.inflated")}</RhineBadge>}
+            {isAbyssal && <RhineBadge tone="yellow">{t("contract.detailCols.abyssal")}</RhineBadge>}
           </div>
         );
       },
@@ -79,20 +79,20 @@ export function buildDetailColumns(
       cell: (c) => String(Number(c.getValue() ?? 0)),
     },
     {
-      header: "类型",
+      header: t("contract.detailCols.type"),
       id: "bp_kind",
       accessorFn: (r) => {
         if (Number(r.is_blueprint_copy ?? 0) === 1 || r.is_blueprint_copy === true) return "BPC";
         if (Number(r.is_blueprint ?? 0) === 1 || r.is_blueprint === true) return "BPO";
-        return "普通物品";
+        return "ITEM";
       },
       size: 74,
       meta: { align: "center" },
       cell: (c) => {
-        const kind = String(c.getValue() ?? "普通物品");
+        const kind = String(c.getValue() ?? "ITEM");
         if (kind === "BPC") return <RhineBadge tone="cyan">BPC</RhineBadge>;
         if (kind === "BPO") return <RhineBadge tone="yellow">BPO</RhineBadge>;
-        return <span className="text-[var(--text-secondary)] text-[11px]">普通物品</span>;
+        return <span className="text-[var(--text-secondary)] text-[11px]">{t("contract.detailCols.normalItem")}</span>;
       },
     },
     {
@@ -110,7 +110,7 @@ export function buildDetailColumns(
         if (me == null && te == null && runs == null) {
           return <span className="text-[var(--text-secondary)]">{DASH}</span>;
         }
-        const runsSuffix = runs != null ? ` / ${fmtNum(runs, 0)}次` : "";
+        const runsSuffix = runs != null ? t("contract.detailCols.runsSuffix", { runs: fmtNum(runs, 0) }) : "";
         return (
           <span className="text-[11px] tabular-nums">
             {me ?? 0}/{te ?? 0}{runsSuffix}
@@ -119,7 +119,7 @@ export function buildDetailColumns(
       },
     },
     {
-      header: "成品名称",
+      header: t("contract.detailCols.productName"),
       id: "product_name",
       accessorFn: (r) => String(r.product_name ?? ""),
       size: 160,
@@ -142,7 +142,7 @@ export function buildDetailColumns(
       },
     },
     {
-      header: "成品总价",
+      header: t("contract.detailCols.productSellTotal"),
       id: "product_sell_total",
       accessorFn: (r) => r.product_sell_total ?? null,
       size: 98,
@@ -156,7 +156,7 @@ export function buildDetailColumns(
       },
     },
     {
-      header: "制造成本",
+      header: t("contract.detailCols.mfgCost"),
       id: "mfg_material_cost",
       accessorFn: (r) => r.mfg_material_cost ?? null,
       size: 98,
@@ -170,7 +170,7 @@ export function buildDetailColumns(
       },
     },
     {
-      header: "不含合同价纯造利",
+      header: t("contract.detailCols.pureMfgProfit"),
       id: "mfg_profit_sell",
       accessorFn: (r) => r.mfg_profit_sell ?? r.bpc_mfg_profit ?? null,
       size: 120,
@@ -190,28 +190,28 @@ export function buildDetailColumns(
       },
     },
     {
-      header: "买单价",
+      header: t("contract.detailCols.buyUnit"),
       accessorKey: "buy_unit_price",
       size: 96,
       meta: { numeric: true },
       cell: (c) => fmtIskInt(c.getValue()),
     },
     {
-      header: "卖单价",
+      header: t("contract.detailCols.sellUnit"),
       accessorKey: "sell_unit_price",
       size: 96,
       meta: { numeric: true },
       cell: (c) => fmtIskInt(c.getValue()),
     },
     {
-      header: "日成交额",
+      header: t("contract.detailCols.dailyIsk"),
       accessorKey: "daily_isk",
       size: 88,
       meta: { numeric: true },
       cell: (c) => {
         const v = c.getValue();
         if (v === null || v === undefined || Number(v) <= 0) {
-          return <span className="text-[var(--accent-red)] text-[11px]">冷门/无</span>;
+          return <span className="text-[var(--accent-red)] text-[11px]">{t("contract.detailCols.illiquid")}</span>;
         }
         return <span className="tabular-nums">{fmtCompactIskUnsigned(v)}</span>;
       },

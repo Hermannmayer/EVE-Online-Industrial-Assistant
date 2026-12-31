@@ -91,16 +91,16 @@ export const INITIAL_FILTER_STATE: TradeFilterState = {
 };
 
 export const SHIP_PRESETS = [
-  { id: "br", label: "偷运舰 (10k m³ / 1.5B)", cap: 10000, col: 1_500_000_000 },
-  { id: "dst", label: "深空运输 (62.5k m³ / 1.5B)", cap: 62500, col: 1_500_000_000 },
-  { id: "t1", label: "常规工业 (25k m³ / 200M)", cap: 25000, col: 200_000_000 },
-  { id: "freighter", label: "货舰 (850k m³ / 3.0B)", cap: 850000, col: 3_000_000_000 },
+  { id: "br", get label() { return i18n.t("trade.haulingFilter.ships.br"); }, cap: 10000, col: 1_500_000_000 },
+  { id: "dst", get label() { return i18n.t("trade.haulingFilter.ships.dst"); }, cap: 62500, col: 1_500_000_000 },
+  { id: "t1", get label() { return i18n.t("trade.haulingFilter.ships.t1"); }, cap: 25000, col: 200_000_000 },
+  { id: "freighter", get label() { return i18n.t("trade.haulingFilter.ships.freighter"); }, cap: 850000, col: 3_000_000_000 },
 ] as const;
 
 export const STRATEGY_OPTIONS = [
-  { id: "instant_flip", label: "立即套现", tip: "起点直买 → 终点砸买单（0天秒回款）" },
-  { id: "hub_seeding", label: "主流铺货", tip: "起点直买 → 终点挂卖单（推荐主力）" },
-  { id: "slow_buy", label: "挂单蹲收", tip: "起点挂买单 → 终点挂卖单（利润最高）" },
+  { id: "instant_flip", get label() { return i18n.t("trade.haulingFilter.strategies.instantFlip"); }, get tip() { return i18n.t("trade.haulingFilter.strategies.instantFlipTip"); } },
+  { id: "hub_seeding", get label() { return i18n.t("trade.haulingFilter.strategies.hubSeeding"); }, get tip() { return i18n.t("trade.haulingFilter.strategies.hubSeedingTip"); } },
+  { id: "slow_buy", get label() { return i18n.t("trade.haulingFilter.strategies.slowBuy"); }, get tip() { return i18n.t("trade.haulingFilter.strategies.slowBuyTip"); } },
 ] as const;
 
 export interface TradeFilterPanelsProps {
@@ -192,7 +192,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
                   : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)]"
               }`}
             >
-              自己开船
+              {i18n.t("trade.haulingFilter.selfHaul")}
             </button>
             <button
               type="button"
@@ -203,7 +203,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
                   : "bg-[var(--bg-surface-light)] text-[var(--text-secondary)]"
               }`}
             >
-              外包快递
+              {i18n.t("trade.haulingFilter.courier")}
             </button>
           </div>
 
@@ -233,7 +233,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
             <button
               type="button"
               onClick={() => onPatch({ srcRegion: filters.dstRegion, dstRegion: filters.srcRegion })}
-              title="一键换向查回程"
+              title={i18n.t("trade.haulingFilter.swapRouteTitle")}
               aria-label={i18n.t("trade.station.swapRoute")}
               className="inline-flex items-center justify-center w-[26px] h-[26px] border border-[var(--border)] rounded-[var(--radius-control)] text-[12px] hover:bg-[var(--row-hover-bg)] cursor-pointer"
             >
@@ -248,9 +248,11 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
             />
           </div>
 
-          <RhineBadge tone="cyan">{jumps} 跳</RhineBadge>
+          <RhineBadge tone="cyan">{i18n.t("trade.haulingFilter.jumpsBadge", { count: jumps })}</RhineBadge>
           {highRisk.length > 0 && (
-            <RhineBadge tone="red">高危: {highRisk.map((s) => s.name).join(", ")}</RhineBadge>
+            <RhineBadge tone="red">
+              {i18n.t("trade.haulingFilter.highRiskBadge", { names: highRisk.map((s) => s.name).join(", ") })}
+            </RhineBadge>
           )}
 
           <ToolbarDivider />
@@ -279,7 +281,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <RhineButton size="compact" onClick={onAutoFillCart} disabled={!hasRows}>
-            一键拼满一船
+            {i18n.t("trade.haulingFilter.autoFillBtn")}
           </RhineButton>
         </div>
       </div>
@@ -287,21 +289,21 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
       {filters.transportMode === "courier" && (
         <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-[var(--primary)]/40 bg-[var(--primary)]/8 flex-wrap shrink-0 text-[11px]">
           <div className="flex items-center gap-3 flex-wrap">
-            <span className="font-semibold text-[var(--primary)]">外包快递费用设置</span>
+            <span className="font-semibold text-[var(--primary)]">{i18n.t("trade.haulingFilter.courierTitle")}</span>
             <RhineSelect
               size="compact"
               value={filters.courierPreset}
               onChange={(val) => handleCourierPresetChange(val as CourierPreset)}
               options={[
-                { value: "public", label: "公开快递 (1,000 ISK/m³ · 1%抵押)" },
-                { value: "per_jump", label: "高安按跳 (1M/跳 · 1%抵押)" },
-                { value: "freighter", label: "大宗货舰 (500 ISK/m³ · 0.5%抵押)" },
-                { value: "custom", label: "自定义" },
+                { value: "public", label: i18n.t("trade.haulingFilter.courierPresets.public") },
+                { value: "per_jump", label: i18n.t("trade.haulingFilter.courierPresets.perJump") },
+                { value: "freighter", label: i18n.t("trade.haulingFilter.courierPresets.freighter") },
+                { value: "custom", label: i18n.t("trade.haulingFilter.courierPresets.custom") },
               ]}
               className="min-w-[220px]"
             />
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-              <span>每 m³ 运费</span>
+              <span>{i18n.t("trade.haulingFilter.iskPerM3")}</span>
               <input
                 type="number"
                 min={0}
@@ -314,7 +316,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               <span>ISK</span>
             </label>
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-              <span>每跳基础费</span>
+              <span>{i18n.t("trade.haulingFilter.iskPerJumpBase")}</span>
               <input
                 type="number"
                 min={0}
@@ -330,7 +332,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               <span>K</span>
             </label>
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-              <span>抵押费率</span>
+              <span>{i18n.t("trade.haulingFilter.collateralRate")}</span>
               <input
                 type="number"
                 min={0}
@@ -348,7 +350,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               <span>%</span>
             </label>
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-              <span>单包上限</span>
+              <span>{i18n.t("trade.haulingFilter.maxCargo")}</span>
               <input
                 type="number"
                 min={100}
@@ -361,7 +363,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               <span>m³</span>
             </label>
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-              <span>抵押上限</span>
+              <span>{i18n.t("trade.haulingFilter.maxCollateral")}</span>
               <input
                 type="number"
                 min={1}
@@ -374,11 +376,11 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
                 }
                 className="w-14 text-right bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] px-1 py-0.5 tabular-nums text-[var(--text-primary)]"
               />
-              <span>亿</span>
+              <span>{i18n.t("trade.haulingFilter.unitHundredMillion")}</span>
             </label>
           </div>
           <span className="text-[var(--text-secondary)]">
-            当前航线 {jumps} 跳，列表净利已自动扣除快递运费
+            {i18n.t("trade.haulingFilter.courierRouteHint", { jumps })}
           </span>
         </div>
       )}
@@ -386,29 +388,33 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
       <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--border)]/60 flex-wrap shrink-0">
         <div className="flex items-center gap-2 flex-wrap">
           <RhineButton size="compact" onClick={onToggleTree}>
-            {treeOpen ? "收起分类树" : "分类树"}
+            {treeOpen ? i18n.t("trade.haulingFilter.collapseTree") : i18n.t("trade.haulingFilter.openTree")}
           </RhineButton>
           {filters.selectedGroupId !== null && (
             <button
               type="button"
               onClick={() => onPatch({ selectedGroupId: null, selectedGroupName: "" })}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[var(--primary)]/60 bg-[var(--primary)]/12 text-[11px] text-[var(--primary)] cursor-pointer hover:bg-[var(--primary)]/20"
-              title="点击清除分类筛选"
+              title={i18n.t("trade.haulingFilter.clearGroupTitle")}
             >
-              <span>分类: {filters.selectedGroupName || `#${filters.selectedGroupId}`}</span>
+              <span>
+                {i18n.t("trade.haulingFilter.groupChip", {
+                  name: filters.selectedGroupName || `#${filters.selectedGroupId}`,
+                })}
+              </span>
               <span>×</span>
             </button>
           )}
           <MetaGroupFilter selectedIds={filters.metaGroups} onChange={(metaGroups) => onPatch({ metaGroups })} />
 
           <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-            <span>净利率</span>
+            <span>{i18n.t("trade.haulingFilter.netMargin")}</span>
             <RhineSelect
               size="compact"
               value={String(filters.minNetMarginPct)}
               onChange={(val) => onPatch({ minNetMarginPct: Number(val) })}
               options={[
-                { value: "0", label: "不限" },
+                { value: "0", label: i18n.t("trade.haulingFilter.unlimited") },
                 { value: "5", label: "≥5%" },
                 { value: "10", label: "≥10%" },
                 { value: "15", label: "≥15%" },
@@ -421,29 +427,29 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
           {filters.strategy !== "instant_flip" && (
             <>
               <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-                <span>清仓</span>
+                <span>{i18n.t("trade.haulingFilter.sellDays")}</span>
                 <RhineSelect
                   size="compact"
                   value={String(filters.maxSellDays)}
                   onChange={(val) => onPatch({ maxSellDays: Number(val) })}
                   options={[
-                    { value: "3", label: "≤3天" },
-                    { value: "7", label: "≤7天" },
-                    { value: "14", label: "≤14天" },
-                    { value: "0", label: "不限" },
+                    { value: "3", label: i18n.t("trade.haulingFilter.daysLe", { days: 3 }) },
+                    { value: "7", label: i18n.t("trade.haulingFilter.daysLe", { days: 7 }) },
+                    { value: "14", label: i18n.t("trade.haulingFilter.daysLe", { days: 14 }) },
+                    { value: "0", label: i18n.t("trade.haulingFilter.unlimited") },
                   ]}
                   className="w-[74px]"
                 />
               </label>
 
               <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-                <span>日成交额</span>
+                <span>{i18n.t("trade.haulingFilter.dailyIsk")}</span>
                 <RhineSelect
                   size="compact"
                   value={String(filters.minDailyIsk)}
                   onChange={(val) => onPatch({ minDailyIsk: Number(val) })}
                   options={[
-                    { value: "0", label: "不限" },
+                    { value: "0", label: i18n.t("trade.haulingFilter.unlimited") },
                     { value: String(10_000_000), label: "≥10M" },
                     { value: String(50_000_000), label: "≥50M" },
                     { value: String(200_000_000), label: "≥200M" },
@@ -453,13 +459,13 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               </label>
 
               <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-                <span>日单数</span>
+                <span>{i18n.t("trade.haulingFilter.dailyOrders")}</span>
                 <RhineSelect
                   size="compact"
                   value={String(filters.minDailyOrders)}
                   onChange={(val) => onPatch({ minDailyOrders: Number(val) })}
                   options={[
-                    { value: "0", label: "不限" },
+                    { value: "0", label: i18n.t("trade.haulingFilter.unlimited") },
                     { value: "3", label: "≥3" },
                     { value: "10", label: "≥10" },
                     { value: "25", label: "≥25" },
@@ -476,34 +482,38 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               checked={filters.filterAnomalies}
               onChange={(e) => onPatch({ filterAnomalies: e.target.checked })}
             />
-            <span>过滤操纵单</span>
+            <span>{i18n.t("trade.haulingFilter.filterAnomaly")}</span>
             <HelpPopover label={i18n.t("trade.station.anomalyHelp")}>
               <div className="whitespace-pre-line text-[11px]">
-                {`防操纵规则（满足任一即剔除）：\n1. 终点卖一价高于近 7/30 日历史均价 > ${filters.maxPriceDeviationPct}%（防止扫空卖单挂天价钓鱼）\n2. 按终点历史均价计算卖出净利 ≤ 0（现价是临时虚高，回归均价即亏损）\n可在「更多筛选」调整偏离阈值`}
+                {i18n.t("trade.haulingFilter.anomalyRuleTip", { dev: filters.maxPriceDeviationPct })}
               </div>
             </HelpPopover>
           </label>
 
           <RhineButton size="compact" onClick={onToggleMore}>
-            {moreOpen ? "收起筛选" : `更多筛选${moreActiveCount > 0 ? ` (${moreActiveCount})` : ""}`}
+            {moreOpen
+              ? i18n.t("trade.haulingFilter.collapseFilters")
+              : moreActiveCount > 0
+                ? i18n.t("trade.haulingFilter.moreFiltersCount", { count: moreActiveCount })
+                : i18n.t("trade.haulingFilter.moreFilters")}
           </RhineButton>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-            命中 {totalMatched} 项 · {elapsedMs}ms
+            {i18n.t("trade.haulingFilter.matchedSummary", { count: totalMatched, ms: elapsedMs })}
           </span>
           <RhineSearchField
             value={filters.keyword}
             onChange={(keyword) => onPatch({ keyword })}
             onSubmit={onRefresh}
-            placeholder="搜索物品名/type_id"
+            placeholder={i18n.t("trade.haulingFilter.searchPlaceholder")}
             className="w-[170px]"
           />
           <RhineButton
             size="compact"
             icon="arrows-clockwise"
-            title="刷新列表"
+            title={i18n.t("trade.haulingFilter.refreshTitle")}
             disabled={loading}
             onClick={onRefresh}
           />
@@ -513,7 +523,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
       {moreOpen && (
         <div className="flex items-center gap-3 px-3 py-1.5 border-b border-[var(--border)]/60 bg-[var(--bg-surface)]/70 flex-wrap shrink-0 text-[11px] text-[var(--text-secondary)]">
           <label className="inline-flex items-center gap-1">
-            <span>最低日成交量(件)</span>
+            <span>{i18n.t("trade.haulingFilter.minDailyVol")}</span>
             <RhineInput
               type="number"
               min={0}
@@ -523,45 +533,45 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
             />
           </label>
           <label className="inline-flex items-center gap-1">
-            <span>最大积压</span>
+            <span>{i18n.t("trade.haulingFilter.maxBacklog")}</span>
             <RhineSelect
               size="compact"
               value={String(filters.maxBacklogDays)}
               onChange={(val) => onPatch({ maxBacklogDays: Number(val) })}
               options={[
-                { value: "0", label: "不限" },
-                { value: "7", label: "≤7天" },
-                { value: "15", label: "≤15天" },
-                { value: "30", label: "≤30天" },
+                { value: "0", label: i18n.t("trade.haulingFilter.unlimited") },
+                { value: "7", label: i18n.t("trade.haulingFilter.daysLe", { days: 7 }) },
+                { value: "15", label: i18n.t("trade.haulingFilter.daysLe", { days: 15 }) },
+                { value: "30", label: i18n.t("trade.haulingFilter.daysLe", { days: 30 }) },
               ]}
               className="w-[74px]"
             />
           </label>
           <label className="inline-flex items-center gap-1">
-            <span>最低单趟净利(M)</span>
+            <span>{i18n.t("trade.haulingFilter.minTripProfitM")}</span>
             <RhineInput
               type="number"
               min={0}
               step={1}
               value={filters.minTripProfit > 0 ? filters.minTripProfit / 1_000_000 : ""}
-              placeholder="不限"
+              placeholder={i18n.t("trade.haulingFilter.unlimited")}
               onChange={(e) => onPatch({ minTripProfit: Math.max(0, Number(e.target.value) || 0) * 1_000_000 })}
               className="w-[68px] text-right tabular-nums"
             />
           </label>
           <label className="inline-flex items-center gap-1">
-            <span>单件体积≤(m³)</span>
+            <span>{i18n.t("trade.haulingFilter.maxUnitVol")}</span>
             <RhineInput
               type="number"
               min={0}
               value={filters.maxUnitVolume > 0 ? filters.maxUnitVolume : ""}
-              placeholder="不限"
+              placeholder={i18n.t("trade.haulingFilter.unlimited")}
               onChange={(e) => onPatch({ maxUnitVolume: Math.max(0, Number(e.target.value) || 0) })}
               className="w-[68px] text-right tabular-nums"
             />
           </label>
           <label className="inline-flex items-center gap-1">
-            <span>预算(M)</span>
+            <span>{i18n.t("trade.haulingFilter.budgetM")}</span>
             <RhineInput
               type="number"
               value={Math.round(filters.budgetIsk / 1_000_000)}
@@ -569,8 +579,8 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               className="w-[72px] text-right tabular-nums"
             />
           </label>
-          <label className="inline-flex items-center gap-1" title="防止一船资金全压死在单一货品上">
-            <span>单品≤(%)</span>
+          <label className="inline-flex items-center gap-1" title={i18n.t("trade.haulingFilter.singleItemCapTip")}>
+            <span>{i18n.t("trade.haulingFilter.singleItemCapLabel")}</span>
             <RhineInput
               type="number"
               min={5}
@@ -588,7 +598,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               checked={filters.avoidLowsec}
               onChange={(e) => onPatch({ avoidLowsec: e.target.checked })}
             />
-            <span>仅高安</span>
+            <span>{i18n.t("trade.haulingFilter.highSecOnly")}</span>
           </label>
           <label className="inline-flex items-center gap-1 cursor-pointer">
             <input
@@ -596,10 +606,10 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
               checked={filters.avoidGank}
               onChange={(e) => onPatch({ avoidGank: e.target.checked })}
             />
-            <span>避开高损</span>
+            <span>{i18n.t("trade.haulingFilter.avoidGank")}</span>
           </label>
-          <label className="inline-flex items-center gap-1" title="终点卖一价高于历史均价超过该百分比即判定为操纵钓鱼单">
-            <span>操纵偏离≤(%)</span>
+          <label className="inline-flex items-center gap-1" title={i18n.t("trade.haulingFilter.maxDevTip")}>
+            <span>{i18n.t("trade.haulingFilter.maxDevLabel")}</span>
             <input
               type="number"
               min={5}
@@ -612,7 +622,7 @@ export const TradeFilterPanels: React.FC<TradeFilterPanelsProps> = ({
             />
           </label>
           <RhineButton size="compact" onClick={onResetFilters}>
-            重置筛选
+            {i18n.t("trade.haulingFilter.resetFilters")}
           </RhineButton>
         </div>
       )}

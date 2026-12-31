@@ -112,12 +112,12 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
           setOpenedIds((prev) => new Set(prev).add(contractId));
         }
         pushToast(
-          res.ok ? "已在游戏内发送打开指令" : "无法游戏内打开",
-          res.message || `合同 #${contractId}`,
+          res.ok ? t("contract.bidActions.openSent") : t("contract.bidActions.openFailed"),
+          res.message || t("contract.ai.pillLabel", { id: contractId }),
           res.ok ? "success" : "warning"
         );
       })
-      .catch((err) => pushToast("无法游戏内打开", String(err), "error"));
+      .catch((err) => pushToast(t("contract.bidActions.openFailed"), String(err), "error"));
   };
 
   const handleSetWaypoint = (
@@ -144,12 +144,12 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
           setWaypointKeys((prev) => new Set(prev).add(stepKey));
         }
         pushToast(
-          res.ok === false ? "设置航点失败" : "已发送航点指令",
+          res.ok === false ? t("contract.timeline.wpFailed") : t("contract.timeline.wpSent"),
           res.message || label,
           res.ok === false ? "warning" : "success"
         );
       })
-      .catch((err) => pushToast("设置航点失败", String(err), "error"));
+      .catch((err) => pushToast(t("contract.timeline.wpFailed"), String(err), "error"));
   };
 
   const handleBatchWaypoints = async () => {
@@ -196,11 +196,11 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
       <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-surface-light)] shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="text-[12px] font-semibold truncate">
-            配送链路 ({plan.solver_mode})
+            {t("contract.timeline.title", { mode: plan.solver_mode })}
           </span>
           {plan.chain_type && (
             <RhineBadge tone={plan.chain_type === "roundtrip" ? "green" : "cyan"}>
-              {plan.chain_type === "roundtrip" ? "往返链" : "顺路链"}
+              {plan.chain_type === "roundtrip" ? t("contract.courierx.roundtripChain") : t("contract.courierx.onewayChain")}
             </RhineBadge>
           )}
         </div>
@@ -222,7 +222,7 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
             onClick={onClose}
             className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
           >
-            关闭
+            {t("contract.timeline.close")}
           </button>
         </div>
       </div>
@@ -231,32 +231,32 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
       <div className="p-2.5 border-b border-[var(--border)]/70 space-y-2 shrink-0 text-[11px] tabular-nums">
         <div className="grid grid-cols-2 gap-1.5">
           <div className="p-1.5 rounded-[2px] border border-[var(--border)]/60 bg-[var(--bg-surface-light)]">
-            <div className="text-[10px] text-[var(--text-secondary)]">总跳数</div>
+            <div className="text-[10px] text-[var(--text-secondary)]">{t("contract.timeline.totalJumps")}</div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[13px] font-semibold text-[var(--accent-cyan)]">
-                {plan.total_jumps} 跳
+                {t("contract.courierx.jumpsCount", { count: plan.total_jumps })}
               </span>
               {shortcutSaved > 0 && (
-                <RhineBadge tone="green">比纯高安省 {shortcutSaved} 跳</RhineBadge>
+                <RhineBadge tone="green">{t("contract.timeline.savedVsHighsec", { count: shortcutSaved })}</RhineBadge>
               )}
             </div>
           </div>
           <div className="p-1.5 rounded-[2px] border border-[var(--border)]/60 bg-[var(--bg-surface-light)]">
-            <div className="text-[10px] text-[var(--text-secondary)]">总报酬</div>
+            <div className="text-[10px] text-[var(--text-secondary)]">{t("contract.timeline.totalReward")}</div>
             <div className="text-[13px] font-semibold text-[var(--accent-green)]">
               {fmtNum(plan.total_reward / 1_000_000, 2)}M
             </div>
           </div>
           <div className="p-1.5 rounded-[2px] border border-[var(--border)]/60 bg-[var(--bg-surface-light)]">
-            <div className="text-[10px] text-[var(--text-secondary)]">综合 ISK/跳</div>
+            <div className="text-[10px] text-[var(--text-secondary)]">{t("contract.timeline.iskPerJump")}</div>
             <div className="text-[12px] font-semibold text-[var(--accent-cyan)]">
               {fmtNum(plan.isk_per_jump, 0)}
             </div>
           </div>
           <div className="p-1.5 rounded-[2px] border border-[var(--border)]/60 bg-[var(--bg-surface-light)]">
-            <div className="text-[10px] text-[var(--text-secondary)]">耗时 / 省跳</div>
+            <div className="text-[10px] text-[var(--text-secondary)]">{t("contract.timeline.elapsedAndSaved")}</div>
             <div className="text-[12px] text-[var(--text-secondary)]">
-              {plan.elapsed_ms}ms · 拼单省 {plan.saved_jumps}
+              {plan.elapsed_ms}ms · {t("contract.timeline.savedByBundle", { count: plan.saved_jumps })}
             </div>
           </div>
         </div>
@@ -265,7 +265,7 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
         <div className="space-y-1.5">
           <div>
             <div className="flex justify-between text-[10px] mb-0.5">
-              <span className="text-[var(--text-secondary)]">峰值舱容</span>
+              <span className="text-[var(--text-secondary)]">{t("contract.timeline.peakVolume")}</span>
               <span className={volRatio > 1 ? "text-[var(--accent-red)] font-semibold" : ""}>
                 {fmtNum(plan.peak_volume_m3, 0)} / {fmtNum(shipCap, 0)} m³ ({fmtNum(volRatio * 100, 0)}%)
               </span>
@@ -279,7 +279,7 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
           </div>
           <div>
             <div className="flex justify-between text-[10px] mb-0.5">
-              <span className="text-[var(--text-secondary)]">峰值抵押</span>
+              <span className="text-[var(--text-secondary)]">{t("contract.timeline.peakCollateral")}</span>
               <span className={colRatio > 1 ? "text-[var(--accent-red)] font-semibold" : ""}>
                 {fmtNum(plan.peak_collateral_isk / 1_000_000, 1)} / {fmtNum(maxCol / 1_000_000, 0)}M ({fmtNum(colRatio * 100, 0)}%)
               </span>
@@ -302,7 +302,7 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
         {lowsecList.length > 0 && (
           <div className="p-2 rounded-[2px] border border-[var(--accent-yellow)]/50 bg-[var(--accent-yellow)]/10 space-y-1">
             <div className="text-[10px] font-semibold text-[var(--accent-yellow)]">
-              途经低安/00 星系 ({lowsecList.length})
+              {t("contract.timeline.lowsecTitle", { count: lowsecList.length })}
             </div>
             <div className="flex flex-wrap gap-1">
               {lowsecList.map((ls) => (
@@ -315,9 +315,9 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
                     {ls.security.toFixed(1)}
                   </RhineBadge>
                   <span className="text-[var(--text-secondary)]">
-                    损{ls.ship_kills}/蛋{ls.pod_kills}
+                    {t("contract.timeline.killsShort", { ship: ls.ship_kills, pod: ls.pod_kills })}
                   </span>
-                  {ls.whitelisted && <RhineBadge tone="green">白名单</RhineBadge>}
+                  {ls.whitelisted && <RhineBadge tone="green">{t("contract.timeline.whitelisted")}</RhineBadge>}
                 </div>
               ))}
             </div>
@@ -329,7 +329,7 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
       <div className="flex-1 min-h-0 overflow-auto p-3 text-[11px]">
         {plan.unfeasible ? (
           <div className="p-3 border border-[var(--accent-red)]/50 bg-[var(--accent-red)]/10 rounded-[2px] text-[var(--accent-red)]">
-            {plan.reason || "当前约束下无法规划可行路线"}
+            {plan.reason || t("contract.timeline.unfeasibleFallback")}
           </div>
         ) : (
           <div className="relative pl-5 space-y-2.5">
@@ -344,10 +344,10 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
               <span className="absolute -left-[18px] top-1.5 w-2.5 h-2.5 rounded-full bg-[var(--accent-cyan)] ring-2 ring-[var(--bg-surface)]" />
               <div className="p-2 rounded-[2px] border border-[var(--accent-cyan)]/40 bg-[var(--bg-surface-light)]">
                 <div className="font-semibold text-[var(--accent-cyan)]">
-                  起点出发 · {startSystemName}
+                  {t("contract.timeline.startNode", { name: startSystemName })}
                 </div>
                 <div className="text-[10px] text-[var(--text-secondary)] mt-0.5">
-                  空载准备 · 共 {plan.steps.length} 个取送节点
+                  {t("contract.timeline.startSub", { count: plan.steps.length })}
                 </div>
               </div>
             </div>
@@ -379,15 +379,15 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
                           {isDest
                             ? t("contract.courierx.stepDest")
                             : isPickup
-                              ? "装货"
-                              : "交货"}
+                              ? t("contract.timeline.stepPickup")
+                              : t("contract.timeline.stepDelivery")}
                         </RhineBadge>
                         <span className="font-semibold truncate">
                           #{s.step} {s.system_name}
                         </span>
                       </div>
                       <span className="text-[var(--accent-cyan)] font-semibold tabular-nums shrink-0">
-                        +{s.segment_jumps} 跳
+                        +{t("contract.courierx.jumpsCount", { count: s.segment_jumps })}
                       </span>
                     </div>
                     {s.location_name && s.location_name !== s.system_name && (
@@ -397,9 +397,9 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
                     )}
 
                     <div className="text-[10px] text-[var(--text-secondary)] tabular-nums flex items-center justify-between gap-2">
-                      <span>{isDest ? t("contract.courierx.finalStop") : `合同 #${s.contract_id}`}</span>
+                      <span>{isDest ? t("contract.courierx.finalStop") : t("contract.ai.pillLabel", { id: s.contract_id })}</span>
                       <span>
-                        载重 {fmtNum(s.cargo_volume_m3, 0)} m³ · 抵押 {fmtNum(s.cargo_collateral_isk / 1_000_000, 1)}M
+                        {t("contract.timeline.cargoSummary", { vol: fmtNum(s.cargo_volume_m3, 0), col: fmtNum(s.cargo_collateral_isk / 1_000_000, 1) })}
                       </span>
                     </div>
 
@@ -411,7 +411,7 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
                             className="inline-flex items-center gap-1 text-[9px] px-1 py-0.5 rounded-[2px] border border-[var(--accent-yellow)]/50 text-[var(--accent-yellow)]"
                           >
                             {ls.name} ({ls.security.toFixed(1)})
-                            {ls.whitelisted ? "·白" : ""}
+                            {ls.whitelisted ? t("contract.timeline.whiteShort") : ""}
                           </span>
                         ))}
                       </div>
@@ -428,7 +428,7 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
                               : "bg-[var(--primary)] text-[var(--text-on-primary)]"
                           }`}
                         >
-                          {isOpened ? t("contract.courierx.openedInGame") : "游戏内打开"}
+                          {isOpened ? t("contract.courierx.openedInGame") : t("contract.timeline.openInGame")}
                         </button>
                       )}
                       <button
@@ -440,18 +440,18 @@ export const CourierTimelinePanel: React.FC<CourierTimelinePanelProps> = ({
                             : "border-[var(--accent-cyan)]/60 text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)]/10"
                         }`}
                       >
-                        {isWpDone ? t("contract.courierx.waypointSet") : "设航点"}
+                        {isWpDone ? t("contract.courierx.waypointSet") : t("contract.timeline.setWaypoint")}
                       </button>
                       {!isDest && (
                         <button
                           type="button"
                           onClick={() => {
                             void copyToClipboard(String(s.contract_id));
-                            pushToast("已复制合同 ID", String(s.contract_id), "success");
+                            pushToast(t("contract.timeline.copiedId"), String(s.contract_id), "success");
                           }}
                           className="text-[10px] px-1.5 py-0.5 rounded-[2px] border border-[var(--border)] hover:bg-[var(--bg-hover)] cursor-pointer"
                         >
-                          复制ID
+                          {t("contract.timeline.copyId")}
                         </button>
                       )}
                     </div>

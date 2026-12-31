@@ -52,17 +52,17 @@ describe("EsiJobsReconcileBar", () => {
       />
     );
 
-    expect(screen.getByText(/个人 1 · 军团 1 · 在制 1/)).toBeInTheDocument();
-    expect(screen.getByText("仅对账展示，不会自动修改本地计划")).toBeInTheDocument();
+    expect(screen.getByText("industry.esiReconcile.summary")).toBeInTheDocument();
+    expect(screen.getByText("industry.esiReconcile.readOnlyHint")).toBeInTheDocument();
     expect(screen.getByText("Hurricane 轮次差异")).toBeInTheDocument();
     expect(screen.getByText("Rifter")).toBeInTheDocument();
     expect(screen.getByText("Hurricane")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "军团 (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "industry.esiReconcile.filterCorp" }));
     expect(screen.queryByText("Rifter")).not.toBeInTheDocument();
     expect(screen.getByText("Hurricane")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "个人 (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "industry.esiReconcile.filterPersonal" }));
     expect(screen.getByText("Rifter")).toBeInTheDocument();
     expect(screen.queryByText("Hurricane")).not.toBeInTheDocument();
   });

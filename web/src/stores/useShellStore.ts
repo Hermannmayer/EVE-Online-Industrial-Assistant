@@ -309,7 +309,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
     level: "stale",
     color: "red",
     minutes_ago: null,
-    label: "检测中...",
+    label: i18n.t("common.shell.checking"),
     fetch_time: 0,
     bj_time: "",
   },

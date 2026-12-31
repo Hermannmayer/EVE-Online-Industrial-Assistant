@@ -730,6 +730,37 @@
       "tabParams": "Parameters & tools",
       "tabProcurement": "Procurement",
       "title": "Decision workbench"
+    },
+    "esiReconcile": {
+      "loadFailed": "Failed to load live ESI industry jobs",
+      "title": "ESI Live Jobs Reconciliation",
+      "summary": "{{total}} total (Personal {{personal}} · Corp {{corp}} · Active {{active}})",
+      "readyBadge": "Ready {{count}}",
+      "diffBadge": "Diff {{count}}",
+      "noDiffBadge": "In sync",
+      "readOnlyHint": "Read-only reconciliation; local plans are never modified automatically",
+      "filterAll": "All ({{count}})",
+      "filterPersonal": "Personal ({{count}})",
+      "filterCorp": "Corp ({{count}})",
+      "syncing": "Syncing…",
+      "refresh": "Refresh",
+      "collapse": "Collapse",
+      "diffDetected": "Detected {{count}} reconciliation mismatch(es)",
+      "diffFallback": "Mismatch",
+      "fetchError": "Failed to fetch live ESI jobs: {{error}}",
+      "loading": "Fetching personal and corp ESI jobs…",
+      "empty": "No active or ready ESI jobs match the current filter",
+      "jobFallback": "Job #{{id}}",
+      "scopeCorp": "Corp",
+      "scopePersonal": "Personal",
+      "personalChar": "Personal character",
+      "ready": "Ready",
+      "runs": "{{count}} runs",
+      "completed": "Done",
+      "toggleTip": "View personal and corp live ESI jobs and reconcile with local plans",
+      "toggleDiff": "ESI Live Jobs ({{count}} diff)",
+      "toggleReady": "ESI Live Jobs ({{count}} ready)",
+      "toggleDefault": "ESI Live Jobs (Personal+Corp)"
     }
   },
   "query": {
@@ -763,7 +794,8 @@
       "segSell": "Sell orders",
       "segBuy": "Buy orders",
       "segInventory": "Inventory",
-      "segLines": "Active lines"
+      "segLines": "Active lines",
+      "clickToStorage": " · Click to open Storage"
     },
     "charts": {
       "avgPrice": "Average price",
@@ -808,7 +840,9 @@
       "hideHistory": "Hide 90-day trend",
       "historyTitle": "90-day price history ({{engine}})",
       "showHistory": "90-day trend chart",
-      "volume": "Volume {{value}} m³"
+      "volume": "Volume {{value}} m³",
+      "openMarketInGame": "Open Market in Game",
+      "openMarketInGameTip": "Open this item market details in the EVE client"
     },
     "hub": {
       "buy": "Buy ↓",
@@ -990,7 +1024,11 @@
       "orderCheckFailed": "Order check failed",
       "pinTitle": "Window pin",
       "pinUnsupported": "OS-level pinning is not supported in browser mode",
-      "queryFailed": "Query failed"
+      "queryFailed": "Query failed",
+      "openMarketFailed": "Failed to open market in game",
+      "openMarketSent": "Market command sent",
+      "openMarketSentMsg": "Requested opening market details for #{{id}} in game",
+      "requestFailed": "Request failed"
     },
     "toolbar": {
       "advice": "1-tick market advice",
@@ -1023,7 +1061,18 @@
       "refresh": "Refresh",
       "tabItems": "Hangar inventory",
       "tabBlueprints": "Blueprints",
-      "unconfiguredHangar": "No hangar configured"
+      "unconfiguredHangar": "No hangar configured",
+      "scopeCorp": "Corp",
+      "scopePersonal": "Personal",
+      "bindingSyncFailed": "Binding sync failed",
+      "esiSyncFailed": "ESI sync failed",
+      "bindingSyncOk": "Synced via binding",
+      "kindBlueprints": "blueprints",
+      "kindItems": "items",
+      "bindingSyncDone": "Synced {{kind}}{{suffix}}",
+      "bindingSyncUpdated": " ({{count}} updated)",
+      "syncing": "Syncing…",
+      "syncByBinding": "Sync Binding"
     },
     "columns": {
       "icon": "Icon",
@@ -1067,7 +1116,9 @@
       "material": "Materials",
       "product": "Product",
       "multiplierTip": "Price adjustment multiplier (0.10 ~ 10.00)",
-      "unreliableTip": "This item's market depth cannot support the price: sell-side order volume is tiny (or there are no buyers at all), so the “best sell price” is not a price you can actually achieve; this row's sell-price valuation is excluded from the total."
+      "unreliableTip": "This item's market depth cannot support the price: sell-side order volume is tiny (or there are no buyers at all), so the “best sell price” is not a price you can actually achieve; this row's sell-price valuation is excluded from the total.",
+      "hubAria": "{{label}} hub",
+      "typeAria": "{{label}} price type"
     },
     "hubs": {
       "Jita": "Jita",
@@ -1101,7 +1152,9 @@
       "count": "{{count}} item(s)",
       "sellValue": "At sell-order price: {{value}} ISK",
       "unreliable": "⚠ {{count}} item(s) have unreliable market prices; {{value}} ISK excluded",
-      "bookCost": "Total book cost: <bold>{{value}} ISK</bold>"
+      "bookCost": "Total book cost: <bold>{{value}} ISK</bold>",
+      "esiSync": "Sync from ESI",
+      "esiSyncTip": "Sync personal or small corp assets from ESI"
     },
     "itemsTable": {
       "searchPlaceholder": "Search item name or Type ID...",
@@ -1121,7 +1174,11 @@
       "onlyUnused": "Unused only",
       "searchPlaceholder": "Enter blueprint/product name...",
       "autoFill": "Bulk-fill T2/T3 blueprint costs",
-      "autoFillTip": "Bulk-fill the “Blueprint cost” column for T2/T3 blueprint copies in the current filtered list using expected invention cost (after multi-selecting, right-click to fill only the selected rows)"
+      "autoFillTip": "Bulk-fill the “Blueprint cost” column for T2/T3 blueprint copies in the current filtered list using expected invention cost (after multi-selecting, right-click to fill only the selected rows)",
+      "esiSync": "Sync from ESI",
+      "esiSyncTip": "Sync personal or small corp blueprints from ESI",
+      "onlyProfitable": "Profitable only",
+      "onlyReady": "Ready to build"
     },
     "blueprintsTable": {
       "loading": "Loading blueprint data...",
@@ -1141,9 +1198,14 @@
         "deleteSingle": "Delete",
         "pickFromOther": "Move in from another hangar…",
         "copyName": "Copy name",
-        "viewDetails": "View item details",
+        "viewDetails": "View Market Details",
         "addWatchlist": "Add to watchlist",
-        "askAi": "Ask AI about this item"
+        "askAi": "Ask AI about this item",
+        "sendToEstimate": "Send to Appraisal ({{count}})",
+        "sendToEstimateSingle": "Send to Appraisal",
+        "openMarketInGame": "Open Market in Game",
+        "copyMultibuy": "Copy Multibuy ({{count}})",
+        "copyMultibuySingle": "Copy Multibuy"
       },
       "blueprint": {
         "research": "Research analysis",
@@ -1160,7 +1222,11 @@
         "addToResearch": "Add to material efficiency research plan",
         "editLevels": "Edit blueprint levels (ME/TE)",
         "editRuns": "Edit runs",
-        "editAll": "Edit all blueprint parameters…"
+        "editAll": "Edit all blueprint parameters…",
+        "batchAddToMfgSingle": "Add to Industry Plan",
+        "batchAddToMfg": "Add to Industry Plan ({{count}})",
+        "sendToEstimate": "Send to Appraisal ({{count}})",
+        "sendToEstimateSingle": "Send to Appraisal"
       }
     },
     "dialogs": {
@@ -1295,7 +1361,11 @@
       "loadHangarsFailed": "Failed to load hangar list",
       "loadItemsFailed": "Failed to load hangar inventory",
       "loadBlueprintsFailed": "Failed to load blueprints",
-      "priceSettingsFailed": "Failed to update price source settings"
+      "priceSettingsFailed": "Failed to update price source settings",
+      "multibuyCopiedTitle": "Copied Multibuy",
+      "multibuyCopiedMsg": "{{count}} item(s) (Name\\tQty)",
+      "openMarketFailed": "Failed to open market in game",
+      "openMarketSent": "Market command sent"
     },
     "ai": {
       "hangarPill": "Hangar: {{hangar}}",
@@ -1309,7 +1379,58 @@
       "researchPrompt": "Analyze the cost-effectiveness of manufacturing, copying, invention, and efficiency research for the blueprint “{{name}}” (ID={{id}}, {{kind}}, ME{{me}}/TE{{te}}).",
       "itemPrompt": "Analyze {{name}} (type_id={{id}}) for me: current inventory cost ({{cost}} ISK each, {{quantity}} units in total), recent market conditions, and handling advice (keep, manufacture, or sell)."
     },
-    "watchlistNote": "From hangar: {{hangar}}"
+    "watchlistNote": "From hangar: {{hangar}}",
+    "esiImport": {
+      "errRoleTitle": "Missing in-game corporation role",
+      "errRoleDetail": "Character lacks Director or Factory Manager role to read corp assets or blueprints.",
+      "err403Title": "Insufficient ESI permission (HTTP 403)",
+      "errScopeTitle": "Missing required ESI scope",
+      "errScopeDetail": "Character has not authorized the required asset/blueprint ESI scope. Please re-authorize in ESI Settings.",
+      "errPreviewTitle": "Failed to load ESI preview",
+      "errPreviewDetail": "Check your network connection, token validity, and character authorization.",
+      "noTargetTitle": "Select target hangar",
+      "noTargetMsg": "No target hangar is available.",
+      "noGroupTitle": "Select at least one group",
+      "noGroupMsg": "Check at least one station or division before importing.",
+      "importFailed": "Import failed",
+      "doneItems": "ESI items sync complete",
+      "doneBlueprints": "ESI blueprints sync complete",
+      "doneMsg": "Imported {{applied}} item(s){{skipped}}",
+      "skippedSuffix": ", skipped {{count}}",
+      "autoSelectChar": "Auto-select default authorized character",
+      "titleItems": "Sync Hangar Items from ESI",
+      "titleBlueprints": "Sync Blueprints from ESI",
+      "scopeCorp": "Corp",
+      "scopePersonal": "Personal",
+      "kindItems": "items",
+      "kindBlueprints": "blueprints",
+      "kindAssets": "assets",
+      "subtitle": "Select data to sync by station/structure and corp hangar division (CorpSAG1~CorpSAG7)",
+      "selectedSummary": "{{groups}} group(s) selected · {{count}} record(s)",
+      "cancel": "Cancel",
+      "importing": "Importing…",
+      "modeFullBtn": "Full Overwrite Import",
+      "modeIncBtn": "Incremental Import",
+      "source": "Source",
+      "refreshPreview": "Refresh",
+      "authChar": "Character",
+      "authCharAria": "Select ESI authorized character",
+      "targetHangar": "Target",
+      "createHangarFirst": "Create a hangar first",
+      "targetHangarAria": "Select target hangar",
+      "importMode": "Mode",
+      "modeIncOpt": "Incremental (keep existing)",
+      "modeFullOpt": "Full overwrite (replace hangar)",
+      "importModeAria": "Select import mode",
+      "corpHint": "Note: Corp assets/blueprints require both (1) Corp Scope authorized in ESI Settings and (2) Director or Factory Manager role in game.",
+      "goToEsiAuth": "Open ESI Settings",
+      "selectAllGroups": "Select all groups ({{count}})",
+      "corpIdBadge": "Corp ID: {{id}}",
+      "loadingGroups": "Loading {{scope}} {{kind}} groups from ESI…",
+      "errorEmptyGroups": "Cannot display groups. Resolve the permission or auth issue above first.",
+      "noGroups": "No {{scope}} {{kind}} groups available to sync.",
+      "rowCount": "{{count}} items"
+    }
   },
   "errorBoundary": {
     "title": "Something went wrong",

@@ -143,7 +143,7 @@ const MainWorkspace: React.FC = () => {
 
   const handlePopoutAi = () => {
     setAiOpen(false);
-    void openToolWindow("ai-assistant", "/window/ai", "AI 助手", 920, 720, false);
+    void openToolWindow("ai-assistant", "/window/ai", i18n.t("windows.titles.aiAssistant"), 920, 720, false);
   };
 
   const panelClass = (key: NavKey) => (activeNav === key ? "w-full h-full min-h-0" : "hidden");
@@ -424,7 +424,7 @@ export default function App() {
         <Route
           path="/window/launcher"
           element={
-            <ChildWindowFrame title="产线启动器">
+            <ChildWindowFrame title={i18n.t("windows.titles.launcher")}>
               <LauncherWindow />
             </ChildWindowFrame>
           }
@@ -432,7 +432,7 @@ export default function App() {
         <Route
           path="/window/procurement"
           element={
-            <ChildWindowFrame title="采购小助手">
+            <ChildWindowFrame title={i18n.t("windows.titles.procurement")}>
               <ProcurementWindow />
             </ChildWindowFrame>
           }
@@ -440,7 +440,7 @@ export default function App() {
         <Route
           path="/window/trade-cart"
           element={
-            <ChildWindowFrame title="交易购物车">
+            <ChildWindowFrame title={i18n.t("windows.titles.tradeCart")}>
               <TradeCartWindow />
             </ChildWindowFrame>
           }
@@ -448,7 +448,7 @@ export default function App() {
         <Route
           path="/window/manufacturable"
           element={
-            <ChildWindowFrame title="可制造物品">
+            <ChildWindowFrame title={i18n.t("windows.titles.manufacturable")}>
               <ManufacturableWindow />
             </ChildWindowFrame>
           }
@@ -456,7 +456,7 @@ export default function App() {
         <Route
           path="/window/all-items"
           element={
-            <ChildWindowFrame title="全物品浏览">
+            <ChildWindowFrame title={i18n.t("windows.titles.allItems")}>
               <AllItemsBrowser standalone />
             </ChildWindowFrame>
           }
@@ -464,7 +464,7 @@ export default function App() {
         <Route
           path="/window/plan-materials"
           element={
-            <ChildWindowFrame title="计划材料">
+            <ChildWindowFrame title={i18n.t("windows.titles.planMaterials")}>
               <PlanMaterialsWindow />
             </ChildWindowFrame>
           }
@@ -472,7 +472,7 @@ export default function App() {
         <Route
           path="/window/market-advice"
           element={
-            <ChildWindowFrame title="市场建议">
+            <ChildWindowFrame title={i18n.t("windows.titles.marketAdvice")}>
               <MarketAdviceWindow />
             </ChildWindowFrame>
           }
@@ -480,7 +480,7 @@ export default function App() {
         <Route
           path="/window/compare"
           element={
-            <ChildWindowFrame title="物品对比">
+            <ChildWindowFrame title={i18n.t("windows.titles.compare")}>
               <CompareItemsWindow />
             </ChildWindowFrame>
           }
@@ -488,7 +488,7 @@ export default function App() {
         <Route
           path="/window/cost-breakdown"
           element={
-            <ChildWindowFrame title="成本拆解">
+            <ChildWindowFrame title={i18n.t("windows.titles.costBreakdown")}>
               <CostBreakdownWindow />
             </ChildWindowFrame>
           }
@@ -496,7 +496,7 @@ export default function App() {
         <Route
           path="/window/research-cost"
           element={
-            <ChildWindowFrame title="研发成本">
+            <ChildWindowFrame title={i18n.t("windows.titles.researchCost")}>
               <ResearchCostWindow />
             </ChildWindowFrame>
           }
@@ -504,7 +504,7 @@ export default function App() {
         <Route
           path="/window/summary/materials"
           element={
-            <ChildWindowFrame title="材料汇总">
+            <ChildWindowFrame title={i18n.t("windows.titles.materialsSummary")}>
               <MaterialsSummaryWindow />
             </ChildWindowFrame>
           }
@@ -512,7 +512,7 @@ export default function App() {
         <Route
           path="/window/summary/outputs"
           element={
-            <ChildWindowFrame title="产出汇总">
+            <ChildWindowFrame title={i18n.t("windows.titles.outputsSummary")}>
               <OutputsSummaryWindow />
             </ChildWindowFrame>
           }
@@ -520,7 +520,7 @@ export default function App() {
         <Route
           path="/window/summary/blueprints"
           element={
-            <ChildWindowFrame title="蓝图汇总">
+            <ChildWindowFrame title={i18n.t("windows.titles.blueprintsSummary")}>
               <BlueprintsSummaryWindow />
             </ChildWindowFrame>
           }
@@ -528,7 +528,7 @@ export default function App() {
         <Route
           path="/window/char-usage"
           element={
-            <ChildWindowFrame title="人物占用">
+            <ChildWindowFrame title={i18n.t("windows.titles.charUsage")}>
               <CharUsageWindow />
             </ChildWindowFrame>
           }
@@ -536,7 +536,7 @@ export default function App() {
         <Route
           path="/window/material-coverage"
           element={
-            <ChildWindowFrame title="材料覆盖率">
+            <ChildWindowFrame title={i18n.t("windows.titles.materialCoverage")}>
               <MaterialCoverageWindow />
             </ChildWindowFrame>
           }
@@ -544,7 +544,7 @@ export default function App() {
         <Route
           path="/window/ai"
           element={
-            <ChildWindowFrame title="AI 助手">
+            <ChildWindowFrame title={i18n.t("windows.titles.aiAssistant")}>
               <AiAssistantWindow />
             </ChildWindowFrame>
           }
@@ -560,7 +560,7 @@ export default function App() {
         <Route
           path="/window/init-wizard"
           element={
-            <ChildWindowFrame title="初始化向导">
+            <ChildWindowFrame title={i18n.t("windows.titles.initWizard")}>
               <InitWizardWindow />
             </ChildWindowFrame>
           }

@@ -3,6 +3,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiGet } from "../../lib/api";
 import { fetchCached, STALE_TIME } from "../../lib/queryClient";
 import { openToolWindow } from "../../lib/desktop";
@@ -21,6 +22,7 @@ export interface MarketTradeHubPageProps {
 }
 
 export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active = true }) => {
+  const { t } = useTranslation();
   const cartTick = useShellStore((s) => s.eventVersion.trade_cart_changed || 0);
   const [subTab, setSubTab] = useState<TradeSubTab>(() => {
     const saved = safeStorageGet(SUBTAB_STORAGE_KEY);
@@ -61,7 +63,7 @@ export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active =
   };
 
   const openCartWindow = () => {
-    void openToolWindow("trade-cart", "/window/trade-cart", "交易购物车", 920, 620, true);
+    void openToolWindow("trade-cart", "/window/trade-cart", t("trade.hubPage.cartTitle"), 920, 620, true);
   };
 
   return (
@@ -74,14 +76,28 @@ export const MarketTradeHubPage: React.FC<MarketTradeHubPageProps> = ({ active =
             value={subTab}
             onChange={switchTab}
             items={[
-              { key: "station", icon: "coins", label: "蹲站做市", subtitle: "同站买低卖高 · 收卖诊断", title: "同站买低卖高 · 收卖诊断" },
-              { key: "hauling", icon: "chart-line", label: "跨区跑商", subtitle: "Hub 套利 · 防操纵 · 拼船", title: "Hub 套利 · 防操纵 · 拼船" },
+              {
+                key: "station",
+                icon: "coins",
+                label: t("trade.hubPage.tabStation"),
+                subtitle: t("trade.hubPage.tabStationSub"),
+                title: t("trade.hubPage.tabStationSub"),
+              },
+              {
+                key: "hauling",
+                icon: "chart-line",
+                label: t("trade.hubPage.tabHauling"),
+                subtitle: t("trade.hubPage.tabHaulingSub"),
+                title: t("trade.hubPage.tabHaulingSub"),
+              },
             ]}
           />
         </div>
         <div className="shrink-0 flex items-center px-3 border-l border-[var(--border)]/60">
           <RhineButton size="compact" variant="soft" icon="package" onClick={openCartWindow}>
-            交易购物车{cartPendingCount > 0 ? ` (${cartPendingCount})` : ""}
+            {cartPendingCount > 0
+              ? t("trade.hubPage.cartButtonCount", { count: cartPendingCount })
+              : t("trade.hubPage.cartButton")}
           </RhineButton>
         </div>
       </div>
