@@ -13,15 +13,15 @@ AppId={{7E8C3A41-9F6B-4D2E-B1F0-8A2C5D9E4F12}}
 AppName=EVE Industrial Assistant
 AppVersion={#MyAppVersion}
 AppVerName=EVE Industrial Assistant {#MyAppVersion}
-AppPublisher=EVE Online Industrial Assistant
+AppPublisher=Hermannmayer
 AppPublisherURL=https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant
 AppSupportURL=https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/issues
 AppUpdatesURL=https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases
 VersionInfoVersion={#MyAppVersion}.0
-VersionInfoCompany=EVE Online Industrial Assistant
+VersionInfoCompany=Hermannmayer
 VersionInfoDescription=EVE Online Industrial Assistant Installer
 VersionInfoProductName=EVE Industrial Assistant
-VersionInfoCopyright=Copyright (C) EVE Online Industrial Assistant
+VersionInfoCopyright=Copyright (C) Hermannmayer
 DefaultDirName={autopf}\EVE Industrial Assistant
 DefaultGroupName=EVE Industrial Assistant
 DisableProgramGroupPage=yes
@@ -57,6 +57,7 @@ Name: "{autodesktop}\EVE Industrial Assistant"; Filename: "{app}\EVE Industrial 
 [Run]
 Filename: "{app}\EVE Industrial Assistant.exe"; Description: "{cm:LaunchProgram,EVE Industrial Assistant}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\EVE Industrial Assistant.exe"; Flags: nowait postinstall; Check: IsAutoStartRequested
+Filename: "https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant"; Description: "GitHub - Hermannmayer/EVE-Online-Industrial-Assistant"; Flags: shellexec postinstall skipifsilent unchecked
 
 [Code]
 function IsAutoStartRequested(): Boolean;

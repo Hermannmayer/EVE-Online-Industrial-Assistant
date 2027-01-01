@@ -6,9 +6,7 @@ import React from "react";
 import pkg from "../../../package.json";
 import i18n from "../../i18n";
 import { copyToClipboard, isDesktopEnv, openExternalUrl } from "../../lib/desktop";
-
-const ISSUE_REPORT_URL =
-  "https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/issues/new";
+import { PROJECT_URLS } from "../../lib/projectMeta";
 
 /** Redact local absolute paths and credential strings from diagnostic text. */
 export function sanitizeDiagnosticText(raw: string): string {
@@ -108,7 +106,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   };
 
   private handleReportIssue = (): void => {
-    void openExternalUrl(ISSUE_REPORT_URL);
+    void openExternalUrl(PROJECT_URLS.newIssue);
   };
 
   render(): React.ReactNode {

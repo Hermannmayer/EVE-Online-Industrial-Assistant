@@ -5,6 +5,9 @@
 import React from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { openExternalUrl } from "../../lib/desktop";
+import { PROJECT_URLS } from "../../lib/projectMeta";
+import { markStarred } from "../../lib/starNudge";
 import { useOnboardingStore } from "../../stores/useOnboardingStore";
 import { RhineIcon } from "../ui/RhineIcon";
 import { EsiStatusCapsule } from "./EsiStatusCapsule";
@@ -48,6 +51,7 @@ interface AppShellToolbarProps {
   onToggleAutoUpdate: () => void;
   onOpenSyncConfig: () => void;
   onOpenShortcuts?: () => void;
+  onOpenAbout?: () => void;
 }
 
 export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
@@ -68,6 +72,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
   onToggleAutoUpdate,
   onOpenSyncConfig,
   onOpenShortcuts,
+  onOpenAbout,
 }) => {
   const { t } = useTranslation();
   const [helpMenuOpen, setHelpMenuOpen] = React.useState(false);
@@ -173,6 +178,41 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                 className="w-full text-left px-2.5 py-1.5 rounded-[2px] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
               >
                 {t("onboarding.help.shortcuts")}
+              </button>
+            )}
+            <div className="my-1 border-t border-[var(--border)]/70" />
+            <button
+              type="button"
+              onClick={() => {
+                setHelpMenuOpen(false);
+                markStarred();
+                void openExternalUrl(PROJECT_URLS.repo);
+              }}
+              className="w-full text-left px-2.5 py-1.5 rounded-[2px] hover:bg-[var(--bg-hover)] text-[var(--primary)] font-medium cursor-pointer flex items-center gap-1.5"
+            >
+              <RhineIcon name="star" size={12} color="var(--primary)" />
+              <span>{t("onboarding.help.githubStar")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHelpMenuOpen(false);
+                void openExternalUrl(PROJECT_URLS.issues);
+              }}
+              className="w-full text-left px-2.5 py-1.5 rounded-[2px] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+            >
+              {t("onboarding.help.githubIssues")}
+            </button>
+            {onOpenAbout && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHelpMenuOpen(false);
+                  onOpenAbout();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-[2px] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+              >
+                {t("onboarding.help.aboutProject")}
               </button>
             )}
           </div>

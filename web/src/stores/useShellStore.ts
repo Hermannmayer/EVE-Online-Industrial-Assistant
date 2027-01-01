@@ -75,7 +75,8 @@ export type ActiveGlobalDialog =
   | "sync-config"
   | "init-wizard"
   | "char-settings"
-  | "hangar-settings";
+  | "hangar-settings"
+  | "about";
 
 const MAX_AI_CONTEXT_PILLS = 8;
 

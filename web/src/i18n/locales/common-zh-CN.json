@@ -92,6 +92,16 @@
       "autoUpdateEnabledMsg": "已开启自动巡检同步",
       "autoUpdatePausedMsg": "已暂停自动巡检同步",
       "aiSidebarResizeHint": "拖拽调整 AI 侧栏宽度（双击重置为 420px）",
+      "statusBar": {
+        "aboutTooltip": "查看项目信息、版本号与 GitHub 仓库",
+        "starTooltip": "在 GitHub 上查看源码并点 Star 支持作者",
+        "githubBadge": "GitHub"
+      },
+      "starNudge": {
+        "message": "这个开源小工具帮到你了吗？觉得顺手的话欢迎去 GitHub 点个 Star 支持持续更新。",
+        "starAction": "去 GitHub 点 Star",
+        "dismiss": "不再提示"
+      },
       "esiCapsule": {
         "label": "ESI · {{count}}",
         "tooltip": "查看 ESI 授权状态、一键刷新全部 Token 或管理增权",
@@ -136,7 +146,9 @@
         "oneClickDownload": "一键下载",
         "openReleasePage": "打开 Release 页",
         "ignoreVersion": "忽略此版本",
-        "closeTemporarily": "暂时关闭"
+        "closeTemporarily": "暂时关闭",
+        "starHint": "喜欢这次更新？这个项目免费开源维护，欢迎点个 Star 支持。",
+        "starAction": "去 GitHub 点 Star"
       }
     },
     "ai": {

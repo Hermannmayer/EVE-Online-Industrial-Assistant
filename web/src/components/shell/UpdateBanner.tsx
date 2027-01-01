@@ -5,7 +5,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import i18n from "../../i18n";
 import { apiGet, apiSend } from "../../lib/api";
-import { getDesktopApi } from "../../lib/desktop";
+import { getDesktopApi, openExternalUrl } from "../../lib/desktop";
+import { PROJECT_URLS } from "../../lib/projectMeta";
+import { markStarred } from "../../lib/starNudge";
 import { useShellStore } from "../../stores/useShellStore";
 import { RhineButton } from "../ui/RhineControls";
 import { RhineIcon } from "../ui/RhineIcon";
@@ -387,7 +389,7 @@ export const UpdateBanner: React.FC = () => {
 
   const handleOpenRelease = () => {
     if (!info.release_url || !/^https:\/\//i.test(info.release_url)) return;
-    window.open(info.release_url, "_blank", "noopener,noreferrer");
+    void openExternalUrl(info.release_url);
   };
 
   const handleDismiss = () => {
@@ -496,8 +498,22 @@ export const UpdateBanner: React.FC = () => {
         </div>
       </div>
       {notesExpanded && info.release_notes && (
-        <div className="px-3 py-2 border-t border-[var(--border)]/60 bg-[var(--bg-surface)]">
+        <div className="px-3 py-2 border-t border-[var(--border)]/60 bg-[var(--bg-surface)] space-y-2">
           <ReleaseNotesView notes={info.release_notes} maxHeightClass="max-h-56" />
+          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--border)]/50 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+            <span>{i18n.t("common.shell.update.starHint")}</span>
+            <RhineButton
+              size="compact"
+              variant="ghost"
+              onClick={() => {
+                markStarred();
+                void openExternalUrl(PROJECT_URLS.repo);
+              }}
+            >
+              <RhineIcon name="star" size={12} color="var(--primary)" />
+              <span>{i18n.t("common.shell.update.starAction")}</span>
+            </RhineButton>
+          </div>
         </div>
       )}
     </div>

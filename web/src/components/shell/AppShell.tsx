@@ -4,8 +4,10 @@
 
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import pkg from "../../../package.json";
 import { useShellStore } from "../../stores/useShellStore";
 import { getDesktopApi } from "../../lib/desktop";
+import { resolveDisplayVersion } from "../../lib/projectMeta";
 import { apiGet, apiSend } from "../../lib/api";
 import { useIsDesktop } from "../ui/RhineControls";
 import { RhineBackground } from "./RhineBackground";
@@ -17,6 +19,7 @@ import { AppShellTitleBar } from "./AppShellTitleBar";
 import { AppShellToolbar } from "./AppShellToolbar";
 import { AppShellSidebar } from "./AppShellSidebar";
 import { AppShellStatusBar } from "./AppShellStatusBar";
+import { StarNudgeBanner } from "./StarNudgeBanner";
 import { UpdateBanner } from "./UpdateBanner";
 
 const SettingsDialog = lazy(() => import("../dialogs/SettingsDialog").then((m) => ({ default: m.SettingsDialog })));
@@ -24,6 +27,7 @@ const SyncConfigDialog = lazy(() => import("../dialogs/settings/SyncConfigDialog
 const CharSettingsDialog = lazy(() => import("../dialogs/ConfigDialogs").then((m) => ({ default: m.CharSettingsDialog })));
 const HangarSettingsDialog = lazy(() => import("../dialogs/ConfigDialogs").then((m) => ({ default: m.HangarSettingsDialog })));
 const InitWizardDialog = lazy(() => import("../dialogs/ExtendedDialogs").then((m) => ({ default: m.InitWizardDialog })));
+const AboutDialog = lazy(() => import("../dialogs/AboutDialog").then((m) => ({ default: m.AboutDialog })));
 const OnboardingTourOverlay = lazy(() => import("../onboarding/OnboardingTourOverlay").then((m) => ({ default: m.OnboardingTourOverlay })));
 const ShortcutHelpDialog = lazy(() => import("../onboarding/ShortcutHelpDialog").then((m) => ({ default: m.ShortcutHelpDialog })));
 
@@ -48,10 +52,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
   const priceFreshness = useShellStore((s) => s.priceFreshness);
   const syncDomains = useShellStore((s) => s.syncDomains);
   const statusText = useShellStore((s) => s.statusText);
+  const settingsRaw = useShellStore((s) => s.settingsRaw);
   const activeJobs = useShellStore((s) => s.activeJobs);
   const activeJob = useShellStore((s) => s.activeJob);
   const activeDialog = useShellStore((s) => s.activeDialog);
   const aiAlertBadge = useShellStore((s) => s.aiAlertBadge);
+  const appVersion = resolveDisplayVersion(settingsRaw, pkg.version);
 
   const setNav = useShellStore((s) => s.setNav);
   const toggleNavCollapsed = useShellStore((s) => s.toggleNavCollapsed);
@@ -412,6 +418,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
           openDialog("sync-config");
         }}
         onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenAbout={() => openDialog("about")}
       />
 
       {/* 3. 主体区：左侧导航 + 中间内容区 + 右侧 AI 停靠栏 */}
@@ -440,6 +447,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
           <div className="relative z-10 w-full h-full min-h-0 flex flex-col overflow-hidden">
             <UpdateBanner />
             <div className="flex-1 min-h-0 overflow-hidden">{children}</div>
+            <StarNudgeBanner appVersion={appVersion} />
           </div>
           <RhineTransitionOverlay />
           <RhineToastOverlay />
@@ -467,7 +475,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
       </div>
 
       {/* 4. 状态栏（对齐 ShellStatusBar.qml） */}
-      <AppShellStatusBar activeJob={activeJob} statusText={statusText} />
+      <AppShellStatusBar
+        activeJob={activeJob}
+        statusText={statusText}
+        appVersion={appVersion}
+        onOpenAbout={() => openDialog("about")}
+      />
 
       <Suspense fallback={null}>
         <OnboardingTourOverlay />
@@ -475,6 +488,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
           <ShortcutHelpDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         )}
         {activeDialog === "settings" && <SettingsDialog />}
+        {activeDialog === "about" && <AboutDialog />}
         {activeDialog === "sync-config" && (
           <SyncConfigDialog
             onSaved={() => {

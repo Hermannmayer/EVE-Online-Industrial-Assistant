@@ -18,6 +18,8 @@ vi.mock("../../dialogs/ConfigDialogs", () => ({
   HangarSettingsDialog: () => null,
 }));
 vi.mock("../../dialogs/ExtendedDialogs", () => ({ InitWizardDialog: () => null }));
+vi.mock("../../dialogs/AboutDialog", () => ({ AboutDialog: () => <div data-testid="about-dialog" /> }));
+vi.mock("../StarNudgeBanner", () => ({ StarNudgeBanner: () => null }));
 vi.mock("../UpdateBanner", () => ({ UpdateBanner: () => null }));
 vi.mock("../RhineBackground", () => ({ RhineBackground: () => null }));
 vi.mock("../../onboarding/OnboardingTourOverlay", () => ({ OnboardingTourOverlay: () => null }));
@@ -134,6 +136,19 @@ describe("AppShell", () => {
       window.dispatchEvent(new Event("resize"));
     });
     expect(useShellStore.getState().navCollapsed).toBe(true);
+  });
+
+  it("状态栏展示 GitHub 署名与星标入口，点击可打开关于弹窗", async () => {
+    render(
+      <AppShell>
+        <div>MAIN</div>
+      </AppShell>
+    );
+
+    expect(screen.getByTestId("statusbar-github-star")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("statusbar-about-btn"));
+    expect(useShellStore.getState().activeDialog).toBe("about");
+    expect(await screen.findByTestId("about-dialog")).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,22 @@
 {
   "dialogs": {
+    "about": {
+      "title": "About & Support",
+      "close": "Close",
+      "authorLine": "GitHub: {{author}} ({{slug}})",
+      "starCta": "Star on GitHub",
+      "copyShare": "Copy share link",
+      "shareSnippet": "EVE Industrial Assistant - Free open-source manufacturing, market & ESI workbench for EVE Online: {{url}}",
+      "reportIssue": "Report issue / Suggest",
+      "viewReleases": "View releases",
+      "copyRepoUrl": "Copy repo URL",
+      "networkHint": "If GitHub loads slowly, copy the repository URL and open it in a proxied browser. In-app updates and asset bootstrap support China mirrors.",
+      "starToastTitle": "Thanks for your support",
+      "starToastMsg": "Opened the GitHub repository in your browser.",
+      "copyShareSuccess": "Share snippet copied",
+      "copyUrlSuccess": "Repository URL copied",
+      "copyFailed": "Copy failed, please check clipboard permissions"
+    },
     "query": {
       "itemSearch": {
         "title": "Search items",
@@ -253,7 +270,7 @@
         "hideAbout": "Hide about",
         "about": "About",
         "aboutProduct": "EVE Industrial Assistant",
-        "aboutArchitecture": "Architecture: React 19 + WebView2 / Browser + FastAPI + SQLite + DuckDB Parquet",
+        "aboutArchitecture": "Architecture: React 19 + Electron + FastAPI + SQLite + DuckDB Parquet",
         "aboutDataSources": "Data sources: EVE SDE static data, ESI live market/industry/skills APIs, and local historical candlestick archive",
         "aboutUsage": "Note: Local data is read-only by default; all AI-proposed writes and hangar changes require explicit user confirmation.",
         "languageTitle": "Interface language",

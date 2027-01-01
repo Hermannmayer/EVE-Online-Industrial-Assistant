@@ -7,7 +7,9 @@ import { useTranslation } from "react-i18next";
 import { detectSystemLanguage, type LanguagePreference } from "../../../i18n";
 import { RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
 import { ReleaseNotesView } from "../../shell/ReleaseNotesView";
-import { isDesktopEnv, openToolWindow } from "../../../lib/desktop";
+import { isDesktopEnv, openExternalUrl, openToolWindow } from "../../../lib/desktop";
+import { PROJECT_AUTHOR, PROJECT_REPO_SLUG, PROJECT_URLS } from "../../../lib/projectMeta";
+import { markStarred } from "../../../lib/starNudge";
 import type { GeneralSettingsController } from "./useGeneralSettings";
 
 export const GeneralSettingsTab: React.FC<{
@@ -175,7 +177,7 @@ export const GeneralSettingsTab: React.FC<{
                         size="compact"
                         onClick={() => {
                           if (updateInfo?.release_url && /^https:\/\//i.test(updateInfo.release_url)) {
-                            window.open(updateInfo.release_url, "_blank", "noopener,noreferrer");
+                            void openExternalUrl(updateInfo.release_url);
                           }
                         }}
                       >
@@ -333,15 +335,36 @@ export const GeneralSettingsTab: React.FC<{
 
                   {aboutVisible && (
                     <div
-                      className="mt-2 p-3 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] space-y-1 text-[var(--text-secondary)]"
+                      className="mt-2 p-3 rounded-[2px] bg-[var(--bg-surface-light)] border border-[var(--border)] space-y-2 text-[var(--text-secondary)]"
                       style={{ fontSize: "var(--fs-sm)" }}
                     >
-                      <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-base)" }}>
-                        {t("dialogs.settings.generalSettings.aboutProduct")}
+                      <div className="space-y-1">
+                        <div className="font-semibold text-[var(--text-bright)]" style={{ fontSize: "var(--fs-base)" }}>
+                          {t("dialogs.settings.generalSettings.aboutProduct")}
+                        </div>
+                        <div>{t("dialogs.about.authorLine", { author: PROJECT_AUTHOR, slug: PROJECT_REPO_SLUG })}</div>
+                        <div>{t("dialogs.settings.generalSettings.aboutArchitecture")}</div>
+                        <div>{t("dialogs.settings.generalSettings.aboutDataSources")}</div>
+                        <div>{t("dialogs.settings.generalSettings.aboutUsage")}</div>
                       </div>
-                      <div>{t("dialogs.settings.generalSettings.aboutArchitecture")}</div>
-                      <div>{t("dialogs.settings.generalSettings.aboutDataSources")}</div>
-                      <div>{t("dialogs.settings.generalSettings.aboutUsage")}</div>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <RhineButton
+                          size="compact"
+                          variant="primary"
+                          onClick={() => {
+                            markStarred();
+                            void openExternalUrl(PROJECT_URLS.repo);
+                          }}
+                        >
+                          {t("dialogs.about.starCta")}
+                        </RhineButton>
+                        <RhineButton
+                          size="compact"
+                          onClick={() => void openExternalUrl(PROJECT_URLS.issues)}
+                        >
+                          {t("dialogs.about.reportIssue")}
+                        </RhineButton>
+                      </div>
                     </div>
                   )}
                 </div>

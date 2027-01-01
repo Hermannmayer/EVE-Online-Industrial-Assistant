@@ -92,6 +92,16 @@
       "autoUpdateEnabledMsg": "Automatic background sync enabled",
       "autoUpdatePausedMsg": "Automatic background sync paused",
       "aiSidebarResizeHint": "Drag to resize AI sidebar (double-click to reset to 420px)",
+      "statusBar": {
+        "aboutTooltip": "View project info, version, and GitHub repository",
+        "starTooltip": "View source on GitHub and star to support the author",
+        "githubBadge": "GitHub"
+      },
+      "starNudge": {
+        "message": "Finding this open-source tool helpful? A quick Star on GitHub helps keep it going.",
+        "starAction": "Star on GitHub",
+        "dismiss": "Don't show again"
+      },
       "esiCapsule": {
         "label": "ESI · {{count}}",
         "tooltip": "View ESI auth status, refresh all tokens, or manage scopes",
@@ -136,7 +146,9 @@
         "oneClickDownload": "Download",
         "openReleasePage": "Open Release Page",
         "ignoreVersion": "Ignore Version",
-        "closeTemporarily": "Dismiss"
+        "closeTemporarily": "Dismiss",
+        "starHint": "Enjoying this update? Consider starring the repo on GitHub.",
+        "starAction": "Star on GitHub"
       }
     },
     "ai": {
