@@ -635,3 +635,27 @@ def get_last_backup_date() -> str:
 def set_last_backup_date(value: str) -> None:
     """记下本次自动备份的日期（读-改-写，保留其它键）。"""
     save_settings({_LAST_BACKUP_DATE_KEY: str(value)})
+
+
+_DEFAULT_MARKET_SOURCE_KEY = "default_market_source"
+
+
+def get_default_market_source() -> str:
+    """读取全局默认市场源（内置五大星域返回短名如 'Jita'，自定义源返回 source_id）。"""
+    raw = str(_load_settings_readonly().get(_DEFAULT_MARKET_SOURCE_KEY) or "").strip()
+    if not raw:
+        return "Jita"
+    from services.market import market_source_registry as _ms_reg
+
+    norm = _ms_reg.resolve_source_id(raw)
+    return _ms_reg.source_id_to_hub_name(norm) or norm
+
+
+def set_default_market_source(source_id: str) -> str:
+    """保存全局默认市场源并返回规范化后的值。"""
+    from services.market import market_source_registry as _ms_reg
+
+    norm = _ms_reg.resolve_source_id(source_id)
+    stored = _ms_reg.source_id_to_hub_name(norm) or norm
+    save_settings({_DEFAULT_MARKET_SOURCE_KEY: stored})
+    return stored

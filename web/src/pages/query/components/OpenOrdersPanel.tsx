@@ -1,11 +1,13 @@
 /** 看板右栏，展示 ESI 同步、钱包操作、挂单状态与买卖挂单表。 */
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RhineButton, RhineCard } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineCard, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
-import type { DashboardResp } from "../types";
+import { fmtExact } from "../format";
+import type { DashboardResp, OpenOrderRow } from "../types";
 import { openOrderCols } from "./columns";
+import { InlineOrderbookDrawer } from "./InlineOrderbookDrawer";
 
 export interface OpenOrdersPanelProps {
   dashboard: DashboardResp | null;
@@ -40,18 +42,55 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
 }) => {
   const { t } = useTranslation();
   const columns = useMemo(() => openOrderCols(t), [t]);
-  const sellOrders = dashboard?.sell_orders ?? [];
-  const buyOrders = dashboard?.buy_orders ?? [];
+  const [regionFilter, setRegionFilter] = useState("all");
+  const [expandedOrderId, setExpandedOrderId] = useState<number | null>(null);
+
+  const allSellOrders = useMemo(() => dashboard?.sell_orders ?? [], [dashboard?.sell_orders]);
+  const allBuyOrders = useMemo(() => dashboard?.buy_orders ?? [], [dashboard?.buy_orders]);
+
+  const regionOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const o of [...allSellOrders, ...allBuyOrders]) {
+      const label = o.region_name || o.location_name || "Unknown";
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    return [
+      { value: "all", label: t("query.openOrders.allRegions", { count: allSellOrders.length + allBuyOrders.length }) },
+      ...Array.from(counts.entries()).map(([name, cnt]) => ({
+        value: name,
+        label: `${name} (${cnt})`,
+      })),
+    ];
+  }, [allSellOrders, allBuyOrders, t]);
+
+  const sellOrders = useMemo(
+    () =>
+      regionFilter === "all"
+        ? allSellOrders
+        : allSellOrders.filter((o) => (o.region_name || o.location_name || "Unknown") === regionFilter),
+    [allSellOrders, regionFilter]
+  );
+  const buyOrders = useMemo(
+    () =>
+      regionFilter === "all"
+        ? allBuyOrders
+        : allBuyOrders.filter((o) => (o.region_name || o.location_name || "Unknown") === regionFilter),
+    [allBuyOrders, regionFilter]
+  );
+
+  const expandedOrder: OpenOrderRow | null = useMemo(() => {
+    if (expandedOrderId === null) return null;
+    return [...sellOrders, ...buyOrders].find((o) => o.order_id === expandedOrderId) ?? null;
+  }, [expandedOrderId, sellOrders, buyOrders]);
+
   const orderStatusText =
     orderStatusMsg ||
     t("query.openOrders.syncAt", {
       time: dashboard?.open_order_summary?.esi_orders_synced_at,
     });
 
-  const handleRowClick = (row: { type_id: number; name: string }) => {
-    if (row.type_id > 0) {
-      onSelectItem?.(row.type_id, row.name);
-    }
+  const handleRowClick = (row: OpenOrderRow) => {
+    setExpandedOrderId((prev) => (prev === row.order_id ? null : row.order_id));
   };
 
   return (
@@ -137,10 +176,30 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
           <span>{t("query.openOrders.includeCorpWallet")}</span>
         </label>
 
-        <div className="flex-1 min-h-0 flex flex-col gap-1">
-          <div className="text-[11px] text-[var(--accent-red)] font-medium shrink-0">
+        {(dashboard?.wallet_personal_balance != null || dashboard?.wallet_corp_balance != null) && (
+          <div className="text-[10px] text-[var(--text-secondary)] tabular-nums truncate shrink-0">
+            {t("query.openOrders.walletBreakdown", {
+              personal: fmtExact(Number(dashboard?.wallet_personal_balance ?? 0)),
+              corp: fmtExact(Number(dashboard?.wallet_corp_balance ?? 0)),
+            })}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
+          <div className="text-[11px] text-[var(--accent-red)] font-medium">
             {t("query.openOrders.sellCount", { count: sellOrders.length })}
           </div>
+          {regionOptions.length > 1 && (
+            <RhineSelect
+              size="xs"
+              value={regionFilter}
+              onChange={setRegionFilter}
+              options={regionOptions}
+              className="min-w-[120px] max-w-[180px]"
+            />
+          )}
+        </div>
+        <div className="flex-1 min-h-0 flex flex-col gap-1">
           <div className="flex-1 min-h-[80px]">
             <RhineDataTable
               data={sellOrders}
@@ -148,10 +207,18 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
               persistKey="open_orders_sell_v2"
               rowHeight={25}
               getRowId={(r) => String(r.order_id)}
-              onRowClick={onSelectItem ? (r) => handleRowClick(r) : undefined}
+              onRowClick={(r) => handleRowClick(r)}
               emptyText={t("query.openOrders.emptySell")}
             />
           </div>
+
+          {expandedOrder && !expandedOrder.is_buy && (
+            <InlineOrderbookDrawer
+              order={expandedOrder}
+              onClose={() => setExpandedOrderId(null)}
+              onOpenDetail={onSelectItem}
+            />
+          )}
 
           <div className="text-[11px] text-[var(--accent-green)] font-medium shrink-0">
             {t("query.openOrders.buyCount", { count: buyOrders.length })}
@@ -163,10 +230,18 @@ export const OpenOrdersPanel: React.FC<OpenOrdersPanelProps> = ({
               persistKey="open_orders_buy_v2"
               rowHeight={25}
               getRowId={(r) => String(r.order_id)}
-              onRowClick={onSelectItem ? (r) => handleRowClick(r) : undefined}
+              onRowClick={(r) => handleRowClick(r)}
               emptyText={t("query.openOrders.emptyBuy")}
             />
           </div>
+
+          {expandedOrder && expandedOrder.is_buy && (
+            <InlineOrderbookDrawer
+              order={expandedOrder}
+              onClose={() => setExpandedOrderId(null)}
+              onOpenDetail={onSelectItem}
+            />
+          )}
         </div>
 
         <div

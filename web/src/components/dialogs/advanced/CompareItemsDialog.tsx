@@ -3,8 +3,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { copyToClipboard } from "../../../lib/desktop";
-import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../ui/RhineControls";
+import { MarketSourceSelect } from "../../commerce/MarketSourceSelect";
 import { RhineContextMenu, type RhineMenuItem } from "../../ui/RhineContextMenu";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { COMPARE_MODE_LABELS, formatCompareCell } from "./compareModel";
@@ -309,12 +309,12 @@ export const CompareItemsDialog: React.FC<{
             <>
               <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
                 <span>{t("dialogs.advanced.compareItems.buyHubLabel")}</span>
-                <RhineSelect
+                <MarketSourceSelect
                   size="compact"
                   value={buyHub}
-                  onChange={setBuyHub}
-                  options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
-                  className="min-w-[92px]"
+                  onChange={(val) => setBuyHub(val)}
+                  valueMode="hub_or_source_id"
+                  className="min-w-[132px] max-w-[180px]"
                 />
                 <RhineSelect
                   size="compact"
@@ -329,12 +329,12 @@ export const CompareItemsDialog: React.FC<{
               </label>
               <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
                 <span>{t("dialogs.advanced.compareItems.sellHubLabel")}</span>
-                <RhineSelect
+                <MarketSourceSelect
                   size="compact"
                   value={sellHub}
-                  onChange={setSellHub}
-                  options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
-                  className="min-w-[92px]"
+                  onChange={(val) => setSellHub(val)}
+                  valueMode="hub_or_source_id"
+                  className="min-w-[132px] max-w-[180px]"
                 />
                 <RhineSelect
                   size="compact"
@@ -351,12 +351,12 @@ export const CompareItemsDialog: React.FC<{
           ) : (
             <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
               <span>{t("dialogs.advanced.compareItems.region")}</span>
-              <RhineSelect
+              <MarketSourceSelect
                 size="compact"
                 value={hub}
-                onChange={setHub}
-                options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.label }))}
-                className="min-w-[116px]"
+                onChange={(val) => setHub(val)}
+                valueMode="hub_or_source_id"
+                className="min-w-[132px] max-w-[180px]"
               />
             </label>
           )}

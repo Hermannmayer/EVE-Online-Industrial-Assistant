@@ -16,6 +16,7 @@ from services.infra import name_resolver
 from services.infra.database_manager import get_db
 from services.infra.ui_data_service import _JUNK_CATEGORY_IDS, _NOT_JUNK, query_suggest_items
 from services.market import market_browser_service
+from services.market import market_source_registry as _ms_reg
 from services.storage import inventory_manager
 
 from .._i18n_text import text
@@ -175,6 +176,51 @@ def get_market_tree(manufacturable_only: bool = False) -> dict[str, Any]:
     return resp
 
 
+def _resolve_region_source(raw_region: str | None) -> tuple[str, str, int, bool]:
+    """解析市场源参数，返回 `(norm_source_id, display_label, region_id, is_builtin)`。"""
+    norm_sid = _ms_reg.resolve_source_id(raw_region)
+    is_builtin, builtin_rid = _ms_reg.is_builtin_region_source(norm_sid)
+    if is_builtin:
+        hub_name = _ms_reg.source_id_to_hub_name(norm_sid) or "Jita"
+        return norm_sid, hub_name, int(builtin_rid), True
+    src = _ms_reg.get_source(norm_sid)
+    if src is not None:
+        rid = int(src.get("region_id") or TRADE_HUB_IDS["Jita"])
+        label = str(src.get("short_label") or raw_region or norm_sid)
+        return norm_sid, label, rid, False
+    return _ms_reg.BENCHMARK_SOURCE_ID, "Jita", int(TRADE_HUB_IDS["Jita"]), True
+
+
+def _calc_spread_pct(buy_price: float, sell_price: float) -> float | None:
+    """计算买卖价差百分比 `(sell - buy) / sell * 100`；任一侧 <= 0 返回 None。"""
+    if buy_price > 0 and sell_price > 0:
+        return round((sell_price - buy_price) / sell_price * 100.0, 2)
+    return None
+
+
+def _batch_daily_isk(db: Any, type_ids: list[int], region_id: int) -> dict[int, float]:
+    """批量查询近 7 天日均成交额 `AVG(volume * average)`（不建额外索引，按 region_id + type_id 查询）。"""
+    if not type_ids:
+        return {}
+    out: dict[int, float] = {}
+    try:
+        rows = db.query_by_ids(
+            "mkt",
+            "SELECT type_id, AVG(volume * average) AS daily_isk "
+            "FROM market_history WHERE region_id = ? AND date >= date('now', '-7 day') "
+            "AND type_id IN ({placeholders}) GROUP BY type_id",
+            type_ids,
+            prefix_params=(int(region_id),),
+        )
+        for row in rows:
+            val = row["daily_isk"]
+            if val is not None:
+                out[int(row["type_id"])] = round(float(val), 2)
+    except Exception:
+        log.debug("批量读取近7天日均成交额失败 region_id=%s", region_id, exc_info=True)
+    return out
+
+
 @router.get("/all-items")
 def list_all_items(
     q: str = "",
@@ -184,11 +230,11 @@ def list_all_items(
     region: str = "Jita",
     limit: int = Query(default=500, ge=1, le=2000),
 ) -> dict[str, Any]:
-    """查询全物品目录（支持市场树节点、7 大生产分类筛选与兼容中文 group_name，返回 7 列完整数据）。"""
-    hub = region if region in TRADE_HUB_IDS else "Jita"
-    region_id = int(TRADE_HUB_IDS[hub])
+    """查询全物品目录（支持市场树节点、7 大生产分类筛选、自定义市场源与商贸指标列）。"""
+    norm_sid, hub, region_id, is_builtin = _resolve_region_source(region)
     cap = max(1, min(int(limit or 500), 2000))
     db = get_db()
+    market_repo = get_container().market_repo
 
     prod_cat_key = _resolve_prod_cat_key(category, category_index)
     use_group_name = bool(category.strip()) and not prod_cat_key
@@ -213,14 +259,19 @@ def list_all_items(
         bind.append(cap)
         raw_rows = [dict(r) for r in db.query_all("ref", sql, tuple(bind))]
         tids = [int(r["type_id"]) for r in raw_rows]
-        snap_map = get_container().market_repo.get_batch_market_snapshot(tids, region_id) if tids else {}
+        snap_map = (
+            market_repo.get_batch_market_snapshot(tids, region_id)
+            if (tids and is_builtin)
+            else (market_repo.get_batch_source_snapshot(tids, norm_sid, allow_fallback=False) if tids else {})
+        )
+        daily_isk_map = _batch_daily_isk(db, tids, region_id)
         items = []
         for r in raw_rows:
             tid = int(r["type_id"])
             sp = snap_map.get(tid, {})
-            bp = sp.get("bp")
-            sell = sp.get("sp")
-            avg_p = ((float(bp or 0) + float(sell or 0)) / 2.0) if (bp and sell) else (bp or sell or 0.0)
+            bp = float(sp.get("bp") or 0.0)
+            sell = float(sp.get("sp") or 0.0)
+            avg_p = ((bp + sell) / 2.0) if (bp > 0 and sell > 0) else (bp or sell or 0.0)
             items.append(
                 name_resolver.localize_item_row(
                     {
@@ -229,11 +280,13 @@ def list_all_items(
                         "market_group_id": r.get("market_group_id"),
                         "zh_name": r.get("zh_name") or "",
                         "en_name": r.get("en_name") or "",
-                        "buy_price": float(bp) if bp is not None else 0.0,
-                        "sell_price": float(sell) if sell is not None else 0.0,
+                        "buy_price": bp,
+                        "sell_price": sell,
                         "avg_price": float(avg_p or 0.0),
                         "buy_volume": int(sp.get("bv") or 0),
                         "sell_volume": int(sp.get("sv") or 0),
+                        "spread_pct": _calc_spread_pct(bp, sell),
+                        "daily_isk": daily_isk_map.get(tid, 0.0),
                         "volume": float(r.get("volume") or 0.0),
                         "group_name": r.get("group_name") or "",
                         "category": r.get("group_name") or "",
@@ -274,6 +327,12 @@ def list_all_items(
 
         raw_list = raw_list[:cap]
         tids = [int(r["id"]) for r in raw_list]
+        custom_snap_map = (
+            market_repo.get_batch_source_snapshot(tids, norm_sid, allow_fallback=False)
+            if (tids and not is_builtin)
+            else {}
+        )
+        daily_isk_map = _batch_daily_isk(db, tids, region_id)
         meta_map: dict[int, dict[str, Any]] = {}
         if tids:
             try:
@@ -291,6 +350,19 @@ def list_all_items(
             tid = int(r["id"])
             meta = meta_map.get(tid, {})
             gname = str(meta.get("zh_group_name") or "")
+            if not is_builtin:
+                sp = custom_snap_map.get(tid, {})
+                bp = float(sp.get("bp") or 0.0)
+                sell = float(sp.get("sp") or 0.0)
+                avg_p = ((bp + sell) / 2.0) if (bp > 0 and sell > 0) else (bp or sell or 0.0)
+                bv = int(sp.get("bv") or 0)
+                sv = int(sp.get("sv") or 0)
+            else:
+                bp = float(r["bp"]) if r.get("bp") is not None else 0.0
+                sell = float(r["sp"]) if r.get("sp") is not None else 0.0
+                avg_p = float(r["ap"]) if r.get("ap") is not None else 0.0
+                bv = int(r.get("bv") or 0)
+                sv = int(r.get("sv") or 0)
             items.append(
                 name_resolver.localize_item_row(
                     {
@@ -299,11 +371,13 @@ def list_all_items(
                         "market_group_id": r.get("mg"),
                         "zh_name": r.get("z") or "",
                         "en_name": r.get("e") or "",
-                        "buy_price": float(r["bp"]) if r.get("bp") is not None else 0.0,
-                        "sell_price": float(r["sp"]) if r.get("sp") is not None else 0.0,
-                        "avg_price": float(r["ap"]) if r.get("ap") is not None else 0.0,
-                        "buy_volume": int(r.get("bv") or 0),
-                        "sell_volume": int(r.get("sv") or 0),
+                        "buy_price": bp,
+                        "sell_price": sell,
+                        "avg_price": avg_p,
+                        "buy_volume": bv,
+                        "sell_volume": sv,
+                        "spread_pct": _calc_spread_pct(bp, sell),
+                        "daily_isk": daily_isk_map.get(tid, 0.0),
                         "volume": float(r.get("v") or 0.0),
                         "group_name": gname,
                         "category": gname,
@@ -322,6 +396,7 @@ def list_all_items(
         "items": items,
         "count": len(items),
         "region": hub,
+        "source_id": norm_sid,
         "production_category": prod_cat_key or "all",
         "production_categories": [{"key": k, "label": text(*lbl)} for k, lbl in _ALL_CATEGORIES],
         "categories": group_categories,
@@ -384,9 +459,12 @@ def compare_items(req: CompareRequest) -> dict[str, Any]:
             detail=text(f"不支持的对比模式: {req.mode}", f"Unsupported comparison mode: {req.mode}"),
         )
 
-    hub = req.hub if req.hub in TRADE_HUB_IDS else "Jita"
-    buy_hub = req.buy_hub if (req.buy_hub and req.buy_hub in TRADE_HUB_IDS) else hub
-    sell_hub = req.sell_hub if (req.sell_hub and req.sell_hub in TRADE_HUB_IDS) else hub
+    hub_sid, hub_label, _hub_rid, _hub_builtin = _resolve_region_source(req.hub)
+    hub = hub_label if _hub_builtin else hub_sid
+    buy_sid, buy_label, _buy_rid, _buy_builtin = _resolve_region_source(req.buy_hub or req.hub)
+    buy_hub = buy_label if _buy_builtin else buy_sid
+    sell_sid, sell_label, _sell_rid, _sell_builtin = _resolve_region_source(req.sell_hub or req.hub)
+    sell_hub = sell_label if _sell_builtin else sell_sid
     char_cfg = char_config_resolver.get_character(req.char_name) if req.char_name else {}
     system_id = inventory_manager.get_default_mat_hangar_system_id()
     scoring = get_container().scoring_service()

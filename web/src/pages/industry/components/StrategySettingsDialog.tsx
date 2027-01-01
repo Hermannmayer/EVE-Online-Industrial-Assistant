@@ -4,6 +4,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
+import { MarketSourceSelect } from "../../../components/commerce/MarketSourceSelect";
 import type { StrategyDraft } from "../types";
 
 export interface StrategySettingsDialogProps {
@@ -71,11 +72,11 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
           <div className="text-[11px] font-semibold text-[var(--text-secondary)]">{t("industry.strategy.pricingBasis")}</div>
           <div className="flex items-center gap-2">
             <span className="w-10 text-[var(--text-secondary)]">{t("industry.strategy.materials")}</span>
-            <RhineSelect
+            <MarketSourceSelect
               value={strategyDraft.mat_hub}
               onChange={(val) => setStrategyDraft((d) => ({ ...d, mat_hub: val }))}
-              options={hubs.map((h) => ({ value: h, label: h }))}
-              className="flex-1"
+              valueMode="hub_or_source_id"
+              className="flex-1 min-w-[150px]"
             />
             <RhineSelect
               value={strategyDraft.mat_price_type}
@@ -99,11 +100,11 @@ export const StrategySettingsDialog: React.FC<StrategySettingsDialogProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <span className="w-10 text-[var(--text-secondary)]">{t("industry.strategy.product")}</span>
-            <RhineSelect
+            <MarketSourceSelect
               value={strategyDraft.prod_hub}
               onChange={(val) => setStrategyDraft((d) => ({ ...d, prod_hub: val }))}
-              options={hubs.map((h) => ({ value: h, label: h }))}
-              className="flex-1"
+              valueMode="hub_or_source_id"
+              className="flex-1 min-w-[150px]"
             />
             <RhineSelect
               value={strategyDraft.prod_price_type}

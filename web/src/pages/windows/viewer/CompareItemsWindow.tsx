@@ -7,9 +7,9 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiSend, fmtIsk } from "../../../lib/api";
-import { TRADE_HUBS } from "../../../theme/tokens";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
 import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
+import { MarketSourceSelect } from "../../../components/commerce/MarketSourceSelect";
 import { RhineContextMenu, type RhineMenuItem } from "../../../components/ui/RhineContextMenu";
 import { useTableVirtualizer } from "../../../components/table/useTableVirtualizer";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
@@ -362,15 +362,12 @@ export const CompareItemsWindow: React.FC = () => {
 
           {mode === "trade" ? (
             <>
-              <RhineSelect
+              <MarketSourceSelect
                 size="compact"
                 value={buyHub}
-                onChange={setBuyHub}
-                options={TRADE_HUBS.map((h) => ({
-                  value: h.name,
-                  label: t("windows.viewer.compare.buyHub", { hub: h.name }),
-                }))}
-                className="min-w-[116px]"
+                onChange={(val) => setBuyHub(val)}
+                valueMode="hub_or_source_id"
+                className="min-w-[132px] max-w-[180px]"
               />
               <RhineSelect
                 size="compact"
@@ -382,15 +379,12 @@ export const CompareItemsWindow: React.FC = () => {
                 ]}
                 className="w-[82px]"
               />
-              <RhineSelect
+              <MarketSourceSelect
                 size="compact"
                 value={sellHub}
-                onChange={setSellHub}
-                options={TRADE_HUBS.map((h) => ({
-                  value: h.name,
-                  label: t("windows.viewer.compare.sellHub", { hub: h.name }),
-                }))}
-                className="min-w-[116px]"
+                onChange={(val) => setSellHub(val)}
+                valueMode="hub_or_source_id"
+                className="min-w-[132px] max-w-[180px]"
               />
               <RhineSelect
                 size="compact"
@@ -404,15 +398,12 @@ export const CompareItemsWindow: React.FC = () => {
               />
             </>
           ) : (
-            <RhineSelect
+            <MarketSourceSelect
               size="compact"
               value={hub}
-              onChange={setHub}
-              options={TRADE_HUBS.map((h) => ({
-                value: h.name,
-                label: t(`windows.common.hubs.${h.name}`, { defaultValue: h.label }),
-              }))}
-              className="min-w-[116px]"
+              onChange={(val) => setHub(val)}
+              valueMode="hub_or_source_id"
+              className="min-w-[132px] max-w-[180px]"
             />
           )}
 

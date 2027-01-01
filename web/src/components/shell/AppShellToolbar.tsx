@@ -7,6 +7,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useOnboardingStore } from "../../stores/useOnboardingStore";
 import { RhineIcon } from "../ui/RhineIcon";
+import { EsiStatusCapsule } from "./EsiStatusCapsule";
 import type { JobSnapshot, PriceFreshness, SyncDomain } from "../../stores/useShellStore";
 
 function formatShortPriceAge(freshness: PriceFreshness, t: TFunction): string {
@@ -192,6 +193,8 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
         <RhineIcon name="star" size={13} />
         <span className="whitespace-nowrap">{aiOpen ? t("shell.hideAi") : t("shell.ai")}</span>
       </button>
+
+      <EsiStatusCapsule />
 
       <div ref={syncMenuRef} className="relative">
         <button

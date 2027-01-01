@@ -93,6 +93,10 @@ def claim_esi_jobs_as_plan(payload: dict[str, Any]) -> dict[str, Any]:
     avg_runs = max(1, total_runs // parallels)
     activity_key = esi_job_sync_service._ACTIVITY_ID_TO_KEY.get(act_id, "manufacturing")
     names = esi_job_sync_service._resolve_type_names({prod_tid, bp_tid})
+    from services.storage import hangar_service
+
+    mat_hid, sys_id = hangar_service.get_default_mat_hangar_and_system()
+    dep_hid = hangar_service.get_default_finished_hangar_id()
     plan_id = plan_service.insert_plan(
         prod_tid,
         names.get(prod_tid) or names.get(bp_tid) or str(prod_tid),
@@ -102,6 +106,9 @@ def claim_esi_jobs_as_plan(payload: dict[str, Any]) -> dict[str, Any]:
             "char_name": str(first.get("installer_name") or ""),
             "activity": activity_key,
             "blueprint_type_id": bp_tid,
+            "mat_hangar_id": mat_hid,
+            "deposit_hangar_id": dep_hid,
+            "solar_system_id": sys_id,
         },
     )
     if plan_id <= 0:
@@ -109,10 +116,18 @@ def claim_esi_jobs_as_plan(payload: dict[str, Any]) -> dict[str, Any]:
     all_ready = all(str(r.get("status") or "").lower() == "ready" for r in rows)
     target_status = "ready" if all_ready else "in_progress"
     with get_container().db.connect("user") as conn:
-        conn.execute("UPDATE production_plans SET status = ? WHERE id = ?", (target_status, plan_id))
+        conn.execute(
+            "UPDATE production_plans SET status = ?, mat_hangar_id = COALESCE(mat_hangar_id, ?), "
+            "deposit_hangar_id = COALESCE(deposit_hangar_id, ?), solar_system_id = COALESCE(solar_system_id, ?) "
+            "WHERE id = ?",
+            (target_status, mat_hid, dep_hid, sys_id, plan_id),
+        )
         conn.commit()
     for jid in job_ids:
         esi_job_sync_service.bind_job_to_plan(plan_id, jid, bind_mode="manual")
+    from services.infra.event_bus import EVENT_PLANS_CHANGED, get_event_bus
+
+    get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": "claim_esi_jobs", "plan_id": plan_id})
     try:
         from services.storage import asset_snapshot_service
 
@@ -122,9 +137,52 @@ def claim_esi_jobs_as_plan(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "plan_id": plan_id, "job_ids": job_ids, "status": target_status}
 
 
+@router.post("/esi-jobs/bind-and-start")
+def bind_and_start_pending_plan(payload: dict[str, Any]) -> dict[str, Any]:
+    """将游戏内已开工的 ESI 作业绑定到 `pending` 本地计划，并同步推进状态为 `in_progress`/`ready`。"""
+    from datetime import UTC, datetime
+
+    try:
+        plan_id = int(payload["plan_id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="请提供有效的 plan_id") from exc
+    job_ids = [int(j) for j in (payload.get("job_ids") or []) if str(j).isdigit() and int(j) > 0]
+    if not job_ids:
+        raise HTTPException(status_code=400, detail="请提供至少一条 job_id")
+
+    ph = ",".join("?" for _ in job_ids)
+    with get_container().db.connect("user") as conn:
+        plan_row = conn.execute("SELECT id, status FROM production_plans WHERE id = ?", (plan_id,)).fetchone()
+        if not plan_row:
+            raise HTTPException(status_code=404, detail="未找到对应的本地计划")
+        job_rows = conn.execute(
+            f"SELECT job_id, status FROM esi_industry_jobs WHERE job_id IN ({ph})", tuple(job_ids)
+        ).fetchall()
+        all_ready = bool(job_rows) and all(str(r[1] or "").lower() == "ready" for r in job_rows)
+        next_status = "ready" if all_ready else "in_progress"
+        now_iso = datetime.now(UTC).isoformat()
+        conn.execute(
+            "UPDATE production_plans SET status = ?, started_at = COALESCE(started_at, ?) WHERE id = ?",
+            (next_status, now_iso, plan_id),
+        )
+        conn.commit()
+    for jid in job_ids:
+        esi_job_sync_service.bind_job_to_plan(plan_id, jid, bind_mode="manual")
+    from services.infra.event_bus import EVENT_PLANS_CHANGED, get_event_bus
+
+    get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": "bind_and_start", "plan_id": plan_id})
+    try:
+        from services.storage import asset_snapshot_service
+
+        asset_snapshot_service.record_snapshot()
+    except Exception:
+        log.debug("绑定并启动计划后刷新快照跳过", exc_info=True)
+    return {"ok": True, "plan_id": plan_id, "job_ids": job_ids, "status": next_status}
+
+
 @router.post("/esi-jobs/confirm-complete")
 def confirm_esi_complete(payload: dict[str, Any]) -> dict[str, Any]:
-    """一键确认将指定本地计划推进为 `ready` 或 `completed` 并刷新总净资产快照。"""
+    """一键确认将指定本地计划推进为 `ready` 或走完整完工链路推进为 `completed` 并刷新快照。"""
     plan_ids_raw = payload.get("plan_ids") or []
     plan_ids = [int(p) for p in plan_ids_raw if str(p).isdigit() and int(p) > 0]
     target_status = str(payload.get("target_status") or "ready").strip().lower()
@@ -132,6 +190,40 @@ def confirm_esi_complete(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="target_status 必须为 ready 或 completed")
     if not plan_ids:
         raise HTTPException(status_code=400, detail="请提供至少一条 plan_id")
+    from services.infra.event_bus import EVENT_PLANS_CHANGED, get_event_bus
+
+    if target_status == "completed":
+        from services.industry import plan_completion_service
+        from services.storage import hangar_service
+
+        default_dep_hid = hangar_service.get_default_finished_hangar_id() or 0
+        loaded_plans: list[dict[str, Any]] = []
+        hangar_ids: list[int] = []
+        for pid in plan_ids:
+            p = plan_service.load_plan(pid)
+            if p:
+                loaded_plans.append(p)
+                hangar_ids.append(int(p.get("deposit_hangar_id") or default_dep_hid or 0))
+        details = plan_completion_service.complete_plans(
+            loaded_plans,
+            default_dep_hid,
+            ask_outcome=False,
+            allow_bp_short=True,
+            update_hangar=True,
+            hangar_ids=hangar_ids,
+        )
+        updated = int(details.get("completed") or 0)
+        get_event_bus().publish(
+            EVENT_PLANS_CHANGED, {"action": "confirm_esi_complete", "plan_ids": plan_ids, "updated": updated}
+        )
+        try:
+            from services.storage import asset_snapshot_service
+
+            asset_snapshot_service.record_snapshot()
+        except Exception:
+            log.debug("确认完工后刷新快照跳过", exc_info=True)
+        return {"ok": True, "updated": updated, "status": target_status, "details": details}
+
     ph = ",".join("?" for _ in plan_ids)
     with get_container().db.connect("user") as conn:
         cur = conn.execute(
@@ -139,13 +231,17 @@ def confirm_esi_complete(payload: dict[str, Any]) -> dict[str, Any]:
             (target_status, *plan_ids),
         )
         conn.commit()
+    updated = int(cur.rowcount or 0)
+    get_event_bus().publish(
+        EVENT_PLANS_CHANGED, {"action": "confirm_esi_ready", "plan_ids": plan_ids, "updated": updated}
+    )
     try:
         from services.storage import asset_snapshot_service
 
         asset_snapshot_service.record_snapshot()
     except Exception:
-        log.debug("确认完工后刷新快照跳过", exc_info=True)
-    return {"ok": True, "updated": int(cur.rowcount or 0), "status": target_status}
+        log.debug("确认可交付后刷新快照跳过", exc_info=True)
+    return {"ok": True, "updated": updated, "status": target_status}
 
 
 @router.post("/esi-jobs/reconcile-dedup")
@@ -174,3 +270,22 @@ def sync_esi_char_assignments() -> dict[str, Any]:
     res = esi_job_dedup.sync_char_assignments_from_esi()
     get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": "sync_char_assignments", **res})
     return res
+
+
+@router.post("/esi-jobs/ignore-diff")
+def ignore_esi_reconcile_diff(payload: dict[str, Any]) -> dict[str, Any]:
+    """持久化忽略指定产线对账差异项，刷新后不再反复弹出黄色待确认横幅。"""
+    diff_key = str(payload.get("diff_key") or "").strip()
+    if not diff_key:
+        diff_key = esi_job_sync_service.build_reconcile_diff_key(payload)
+    if not diff_key or diff_key == "diff:0:0":
+        raise HTTPException(status_code=400, detail="请提供有效的 diff_key 或 kind/plan_id/job_id")
+    ignored = esi_job_sync_service.ignore_reconcile_diff(diff_key)
+    return {"ok": True, "diff_key": diff_key, "ignored_keys": ignored}
+
+
+@router.delete("/esi-jobs/ignore-diff")
+def clear_ignored_esi_reconcile_diffs(diff_key: str | None = Query(default=None)) -> dict[str, Any]:
+    """取消忽略单条对账差异（传入 `diff_key`）或清空全部已忽略项。"""
+    ignored = esi_job_sync_service.clear_ignored_reconcile_diffs(diff_key)
+    return {"ok": True, "ignored_keys": ignored}

@@ -1970,6 +1970,11 @@
     },
     "marketSources": {
       "registeredTitle": "Registered Market Sources",
+      "defaultSourceLabel": "Global Default Market Source",
+      "defaultSourceHint": "Used as the initial source for Item Query, Appraisal, and other pages",
+      "defaultSourceSavedTitle": "Default market source saved",
+      "defaultSourceSavedBody": "Global default market source switched to {{source}}",
+      "defaultSourceFailedTitle": "Failed to save default market source",
       "benchmark": "Benchmark",
       "feeTag": "Fee {{fee}}%",
       "enabled": "Enabled",
@@ -1990,6 +1995,9 @@
       "manualNoChar": "No bound character yet",
       "manualFeePlaceholder": "Custom broker fee % (optional)",
       "addStructure": "Add Structure",
+      "grantStructureScope": "Grant structure scope",
+      "grantScopeTitle": "ESI Scope Grant",
+      "grantScopeStarted": "Authorization started for {{name}}; complete it in your browser",
       "modes": {
         "sde": "Search Region / Station",
         "discover": "Discover Structures",

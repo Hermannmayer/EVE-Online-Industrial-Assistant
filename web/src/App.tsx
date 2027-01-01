@@ -7,6 +7,7 @@ import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import i18n from "./i18n";
 import { apiEventSourceUrl, apiGet } from "./lib/api";
+import { appQueryClient } from "./lib/queryClient";
 import {
   getApiBaseUrl,
   isDesktopEnv,
@@ -29,6 +30,7 @@ const AiChatOverlay = lazy(() => import("./components/ai/AiChatOverlay").then((m
 const AiAssistantWindow = lazy(() => import("./pages/windows/AiAssistantWindow").then((m) => ({ default: m.AiAssistantWindow })));
 const AppraisalPopoutWindow = lazy(() => import("./pages/windows/AppraisalPopoutWindow").then((m) => ({ default: m.AppraisalPopoutWindow })));
 const NAV_PAGE_LOADERS: Record<NavKey, () => Promise<unknown>> = {
+  dashboard: () => import("./pages/dashboard/FinancialDashboardPage"),
   query: () => import("./pages/query/QueryPage"),
   estimate: () => import("./pages/estimate/EstimatePage"),
   industry: () => import("./pages/industry/IndustryPage"),
@@ -48,6 +50,7 @@ function prefetchNavPage(key: NavKey): void {
   });
 }
 
+const FinancialDashboardPage = lazy(() => import("./pages/dashboard/FinancialDashboardPage").then((m) => ({ default: m.FinancialDashboardPage })));
 const QueryPage = lazy(() => import("./pages/query/QueryPage").then((m) => ({ default: m.QueryPage })));
 const AllItemsBrowser = lazy(() => import("./pages/query/QueryPage").then((m) => ({ default: m.AllItemsBrowser })));
 const InitWizardWindow = lazy(() => import("./components/dialogs/ExtendedDialogs").then((m) => ({ default: m.InitWizardWindow })));
@@ -74,7 +77,7 @@ const ResearchCostWindow = lazy(() => import("./pages/windows/ViewerWindows").th
 
 const RouteFallback: React.FC = () => <div className="w-full h-full bg-[var(--bg-dark)]" />;
 
-const VALID_NAV_KEYS = new Set<NavKey>(["query", "estimate", "industry", "trade", "watchlist", "contract", "storage"]);
+const VALID_NAV_KEYS = new Set<NavKey>(["dashboard", "query", "estimate", "industry", "trade", "watchlist", "contract", "storage"]);
 
 const MainWorkspace: React.FC = () => {
   const activeNav = useShellStore((s) => s.activeNav);
@@ -162,6 +165,13 @@ const MainWorkspace: React.FC = () => {
         }
       >
         <ErrorBoundary>
+          {mountedNavs.has("dashboard") && (
+            <div className={panelClass("dashboard")}>
+              <Suspense fallback={<RouteFallback />}>
+                <FinancialDashboardPage active={activeNav === "dashboard"} />
+              </Suspense>
+            </div>
+          )}
           {mountedNavs.has("query") && (
             <div className={panelClass("query")}>
               <Suspense fallback={<RouteFallback />}>
@@ -389,7 +399,16 @@ export default function App() {
             bumpEvent("prices_updated");
             pushToast(i18n.t("events.pricesTitle"), i18n.t("events.pricesMessage"), "success");
           } else if (msg.event === "query_orders_updated") {
+            void appQueryClient.invalidateQueries({ queryKey: ["query"] });
             bumpEvent("query_orders_updated");
+            const errs = Array.isArray(msg.data?.errors) ? msg.data.errors.map(String).filter(Boolean) : [];
+            if (errs.length > 0) {
+              pushToast(
+                i18n.t("query.orderActions.esiSyncTitle"),
+                errs.length === 1 ? errs[0] : `${errs[0]} (+${errs.length - 1})`,
+                "warning"
+              );
+            }
           } else if (msg.event !== "connected") {
             bumpEvent(msg.event);
           }

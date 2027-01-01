@@ -134,6 +134,7 @@ vi.mock("echarts/charts", () => ({
   BarChart: {},
   CandlestickChart: {},
   LineChart: {},
+  PieChart: {},
   ScatterChart: {},
 }));
 

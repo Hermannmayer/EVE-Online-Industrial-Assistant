@@ -92,6 +92,18 @@
       "autoUpdateEnabledMsg": "Automatic background sync enabled",
       "autoUpdatePausedMsg": "Automatic background sync paused",
       "aiSidebarResizeHint": "Drag to resize AI sidebar (double-click to reset to 420px)",
+      "esiCapsule": {
+        "label": "ESI · {{count}}",
+        "tooltip": "View ESI auth status, refresh all tokens, or manage scopes",
+        "popoverTitle": "ESI Auth Status",
+        "empty": "No ESI characters authorized yet",
+        "stateRevoked": "Re-auth",
+        "refreshAll": "Refresh all",
+        "refreshing": "Refreshing...",
+        "manageAuth": "Manage / Scopes",
+        "refreshTitle": "ESI Token Refresh",
+        "refreshResult": "{{ok}} succeeded, {{fail}} failed"
+      },
       "toolbar": {
         "unsynced": "Not synced",
         "dataFresh": "Data fresh",
@@ -346,6 +358,7 @@
         "crimson": "Crimson"
       },
       "nav": {
+        "dashboard": "Overview",
         "query": "Item Search",
         "estimate": "Appraisal",
         "industry": "Industry",
@@ -388,6 +401,15 @@
         "goAuth": "Authorize",
         "manage": "Manage sources"
       }
+    },
+    "awareness": {
+      "colHeader": "Held/Sell",
+      "hideExposed": "Hide held/listed",
+      "onHand": "Inv {{qty}}",
+      "sell": "Sell {{qty}}",
+      "buy": "Buy {{qty}}",
+      "prod": "Prod {{qty}}",
+      "tooltip": "On hand {{onHand}} · Active sell {{sell}} · Active buy {{buy}} · In production {{prod}}"
     }
   }
 }

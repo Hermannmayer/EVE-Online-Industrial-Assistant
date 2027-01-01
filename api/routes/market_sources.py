@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from services.infra import user_settings
 from services.market import market_source_registry as registry
 from services.market.market_source_sync import sync_market_source_async
 
@@ -15,9 +16,24 @@ router = APIRouter()
 
 @router.get("")
 async def api_list_market_sources(include_disabled: bool = Query(default=True)) -> dict[str, Any]:
-    """列出全部已注册市场源（自动确保五大交易中心预设源已播种）。"""
+    """列出全部已注册市场源（自动确保五大交易中心预设源已播种），并返回全局默认市场源。"""
     items = await asyncio.to_thread(registry.list_sources, include_disabled=include_disabled)
-    return {"items": items, "benchmark_source_id": registry.BENCHMARK_SOURCE_ID}
+    default_source = await asyncio.to_thread(user_settings.get_default_market_source)
+    return {
+        "items": items,
+        "benchmark_source_id": registry.BENCHMARK_SOURCE_ID,
+        "default_source": default_source,
+    }
+
+
+@router.patch("/default")
+async def api_set_default_market_source(payload: dict[str, Any]) -> dict[str, Any]:
+    """设置全局默认市场源（内置五大星域存短名如 'Jita'，自定义源存 source_id）。"""
+    raw = str(payload.get("source_id") or payload.get("default_source") or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="source_id is required")
+    saved = await asyncio.to_thread(user_settings.set_default_market_source, raw)
+    return {"ok": True, "default_source": saved}
 
 
 @router.get("/search-sde")

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { dispatchAskAiFromToolWindow, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
+import { useInventoryAwareness } from "../../../hooks/useInventoryAwareness";
 import { ManufacturableDialogsHost, ManufacturableWorkspace } from "./ManufacturableTable";
 import { copyMfgRowTsv, submitMfgBatchPlans, submitMfgResearchPlan, submitMfgSinglePlan } from "./manufacturableUtils";
 import { buildMfgRowContextMenu } from "./mfgContextMenu";
@@ -38,6 +39,8 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
 } = {}) => {
   const { t } = useTranslation();
   const data = useManufacturableData();
+  const awareness = useInventoryAwareness();
+  const [hideExposed, setHideExposed] = useState(false);
   const {
     hub,
     charName,
@@ -186,6 +189,11 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
 
   const copyRowTsv = (row: MfgRow) => copyMfgRowTsv(row, t, pushToast);
 
+  const displayRows = useMemo(
+    () => (hideExposed ? rows.filter((r) => !awareness.hasExposure(r.type_id)) : rows),
+    [hideExposed, rows, awareness]
+  );
+
   const columns = useMemo(
     () =>
       buildManufacturableColumns({
@@ -196,8 +204,9 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
         someSelectedRef,
         onToggleSelectAll: toggleSelectAll,
         onToggleSelectRow: toggleSelectRow,
+        awarenessMap: awareness.awarenessMap,
       }),
-    [hub, t, selectedIdsRef, allSelectedRef, someSelectedRef, toggleSelectAll, toggleSelectRow]
+    [hub, t, selectedIdsRef, allSelectedRef, someSelectedRef, toggleSelectAll, toggleSelectRow, awareness.awarenessMap]
   );
 
   const statusText = useMemo(() => {
@@ -256,6 +265,8 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
           onMinMarginTextChange: data.setMinMarginText,
           limit: data.limit,
           onLimitChange: data.setLimit,
+          hideExposed,
+          onHideExposedChange: setHideExposed,
         }}
         params={{
           hub,
@@ -281,7 +292,7 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
 
       <ManufacturableWorkspace
         loading={loading}
-        rows={rows}
+        rows={displayRows}
         columns={columns}
         visibleTreeRows={data.visibleTreeRows}
         selectedTreeId={selectedTreeId}

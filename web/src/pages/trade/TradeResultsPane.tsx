@@ -7,6 +7,8 @@ import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { fmtEvePrice, fmtNum } from "../../lib/api";
 import { MarketTreeDrawer } from "../../components/commerce/MarketTreeDrawer";
+import { InventoryAwarenessBadge } from "../../components/commerce/InventoryAwarenessBadge";
+import type { InventoryAwarenessEntry } from "../../hooks/useInventoryAwareness";
 import { RhineBadge, RhineButton } from "../../components/ui/RhineControls";
 import { ItemIcon } from "../../components/ui/RhineIcon";
 import type { CartRow } from "../windows/commerce/types";
@@ -71,6 +73,7 @@ export interface TradeResultsPaneProps {
   active: boolean;
   strategy: StrategyId;
   rows: HaulingItem[];
+  awarenessMap?: Record<string, InventoryAwarenessEntry>;
   loading: boolean;
   treeOpen: boolean;
   selectedGroupId: number | null;
@@ -95,6 +98,7 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
   active,
   strategy,
   rows,
+  awarenessMap,
   loading,
   treeOpen,
   selectedGroupId,
@@ -208,6 +212,9 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
                       <div className="min-w-0">
                         <div className="flex items-center gap-1 min-w-0">
                           <span className="truncate font-medium">{row.name}</span>
+                          {awarenessMap?.[String(row.type_id)] && (
+                            <InventoryAwarenessBadge entry={awarenessMap[String(row.type_id)]} />
+                          )}
                           {isSpike && <RhineBadge tone="red">{t("trade.haulingResults.spikeBadge")}</RhineBadge>}
                           {isBacklog && <RhineBadge tone="yellow">{t("trade.haulingResults.backlogBadge")}</RhineBadge>}
                         </div>

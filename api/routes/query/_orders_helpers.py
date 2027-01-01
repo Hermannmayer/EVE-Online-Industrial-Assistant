@@ -279,6 +279,9 @@ def _load_open_orders_enriched(
     char_map = _load_char_name_map()
     local_quotes = query_dashboard_service.load_market_quotes(records) if records else {}
 
+    from core.constants import TRADE_HUB_IDS
+
+    hub_by_rid = {int(v): k for k, v in TRADE_HUB_IDS.items()}
     enriched: list[dict[str, Any]] = []
     for r in records:
         order_id = int(r.get("order_id") or 0)
@@ -292,11 +295,19 @@ def _load_open_orders_enriched(
             f"#{int(r['location_id'])}" if r.get("location_id") else "—"
         )
         char_name = (char_map.get(char_id) or f"#{char_id}") if char_id else "—"
+        rid_raw = r.get("region_id")
+        try:
+            rid_int = int(rid_raw) if rid_raw is not None and int(rid_raw) > 0 else 0
+        except (TypeError, ValueError):
+            rid_int = 0
+        region_name = hub_by_rid.get(rid_int) or (f"#{rid_int}" if rid_int > 0 else location_name)
         enriched.append(
             {
                 **r,
                 "name": name,
                 "location_name": location_name,
+                "region_id": rid_int,
+                "region_name": region_name,
                 "char_name": char_name,
                 "icon_url": _icon_url(type_id),
                 **pos,

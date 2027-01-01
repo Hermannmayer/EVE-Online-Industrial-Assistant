@@ -85,6 +85,23 @@ export const CharSettingsDialog: React.FC = () => {
 
   const [skillQueues, setSkillQueues] = useState<CharSkillQueueItem[]>([]);
   useEffect(() => {
+    const applyPendingTab = () => {
+      try {
+        const pending = sessionStorage.getItem("pending_char_settings_tab");
+        if (pending === "esi") {
+          sessionStorage.removeItem("pending_char_settings_tab");
+          setTab("esi");
+        }
+      } catch {
+        // ignore
+      }
+    };
+    if (open) applyPendingTab();
+    window.addEventListener("eve:open-esi-auth", applyPendingTab);
+    return () => window.removeEventListener("eve:open-esi-auth", applyPendingTab);
+  }, [open, setTab]);
+
+  useEffect(() => {
     if (!open) return;
     let cancelled = false;
     apiGet<CharSkillQueueResp>("/api/system/characters/skillqueue")

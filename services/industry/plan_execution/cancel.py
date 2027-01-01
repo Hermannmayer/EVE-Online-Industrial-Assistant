@@ -140,20 +140,32 @@ def cancel_plan(plan: dict) -> dict:
                 "returned_list": [],
             }
 
-        for r in returned_list:
-            inventory_manager.add_item(mat_hangar_id, r["type_id"], r["qty"], cost_map.get(r["type_id"], 0), conn=conn)
+        from services.market.financial_cost_bridge import is_esi_bound_hangar
+
+        mat_esi_bound = is_esi_bound_hangar(mat_hangar_id)
+        if not mat_esi_bound:
+            for r in returned_list:
+                inventory_manager.add_item(
+                    mat_hangar_id, r["type_id"], r["qty"], cost_map.get(r["type_id"], 0), conn=conn
+                )
+        else:
+            returned_list = []
         _clear_plan_bindings(conn, plan_id)
 
     returned_total = sum(r["qty"] for r in returned_list)
     if is_english():
         msg = "Start undone"
-        if returned_total:
+        if mat_esi_bound:
+            msg += " (material hangar is ESI-bound; manual return skipped)"
+        elif returned_total:
             msg += f"; returned {returned_total} materials"
         elif not mat_hangar_id:
             msg += " (no material hangar set; nothing returned)"
     else:
         msg = "已撤销启动"
-        if returned_total:
+        if mat_esi_bound:
+            msg += "（材料机库已绑定 ESI，跳过手工返还）"
+        elif returned_total:
             msg += f"，返还 {returned_total} 件材料"
         elif not mat_hangar_id:
             msg += "（未设置材料机库，无材料返还）"

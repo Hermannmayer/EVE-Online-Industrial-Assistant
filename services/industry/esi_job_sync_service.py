@@ -200,6 +200,67 @@ def auto_bind_matching_jobs(jobs: list[dict[str, Any]], local_plans: list[dict[s
     return bindings
 
 
+_IGNORED_RECONCILE_KEY = "esi_ignored_reconcile_keys"
+
+
+def build_reconcile_diff_key(diff: dict[str, Any]) -> str:
+    """生成稳定的产线对账差异忽略键（`kind:plan_ids:job_ids`）。"""
+    kind = str(diff.get("kind") or "diff").strip()
+    raw_pids = diff.get("plan_ids")
+    if isinstance(raw_pids, list | tuple) and raw_pids:
+        pids = ",".join(str(int(x)) for x in sorted(int(v) for v in raw_pids if str(v).isdigit()))
+    elif diff.get("plan_id"):
+        pids = str(int(diff["plan_id"]))
+    else:
+        pids = "0"
+    raw_jids = diff.get("job_ids")
+    if isinstance(raw_jids, list | tuple) and raw_jids:
+        jids = ",".join(str(int(x)) for x in sorted(int(v) for v in raw_jids if str(v).isdigit()))
+    elif diff.get("job_id"):
+        jids = str(int(diff["job_id"]))
+    else:
+        jids = "0"
+    return f"{kind}:{pids}:{jids}"
+
+
+def get_ignored_reconcile_keys() -> set[str]:
+    """读取已持久化忽略的产线对账差异键集合。"""
+    from services.infra import user_settings
+
+    raw = user_settings.load_settings().get(_IGNORED_RECONCILE_KEY)
+    if not isinstance(raw, list):
+        return set()
+    return {str(x).strip() for x in raw if str(x).strip()}
+
+
+def ignore_reconcile_diff(diff_key: str) -> list[str]:
+    """将指定对账差异键持久化加入忽略列表，返回更新后的排序列表。"""
+    from services.infra import user_settings
+
+    key = str(diff_key or "").strip()
+    if not key:
+        return sorted(get_ignored_reconcile_keys())
+    keys = get_ignored_reconcile_keys()
+    keys.add(key)
+    ordered = sorted(keys)
+    user_settings.save_settings({_IGNORED_RECONCILE_KEY: ordered})
+    return ordered
+
+
+def clear_ignored_reconcile_diffs(diff_key: str | None = None) -> list[str]:
+    """移除单条或清空全部已忽略的产线对账差异键。"""
+    from services.infra import user_settings
+
+    if diff_key is None or not str(diff_key).strip():
+        user_settings.save_settings({_IGNORED_RECONCILE_KEY: []})
+        return []
+    keys = get_ignored_reconcile_keys()
+    keys.discard(str(diff_key).strip())
+    ordered = sorted(keys)
+    user_settings.save_settings({_IGNORED_RECONCILE_KEY: ordered})
+    return ordered
+
+
 def reconcile_with_local(
     jobs: list[dict[str, Any]],
     local_plans: list[dict[str, Any]],
@@ -207,6 +268,7 @@ def reconcile_with_local(
 ) -> list[dict[str, Any]]:
     """按绑定关系与 `(product_type_id, activity)` 精确对账，包含 `in_progress`/`running`/`ready`。"""
     diffs: list[dict[str, Any]] = []
+    ignored_keys = get_ignored_reconcile_keys()
     active_plans = [p for p in local_plans if str(p.get("status") or "").lower() in (*PLAN_RUNNING_STATUSES, "ready")]
     jobs_by_plan: dict[int, list[dict[str, Any]]] = {}
     unbound_by_key: dict[tuple[int, int], list[dict[str, Any]]] = {}
@@ -228,37 +290,60 @@ def reconcile_with_local(
         matched = jobs_by_plan.get(pid_row) or []
         p_status = str(p.get("status") or "").lower()
         if not matched:
-            diffs.append(
-                {
-                    "kind": "local_only",
-                    "severity": "warning",
-                    "product_type_id": int(p.get("product_type_id") or 0),
-                    "product_name": p_name,
-                    "plan_ids": [pid_row],
-                    "message": f"本地计划「{p_name}」(#{pid_row}) 未匹配到游戏内运行中作业",
-                }
-            )
+            item = {
+                "kind": "local_only",
+                "severity": "warning",
+                "product_type_id": int(p.get("product_type_id") or 0),
+                "product_name": p_name,
+                "plan_ids": [pid_row],
+                "message": f"本地计划「{p_name}」(#{pid_row}) 未匹配到游戏内运行中作业",
+            }
+            dkey = build_reconcile_diff_key(item)
+            if dkey not in ignored_keys:
+                item["diff_key"] = dkey
+                diffs.append(item)
             continue
         ready_jobs = [j for j in matched if j.get("status") == "ready"]
         if ready_jobs and p_status in PLAN_RUNNING_STATUSES:
-            diffs.append(
-                {
-                    "kind": "ready_mismatch",
-                    "severity": "info",
-                    "product_type_id": int(p.get("product_type_id") or 0),
-                    "product_name": p_name,
-                    "plan_ids": [pid_row],
-                    "job_ids": [int(j["job_id"]) for j in ready_jobs],
-                    "message": f"游戏内已有 {len(ready_jobs)} 条「{p_name}」可交付，可一键确认更新本地计划",
-                }
-            )
+            item = {
+                "kind": "ready_mismatch",
+                "severity": "info",
+                "product_type_id": int(p.get("product_type_id") or 0),
+                "product_name": p_name,
+                "plan_ids": [pid_row],
+                "job_ids": [int(j["job_id"]) for j in ready_jobs],
+                "message": f"游戏内已有 {len(ready_jobs)} 条「{p_name}」可交付，可一键确认更新本地计划",
+            }
+            dkey = build_reconcile_diff_key(item)
+            if dkey not in ignored_keys:
+                item["diff_key"] = dkey
+                diffs.append(item)
 
-    for (prod_tid, _act), u_jobs in unbound_by_key.items():
+    pending_by_key: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    for p in local_plans:
+        if str(p.get("status") or "").lower() == "pending":
+            p_tid = int(p.get("product_type_id") or 0)
+            if p_tid > 0:
+                pending_by_key.setdefault((p_tid, _norm_activity_bucket(_plan_activity_id(p))), []).append(p)
+
+    for (prod_tid, act_bucket), u_jobs in unbound_by_key.items():
         if not u_jobs:
             continue
         j_name = str(u_jobs[0].get("product_name") or u_jobs[0].get("blueprint_name") or prod_tid)
-        diffs.append(
-            {
+        pending_hits = pending_by_key.get((prod_tid, act_bucket)) or []
+        if pending_hits:
+            p_ids = [int(p["id"]) for p in pending_hits if p.get("id")]
+            item = {
+                "kind": "pending_started_in_game",
+                "severity": "info",
+                "product_type_id": prod_tid,
+                "product_name": j_name,
+                "plan_ids": p_ids,
+                "job_ids": [int(j["job_id"]) for j in u_jobs],
+                "message": f"本地待生产计划「{j_name}」检测到游戏内已有 {len(u_jobs)} 条作业，可一键绑定并转为运行中",
+            }
+        else:
+            item = {
                 "kind": "esi_only",
                 "severity": "info",
                 "product_type_id": prod_tid,
@@ -266,7 +351,10 @@ def reconcile_with_local(
                 "job_ids": [int(j["job_id"]) for j in u_jobs],
                 "message": f"游戏内有 {len(u_jobs)} 条「{j_name}」作业未绑定本地计划",
             }
-        )
+        dkey = build_reconcile_diff_key(item)
+        if dkey not in ignored_keys:
+            item["diff_key"] = dkey
+            diffs.append(item)
     return diffs
 
 

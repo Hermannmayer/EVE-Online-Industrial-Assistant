@@ -62,6 +62,7 @@ interface RhineDataTableProps<T> {
   showSearchBar?: boolean;
   searchPlaceholder?: string;
   initialSorting?: SortingState;
+  defaultColumnVisibility?: VisibilityState;
   onRowClick?: (row: T, index: number, ev: React.MouseEvent) => void;
   onRowDoubleClick?: (row: T, index: number, columnId: string) => void;
   getContextMenu?: (row: T, selected: T[]) => TableContextItem<T>[];
@@ -81,6 +82,7 @@ export function RhineDataTable<T>({
   showSearchBar = false,
   searchPlaceholder,
   initialSorting = [],
+  defaultColumnVisibility,
   onRowClick,
   onRowDoubleClick,
   getContextMenu,
@@ -122,9 +124,13 @@ export function RhineDataTable<T>({
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(() =>
     persistKey ? getUiLayout<ColumnSizingState>(`${persistKey}.cols`, {}) : {}
   );
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() =>
-    persistKey ? getUiLayout<VisibilityState>(`${persistKey}.vis`, {}) : {}
-  );
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() => {
+    const saved = persistKey ? getUiLayout<VisibilityState>(`${persistKey}.vis`, {}) : {};
+    if (defaultColumnVisibility && Object.keys(saved).length === 0) {
+      return defaultColumnVisibility;
+    }
+    return saved;
+  });
   const prevPersistKeyRef = useRef<string | undefined>(persistKey);
 
   useEffect(() => {
@@ -132,8 +138,11 @@ export function RhineDataTable<T>({
     prevPersistKeyRef.current = persistKey;
     setSorting(resolveInitialSorting(persistKey));
     setColumnSizing(persistKey ? getUiLayout<ColumnSizingState>(`${persistKey}.cols`, {}) : {});
-    setColumnVisibility(persistKey ? getUiLayout<VisibilityState>(`${persistKey}.vis`, {}) : {});
-  }, [persistKey, resolveInitialSorting, getUiLayout]);
+    const savedVis = persistKey ? getUiLayout<VisibilityState>(`${persistKey}.vis`, {}) : {};
+    setColumnVisibility(
+      defaultColumnVisibility && Object.keys(savedVis).length === 0 ? defaultColumnVisibility : savedVis
+    );
+  }, [persistKey, resolveInitialSorting, getUiLayout, defaultColumnVisibility]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const lastClickedIdxRef = useRef<number | null>(null);
   const [menuState, setMenuState] = useState<{ x: number; y: number; row: T } | null>(null);

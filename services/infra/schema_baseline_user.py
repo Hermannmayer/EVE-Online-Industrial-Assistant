@@ -5,7 +5,9 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-USER_BASELINE_VERSION = 32
+from services.infra.schema_migrations_financial_ledger import FINANCIAL_LEDGER_DDL_STATEMENTS
+
+USER_BASELINE_VERSION = 33
 
 USER_BASELINE_DDL = """
 CREATE TABLE IF NOT EXISTS hangars (
@@ -306,6 +308,8 @@ def init_fresh_user_db(db_path: str | Path) -> None:
     try:
         conn.execute("PRAGMA busy_timeout = 30000")
         conn.executescript(USER_BASELINE_DDL)
+        for sql in FINANCIAL_LEDGER_DDL_STATEMENTS:
+            conn.execute(sql)
         conn.execute(f"PRAGMA user_version = {USER_BASELINE_VERSION}")
         conn.commit()
     finally:

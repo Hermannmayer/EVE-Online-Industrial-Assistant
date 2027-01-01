@@ -256,6 +256,7 @@ def run_data_sync(
                             _emit(str(msg))
 
                     res = esi_oauth_service.sync_all_characters_wallet_and_orders(
+                        include_corp=None,
                         progress_cb=_char_cb if callable(progress_cb) else None,
                         should_stop=should_stop,
                     )

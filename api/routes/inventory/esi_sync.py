@@ -21,7 +21,8 @@ from services.esi.asset_tree_resolver import (
 )
 from services.infra import name_resolver
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
-from services.storage import blueprint_inventory_service, hangar_service
+from services.market.financial_cost_bridge import lookup_ledger_unit_costs
+from services.storage import esi_blueprint_reconcile, hangar_service
 
 from .schemas import _ensure_tables, _normalize_import_mode
 
@@ -244,34 +245,70 @@ def preview_esi_inventory(
     )
 
 
+def _record_esi_ledger_safe(
+    conn: Any,
+    hangar_id: int,
+    type_id: int,
+    qty_delta: int,
+    unit_cost: float,
+    mode: str,
+) -> None:
+    if qty_delta == 0:
+        return
+    try:
+        from domain.inventory_ledger import LedgerEventType
+        from services.storage.inventory_ops import _record_ledger
+
+        _record_ledger(
+            conn,
+            hangar_id,
+            type_id,
+            LedgerEventType.STOCK_ADJUST,
+            int(qty_delta),
+            float(unit_cost or 0.0),
+            source="esi_sync",
+            note=f"mode={mode}",
+        )
+    except Exception:
+        log.debug("ESI 机库同步写入 inventory_ledger 跳过 hid=%s tid=%s", hangar_id, type_id, exc_info=True)
+
+
 def _apply_items_preserve_cost(hangar_id: int, aggregated_qty: dict[int, int], mode: str) -> int:
-    """将聚合后的物品数量写入机库；保留原 ``cost_price``，合并重复行，``full`` 模式下移除未出现的条目。"""
+    """将聚合后的物品数量写入机库；保留原 ``cost_price``，0 成本自动回填账本均价并记录库存账本。"""
     now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     applied = 0
     with get_container().db.connect("user") as conn:
         existing_rows = conn.execute(
-            "SELECT id, type_id, quantity FROM inventory_items WHERE hangar_id = ? ORDER BY id",
+            "SELECT id, type_id, quantity, COALESCE(cost_price, 0) FROM inventory_items WHERE hangar_id = ? ORDER BY id",
             (hangar_id,),
         ).fetchall()
-        by_type: dict[int, list[tuple[int, int]]] = {}
-        for row_id, tid_raw, qty_raw in existing_rows:
+        by_type: dict[int, list[tuple[int, int, float]]] = {}
+        for row_id, tid_raw, qty_raw, cost_raw in existing_rows:
             tid_int = int(tid_raw or 0)
-            by_type.setdefault(tid_int, []).append((int(row_id), int(qty_raw or 0)))
+            by_type.setdefault(tid_int, []).append((int(row_id), int(qty_raw or 0), float(cost_raw or 0.0)))
 
         # 合并历史遗留的重复 (hangar_id, type_id) 行，保留最小 id 行的 cost_price。
-        canonical: dict[int, tuple[int, int]] = {}
+        canonical: dict[int, tuple[int, int, float]] = {}
         for tid_int, entries in by_type.items():
             keep_id = entries[0][0]
-            total_qty = sum(q for _, q in entries)
-            canonical[tid_int] = (keep_id, total_qty)
+            keep_cost = entries[0][2]
+            total_qty = sum(q for _, q, _ in entries)
+            canonical[tid_int] = (keep_id, total_qty, keep_cost)
             if len(entries) > 1:
-                dup_ids = [eid for eid, _ in entries[1:]]
+                dup_ids = [eid for eid, _, _ in entries[1:]]
                 placeholders = ",".join("?" for _ in dup_ids)
                 conn.execute(f"DELETE FROM inventory_items WHERE id IN ({placeholders})", tuple(dup_ids))
                 conn.execute(
                     "UPDATE inventory_items SET quantity = ?, created_at = ? WHERE id = ?",
                     (total_qty, now, keep_id),
                 )
+
+        need_cost_tids = {
+            int(tid)
+            for tid, qty in aggregated_qty.items()
+            if tid > 0 and qty > 0 and (tid not in canonical or canonical[tid][2] <= 0)
+        }
+        ledger_costs = lookup_ledger_unit_costs(need_cost_tids) if need_cost_tids else {}
 
         seen_tids: set[int] = set()
         for tid, qty in aggregated_qty.items():
@@ -280,27 +317,45 @@ def _apply_items_preserve_cost(hangar_id: int, aggregated_qty: dict[int, int], m
             seen_tids.add(tid)
             existing = canonical.get(tid)
             if existing is not None:
-                item_id, old_qty = existing
+                item_id, old_qty, old_cost = existing
                 new_qty = qty if mode == "full" else (old_qty + qty)
-                conn.execute(
-                    "UPDATE inventory_items SET quantity = ?, created_at = ? WHERE id = ?",
-                    (new_qty, now, item_id),
-                )
+                eff_cost = old_cost if old_cost > 0 else float(ledger_costs.get(tid, 0.0))
+                if old_cost <= 0 and eff_cost > 0:
+                    conn.execute(
+                        "UPDATE inventory_items SET quantity = ?, cost_price = ?, created_at = ? WHERE id = ?",
+                        (new_qty, eff_cost, now, item_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE inventory_items SET quantity = ?, created_at = ? WHERE id = ?",
+                        (new_qty, now, item_id),
+                    )
+                _record_esi_ledger_safe(conn, hangar_id, tid, new_qty - old_qty, eff_cost, mode)
             else:
+                eff_cost = float(ledger_costs.get(tid, 0.0))
                 conn.execute(
                     "INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price, created_at) "
-                    "VALUES (?, ?, ?, 0.0, ?)",
-                    (hangar_id, tid, qty, now),
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (hangar_id, tid, qty, eff_cost, now),
                 )
+                _record_esi_ledger_safe(conn, hangar_id, tid, qty, eff_cost, mode)
             applied += 1
 
         if mode == "full":
-            stale_ids = [item_id for tid_int, (item_id, _) in canonical.items() if tid_int not in seen_tids]
+            stale_entries = [
+                (item_id, tid_int, old_qty, old_cost)
+                for tid_int, (item_id, old_qty, old_cost) in canonical.items()
+                if tid_int not in seen_tids
+            ]
+            stale_ids = [e[0] for e in stale_entries]
             for start in range(0, len(stale_ids), 500):
                 batch = stale_ids[start : start + 500]
                 placeholders = ",".join("?" for _ in batch)
                 conn.execute(f"DELETE FROM inventory_items WHERE id IN ({placeholders})", tuple(batch))
                 applied += len(batch)
+            for _item_id, tid_int, old_qty, old_cost in stale_entries:
+                if old_qty > 0:
+                    _record_esi_ledger_safe(conn, hangar_id, tid_int, -old_qty, old_cost, mode)
     return applied
 
 
@@ -346,109 +401,30 @@ def _apply_blueprints_transactional(
     mode: str,
     chosen_groups: list[dict[str, Any]],
 ) -> tuple[int, int]:
-    """在单一数据库事务内按 ``esi_item_id``（或属性键）upsert 去重蓝图；``full`` 模式清理未出现的 ESI 蓝图。"""
-    applied = 0
-    skipped = 0
-    prefix = f"ESI:{scope}:"
-    with get_container().db.connect("user") as conn:
-        _ensure_bp_esi_columns(conn)
-        existing_rows = conn.execute(
-            "SELECT id, blueprint_type_id, is_bpo, me_level, te_level, runs, quantity, notes, esi_item_id "
-            "FROM user_blueprints WHERE hangar_id = ? ORDER BY id",
-            (hangar_id,),
-        ).fetchall()
-        by_esi_id: dict[int, int] = {}
-        by_attr_key: dict[tuple[int, int, int, int, bool, int], int] = {}
-        esi_scoped_ids: set[int] = set()
-        for row in existing_rows:
-            row_id = int(row[0])
-            bp_tid = int(row[1] or 0)
-            is_bpo = bool(row[2])
-            me = int(row[3] or 0)
-            te = int(row[4] or 0)
-            runs = int(row[5] or 0)
-            notes = str(row[7] or "")
-            col_esi_id = int(row[8] or 0) if len(row) > 8 and row[8] is not None else 0
-            if notes.startswith(prefix):
-                esi_scoped_ids.add(row_id)
-            esi_id = col_esi_id if col_esi_id > 0 else _extract_esi_item_id_from_notes(notes)
-            if esi_id > 0:
-                by_esi_id[esi_id] = row_id
-            attr_key = (hangar_id, bp_tid, me, te, is_bpo, runs)
-            by_attr_key.setdefault(attr_key, row_id)
+    """委托三级智能认领服务执行蓝图 upsert 去重落库（保持原有调用签名兼容）。"""
+    return esi_blueprint_reconcile.apply_blueprints_smart_reconcile(
+        hangar_id=hangar_id,
+        scope=scope,
+        mode=mode,
+        chosen_groups=chosen_groups,
+    )
 
-        touched_ids: set[int] = set()
-        for grp in chosen_groups:
-            division = str(grp.get("division") or "")
-            for bp in grp.get("items") or []:
-                bp_tid = int(bp.get("blueprint_type_id") or 0)
-                if bp_tid <= 0:
-                    skipped += 1
-                    continue
-                is_bpo = bool(bp.get("is_bpo"))
-                me = int(bp.get("me_level") or 0)
-                te = int(bp.get("te_level") or 0)
-                runs = 0 if is_bpo else max(1, int(bp.get("runs") or 1))
-                qty = max(1, int(bp.get("quantity") or 1))
-                esi_item_id = int(bp.get("item_id") or 0)
-                notes = f"ESI:{scope}:{division}" + (f":id={esi_item_id}" if esi_item_id > 0 else "")
 
-                attr_key = (hangar_id, bp_tid, me, te, is_bpo, runs)
-                existing_id = by_esi_id.get(esi_item_id) if esi_item_id > 0 else None
-                if existing_id is None and (esi_item_id <= 0 or not is_bpo):
-                    if esi_item_id <= 0:
-                        existing_id = by_attr_key.get(attr_key)
-                elif existing_id is None:
-                    existing_id = by_attr_key.get(attr_key)
-
-                if existing_id is not None:
-                    blueprint_inventory_service.update_blueprint(
-                        existing_id,
-                        conn=conn,
-                        is_bpo=is_bpo,
-                        me_level=me,
-                        te_level=te,
-                        runs=runs,
-                        quantity=qty,
-                        notes=notes,
-                    )
-                    touched_ids.add(existing_id)
-                    if esi_item_id > 0:
-                        conn.execute(
-                            "UPDATE user_blueprints SET esi_item_id = ?, esi_source = ? WHERE id = ?",
-                            (esi_item_id, scope, existing_id),
-                        )
-                else:
-                    new_id = blueprint_inventory_service.add_blueprint(
-                        hangar_id=hangar_id,
-                        blueprint_type_id=bp_tid,
-                        is_bpo=is_bpo,
-                        me_level=me,
-                        te_level=te,
-                        runs=runs,
-                        quantity=qty,
-                        notes=notes,
-                        cost_per_run=0.0,
-                        conn=conn,
-                    )
-                    if new_id > 0:
-                        if esi_item_id > 0:
-                            by_esi_id[esi_item_id] = new_id
-                            conn.execute(
-                                "UPDATE user_blueprints SET esi_item_id = ?, esi_source = ? WHERE id = ?",
-                                (esi_item_id, scope, new_id),
-                            )
-                        if esi_item_id <= 0 or is_bpo:
-                            by_attr_key[attr_key] = new_id
-                        touched_ids.add(new_id)
-                applied += 1
-
-        if mode == "full":
-            stale_ids = sorted(esi_scoped_ids - touched_ids)
-            for stale_id in stale_ids:
-                blueprint_inventory_service.delete_blueprint(stale_id, conn=conn)
-                applied += 1
-    return applied, skipped
+@router.post("/blueprints/dedup-merge")
+def dedup_merge_blueprints(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """预览或执行手工/ESI 重复蓝图无损合并（继承成本并迁移计划绑定）。"""
+    _ensure_tables()
+    body = payload or {}
+    hid_raw = body.get("hangar_id")
+    hid = int(hid_raw) if hid_raw not in (None, "", 0) else None
+    dry_run = bool(body.get("dry_run", True))
+    res = esi_blueprint_reconcile.preview_and_merge_duplicate_blueprints(hangar_id=hid, dry_run=dry_run)
+    if not dry_run and int(res.get("merged") or 0) > 0:
+        get_event_bus().publish(
+            EVENT_INVENTORY_CHANGED,
+            {"action": "blueprints_dedup_merge", "hangar_id": hid, "merged": int(res["merged"])},
+        )
+    return res
 
 
 def _apply_groups_to_hangar(

@@ -17,7 +17,7 @@ interface AppShellSidebarProps {
   activeNav: NavKey;
   aiAlertBadge: number;
   onLogoHoverChange: (hovered: boolean) => void;
-  onLogoClick: () => void;
+  onLogoClick?: () => void;
   onSelectNav: (key: NavKey) => void;
   onPrefetchNav?: (key: NavKey) => void;
   onToggleNavCollapsed: () => void;
@@ -35,7 +35,6 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
   activeNav,
   aiAlertBadge,
   onLogoHoverChange,
-  onLogoClick,
   onSelectNav,
   onPrefetchNav,
   onToggleNavCollapsed,
@@ -50,15 +49,12 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
     transition={{ duration: 0.15, ease: "easeOut" }}
     className="shrink-0 flex flex-col bg-[var(--bg-surface)]/90 overflow-hidden"
   >
-    {/* Logo 区（cell 呼吸径向光晕 + 四角 7px L 准星 / plate 切角铭牌 + 左侧 3×22 主色竖条） */}
-    <button
-      type="button"
-      onClick={onLogoClick}
+    {/* Logo 区（纯品牌标识展示，不响应点击跳转） */}
+    <div
       onMouseEnter={() => onLogoHoverChange(true)}
       onMouseLeave={() => onLogoHoverChange(false)}
-      title={t("shell.returnDashboard")}
       style={{ width: navCollapsed ? 44 : 132, height: navCollapsed ? 38 : 44 }}
-      className="relative mx-auto mt-3 mb-3 flex items-center justify-center shrink-0 cursor-pointer bg-transparent border-0 p-0"
+      className="relative mx-auto mt-3 mb-3 flex items-center justify-center shrink-0 select-none"
     >
       {isPlate ? (
         <>
@@ -138,7 +134,7 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
           maxWidth: navCollapsed ? 32 : 114,
         }}
       />
-    </button>
+    </div>
 
     {/* 7 个主导航项（图标常驻各自强调色 + 选中指示条恒为主色） */}
     <nav data-tour-id="tour-sidebar-nav" className="flex-1 flex flex-col gap-0 px-1 overflow-y-auto">

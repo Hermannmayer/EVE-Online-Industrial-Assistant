@@ -253,6 +253,7 @@ async def _fetch_esi_resource_async(
     kind: str,
     is_corp: bool,
     character_id: int | None = None,
+    include_completed: bool = False,
 ) -> dict[str, Any]:
 
     row = _resolve_target_token_row(character_id)
@@ -304,21 +305,28 @@ async def _fetch_esi_resource_async(
                 url = f"{base}/characters/{cid}/blueprints/"
                 req_scope, req_role, label = "esi-characters.read_blueprints.v1", "", "个人蓝图"
         elif kind == "jobs":
+            inc_flag = "true" if include_completed else "false"
             if is_corp:
-                url = f"{base}/corporations/{corp_id}/industry/jobs/?include_completed=false"
+                url = f"{base}/corporations/{corp_id}/industry/jobs/?include_completed={inc_flag}"
                 req_scope, req_role, label = (
                     "esi-industry.read_corporation_jobs.v1",
                     "Factory Manager / Director",
                     "军团工业产线",
                 )
             else:
-                url = f"{base}/characters/{cid}/industry/jobs/?include_completed=false"
+                url = f"{base}/characters/{cid}/industry/jobs/?include_completed={inc_flag}"
                 req_scope, req_role, label = "esi-industry.read_character_jobs.v1", "", "个人工业产线"
         elif kind == "contracts":
             if is_corp:
-                return {"ok": False, "error_code": "invalid_kind", "error": "暂不支持通过此入口拉取军团合同"}
-            url = f"{base}/characters/{cid}/contracts/"
-            req_scope, req_role, label = "esi-contracts.read_character_contracts.v1", "", "个人合同"
+                url = f"{base}/corporations/{corp_id}/contracts/"
+                req_scope, req_role, label = (
+                    "esi-contracts.read_corporation_contracts.v1",
+                    "Accountant / Director",
+                    "军团合同",
+                )
+            else:
+                url = f"{base}/characters/{cid}/contracts/"
+                req_scope, req_role, label = "esi-contracts.read_character_contracts.v1", "", "个人合同"
         else:
             return {"ok": False, "error_code": "invalid_kind", "error": f"不支持的 ESI 资源类型: {kind}"}
 
@@ -353,11 +361,24 @@ async def _fetch_esi_resource_async(
     return result
 
 
-def _run_esi_fetch_sync(*, kind: str, is_corp: bool, character_id: int | None = None) -> dict[str, Any]:
+def _run_esi_fetch_sync(
+    *,
+    kind: str,
+    is_corp: bool,
+    character_id: int | None = None,
+    include_completed: bool = False,
+) -> dict[str, Any]:
 
     loop = asyncio.new_event_loop()
     try:
-        return loop.run_until_complete(_fetch_esi_resource_async(kind=kind, is_corp=is_corp, character_id=character_id))
+        return loop.run_until_complete(
+            _fetch_esi_resource_async(
+                kind=kind,
+                is_corp=is_corp,
+                character_id=character_id,
+                include_completed=include_completed,
+            )
+        )
     finally:
         loop.close()
         try:
@@ -386,19 +407,106 @@ def fetch_corp_blueprints(character_id: int | None = None) -> dict[str, Any]:
     return _run_esi_fetch_sync(kind="blueprints", is_corp=True, character_id=character_id)
 
 
-def fetch_corp_industry_jobs(character_id: int | None = None) -> dict[str, Any]:
+def fetch_corp_industry_jobs(
+    character_id: int | None = None,
+    *,
+    include_completed: bool = False,
+) -> dict[str, Any]:
     """拉取军团工业产线作业，403 时区分缺少 Scope 与缺少 Factory Manager / Director 权限。"""
-    return _run_esi_fetch_sync(kind="jobs", is_corp=True, character_id=character_id)
+    return _run_esi_fetch_sync(
+        kind="jobs",
+        is_corp=True,
+        character_id=character_id,
+        include_completed=include_completed,
+    )
 
 
-def fetch_personal_industry_jobs(character_id: int | None = None) -> dict[str, Any]:
-    """拉取个人工业产线作业（`include_completed=false`），403 时返回结构化中文错误。"""
-    return _run_esi_fetch_sync(kind="jobs", is_corp=False, character_id=character_id)
+def fetch_personal_industry_jobs(
+    character_id: int | None = None,
+    *,
+    include_completed: bool = False,
+) -> dict[str, Any]:
+    """拉取个人工业产线作业（默认 `include_completed=false`），403 时返回结构化中文错误。"""
+    return _run_esi_fetch_sync(
+        kind="jobs",
+        is_corp=False,
+        character_id=character_id,
+        include_completed=include_completed,
+    )
 
 
 def fetch_character_contracts(character_id: int | None = None) -> dict[str, Any]:
     """拉取角色个人合同列表（并发分页），403 时返回结构化中文错误。"""
     return _run_esi_fetch_sync(kind="contracts", is_corp=False, character_id=character_id)
+
+
+def fetch_corp_contracts(character_id: int | None = None) -> dict[str, Any]:
+    """拉取军团合同列表（并发分页），403 时返回结构化中文错误。"""
+    return _run_esi_fetch_sync(kind="contracts", is_corp=True, character_id=character_id)
+
+
+async def _fetch_private_contract_items_async(
+    contract_id: int,
+    *,
+    is_corp: bool,
+    character_id: int | None = None,
+) -> dict[str, Any]:
+    row = _resolve_target_token_row(character_id)
+    if row is None:
+        return {"ok": False, "error_code": "not_authorized", "error": "尚未绑定 ESI 角色"}
+    cid = int(row["character_id"])
+    try:
+        access_token, cid, _name = await _tk.get_valid_access_token(cid)
+    except EsiAuthRevoked:
+        return {"ok": False, "error_code": "auth_revoked", "error": "ESI 授权已失效"}
+    except Exception as exc:
+        return {"ok": False, "error_code": "not_authorized", "error": str(exc)}
+
+    granted = _tk._extract_granted_scopes(access_token)
+    base = _sc.ESI_BASE
+    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+        if is_corp:
+            corp_id = await _fetch_character_corp_id_async(session, cid)
+            if corp_id <= 0:
+                return {"ok": False, "error_code": "corp_not_found", "error": "无法解析军团 ID"}
+            url = f"{base}/corporations/{corp_id}/contracts/{int(contract_id)}/items/"
+            req_scope = "esi-contracts.read_corporation_contracts.v1"
+            req_role = "Accountant / Director"
+            label = f"军团合同 #{contract_id} 明细"
+        else:
+            url = f"{base}/characters/{cid}/contracts/{int(contract_id)}/items/"
+            req_scope = "esi-contracts.read_character_contracts.v1"
+            req_role = ""
+            label = f"个人合同 #{contract_id} 明细"
+
+        items, err = await _get_paged_json_async(
+            session,
+            url,
+            access_token,
+            required_scope=req_scope,
+            required_role=req_role,
+            label=label,
+            granted_scopes=granted,
+        )
+        if err is not None:
+            return err
+    return {"ok": True, "contract_id": int(contract_id), "items": items}
+
+
+def fetch_private_contract_items(
+    contract_id: int,
+    *,
+    is_corp: bool,
+    character_id: int | None = None,
+) -> dict[str, Any]:
+    """同步拉取单条私有合同（个人/军团）的物品明细列表。"""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(
+            _fetch_private_contract_items_async(contract_id, is_corp=is_corp, character_id=character_id)
+        )
+    finally:
+        loop.close()
 
 
 _STRUCT_NAME_CACHE: dict[int, tuple[float, str]] = {}

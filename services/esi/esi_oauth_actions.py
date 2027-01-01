@@ -187,6 +187,12 @@ def _fill_order_names(records: list[dict[str, Any]]) -> None:
             rec["location_name"] = str(station_names[lid][0] or "")
 
 
+def _is_npc_corporation(corp_id: int) -> bool:
+    """判断是否为 CCP NPC 军团（ID 区间 1,000,000 ~ 1,999,999），NPC 军团无可读军团钱包。"""
+    cid = int(corp_id or 0)
+    return 1_000_000 <= cid < 2_000_000
+
+
 async def _sync_wallets_and_orders_async(
     include_corp: bool,
     progress_cb: Any = None,
@@ -205,9 +211,9 @@ async def _sync_wallets_and_orders_async(
     corp_total = 0.0
     orders: list[dict[str, Any]] = []
     groups: set[tuple[int, int]] = set()
-    errors: list[str] = []
+    char_errors: list[str] = []
     corp_errors: dict[int, str] = {}
-    wallet_total = 0.0
+    personal_wallet_total = 0.0
     ok_chars = 0
     total = len(rows)
     base = _sc.ESI_BASE
@@ -239,15 +245,15 @@ async def _sync_wallets_and_orders_async(
                     scope_hint="挂单",
                 )
             except (EsiAuthRevoked, EsiScopeMissing) as exc:
-                errors.append(f"{name}：{exc}")
+                char_errors.append(f"{name}：{exc}")
                 continue
             except Exception as exc:
                 log.exception("ESI 同步角色失败 name=%s", name)
-                errors.append(f"{name}：{exc}")
+                char_errors.append(f"{name}：{exc}")
                 continue
 
             ok_chars += 1
-            wallet_total += float(wallet or 0.0)
+            personal_wallet_total += float(wallet or 0.0)
             orders.extend(_map_order(o, int(char_id)) for o in (char_orders or []) if isinstance(o, dict))
             groups.add((int(char_id), 0))
             groups.add((int(char_id), 1))
@@ -257,7 +263,7 @@ async def _sync_wallets_and_orders_async(
             try:
                 detail = await _get_json(client, f"{base}/characters/{int(char_id)}/", access)
                 corp_id = int((detail or {}).get("corporation_id") or 0)
-                if corp_id and corp_id not in corp_seen:
+                if corp_id and not _is_npc_corporation(corp_id) and corp_id not in corp_seen:
                     try:
                         corp_rows = await _get_json(
                             client,
@@ -279,10 +285,9 @@ async def _sync_wallets_and_orders_async(
                             corp_errors[corp_id] = f"{name} 的军团钱包：{exc}"
             except Exception as exc:
                 log.exception("ESI 军团钱包拉取失败 name=%s", name)
-                errors.append(f"{name} 的军团钱包：{exc}")
+                corp_errors[-(int(char_id) or idx)] = f"{name} 的军团钱包：{exc}"
 
-    if corp_errors:
-        errors.extend(corp_errors.values())
+    errors = [*char_errors, *corp_errors.values()]
 
     if _stopped():
         return {
@@ -291,6 +296,7 @@ async def _sync_wallets_and_orders_async(
             "chars": ok_chars,
             "orders_count": 0,
             "wallet_total": None,
+            "personal_wallet_total": None,
             "corp_total": None,
             "include_corp": include_corp,
             "errors": errors,
@@ -299,11 +305,24 @@ async def _sync_wallets_and_orders_async(
     if not ok_chars:
         raise RuntimeError("；".join(errors) or "没有可同步的角色")
 
+    personal_ok = len(char_errors) == 0 and ok_chars > 0
+    if personal_ok:
+        p_val = round(personal_wallet_total, 2)
+        c_val = round(corp_total, 2) if (include_corp and corp_seen) else 0.0
+        effective_personal: float | None = p_val
+        effective_corp: float | None = c_val
+        effective_total: float | None = round(p_val + c_val, 2)
+    else:
+        effective_personal = None
+        effective_corp = None
+        effective_total = None
+
     return {
         "orders": orders,
         "groups": groups,
-        "wallet_total": wallet_total + corp_total if not errors else None,
-        "corp_total": corp_total if (include_corp and not errors) else None,
+        "wallet_total": effective_total,
+        "personal_wallet_total": effective_personal,
+        "corp_total": effective_corp,
         "include_corp": include_corp,
         "chars": ok_chars,
         "errors": errors,
@@ -311,21 +330,28 @@ async def _sync_wallets_and_orders_async(
 
 
 def sync_all_characters_wallet_and_orders(
-    include_corp: bool = True,
+    include_corp: bool | None = None,
     progress_cb: Any = None,
     should_stop: Any = None,
 ) -> dict[str, Any]:
     """同步全部已绑定 ESI 角色的钱包余额（可选含军团钱包）与未结挂单并覆盖落库。
 
-    返回 ``{ok, chars, orders_count, wallet_total, corp_total, include_corp, errors}``。
-    当任一角色或军团钱包失败时，`wallet_total` 置为 None 且不覆写本地钱包余额，避免局部残缺值污染总数。
+    返回 ``{ok, chars, orders_count, wallet_total, personal_wallet_total, corp_total, include_corp, errors}``。
+    当任一角色个人钱包失败时，`wallet_total` 置为 None 且不覆写本地钱包余额；
+    军团钱包失败或角色无权限时不阻塞个人钱包落库，并在 `errors` 中返回告警。
     """
     from services.infra import query_dashboard_service, user_settings
     from services.storage import asset_snapshot_service
 
+    effective_include_corp = (
+        bool(user_settings.get_include_corp_wallet()) if include_corp is None else bool(include_corp)
+    )
+
     loop = asyncio.new_event_loop()
     try:
-        payload = loop.run_until_complete(_sync_wallets_and_orders_async(include_corp, progress_cb, should_stop))
+        payload = loop.run_until_complete(
+            _sync_wallets_and_orders_async(effective_include_corp, progress_cb, should_stop)
+        )
     finally:
         loop.close()
 
@@ -358,8 +384,14 @@ def sync_all_characters_wallet_and_orders(
             query_dashboard_service.write_order_events(events)
 
     wallet_total = payload.get("wallet_total")
+    personal_wallet_total = payload.get("personal_wallet_total")
+    corp_total = payload.get("corp_total")
     if wallet_total is not None:
         asset_snapshot_service.set_wallet_balance(float(wallet_total))
+        asset_snapshot_service.set_wallet_breakdown(
+            personal=personal_wallet_total,
+            corp=(corp_total if effective_include_corp else 0.0),
+        )
         try:
             asset_snapshot_service.record_snapshot(wallet=float(wallet_total))
         except Exception:
@@ -380,8 +412,9 @@ def sync_all_characters_wallet_and_orders(
         "chars": int(payload.get("chars") or 0),
         "orders_count": len(records),
         "wallet_total": wallet_total,
-        "corp_total": payload.get("corp_total"),
-        "include_corp": bool(include_corp),
+        "personal_wallet_total": personal_wallet_total,
+        "corp_total": corp_total,
+        "include_corp": effective_include_corp,
         "errors": list(payload.get("errors") or []),
     }
 

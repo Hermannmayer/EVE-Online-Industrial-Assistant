@@ -45,7 +45,7 @@ export const ACCENT_PRESETS: AccentPreset[] = [
   { id: "crimson", get nameZh() { return i18n.t("common.theme.accents.crimson"); }, dark: "#ff4d6d", light: "#d62849", textDark: "#0d1015", textLight: "#ffffff" },
 ];
 
-export type NavKey = "query" | "estimate" | "industry" | "trade" | "watchlist" | "contract" | "storage";
+export type NavKey = "dashboard" | "query" | "estimate" | "industry" | "trade" | "watchlist" | "contract" | "storage";
 
 export interface NavItem {
   key: NavKey;
@@ -55,7 +55,8 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { key: "query", get label() { return i18n.t("common.theme.nav.query"); }, icon: "magnifying-glass", accentVar: "var(--primary)" },
+  { key: "dashboard", get label() { return i18n.t("common.theme.nav.dashboard"); }, icon: "chart-bar", accentVar: "var(--primary)" },
+  { key: "query", get label() { return i18n.t("common.theme.nav.query"); }, icon: "magnifying-glass", accentVar: "var(--accent-cyan)" },
   { key: "estimate", get label() { return i18n.t("common.theme.nav.estimate"); }, icon: "coins", accentVar: "var(--accent-yellow)" },
   { key: "industry", get label() { return i18n.t("common.theme.nav.industry"); }, icon: "factory", accentVar: "var(--accent-orange)" },
   { key: "trade", get label() { return i18n.t("common.theme.nav.trade"); }, icon: "chart-line", accentVar: "var(--accent-green)" },

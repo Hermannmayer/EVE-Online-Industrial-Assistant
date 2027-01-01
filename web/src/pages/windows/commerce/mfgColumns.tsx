@@ -7,6 +7,8 @@ import type { ColumnDef } from "@tanstack/react-table";
 import type { TFunction } from "i18next";
 import { fmtNum } from "../../../lib/api";
 import { RhineBadge } from "../../../components/ui/RhineControls";
+import { InventoryAwarenessBadge } from "../../../components/commerce/InventoryAwarenessBadge";
+import type { InventoryAwarenessEntry } from "../../../hooks/useInventoryAwareness";
 import { DASH } from "./mfgModel";
 import type { MfgRow } from "./types";
 
@@ -18,6 +20,7 @@ export interface BuildManufacturableColumnsArgs {
   someSelectedRef: MutableRefObject<boolean>;
   onToggleSelectAll: () => void;
   onToggleSelectRow: (typeId: number) => void;
+  awarenessMap?: Record<string, InventoryAwarenessEntry>;
 }
 
 /**
@@ -33,6 +36,7 @@ export function buildManufacturableColumns({
   someSelectedRef,
   onToggleSelectAll,
   onToggleSelectRow,
+  awarenessMap,
 }: BuildManufacturableColumnsArgs): ColumnDef<MfgRow, unknown>[] {
   return [
     {
@@ -196,6 +200,12 @@ export function buildManufacturableColumns({
         const v = Number(raw);
         return <span className={v > 0 ? "text-[var(--accent-green)]" : v < 0 ? "text-[var(--accent-red)]" : ""}>{v.toFixed(1)}%</span>;
       },
+    },
+    {
+      id: "awareness",
+      header: t("common.awareness.colHeader"),
+      size: 108,
+      cell: (c) => <InventoryAwarenessBadge entry={awarenessMap?.[String(c.row.original.type_id)]} />,
     },
   ];
 }

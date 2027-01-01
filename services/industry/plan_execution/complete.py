@@ -280,9 +280,40 @@ def complete_plan(
                     log.debug("services/plan_execution.py:1146 suppressed exception", exc_info=True)
             cost_basis = base_mat_cost + extra_cost
             cost_price = cost_basis / max(total_qty, 1)
-            inventory_manager.add_item(deposit_hangar_id, product_type_id, total_qty, round(cost_price, 2), conn=conn)
-            deposited = 1
-            messages.append(t(f"成品 {total_qty} 件已入库", f"{total_qty} units deposited into stock"))
+            from services.market.financial_cost_bridge import is_esi_bound_hangar, record_local_plan_cost_lot
+
+            inst_fee_val = 0.0
+            try:
+                fee_check = conn.execute(
+                    "SELECT COALESCE(installation_fee, 0) FROM production_plans WHERE id=?",
+                    (plan_id,),
+                ).fetchone()
+                inst_fee_val = float(fee_check[0] or 0.0) if fee_check else 0.0
+            except Exception:
+                log.debug("读取计划安装费失败 plan_id=%s", plan_id, exc_info=True)
+            if cost_price > 0:
+                record_local_plan_cost_lot(
+                    conn,
+                    plan_id=int(plan_id),
+                    product_type_id=int(product_type_id),
+                    quantity=float(total_qty),
+                    unit_cost=round(cost_price, 2),
+                    installation_fee=inst_fee_val,
+                )
+            if is_esi_bound_hangar(deposit_hangar_id):
+                deposited = 1
+                messages.append(
+                    t(
+                        "产出机库已绑定 ESI，已将成品成本写入财务账本，数量将由 ESI 同步刷新",
+                        "Output hangar is ESI-bound; unit cost recorded to ledger, stock will refresh via ESI sync",
+                    )
+                )
+            else:
+                inventory_manager.add_item(
+                    deposit_hangar_id, product_type_id, total_qty, round(cost_price, 2), conn=conn
+                )
+                deposited = 1
+                messages.append(t(f"成品 {total_qty} 件已入库", f"{total_qty} units deposited into stock"))
             if not cost_basis:
                 source = t("启动快照", "startup snapshot") if snap_total is not None else "material_cost"
                 messages.append(

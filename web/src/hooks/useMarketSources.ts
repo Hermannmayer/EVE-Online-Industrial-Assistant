@@ -72,6 +72,7 @@ export function toLegacyHubOrSourceId(src: MarketSourceItem): string {
 
 export function useMarketSources() {
   const [sources, setSources] = useState<MarketSourceItem[]>([]);
+  const [defaultSource, setDefaultSourceState] = useState<string>("Jita");
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async (force = false) => {
@@ -82,10 +83,13 @@ export function useMarketSources() {
       }
       const res = await fetchCached(
         [...MARKET_SOURCES_QUERY_KEY],
-        () => apiGet<{ items?: MarketSourceItem[] }>("/api/market-sources"),
+        () => apiGet<{ items?: MarketSourceItem[]; default_source?: string }>("/api/market-sources"),
         STALE_TIME.CATALOG
       );
       setSources(Array.isArray(res.items) ? res.items : []);
+      if (typeof res.default_source === "string" && res.default_source.trim()) {
+        setDefaultSourceState(res.default_source.trim());
+      }
     } catch {
       setSources((prev) => prev);
     } finally {
@@ -146,12 +150,29 @@ export function useMarketSources() {
     [load]
   );
 
+  const setDefaultSource = useCallback(
+    async (sourceId: string) => {
+      const res = await apiSend<{ ok: boolean; default_source: string }>(
+        "PATCH",
+        "/api/market-sources/default",
+        { source_id: sourceId }
+      );
+      const next = res.default_source || sourceId;
+      setDefaultSourceState(next);
+      appQueryClient.removeQueries({ queryKey: [...MARKET_SOURCES_QUERY_KEY] });
+      return next;
+    },
+    []
+  );
+
   return {
     sources,
     enabledSources,
     hasCustomSources,
+    defaultSource,
     loading,
     refreshSources,
+    setDefaultSource,
     createSource,
     updateSource,
     deleteSource,

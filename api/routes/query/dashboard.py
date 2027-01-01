@@ -59,9 +59,11 @@ def get_dashboard(range_key: str = "month", corp_wallet: bool | None = None) -> 
     asset_summary = _build_asset_summary(asset_history, baseline_row)
     try:
         wallet_balance = float(asset_snapshot_service.get_wallet_balance() or 0.0)
+        wallet_breakdown = asset_snapshot_service.get_wallet_breakdown()
     except Exception:
         log.debug("读取钱包余额失败", exc_info=True)
         wallet_balance = 0.0
+        wallet_breakdown = {"personal": None, "corp": None}
 
     include_corp = bool(user_settings.get_include_corp_wallet()) if corp_wallet is None else bool(corp_wallet)
     return {
@@ -69,6 +71,8 @@ def get_dashboard(range_key: str = "month", corp_wallet: bool | None = None) -> 
         "include_corp_wallet": include_corp,
         "corp_wallet_setting": bool(user_settings.get_include_corp_wallet()),
         "wallet_balance": wallet_balance,
+        "wallet_personal_balance": wallet_breakdown.get("personal"),
+        "wallet_corp_balance": wallet_breakdown.get("corp"),
         "occupancy": occupancy,
         "buy_orders": buy_orders,
         "sell_orders": sell_orders,
@@ -333,6 +337,16 @@ def sync_orders_from_esi(req: EsiOrdersSyncRequest | None = None) -> dict[str, A
             should_stop=lambda: token.cancelled,
         )
         if res.get("ok"):
+            errs = list(res.get("errors") or [])
+            if errs:
+                report(
+                    int(res.get("chars") or 1),
+                    int(res.get("chars") or 1),
+                    text(
+                        f"已完成同步（含 {len(errs)} 项告警）：{errs[0]}",
+                        f"Sync finished with {len(errs)} warning(s): {errs[0]}",
+                    ),
+                )
             publish_event("query_orders_updated", res)
         return res
 

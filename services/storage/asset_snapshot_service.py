@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS order_events (
 
 # 钱包余额在 settings.json 里的键
 _WALLET_KEY = "wallet_balance"
+_WALLET_PERSONAL_KEY = "wallet_personal_balance"
+_WALLET_CORP_KEY = "wallet_corp_balance"
 
 #: 参与「运行中产线价值」的计划状态（与 `char_capacity.active_lines_by_category` 同口径）
 _ACTIVE_STATUSES = ("in_progress", "running", "ready")
@@ -154,15 +156,12 @@ def ensure_schema() -> None:
 
 
 def _include_corp_assets() -> bool:
-    """统一读取 `include_corp_wallet` 设置作为个人/军团总资产开关（默认 True 兼容既有行为）。"""
+    """统一读取 `esi_include_corp_wallet` 设置作为个人/军团总资产开关（默认 False 与用户设置一致）。"""
     try:
-        from services.infra import user_settings
-
-        settings = user_settings.load_settings()
-        return bool(settings.get("include_corp_wallet", True))
+        return bool(user_settings.get_include_corp_wallet())
     except Exception:
-        log.debug("读取 include_corp_wallet 设置失败，默认按 True 处理", exc_info=True)
-        return True
+        log.debug("读取 esi_include_corp_wallet 设置失败，默认按 False 处理", exc_info=True)
+        return False
 
 
 def _inventory_value(*, include_corp: bool | None = None) -> tuple[float, float]:
@@ -478,6 +477,48 @@ def get_wallet_balance() -> float:
     except (TypeError, ValueError):
         return 0.0
     return val if math.isfinite(val) else 0.0
+
+
+def _parse_optional_wallet(raw: object) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return val if math.isfinite(val) else None
+
+
+def get_wallet_breakdown() -> dict[str, float | None]:
+    """读取最近一次 ESI 同步记录的个人/军团钱包余额分项；未记录时返回 None。"""
+    settings = user_settings.load_settings()
+    return {
+        "personal": _parse_optional_wallet(settings.get(_WALLET_PERSONAL_KEY)),
+        "corp": _parse_optional_wallet(settings.get(_WALLET_CORP_KEY)),
+    }
+
+
+def set_wallet_breakdown(*, personal: float | None, corp: float | None) -> None:
+    """写回最近一次同步的个人/军团钱包余额分项（加锁 read-modify-write）。"""
+    updates: dict[str, float | None] = {}
+    if personal is None:
+        updates[_WALLET_PERSONAL_KEY] = None
+    else:
+        p = float(personal)
+        if not math.isfinite(p):
+            raise ValueError(f"invalid personal wallet balance: {personal!r}")
+        updates[_WALLET_PERSONAL_KEY] = round(p, 2)
+
+    if corp is None:
+        updates[_WALLET_CORP_KEY] = None
+    else:
+        c = float(corp)
+        if not math.isfinite(c):
+            raise ValueError(f"invalid corp wallet balance: {corp!r}")
+        updates[_WALLET_CORP_KEY] = round(c, 2)
+
+    with _WALLET_LOCK:
+        user_settings.save_settings(updates)
 
 
 def set_wallet_balance(value: float) -> None:

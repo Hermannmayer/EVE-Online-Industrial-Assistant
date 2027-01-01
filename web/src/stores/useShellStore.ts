@@ -234,18 +234,18 @@ function normalizeIntervalMinutes(raw: unknown, fallback = 30): number {
 
 const AI_WIDTH_CACHE_KEY = "eve_ai_width";
 const ACTIVE_NAV_CACHE_KEY = "eve_active_nav";
-const _VALID_NAV_KEYS = new Set<NavKey>(["query", "estimate", "industry", "trade", "watchlist", "contract", "storage"]);
+const _VALID_NAV_KEYS = new Set<NavKey>(["dashboard", "query", "estimate", "industry", "trade", "watchlist", "contract", "storage"]);
 
-/** 从 localStorage 读取上次停留的合法导航页，失败或非法时回退到 query。 */
+/** 从 localStorage 读取上次停留的合法导航页，失败或非法时回退到 dashboard。 */
 export function readCachedNav(): NavKey {
-  if (typeof window === "undefined") return "query";
+  if (typeof window === "undefined") return "dashboard";
   try {
     const raw = window.localStorage.getItem(ACTIVE_NAV_CACHE_KEY);
     if (raw && _VALID_NAV_KEYS.has(raw as NavKey)) return raw as NavKey;
   } catch {
     // ignore storage errors
   }
-  return "query";
+  return "dashboard";
 }
 
 function readCachedAiWidth(): number {

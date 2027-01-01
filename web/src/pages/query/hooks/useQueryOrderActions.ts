@@ -20,7 +20,7 @@ interface UseQueryOrderActionsOptions {
   setOrderStatusMsg: Dispatch<SetStateAction<string>>;
   setWalletInput: Dispatch<SetStateAction<string>>;
   setEsiSyncBusy: Dispatch<SetStateAction<boolean>>;
-  loadDashboard: (rk?: string) => Promise<void>;
+  loadDashboard: (rk?: string, force?: boolean) => Promise<void>;
 }
 
 export function useQueryOrderActions({
@@ -48,7 +48,7 @@ export function useQueryOrderActions({
       setOrderStatusMsg(
         checked ? t("query.orderActions.corpWalletOn") : t("query.orderActions.corpWalletOff")
       );
-      await loadDashboard(rangeKey);
+      await loadDashboard(rangeKey, true);
     } catch (err) {
       pushToast(t("query.orderActions.corpWalletToggleFailed"), String(err), "error");
     }
@@ -73,7 +73,7 @@ export function useQueryOrderActions({
       setOrderStatusMsg(t("query.orderActions.walletRecordedStatus", { amount: res.wallet_text }));
       setWalletInput(formatWalletDisplay(res.wallet_text ?? walletInput));
       pushToast(t("query.orderActions.walletRecordedTitle"), `${res.wallet_text} ISK`, "success");
-      await loadDashboard(rangeKey);
+      await loadDashboard(rangeKey, true);
     } catch (err) {
       pushToast(t("query.orderActions.recordFailed"), String(err), "error");
     }
@@ -114,7 +114,7 @@ export function useQueryOrderActions({
         `${res.wallet_text} ISK`,
         "success"
       );
-      await loadDashboard(rangeKey);
+      await loadDashboard(rangeKey, true);
     } catch (err) {
       pushToast(t("query.orderActions.importFailed"), String(err), "error");
     }

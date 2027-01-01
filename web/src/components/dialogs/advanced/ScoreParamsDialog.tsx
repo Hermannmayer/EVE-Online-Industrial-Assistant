@@ -2,8 +2,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
-import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../ui/RhineControls";
+import { MarketSourceSelect } from "../../commerce/MarketSourceSelect";
 import { RhineDialog } from "../../ui/RhineDialog";
 export interface MfgScoreParams {
   hub: string;
@@ -148,10 +148,10 @@ export const ScoreParamsDialog: React.FC<{
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="flex flex-col gap-1 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
             <span>{t("dialogs.advanced.scoreParams.hubLabel")}</span>
-            <RhineSelect
+            <MarketSourceSelect
               value={params.hub}
               onChange={(val) => setParams((p) => ({ ...p, hub: val }))}
-              options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.label }))}
+              valueMode="hub_or_source_id"
               className="w-full"
             />
           </label>

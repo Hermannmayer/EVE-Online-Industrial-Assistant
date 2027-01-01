@@ -11,6 +11,7 @@ import type { DashboardResp } from "../types";
 import {
   UnifiedLinesPanel,
   type CorpInstallerItem,
+  type EsiReconcileDiffItem,
   type OwnershipConfig,
   type UnifiedLineGroup,
 } from "./UnifiedLinesPanel";
@@ -25,12 +26,7 @@ interface EsiJobsResp {
   unified_groups?: UnifiedLineGroup[];
   ownership_config?: OwnershipConfig;
   installers?: CorpInstallerItem[];
-  reconcile_diffs?: Array<{
-    title?: string;
-    message?: string;
-    severity?: string;
-    kind?: string;
-  }>;
+  reconcile_diffs?: EsiReconcileDiffItem[];
 }
 
 interface SkillQueueItem {
@@ -170,6 +166,7 @@ export const OccupancyPanel: React.FC<OccupancyPanelProps> = ({ dashboard, setNa
           loading={esiLoading}
           error={esiError}
           diffCount={diffCount}
+          reconcileDiffs={esiData?.reconcile_diffs ?? []}
           ownershipConfig={esiData?.ownership_config}
           installers={esiData?.installers}
           localCharNames={occBlocks.map((b) => b.name).filter(Boolean)}

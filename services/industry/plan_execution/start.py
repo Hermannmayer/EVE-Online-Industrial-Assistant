@@ -354,18 +354,30 @@ def start_plan(
                     ) from exc
 
             if mat_hangar_id:
+                from services.market.financial_cost_bridge import is_esi_bound_hangar
+
+                mat_esi_bound = is_esi_bound_hangar(mat_hangar_id)
                 deducted_snapshot: dict[str, int] = {}
                 cost_total = 0.0
+                snapshot_units: dict[str, float] = {}
                 for r in reqs:
-                    deducted = inventory_manager.deduct_item(mat_hangar_id, r["type_id"], r["need"], conn=conn)
-                    if deducted > 0:
-                        deducted_snapshot[str(r["type_id"])] = deducted
-                        cost_total += float(unit_costs.get(int(r["type_id"]), 0.0)) * deducted
-                deducted_json = json.dumps(deducted_snapshot, ensure_ascii=False)
+                    tid = int(r["type_id"])
+                    if mat_esi_bound:
+                        need_qty = int(r["need"] or 0)
+                        if need_qty > 0:
+                            cost_total += float(unit_costs.get(tid, 0.0)) * need_qty
+                            snapshot_units[str(tid)] = round(float(unit_costs.get(tid, 0.0)), 4)
+                    else:
+                        deducted = inventory_manager.deduct_item(mat_hangar_id, r["type_id"], r["need"], conn=conn)
+                        if deducted > 0:
+                            deducted_snapshot[str(r["type_id"])] = deducted
+                            cost_total += float(unit_costs.get(tid, 0.0)) * deducted
+                            snapshot_units[str(tid)] = round(float(unit_costs.get(tid, 0.0)), 4)
+                deducted_json = "" if mat_esi_bound else json.dumps(deducted_snapshot, ensure_ascii=False)
                 cost_snapshot_json = json.dumps(
                     {
                         "total": round(cost_total, 2),
-                        "unit": {k: round(float(unit_costs.get(int(k), 0.0)), 4) for k in deducted_snapshot},
+                        "unit": snapshot_units,
                     },
                     ensure_ascii=False,
                 )
@@ -382,12 +394,16 @@ def start_plan(
             message += f"; {len(shortfalls)} material types short (marked for restock)"
         if auto_bound:
             message += "; blueprints auto-bound"
+        if mat_hangar_id and mat_esi_bound:
+            message += "; material hangar is ESI-bound (cost snapshot locked, stock maintained by ESI)"
     else:
         message = "计划已启动"
         if shortfalls:
             message += f"，材料缺口 {len(shortfalls)} 种已标记待补"
         if auto_bound:
             message += "，已自动绑定蓝图"
+        if mat_hangar_id and mat_esi_bound:
+            message += "；材料机库已绑定 ESI，已锁定成本快照，库存数量由 ESI 同步维护"
     if bp_short_warn:
         message += f"\n{bp_short_warn}"
     return {"ok": True, "code": "ok", "message": message, "shortfalls": shortfalls, "plan_id": plan_id}

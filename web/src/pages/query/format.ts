@@ -70,15 +70,19 @@ export function formatAxisMoney(val: number): string {
   return String(Math.round(val));
 }
 
-export function filterVisibleTreeNodes(nodes: MarketTreeNode[], expanded: Set<number>): (MarketTreeNode & { expanded: boolean })[] {
-  const out: (MarketTreeNode & { expanded: boolean })[] = [];
+export function filterVisibleTreeNodes(
+  nodes: MarketTreeNode[],
+  expanded: Set<number>
+): (MarketTreeNode & { hasChildren: boolean; expanded: boolean })[] {
+  const out: (MarketTreeNode & { hasChildren: boolean; expanded: boolean })[] = [];
   let collapsedAt: number | null = null;
   for (const node of nodes) {
     if (collapsedAt !== null && node.depth > collapsedAt) continue;
     collapsedAt = null;
+    const hasKids = Boolean(node.hasChildren ?? node.has_children);
     const isExpanded = expanded.has(node.id);
-    out.push({ ...node, expanded: isExpanded });
-    if (node.hasChildren && !isExpanded) collapsedAt = node.depth;
+    out.push({ ...node, hasChildren: hasKids, expanded: isExpanded });
+    if (hasKids && !isExpanded) collapsedAt = node.depth;
   }
   return out;
 }

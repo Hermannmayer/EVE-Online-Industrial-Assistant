@@ -4,8 +4,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, fmtNum } from "../../../lib/api";
 import i18n from "../../../i18n";
-import { TRADE_HUBS } from "../../../theme/tokens";
-import { RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../ui/RhineControls";
+import { RhineButton, RhineInput, RhineSearchField } from "../../ui/RhineControls";
+import { MarketSourceSelect } from "../../commerce/MarketSourceSelect";
 import { RhineDialog } from "../../ui/RhineDialog";
 
 /* ============================================================================
@@ -316,17 +316,14 @@ export const MarketAdviceDialog: React.FC<{
                 </div>
               )}
             </div>
-            <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
+            <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
               <span>{t("dialogs.extended.marketAdvice.hub")}</span>
-              <RhineSelect
+              <MarketSourceSelect
                 size="compact"
                 value={hub}
-                onChange={setHub}
-                options={TRADE_HUBS.map((h) => ({
-                  value: h.name,
-                  label: t(HUB_LABEL_KEYS[h.name] ?? "dialogs.extended.marketAdvice.hub"),
-                }))}
-                className="min-w-[116px]"
+                onChange={(val) => setHub(val)}
+                valueMode="hub_or_source_id"
+                className="min-w-[132px] max-w-[180px]"
               />
             </label>
           </div>

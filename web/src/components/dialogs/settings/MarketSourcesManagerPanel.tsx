@@ -4,10 +4,11 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiGet } from "../../../lib/api";
+import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
 import { RhineBadge, RhineButton, RhineSelect } from "../../ui/RhineControls";
 import { formatSourceSyncAge, securityToDot, useMarketSources } from "../../../hooks/useMarketSources";
+import { MarketSourceSelect } from "../../commerce/MarketSourceSelect";
 
 interface SdeLocationHit {
   source_id: string;
@@ -38,7 +39,8 @@ const DOT_CLS = {
 export const MarketSourcesManagerPanel: React.FC = () => {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
-  const { sources, createSource, updateSource, deleteSource, syncSource } = useMarketSources();
+  const { sources, defaultSource, setDefaultSource, createSource, updateSource, deleteSource, syncSource } =
+    useMarketSources();
 
   const [addMode, setAddMode] = useState<"sde" | "discover" | "manual">("sde");
   const [sdeQuery, setSdeQuery] = useState("");
@@ -54,6 +56,56 @@ export const MarketSourcesManagerPanel: React.FC = () => {
   const [manualCharId, setManualCharId] = useState("");
   const [charOptions, setCharOptions] = useState<Array<{ id: number; name: string }>>([]);
   const [busyId, setBusyId] = useState<string>("");
+  const [missingStructureScope, setMissingStructureScope] = useState(false);
+
+  useEffect(() => {
+    void apiGet<{
+      accounts?: Array<{ character_id: number; character_name: string; granted_scopes?: string[] }>;
+    }>("/api/system/esi/status")
+      .then((res) => {
+        const accs = Array.isArray(res?.accounts) ? res.accounts : [];
+        if (accs.length > 0) {
+          const hasScope = accs.some((a) =>
+            (a.granted_scopes || []).includes("esi-markets.structure_markets.v1")
+          );
+          setMissingStructureScope(!hasScope);
+        }
+      })
+      .catch(() => setMissingStructureScope(false));
+  }, []);
+
+  const handleGrantStructureScope = async () => {
+    setBusyId("grant-scope");
+    try {
+      const status = await apiGet<{
+        accounts?: Array<{ character_id: number; character_name: string; granted_scopes?: string[] }>;
+      }>("/api/system/esi/status");
+      const accs = Array.isArray(status?.accounts) ? status.accounts : [];
+      const target =
+        accs.find((a) => String(a.character_id) === manualCharId) || accs[0];
+      if (!target) {
+        pushToast(t("dialogs.marketSources.grantScopeTitle"), t("dialogs.marketSources.manualNoChar"), "warning");
+        return;
+      }
+      const nextScopes = Array.from(
+        new Set([...(target.granted_scopes || []), "esi-markets.structure_markets.v1"])
+      );
+      await apiSend("POST", "/api/system/esi/authorize/start", {
+        character_name: target.character_name,
+        scopes: nextScopes,
+        import_skills: false,
+      });
+      pushToast(
+        t("dialogs.marketSources.grantScopeTitle"),
+        t("dialogs.marketSources.grantScopeStarted", { name: target.character_name }),
+        "info"
+      );
+    } catch (err) {
+      pushToast(t("dialogs.marketSources.grantScopeTitle"), String(err), "error");
+    } finally {
+      setBusyId("");
+    }
+  };
 
   useEffect(() => {
     void apiGet<{ esi_meta?: Record<string, { esi_character_id?: number; esi_name?: string }> }>("/api/system/characters")
@@ -169,8 +221,38 @@ export const MarketSourcesManagerPanel: React.FC = () => {
     }
   };
 
+  const handleDefaultSourceChange = async (next: string) => {
+    try {
+      const saved = await setDefaultSource(next);
+      pushToast(
+        t("dialogs.marketSources.defaultSourceSavedTitle"),
+        t("dialogs.marketSources.defaultSourceSavedBody", { source: saved }),
+        "success"
+      );
+    } catch (err) {
+      pushToast(t("dialogs.marketSources.defaultSourceFailedTitle"), String(err), "error");
+    }
+  };
+
   return (
     <div className="space-y-4 text-[12px]">
+      <div className="flex items-center justify-between gap-2 flex-wrap px-2.5 py-2 rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface-light)]/60">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold text-[var(--text-primary)]">
+            {t("dialogs.marketSources.defaultSourceLabel")}
+          </div>
+          <div className="text-[10px] text-[var(--text-secondary)]">
+            {t("dialogs.marketSources.defaultSourceHint")}
+          </div>
+        </div>
+        <MarketSourceSelect
+          size="compact"
+          value={defaultSource}
+          onChange={(val) => void handleDefaultSourceChange(val)}
+          valueMode="hub_or_source_id"
+          className="min-w-[156px] max-w-[220px]"
+        />
+      </div>
       <div className="space-y-1.5">
         <div className="font-semibold text-[var(--text-bright)]">{t("dialogs.marketSources.registeredTitle")}</div>
         <div className="border border-[var(--border)] rounded-[2px] divide-y divide-[var(--border)] max-h-[210px] overflow-y-auto">
@@ -227,12 +309,23 @@ export const MarketSourcesManagerPanel: React.FC = () => {
       </div>
 
       <div className="space-y-2 border border-[var(--border)] rounded-[2px] p-2.5 bg-[var(--bg-surface)]">
-        <div className="flex items-center gap-2">
-          {(["sde", "discover", "manual"] as const).map((m) => (
-            <RhineButton key={m} size="compact" variant={addMode === m ? "primary" : "ghost"} onClick={() => setAddMode(m)}>
-              {t(`dialogs.marketSources.modes.${m}`)}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            {(["sde", "discover", "manual"] as const).map((m) => (
+              <RhineButton key={m} size="compact" variant={addMode === m ? "primary" : "ghost"} onClick={() => setAddMode(m)}>
+                {t(`dialogs.marketSources.modes.${m}`)}
+              </RhineButton>
+            ))}
+          </div>
+          {missingStructureScope && (addMode === "discover" || addMode === "manual") && (
+            <RhineButton
+              size="compact"
+              disabled={busyId === "grant-scope"}
+              onClick={() => void handleGrantStructureScope()}
+            >
+              {t("dialogs.marketSources.grantStructureScope")}
             </RhineButton>
-          ))}
+          )}
         </div>
 
         {addMode === "sde" && (

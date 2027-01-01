@@ -66,11 +66,24 @@ export interface CorpInstallerItem {
 
 type FilterChip = "all" | "active" | "ready" | "planned" | "personal" | "corp" | "other_member";
 
+export interface EsiReconcileDiffItem {
+  kind?: string;
+  severity?: string;
+  title?: string;
+  message?: string;
+  product_type_id?: number;
+  product_name?: string;
+  plan_ids?: number[];
+  job_ids?: number[];
+  diff_key?: string;
+}
+
 export interface UnifiedLinesPanelProps {
   groups: UnifiedLineGroup[];
   loading: boolean;
   error: string | null;
   diffCount: number;
+  reconcileDiffs?: EsiReconcileDiffItem[];
   ownershipConfig?: OwnershipConfig;
   installers?: CorpInstallerItem[];
   localCharNames?: string[];
@@ -83,6 +96,7 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
   loading,
   error,
   diffCount,
+  reconcileDiffs = [],
   ownershipConfig,
   installers = [],
   localCharNames = [],
@@ -93,6 +107,50 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
   const pushToast = useShellStore((s) => s.pushToast);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterChip>("all");
+  const [diffsOpen, setDiffsOpen] = useState(false);
+  const [diffBusyKey, setDiffBusyKey] = useState<string | null>(null);
+
+  const handleDiffAction = async (
+    action: "dedup" | "confirm" | "claim" | "ignore",
+    diff: EsiReconcileDiffItem,
+    key: string
+  ) => {
+    setDiffBusyKey(key);
+    try {
+      if (action === "dedup") {
+        await apiSend("POST", "/api/industry/esi-jobs/reconcile-dedup");
+        pushToast(t("query.occupancy.diffActionDone"), t("query.occupancy.dedupBtn"), "success");
+      } else if (action === "confirm" && diff.plan_ids && diff.plan_ids.length > 0) {
+        await apiSend("POST", "/api/industry/esi-jobs/confirm-complete", {
+          plan_ids: diff.plan_ids,
+          target_status: diff.kind === "ready_mismatch" ? "ready" : "completed",
+        });
+        pushToast(
+          t("query.occupancy.diffActionDone"),
+          t("query.occupancy.confirmSuccess", { count: diff.plan_ids.length }),
+          "success"
+        );
+      } else if (action === "claim" && diff.job_ids && diff.job_ids.length > 0) {
+        await apiSend("POST", "/api/industry/esi-jobs/claim-plan", {
+          job_ids: diff.job_ids,
+        });
+        pushToast(t("query.occupancy.diffActionDone"), t("query.occupancy.claimSuccess"), "success");
+      } else if (action === "ignore") {
+        await apiSend("POST", "/api/industry/esi-jobs/ignore-diff", {
+          diff_key: diff.diff_key || "",
+          kind: diff.kind || "diff",
+          plan_ids: diff.plan_ids || [],
+          job_ids: diff.job_ids || [],
+        });
+        pushToast(t("query.occupancy.diffActionDone"), t("query.occupancy.diffIgnored"), "info");
+      }
+      onRefresh();
+    } catch (err) {
+      pushToast(t("query.occupancy.diffActionFailed"), String(err), "error");
+    } finally {
+      setDiffBusyKey(null);
+    }
+  };
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [ownerPanelOpen, setOwnerPanelOpen] = useState(false);
@@ -349,13 +407,84 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
       </div>
 
       {diffCount > 0 && (
-        <button
-          type="button"
-          onClick={() => setNav?.("industry")}
-          className="shrink-0 text-left px-1.5 py-1 rounded-[2px] border border-[var(--accent-orange)]/45 bg-[var(--accent-orange)]/10 text-[10px] text-[var(--accent-orange)] cursor-pointer"
-        >
-          {t("query.occupancy.diffHint", { count: diffCount })}
-        </button>
+        <div className="shrink-0 rounded-[2px] border border-[var(--accent-orange)]/45 bg-[var(--accent-orange)]/10 text-[10px]">
+          <button
+            type="button"
+            onClick={() => (reconcileDiffs.length > 0 ? setDiffsOpen((v) => !v) : setNav?.("industry"))}
+            className="w-full flex items-center justify-between gap-1 px-1.5 py-1 text-left text-[var(--accent-orange)] cursor-pointer bg-transparent border-0"
+          >
+            <span className="truncate">{t("query.occupancy.diffHint", { count: diffCount })}</span>
+            {reconcileDiffs.length > 0 && (
+              <span className="shrink-0 underline">
+                {diffsOpen ? t("query.occupancy.diffCollapse") : t("query.occupancy.diffExpand")}
+              </span>
+            )}
+          </button>
+          {diffsOpen && reconcileDiffs.length > 0 && (
+            <div className="px-1.5 pb-1.5 space-y-1 border-t border-[var(--accent-orange)]/25 max-h-[160px] overflow-auto">
+              {reconcileDiffs.map((diff, idx) => {
+                const key = diff.diff_key || `${diff.kind || "d"}-${idx}`;
+                const busy = diffBusyKey === key;
+                const hasPlans = Array.isArray(diff.plan_ids) && diff.plan_ids.length > 0;
+                const hasJobs = Array.isArray(diff.job_ids) && diff.job_ids.length > 0;
+                return (
+                  <div
+                    key={key}
+                    className="p-1.5 rounded-[2px] bg-[var(--bg-dark)]/50 border border-[var(--border)]/60 space-y-1"
+                  >
+                    <div className="text-[10px] text-[var(--text-primary)] leading-snug">
+                      {diff.message || diff.title || diff.product_name || diff.kind}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <RhineButton
+                        size="compact"
+                        disabled={busy}
+                        onClick={() => void handleDiffAction("dedup", diff, key)}
+                      >
+                        {t("query.occupancy.diffActionBind")}
+                      </RhineButton>
+                      {hasPlans && (
+                        <RhineButton
+                          size="compact"
+                          disabled={busy}
+                          onClick={() => void handleDiffAction("confirm", diff, key)}
+                        >
+                          {t("query.occupancy.diffActionSync")}
+                        </RhineButton>
+                      )}
+                      {hasJobs && !hasPlans && (
+                        <RhineButton
+                          size="compact"
+                          disabled={busy}
+                          onClick={() => void handleDiffAction("claim", diff, key)}
+                        >
+                          {t("query.occupancy.diffActionClaim")}
+                        </RhineButton>
+                      )}
+                      <RhineButton
+                        size="compact"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => void handleDiffAction("ignore", diff, key)}
+                      >
+                        {t("query.occupancy.diffActionIgnore")}
+                      </RhineButton>
+                      {setNav && (
+                        <button
+                          type="button"
+                          onClick={() => setNav("industry")}
+                          className="ml-auto text-[10px] text-[var(--accent-cyan)] hover:underline cursor-pointer bg-transparent border-0"
+                        >
+                          {t("query.occupancy.diffGoIndustry")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
 
       <div className="flex-1 min-h-0 overflow-auto space-y-1.5 pr-0.5">

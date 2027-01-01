@@ -190,8 +190,18 @@ def get_item_detail(type_id: int = Path(..., ge=1), region: str = "Jita") -> dic
 async def get_item_live_orders(
     type_id: int = Path(..., ge=1), region: str = "Jita", force: bool = False
 ) -> dict[str, Any]:
-    """实时 10 档买卖 ESI 挂单（5 分钟内存缓存；离线或失败时优雅降级返回 ``ok: false``，不抛 500）。"""
-    region_id = int(TRADE_HUB_IDS.get(region, _JITA_RID))
+    """实时 10 档买卖 ESI 挂单（5 分钟内存缓存；支持五大中心名、纯数字 region_id 与自定义 source_id）。"""
+    from services.market import market_source_registry as _ms_reg
+
+    norm_sid = _ms_reg.resolve_source_id(region)
+    is_builtin, builtin_rid = _ms_reg.is_builtin_region_source(norm_sid)
+    if is_builtin:
+        region_id = int(builtin_rid)
+    elif str(region).strip().isdigit():
+        region_id = int(str(region).strip())
+    else:
+        src = _ms_reg.get_source(norm_sid)
+        region_id = int(src["region_id"]) if src and src.get("region_id") else int(_JITA_RID)
     cache_key = f"{int(type_id)}:{region_id}"
     now = time.time()
 
@@ -472,7 +482,17 @@ def get_item_market_advice(
     min_daily_volume: float = Query(default=10.0, ge=0.0),
 ) -> dict[str, Any]:
     """复用 ``market_advice_service.get_trade_advice`` 返回单品 1-tick 市场建议与 UI 指标卡。"""
-    region_id = int(TRADE_HUB_IDS.get(region, market_advice_service.JITA_RID))
+    from services.market import market_source_registry as _ms_reg
+
+    norm_sid = _ms_reg.resolve_source_id(region)
+    is_builtin, builtin_rid = _ms_reg.is_builtin_region_source(norm_sid)
+    if is_builtin:
+        region_id = int(builtin_rid)
+        region_label = _ms_reg.source_id_to_hub_name(norm_sid) or region
+    else:
+        src = _ms_reg.get_source(norm_sid)
+        region_id = int(src["region_id"]) if src and src.get("region_id") else int(market_advice_service.JITA_RID)
+        region_label = str(src["short_label"]) if src and src.get("short_label") else region
     raw = market_advice_service.get_trade_advice(
         type_id,
         region_id=region_id,
@@ -503,7 +523,8 @@ def get_item_market_advice(
 
     return {
         **raw,
-        "region": region,
+        "region": region_label,
+        "source_id": norm_sid,
         "region_id": region_id,
         "title": pick(_ADVICE_TITLES, verdict, "—"),
         "token": _ADVICE_TOKENS.get(verdict, "TEXT_SECONDARY"),

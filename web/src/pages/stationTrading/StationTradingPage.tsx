@@ -10,6 +10,8 @@ import { MarketTreeDrawer } from "../../components/commerce/MarketTreeDrawer";
 import { MetaGroupFilter } from "../../components/commerce/MetaGroupFilter";
 import { MarketSourceSelect } from "../../components/commerce/MarketSourceSelect";
 import { MarketSourceHealthBanner } from "../../components/commerce/MarketSourceHealthBanner";
+import { InventoryAwarenessBadge } from "../../components/commerce/InventoryAwarenessBadge";
+import { useInventoryAwareness } from "../../hooks/useInventoryAwareness";
 import { RhineBadge, RhineButton, RhineSearchField, RhineSelect } from "../../components/ui/RhineControls";
 import { ItemIcon } from "../../components/ui/RhineIcon";
 import { HelpPopover } from "../../components/ui/HelpPopover";
@@ -36,8 +38,14 @@ export interface StationTradingPageProps {
 export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active = true }) => {
   const { t } = useTranslation();
   const st = useStationTrading();
+  const awareness = useInventoryAwareness();
+  const [hideExposed, setHideExposed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const displayRows = React.useMemo(
+    () => (hideExposed ? st.rows.filter((r) => !awareness.hasExposure(r.type_id)) : st.rows),
+    [hideExposed, st.rows, awareness]
+  );
 
   const moreActiveCount =
     (st.minDailyVolume > 0 ? 1 : 0) +
@@ -48,7 +56,7 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
     (st.maxMarginAnomalyPct !== 60 ? 1 : 0);
 
   const virtualizer = useVirtualizer({
-    count: st.rows.length,
+    count: displayRows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 44,
     overscan: 12,
@@ -316,6 +324,15 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
         </div>
 
         <div className="flex items-center gap-2">
+          <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={hideExposed}
+              onChange={(e) => setHideExposed(e.target.checked)}
+              className="accent-[var(--primary)]"
+            />
+            <span>{t("common.awareness.hideExposed")}</span>
+          </label>
           <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
             {t("trade.station.page.matchedSummary", { count: st.totalMatched, ms: st.elapsedMs })}
           </span>
@@ -446,14 +463,14 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
             {st.error ? (
               <div className="p-6 text-center text-[12px] text-[var(--accent-red)]">{st.error}</div>
-            ) : st.rows.length === 0 ? (
+            ) : displayRows.length === 0 ? (
               <div className="p-8 text-center text-[12px] text-[var(--text-secondary)]">
                 {st.loading ? t("trade.station.page.scanning") : t("trade.station.page.empty")}
               </div>
             ) : (
               <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative", width: "100%" }}>
                 {virtualizer.getVirtualItems().map((vi) => {
-                  const row = st.rows[vi.index]!;
+                  const row = displayRows[vi.index]!;
                   const activeRow = st.selectedRow?.type_id === row.type_id;
                   const buyEase = EASE_META[row.buy_fill_ease || "slow"];
                   const sellEase = EASE_META[row.sell_fill_ease || "slow"];
@@ -480,6 +497,9 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
                           <div className="flex items-center gap-1 min-w-0">
                             <span className="truncate font-medium">{row.name}</span>
                             {isSpike && <RhineBadge tone="red">{t("trade.station.page.spikeBadge")}</RhineBadge>}
+                            {awareness.hasExposure(row.type_id) && (
+                              <InventoryAwarenessBadge entry={awareness.getAwareness(row.type_id)} />
+                            )}
                           </div>
                           <div className="text-[10px] text-[var(--text-secondary)] truncate">{row.en_name}</div>
                         </div>

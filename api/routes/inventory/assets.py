@@ -28,6 +28,15 @@ from .schemas import (
 router = APIRouter()
 
 
+@router.get("/awareness")
+def get_inventory_awareness_map() -> dict[str, Any]:
+    """返回选品页持仓、挂单与在产数量感知映射（键为字符串 `type_id`）。"""
+    from services.storage.inventory_awareness import get_inventory_awareness
+
+    data = get_inventory_awareness()
+    return {"items": {str(tid): vals for tid, vals in data.items()}}
+
+
 @router.get("/items")
 def list_inventory_items(
     hangar_id: int | None = None,

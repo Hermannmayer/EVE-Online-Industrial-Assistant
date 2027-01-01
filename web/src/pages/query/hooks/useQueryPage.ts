@@ -6,6 +6,7 @@ import { apiGet, apiSend } from "../../../lib/api";
 import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
 import { copyToClipboard, isDesktopEnv, openToolWindow } from "../../../lib/desktop";
 import { useActiveSignal } from "../../../hooks/useActiveSignal";
+import { useMarketSources } from "../../../hooks/useMarketSources";
 import { useShellStore } from "../../../stores/useShellStore";
 import { fmtExact, formatWalletDisplay, HISTORY_STORAGE_KEY, PENDING_QUERY_KEY } from "../format";
 import type {
@@ -52,8 +53,16 @@ export function useQueryPage(active = true) {
   const prevQueryTick = useRef(queryEventTick);
   const prevPricesTick = useRef(pricesTick);
 
+  const { defaultSource } = useMarketSources();
   const [queryText, setQueryText] = useState("");
   const [region, setRegion] = useState("Jita");
+  const regionPickedRef = useRef(false);
+  useEffect(() => {
+    if (!regionPickedRef.current && defaultSource) {
+      setRegion(defaultSource);
+      setMatHub(defaultSource);
+    }
+  }, [defaultSource]);
   const [suggestions, setSuggestions] = useState<SuggestItem[]>([]);
   const [showHistoryDropdown, setShowHistoryDropdown] = useState(false);
   const [searchHistory, setSearchHistory] = useState<SuggestItem[]>(() => {
@@ -65,7 +74,6 @@ export function useQueryPage(active = true) {
     }
   });
 
-  const [showAllItems, setShowAllItems] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState("");
@@ -110,13 +118,14 @@ export function useQueryPage(active = true) {
   }, []);
 
   const loadDashboard = useCallback(
-    async (rk: string = rangeKey) => {
+    async (rk: string = rangeKey, force = false) => {
       const reqId = ++dashboardReqRef.current;
       try {
         const res = await fetchCached(
           ["query", "dashboard", rk],
           () => apiGet<DashboardResp>(`/api/query/dashboard?range_key=${encodeURIComponent(rk)}`),
-          STALE_TIME.PLANS
+          STALE_TIME.PLANS,
+          force
         );
         if (reqId !== dashboardReqRef.current) return;
         setDashboard(res);
@@ -245,7 +254,6 @@ export function useQueryPage(active = true) {
       const display = item.zh_name || item.name || item.en_name || `#${item.type_id}`;
       suppressSuggestValueRef.current = display;
       setSelectedId(item.type_id);
-      setShowAllItems(false);
       setQueryText(display);
       suggestReqRef.current += 1;
       setSuggestions([]);
@@ -284,22 +292,22 @@ export function useQueryPage(active = true) {
   }, [activeNav, selectItem]);
 
   useEffect(() => {
-    if (selectedId || showAllItems) return;
+    if (selectedId) return;
     void loadDashboard(rangeKey);
     if (activeNav !== "query") return;
     const timer = window.setInterval(() => {
       if (!document.hidden) void loadDashboard(rangeKey);
     }, 60000);
     return () => window.clearInterval(timer);
-  }, [selectedId, showAllItems, rangeKey, activeNav, loadDashboard]);
+  }, [selectedId, rangeKey, activeNav, loadDashboard]);
 
   useEffect(() => {
     if (prevQueryTick.current === queryEventTick) return;
     prevQueryTick.current = queryEventTick;
-    if (!selectedId && !showAllItems) {
-      void loadDashboard(rangeKey);
+    if (!selectedId) {
+      void loadDashboard(rangeKey, true);
     }
-  }, [queryEventTick, selectedId, showAllItems, rangeKey, loadDashboard]);
+  }, [queryEventTick, selectedId, rangeKey, loadDashboard]);
 
   useEffect(() => {
     if (prevPricesTick.current === pricesTick) return;
@@ -359,17 +367,6 @@ export function useQueryPage(active = true) {
     if (suggestions.length > 0) selectItem(suggestions[0]);
   };
 
-  const handleAllItems = () => {
-    suggestReqRef.current += 1;
-    if (isDesktopEnv()) {
-      void openToolWindow("all-items", "/window/all-items", t("query.allItems.title"), 1180, 720, true);
-      return;
-    }
-    setShowAllItems((v) => !v);
-    setQueryText("");
-    setSuggestions([]);
-  };
-
   const handleClear = () => {
     detailReqRef.current += 1;
     liveOrdersReqRef.current += 1;
@@ -378,17 +375,13 @@ export function useQueryPage(active = true) {
     suggestReqRef.current += 1;
     setBusy(false);
     setLiveOrdersBusy(false);
-    if (showAllItems) {
-      setShowAllItems(false);
-    } else {
-      setQueryText("");
-      setSuggestions([]);
-      setSelectedId(null);
-      setDetail(null);
-      setLiveOrders(null);
-      setRefineData(null);
-      setMatData(null);
-    }
+    setQueryText("");
+    setSuggestions([]);
+    setSelectedId(null);
+    setDetail(null);
+    setLiveOrders(null);
+    setRefineData(null);
+    setMatData(null);
   };
 
   const handleOpenCompare = () => {
@@ -448,11 +441,15 @@ export function useQueryPage(active = true) {
   };
 
   const handleRegionChange = (value: string) => {
+    regionPickedRef.current = true;
     setRegion(value);
     if (!selectedId) setMatHub(value);
   };
 
-  const handleAllItemsRegionChange = (value: string) => setRegion(value);
+  const handleAllItemsRegionChange = (value: string) => {
+    regionPickedRef.current = true;
+    setRegion(value);
+  };
   const handleStatusChange = (text: string) => setStatusText(text);
   const handleOpenSearchDialog = () => setSearchDialogOpen(true);
   const handleSelectSearchResult = (typeId: number, name: string) => {
@@ -477,7 +474,6 @@ export function useQueryPage(active = true) {
     suggestReqRef.current += 1;
     setBusy(false);
     setLiveOrdersBusy(false);
-    setShowAllItems(false);
     setSelectedId(null);
     setDetail(null);
     setLiveOrders(null);
@@ -529,7 +525,7 @@ export function useQueryPage(active = true) {
     pushToast(t("query.toasts.copiedBestBuy"), fmtExact(liveOrders.best_buy), "info");
   };
   const handleRefreshDashboard = () => {
-    void loadDashboard(rangeKey);
+    void loadDashboard(rangeKey, true);
   };
   const handleToggleSeries = (key: string) => {
     setHiddenSeries((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -580,7 +576,6 @@ export function useQueryPage(active = true) {
     region,
     suggestions,
     dropdownList,
-    showAllItems,
     selectedId,
     busy,
     statusText,
@@ -614,7 +609,6 @@ export function useQueryPage(active = true) {
     setSearchDialogOpen,
     setOrderChangeOpen,
     selectItem,
-    handleAllItems,
     handleQueryTextChange,
     handleDebouncedQueryChange,
     handleSearchFocus,

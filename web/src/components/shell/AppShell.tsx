@@ -365,11 +365,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
     else window.close();
   };
 
-  const handleLogoClick = () => {
-    setNav("query");
-    window.dispatchEvent(new CustomEvent("eve:go-dashboard"));
-  };
-
   const toggleSyncMenu = () => {
     setSyncMenuOpen((v) => {
       const next = !v;
@@ -431,7 +426,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
           activeNav={activeNav}
           aiAlertBadge={aiAlertBadge}
           onLogoHoverChange={setLogoHovered}
-          onLogoClick={handleLogoClick}
           onSelectNav={setNav}
           onPrefetchNav={onPrefetchNav}
           onToggleNavCollapsed={toggleNavCollapsed}

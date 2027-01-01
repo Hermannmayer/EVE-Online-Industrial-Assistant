@@ -1,16 +1,13 @@
-/** 查询页工具栏，展示物品搜索、全物品入口、快捷操作与区域选择。 */
+/** 查询页工具栏，展示物品搜索、快捷操作与市场源选择。 */
 
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
-import { RhineButton, RhineSearchField, RhineSelect } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
 import { MarketSourceSelect } from "../../../components/commerce/MarketSourceSelect";
-import { TRADE_HUBS } from "../../../theme/tokens";
 import type { SuggestItem } from "../types";
 
 interface QueryToolbarProps {
-  showAllItems: boolean;
-  onAllItems: () => void;
   queryText: string;
   onQueryTextChange: (value: string) => void;
   onDebouncedQueryChange: (value: string) => void;
@@ -33,8 +30,6 @@ interface QueryToolbarProps {
 }
 
 export const QueryToolbar: React.FC<QueryToolbarProps> = ({
-  showAllItems,
-  onAllItems,
   queryText,
   onQueryTextChange,
   onDebouncedQueryChange,
@@ -59,16 +54,7 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
 
   return (
     <div className="flex items-center gap-2 shrink-0 flex-wrap">
-      <RhineButton
-        variant={showAllItems ? "primary" : "default"}
-        onClick={onAllItems}
-        title={showAllItems ? t("query.toolbar.back") : t("query.toolbar.allItems")}
-      >
-        {showAllItems ? t("query.toolbar.back") : t("query.toolbar.allItems")}
-      </RhineButton>
-
-      {!showAllItems && (
-        <div className="relative flex-1 min-w-[220px] max-w-[520px]">
+      <div className="relative flex-1 min-w-[200px] max-w-[480px]">
           <div
             onFocus={onSearchFocus}
             onBlur={onSearchBlur}
@@ -112,8 +98,7 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
               })}
             </div>
           )}
-        </div>
-      )}
+      </div>
 
       <RhineButton size="compact" onClick={onClear} title={t("query.toolbar.clear")}>
         {t("query.toolbar.clear")}
@@ -129,7 +114,7 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
         {t("query.toolbar.compare")}
       </RhineButton>
 
-      {selectedId && !showAllItems && (
+      {selectedId && (
         <>
           <RhineButton size="compact" onClick={onAdvice} title={t("query.toolbar.advice")}>
             {t("query.toolbar.advice")}
@@ -147,14 +132,14 @@ export const QueryToolbar: React.FC<QueryToolbarProps> = ({
         </>
       )}
 
-      <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-primary)]">
+      <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-primary)] whitespace-nowrap">
         <span>{t("query.common.region")}</span>
         <MarketSourceSelect
           size="compact"
           value={region}
           onChange={(val) => onRegionChange(val)}
           valueMode="hub_or_source_id"
-          className="w-[128px]"
+          className="min-w-[136px] max-w-[180px]"
         />
       </label>
     </div>

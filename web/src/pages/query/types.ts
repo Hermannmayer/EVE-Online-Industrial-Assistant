@@ -191,6 +191,8 @@ export interface OpenOrderRow {
   volume_remain: number;
   volume_total: number;
   location_name: string;
+  region_id?: number;
+  region_name?: string;
   char_name: string;
   icon_url?: string;
   position_status: "first" | "tied_first" | "not_first" | "unknown";
@@ -207,6 +209,8 @@ export interface DashboardResp {
   include_corp_wallet: boolean;
   corp_wallet_setting: boolean;
   wallet_balance: number;
+  wallet_personal_balance?: number | null;
+  wallet_corp_balance?: number | null;
   parquet_ready: boolean;
   asset_history: Record<string, unknown>[];
   asset_baseline_date: string;
@@ -236,7 +240,8 @@ export interface MarketTreeNode {
   name: string;
   depth: number;
   parent: number | null;
-  hasChildren: boolean;
+  hasChildren?: boolean;
+  has_children?: boolean;
 }
 
 export interface CategoryOption {
@@ -255,6 +260,8 @@ export interface AllItemRow {
   avg_price: number;
   buy_volume: number;
   sell_volume: number;
+  spread_pct?: number | null;
+  daily_isk?: number | null;
   volume: number;
   group_name: string;
   category: string;

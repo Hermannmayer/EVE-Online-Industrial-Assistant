@@ -60,7 +60,7 @@ def list_watchlist(
     elif region and region.strip():
         key = region.strip().lower()
         if key not in ("all", "全部"):
-            filter_rid = _REGION_ID_BY_NAME.get(key)
+            filter_rid = _REGION_ID_BY_NAME.get(key) or _resolve_region_id(region, None)
 
     if filter_rid is not None:
         rows = [

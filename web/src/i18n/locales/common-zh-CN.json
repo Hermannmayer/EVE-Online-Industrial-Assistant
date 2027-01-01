@@ -92,6 +92,18 @@
       "autoUpdateEnabledMsg": "已开启自动巡检同步",
       "autoUpdatePausedMsg": "已暂停自动巡检同步",
       "aiSidebarResizeHint": "拖拽调整 AI 侧栏宽度（双击重置为 420px）",
+      "esiCapsule": {
+        "label": "ESI · {{count}}",
+        "tooltip": "查看 ESI 授权状态、一键刷新全部 Token 或管理增权",
+        "popoverTitle": "ESI 授权状态",
+        "empty": "暂未绑定任何 ESI 角色",
+        "stateRevoked": "需重授",
+        "refreshAll": "一键刷新全部",
+        "refreshing": "刷新中…",
+        "manageAuth": "管理 / 增权",
+        "refreshTitle": "ESI Token 刷新",
+        "refreshResult": "成功 {{ok}} 个，失败 {{fail}} 个"
+      },
       "toolbar": {
         "unsynced": "未同步",
         "dataFresh": "数据新鲜",
@@ -346,6 +358,7 @@
         "crimson": "绯红"
       },
       "nav": {
+        "dashboard": "经营总览",
         "query": "物品查询",
         "estimate": "估价",
         "industry": "工业制造",
@@ -388,6 +401,15 @@
         "goAuth": "前往授权",
         "manage": "管理市场源"
       }
+    },
+    "awareness": {
+      "colHeader": "持仓/在售",
+      "hideExposed": "隐藏已持仓/在售",
+      "onHand": "库 {{qty}}",
+      "sell": "售 {{qty}}",
+      "buy": "买 {{qty}}",
+      "prod": "产 {{qty}}",
+      "tooltip": "库存 {{onHand}} · 在售 {{sell}} · 在买 {{buy}} · 在产 {{prod}}"
     }
   }
 }

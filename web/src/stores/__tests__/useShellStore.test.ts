@@ -54,14 +54,14 @@ describe("useShellStore core state invariants", () => {
 
   it("persists activeNav to localStorage and restores valid cached nav", () => {
     window.localStorage.removeItem("eve_active_nav");
-    expect(readCachedNav()).toBe("query");
+    expect(readCachedNav()).toBe("dashboard");
 
-    useShellStore.setState({ activeNav: "query" });
+    useShellStore.setState({ activeNav: "dashboard" });
     useShellStore.getState().setNav("industry");
     expect(window.localStorage.getItem("eve_active_nav")).toBe("industry");
     expect(readCachedNav()).toBe("industry");
 
     window.localStorage.setItem("eve_active_nav", "nonexistent-tab");
-    expect(readCachedNav()).toBe("query");
+    expect(readCachedNav()).toBe("dashboard");
   });
 });

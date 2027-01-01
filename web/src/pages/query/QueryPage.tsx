@@ -5,9 +5,7 @@ import { useTranslation } from "react-i18next";
 import { CompareItemsDialog } from "../../components/dialogs/AdvancedDialogs";
 import { MarketAdviceDialog } from "../../components/dialogs/ExtendedDialogs";
 import { ItemSearchDialog, OrderChangeDialog } from "../../components/dialogs/QueryDialogs";
-import { useShellStore } from "../../stores/useShellStore";
 import { AllItemsBrowser } from "./components/AllItemsBrowser";
-import { DashboardView } from "./components/DashboardView";
 import { DetailView } from "./components/DetailView";
 import { QueryToolbar } from "./components/QueryToolbar";
 import { useQueryPage } from "./hooks/useQueryPage";
@@ -16,15 +14,12 @@ export { AllItemsBrowser };
 
 export const QueryPage: React.FC<{ active?: boolean }> = ({ active = true }) => {
   const { t } = useTranslation();
-  const setNav = useShellStore((s) => s.setNav);
   const query = useQueryPage(active);
-  const { showAllItems, selectedId, detail, statusText, busy } = query;
+  const { selectedId, detail, statusText, busy } = query;
 
   return (
     <div className="flex flex-col w-full h-full p-2.5 gap-1.5 min-h-0">
       <QueryToolbar
-        showAllItems={showAllItems}
-        onAllItems={query.handleAllItems}
         queryText={query.queryText}
         onQueryTextChange={query.handleQueryTextChange}
         onDebouncedQueryChange={query.handleDebouncedQueryChange}
@@ -59,14 +54,7 @@ export const QueryPage: React.FC<{ active?: boolean }> = ({ active = true }) => 
       )}
 
       <div className="flex-1 min-h-0">
-        {showAllItems ? (
-          <AllItemsBrowser
-            region={query.region}
-            onRegionChange={query.handleAllItemsRegionChange}
-            onSelectItem={query.selectItem}
-            onStatusChange={query.handleStatusChange}
-          />
-        ) : selectedId ? (
+        {selectedId ? (
           <DetailView
             selectedId={selectedId}
             detail={query.detail}
@@ -105,39 +93,11 @@ export const QueryPage: React.FC<{ active?: boolean }> = ({ active = true }) => 
             }}
           />
         ) : (
-          <DashboardView
-            setNav={setNav}
-            occupancy={{ dashboard: query.dashboard, setNav }}
-            assetChart={{
-              dashboard: query.dashboard,
-              rangeKey: query.rangeKey,
-              hiddenSeries: query.hiddenSeries,
-              assetChartOption: query.assetChartOption,
-              onRefresh: query.handleRefreshDashboard,
-              onRangeChange: query.handleRangeChange,
-              onToggleSeries: query.handleToggleSeries,
-              setNav,
-            }}
-            openOrders={{
-              dashboard: query.dashboard,
-              esiSyncBusy: query.esiSyncBusy,
-              orderStatusMsg: query.orderStatusMsg,
-              walletInput: query.walletInput,
-              onWalletInputChange: query.handleWalletInputChange,
-              onWalletBlur: query.handleWalletBlur,
-              onRecordWallet: query.handleRecordWallet,
-              onToggleCorpWallet: query.handleToggleCorpWallet,
-              onSyncEsi: query.handleSyncEsi,
-              onReadOrders: query.handleOpenOrderChange,
-              onPasteWalletJournal: query.handlePasteWalletJournal,
-              onDiagnoseOrders: query.handleDiagnoseOrders,
-              onSelectItem: (typeId, name) =>
-                query.selectItem({
-                  type_id: typeId,
-                  zh_name: name || "",
-                  en_name: "",
-                }),
-            }}
+          <AllItemsBrowser
+            region={query.region}
+            onRegionChange={query.handleAllItemsRegionChange}
+            onSelectItem={query.selectItem}
+            onStatusChange={query.handleStatusChange}
           />
         )}
       </div>

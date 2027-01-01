@@ -109,6 +109,17 @@ SCOPE_CATALOG: tuple[dict[str, Any], ...] = (
         "default_enabled": False,
     },
     {
+        "scope": "esi-contracts.read_corporation_contracts.v1",
+        "label": "读取军团合同",
+        "description": "读取所属军团已完成或进行中的物品交换合同用于财务入账。",
+        "access_type": "read_only",
+        "privacy_note": "可选扩展权限；可在下方按需勾选授权。",
+        "tier": "optional",
+        "group": "corp_industry",
+        "required_role": "Accountant / Director",
+        "default_enabled": False,
+    },
+    {
         "scope": "esi-ui.open_window.v1",
         "label": "游戏内打开窗口",
         "description": "远程在 EVE 客户端打开合同或市场窗口。",

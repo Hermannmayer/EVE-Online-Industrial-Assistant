@@ -1505,7 +1505,7 @@ export interface paths {
         };
         /**
          * Api List Market Sources
-         * @description 列出全部已注册市场源（自动确保五大交易中心预设源已播种）。
+         * @description 列出全部已注册市场源（自动确保五大交易中心预设源已播种），并返回全局默认市场源。
          */
         get: operations["api_list_market_sources_api_market_sources_get"];
         put?: never;
@@ -1518,6 +1518,26 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/market-sources/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Api Set Default Market Source
+         * @description 设置全局默认市场源（内置五大星域存短名如 'Jita'，自定义源存 source_id）。
+         */
+        patch: operations["api_set_default_market_source_api_market_sources_default_patch"];
         trace?: never;
     };
     "/api/market-sources/search-sde": {
@@ -1598,6 +1618,166 @@ export interface paths {
          * @description 立即同步单个自定义市场源（含 403/404 熔断与 ETag 304 跳过）。
          */
         post: operations["api_sync_market_source_api_market_sources__source_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Financial Ledger
+         * @description 从 ESI 增量归档个人角色与小军团（部门 1..7）钱包交易与流水。
+         */
+        post: operations["sync_financial_ledger_api_financial_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Financial Overview
+         * @description 返回财务总览 KPI、经营净现金流与已实现损益双曲线、4 项费用拆解与 Top 10。
+         */
+        get: operations["get_financial_overview_api_financial_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Financial Items
+         * @description 返回全量单品与产线盈亏榜（默认仅展示已售出物品，支持隐藏基础原料）。
+         */
+        get: operations["get_financial_items_api_financial_items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial/manual-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Manual Ledger Entry
+         * @description 新增一条离线手动买卖记账记录，供未配置 ESI 用户直接驱动损益分析。
+         */
+        post: operations["post_manual_ledger_entry_api_financial_manual_entry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial/items/{type_id}/lots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Financial Item Lots
+         * @description 下钻查询指定物品的入库成本批次与卖出交易明细。
+         */
+        get: operations["get_financial_item_lots_api_financial_items__type_id__lots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial/entries/{kind}/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Financial Entry
+         * @description 忽略/恢复交易或批次、手动覆写单位成本或一键采纳市场估算成本。
+         */
+        patch: operations["patch_financial_entry_api_financial_entries__kind___entry_id__patch"];
+        trace?: never;
+    };
+    "/api/financial/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Financial Settings
+         * @description 更新财务账本口径设置（含燃料块是否计入设施运营支出）。
+         */
+        patch: operations["patch_financial_settings_api_financial_settings_patch"];
+        trace?: never;
+    };
+    "/api/financial/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Financial Csv
+         * @description 导出 UTF-8 BOM CSV 单品与产线盈亏对账表。
+         */
+        get: operations["export_financial_csv_api_financial_export_csv_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1787,7 +1967,7 @@ export interface paths {
         };
         /**
          * List All Items
-         * @description 查询全物品目录（支持市场树节点、7 大生产分类筛选与兼容中文 group_name，返回 7 列完整数据）。
+         * @description 查询全物品目录（支持市场树节点、7 大生产分类筛选、自定义市场源与商贸指标列）。
          */
         get: operations["list_all_items_api_query_all_items_get"];
         put?: never;
@@ -1871,7 +2051,7 @@ export interface paths {
         };
         /**
          * Get Item Live Orders
-         * @description 实时 10 档买卖 ESI 挂单（5 分钟内存缓存；离线或失败时优雅降级返回 ``ok: false``，不抛 500）。
+         * @description 实时 10 档买卖 ESI 挂单（5 分钟内存缓存；支持五大中心名、纯数字 region_id 与自定义 source_id）。
          */
         get: operations["get_item_live_orders_api_query_item__type_id__orders_get"];
         put?: never;
@@ -2074,6 +2254,26 @@ export interface paths {
          * @description 查询指定机库库存（按数量降序截断）。
          */
         get: operations["get_hangar_stock_api_inventory_hangars__hangar_id__stock_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/awareness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Inventory Awareness Map
+         * @description 返回选品页持仓、挂单与在产数量感知映射（键为字符串 `type_id`）。
+         */
+        get: operations["get_inventory_awareness_map_api_inventory_awareness_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2532,6 +2732,26 @@ export interface paths {
         get: operations["preview_esi_inventory_api_inventory_esi_preview_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inventory/blueprints/dedup-merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dedup Merge Blueprints
+         * @description 预览或执行手工/ESI 重复蓝图无损合并（继承成本并迁移计划绑定）。
+         */
+        post: operations["dedup_merge_blueprints_api_inventory_blueprints_dedup_merge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3538,6 +3758,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/industry/esi-jobs/bind-and-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bind And Start Pending Plan
+         * @description 将游戏内已开工的 ESI 作业绑定到 `pending` 本地计划，并同步推进状态为 `in_progress`/`ready`。
+         */
+        post: operations["bind_and_start_pending_plan_api_industry_esi_jobs_bind_and_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/industry/esi-jobs/confirm-complete": {
         parameters: {
             query?: never;
@@ -3549,7 +3789,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm Esi Complete
-         * @description 一键确认将指定本地计划推进为 `ready` 或 `completed` 并刷新总净资产快照。
+         * @description 一键确认将指定本地计划推进为 `ready` 或走完整完工链路推进为 `completed` 并刷新快照。
          */
         post: operations["confirm_esi_complete_api_industry_esi_jobs_confirm_complete_post"];
         delete?: never;
@@ -3593,6 +3833,30 @@ export interface paths {
          */
         post: operations["sync_esi_char_assignments_api_industry_esi_jobs_sync_char_assignments_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/industry/esi-jobs/ignore-diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ignore Esi Reconcile Diff
+         * @description 持久化忽略指定产线对账差异项，刷新后不再反复弹出黄色待确认横幅。
+         */
+        post: operations["ignore_esi_reconcile_diff_api_industry_esi_jobs_ignore_diff_post"];
+        /**
+         * Clear Ignored Esi Reconcile Diffs
+         * @description 取消忽略单条对账差异（传入 `diff_key`）或清空全部已忽略项。
+         */
+        delete: operations["clear_ignored_esi_reconcile_diffs_api_industry_esi_jobs_ignore_diff_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5056,6 +5320,31 @@ export interface components {
              */
             include_corp: boolean;
         };
+        /**
+         * FinancialEntryPatchRequest
+         * @description 人工纠偏请求体。
+         */
+        FinancialEntryPatchRequest: {
+            /** Is Ignored */
+            is_ignored?: boolean | null;
+            /** Manual Unit Cost */
+            manual_unit_cost?: number | null;
+            /**
+             * Adopt Estimated
+             * @default false
+             */
+            adopt_estimated: boolean;
+            /** Type Id */
+            type_id?: number | null;
+        };
+        /**
+         * FinancialSettingsPatchRequest
+         * @description 财务账本口径设置请求体。
+         */
+        FinancialSettingsPatchRequest: {
+            /** Fuel Blocks As Expense */
+            fuel_blocks_as_expense?: boolean | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -5067,6 +5356,28 @@ export interface components {
             actual_bpc_count: number;
             /** Actual Output Runs */
             actual_output_runs: number;
+        };
+        /**
+         * ManualLedgerEntryRequest
+         * @description 离线手动记账请求体。
+         */
+        ManualLedgerEntryRequest: {
+            /** Type Id */
+            type_id: number;
+            /**
+             * Side
+             * @default sell
+             */
+            side: string;
+            /** Quantity */
+            quantity: number;
+            /** Unit Price */
+            unit_price: number;
+            /**
+             * Date Iso
+             * @default
+             */
+            date_iso: string;
         };
         /**
          * ManufacturableRequest
@@ -8227,6 +8538,43 @@ export interface operations {
             };
         };
     };
+    api_set_default_market_source_api_market_sources_default_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_search_sde_locations_api_market_sources_search_sde_get: {
         parameters: {
             query?: {
@@ -8389,6 +8737,289 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_financial_ledger_api_financial_sync_post: {
+        parameters: {
+            query?: {
+                include_corp?: boolean | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_financial_overview_api_financial_overview_get: {
+        parameters: {
+            query?: {
+                owner?: string;
+                range_key?: string;
+                exclude_internal?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_financial_items_api_financial_items_get: {
+        parameters: {
+            query?: {
+                owner?: string;
+                range_key?: string;
+                exclude_internal?: boolean;
+                mode?: string;
+                q?: string;
+                only_sold?: boolean;
+                hide_materials?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_manual_ledger_entry_api_financial_manual_entry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualLedgerEntryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_financial_item_lots_api_financial_items__type_id__lots_get: {
+        parameters: {
+            query?: {
+                owner?: string;
+            };
+            header?: never;
+            path: {
+                type_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_financial_entry_api_financial_entries__kind___entry_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                entry_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinancialEntryPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_financial_settings_api_financial_settings_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinancialSettingsPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_financial_csv_api_financial_export_csv_get: {
+        parameters: {
+            query?: {
+                owner?: string;
+                range_key?: string;
+                exclude_internal?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -9271,6 +9902,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inventory_awareness_map_api_inventory_awareness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -10194,6 +10847,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dedup_merge_blueprints_api_inventory_blueprints_dedup_merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                } | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -12027,6 +12717,43 @@ export interface operations {
             };
         };
     };
+    bind_and_start_pending_plan_api_industry_esi_jobs_bind_and_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     confirm_esi_complete_api_industry_esi_jobs_confirm_complete_post: {
         parameters: {
             query?: never;
@@ -12104,6 +12831,76 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    ignore_esi_reconcile_diff_api_industry_esi_jobs_ignore_diff_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_ignored_esi_reconcile_diffs_api_industry_esi_jobs_ignore_diff_delete: {
+        parameters: {
+            query?: {
+                diff_key?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

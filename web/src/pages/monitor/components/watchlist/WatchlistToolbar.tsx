@@ -3,7 +3,8 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import type { RefObject } from "react";
-import { RhineBadge, RhineButton, RhineInput, RhineSearchField, RhineSelect } from "../../../../components/ui/RhineControls";
+import { RhineBadge, RhineButton, RhineInput, RhineSearchField } from "../../../../components/ui/RhineControls";
+import { MarketSourceSelect } from "../../../../components/commerce/MarketSourceSelect";
 import type { HubOption, PickedItem, SuggestItem } from "../../types/watchlist";
 
 export interface WatchlistToolbarProps {
@@ -82,13 +83,13 @@ export const WatchlistToolbar: React.FC<WatchlistToolbarProps> = ({
       </RhineBadge>
     )}
 
-    <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-base)" }}>
+    <label className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] whitespace-nowrap" style={{ fontSize: "var(--fs-base)" }}>
       <span>{t("monitor.watchlist.regionLabel")}</span>
-      <RhineSelect
+      <MarketSourceSelect
         value={addRegion}
-        onChange={onAddRegionChange}
-        options={hubs.map((h) => ({ value: h.name, label: h.name }))}
-        className="min-w-[120px]"
+        onChange={(val) => onAddRegionChange(val)}
+        valueMode="hub_or_source_id"
+        className="min-w-[136px] max-w-[190px]"
       />
     </label>
 

@@ -37,6 +37,9 @@ from services.infra.schema_baseline_user import (
     USER_BASELINE_VERSION,
     init_fresh_user_db,
 )
+from services.infra.schema_migrations_financial_ledger import (
+    FINANCIAL_LEDGER_DDL_STATEMENTS,
+)
 from services.infra.schema_migrations_market_sources import (
     _migrate_user_v31_to_v32,
 )
@@ -111,7 +114,7 @@ BACKUP_KEEP = 5
 DB_SCHEMA_VERSIONS: dict[str, int] = {
     "ref": 1,
     "mkt": 7,  # v1→v2: adjusted_price 列; v2→v3: market_prices(fetch_time) 索引; v3→v4: market_volume_snapshots 统计信息（**不建索引**，理由见迁移函数）; v4→v5: market_prices(region_id, type_id) 索引; v5→v6: market_index_daily 物化表及索引 + price_history(region_id, date) 索引 + ai_brief_cache 表; v6→v7: source_market_prices 聚合摘要表
-    "user": 32,  # v1→v2: user_blueprints.cost_per_run;  v2→v3: production_plans 扩展列;  v3→v4: production_plans 执行列;  v4→v5: 机库/计划星系列 + facility_cost_mult 补齐;  v5→v6: hangars 设施类型/设施税/改件;  v6→v7: plan_blueprint_bindings 多蓝图绑定表;  v7→v8: 回填空星系计划（从材料机库带出）;  v8→v9: 修复 production_plans 缺 v2 扩展列的历史库;  v9→v10: production_plans 扣减快照列（撤销精确返还）;  v10→v11: price_snapshots 表收口到迁移;  v11→v12: production_plans 引用式子项需求列（source_mother_ids/component_parent_type_id/demand，共享合并+母项联动重算）;  v12→v13: production_plans 科研作业列（activity/decryptor_type_id/success_rate/research_target_level/actual_output_runs）;  v13→v14: 修复「版本已到 13 但科研列缺失」的历史库;  v14→v15: production_plans 启动成本快照列（material_cost_snapshot，入库/撤销按启动时成本）;  v15→v16: user_blueprints 原图权威化（runs<0 → is_bpo=1/runs=0，-1 退场）;  v16→v17: asset_snapshots / open_orders 表;  v17→v18: asset_snapshots.line_value 列（运行中产线价值）+ order_events 台账表;  v18→v19: esi_tokens 表（按角色绑定的 ESI 刷新令牌）;  v19→v20: open_orders 归属列（char_id/is_corp —— 挂单变动按「角色 × 军团单」分组比较，多来源并存时不再互相误判成交）;  v20→v21: 回填制造计划的 product_name（多蓝图批量加入规划时整批写成第一张蓝图产品名的历史脏数据）;  v21→v22: watchlist_items.added_price（加入关注时的 Jita 卖价，取不到留 NULL）;  v22→v23: production_plans.bp_attempt_short（发明强制完成的尝试流程缺口审计列）;  v23→v24: production_plans.subitem_cost_snapshot（子项删除前固化自制成本，母项成本不回落市价）;  v24→v25: 删除重复索引 idx_prod_plans_bp 并收口 watchlist/inventory/ai_trading_profile/ai_brief_history 表结构;  v25→v26: kv_settings 键值配置表;  v26→v27: watchlist_items.buy_trigger_mode;  v27→v28: user_blueprints ESI 列 + esi_industry_jobs + plan_esi_job_bindings;  v28→v29: open_orders 补 unit_cost/escrow + order_events 补 type_id/char_id/unit_cost/source/realized_profit;  v29→v30: 追加式幂等账本表 inventory_ledger;  v30→v31: 存量库存期初账本流水回填与重放复合索引;  v31→v32: 统一多空间市场源注册表 market_sources
+    "user": 33,  # v1→v2: user_blueprints.cost_per_run;  v2→v3: production_plans 扩展列;  v3→v4: production_plans 执行列;  v4→v5: 机库/计划星系列 + facility_cost_mult 补齐;  v5→v6: hangars 设施类型/设施税/改件;  v6→v7: plan_blueprint_bindings 多蓝图绑定表;  v7→v8: 回填空星系计划（从材料机库带出）;  v8→v9: 修复 production_plans 缺 v2 扩展列的历史库;  v9→v10: production_plans 扣减快照列（撤销精确返还）;  v10→v11: price_snapshots 表收口到迁移;  v11→v12: production_plans 引用式子项需求列（source_mother_ids/component_parent_type_id/demand，共享合并+母项联动重算）;  v12→v13: production_plans 科研作业列（activity/decryptor_type_id/success_rate/research_target_level/actual_output_runs）;  v13→v14: 修复「版本已到 13 但科研列缺失」的历史库;  v14→v15: production_plans 启动成本快照列（material_cost_snapshot，入库/撤销按启动时成本）;  v15→v16: user_blueprints 原图权威化（runs<0 → is_bpo=1/runs=0，-1 退场）;  v16→v17: asset_snapshots / open_orders 表;  v17→v18: asset_snapshots.line_value 列（运行中产线价值）+ order_events 台账表;  v18→v19: esi_tokens 表（按角色绑定的 ESI 刷新令牌）;  v19→v20: open_orders 归属列（char_id/is_corp —— 挂单变动按「角色 × 军团单」分组比较，多来源并存时不再互相误判成交）;  v20→v21: 回填制造计划的 product_name（多蓝图批量加入规划时整批写成第一张蓝图产品名的历史脏数据）;  v21→v22: watchlist_items.added_price（加入关注时的 Jita 卖价，取不到留 NULL）;  v22→v23: production_plans.bp_attempt_short（发明强制完成的尝试流程缺口审计列）;  v23→v24: production_plans.subitem_cost_snapshot（子项删除前固化自制成本，母项成本不回落市价）;  v24→v25: 删除重复索引 idx_prod_plans_bp 并收口 watchlist/inventory/ai_trading_profile/ai_brief_history 表结构;  v25→v26: kv_settings 键值配置表;  v26→v27: watchlist_items.buy_trigger_mode;  v27→v28: user_blueprints ESI 列 + esi_industry_jobs + plan_esi_job_bindings;  v28→v29: open_orders 补 unit_cost/escrow + order_events 补 type_id/char_id/unit_cost/source/realized_profit;  v29→v30: 追加式幂等账本表 inventory_ledger;  v30→v31: 存量库存期初账本流水回填与重放复合索引;  v31→v32: 统一多空间市场源注册表 market_sources;  v32→v33: 长期财务账本归档与成本池表
     "bp": 3,  # v1→v2: blueprint_materials.wastefactor 列;  v2→v3: 蓝图表查找索引（逐件研究成本 37×）
 }
 
@@ -180,6 +183,11 @@ _migrate_user_v3_to_v4 = _make_add_columns_migration(
 )
 
 
+_migrate_user_v32_to_v33 = _make_ddl_migration(
+    FINANCIAL_LEDGER_DDL_STATEMENTS,
+    "新增长期财务账本归档与成本池表",
+)
+
 # ── 迁移函数注册 ──
 # {库别名: {起始版本: 迁移函数}}
 _MIGRATIONS: dict[str, dict[int, Callable[..., str]]] = {
@@ -223,6 +231,7 @@ _MIGRATIONS: dict[str, dict[int, Callable[..., str]]] = {
         29: _migrate_user_v29_to_v30,
         30: _migrate_user_v30_to_v31,
         31: _migrate_user_v31_to_v32,
+        32: _migrate_user_v32_to_v33,
     },
     "bp": {
         1: _migrate_bp_v1_to_v2,

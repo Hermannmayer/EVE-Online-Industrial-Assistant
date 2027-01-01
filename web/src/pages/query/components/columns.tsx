@@ -3,6 +3,8 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import type { TFunction } from "i18next";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
+import { InventoryAwarenessBadge } from "../../../components/commerce/InventoryAwarenessBadge";
+import type { InventoryAwarenessEntry } from "../../../hooks/useInventoryAwareness";
 import { fmtExact, fmtInt } from "../format";
 import type {
   AllItemRow,
@@ -13,7 +15,18 @@ import type {
   RefineResp,
 } from "../types";
 
-export const allItemCols = (t: TFunction): ColumnDef<AllItemRow, unknown>[] => [
+function fmtCompactIsk(val: number): string {
+  const abs = Math.abs(val);
+  if (abs >= 1_000_000_000) return `${(val / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${(val / 1_000).toFixed(0)}K`;
+  return val.toFixed(0);
+}
+
+export const allItemCols = (
+  t: TFunction,
+  awarenessMap?: Record<number, InventoryAwarenessEntry>
+): ColumnDef<AllItemRow, unknown>[] => [
   {
     id: "icon",
     header: t("query.columns.icon"),
@@ -75,6 +88,55 @@ export const allItemCols = (t: TFunction): ColumnDef<AllItemRow, unknown>[] => [
       const v = Number(c.getValue() || 0);
       return <span className="tabular-nums">{v > 0 ? fmtExact(v) : "—"}</span>;
     },
+  },
+  {
+    id: "spread_pct",
+    header: t("query.columns.spreadPct"),
+    accessorKey: "spread_pct",
+    size: 76,
+    meta: { align: "right", numeric: true },
+    cell: (c) => {
+      const raw = c.getValue();
+      if (raw === null || raw === undefined) return <span className="text-[var(--text-secondary)]">—</span>;
+      const v = Number(raw);
+      const cls =
+        v >= 10 ? "text-[var(--accent-green)]" : v < 0 ? "text-[var(--accent-red)]" : "text-[var(--text-primary)]";
+      return <span className={`tabular-nums ${cls}`}>{v.toFixed(1)}%</span>;
+    },
+  },
+  {
+    id: "order_vol",
+    header: t("query.columns.orderVol"),
+    accessorFn: (r) => (r.buy_volume || 0) + (r.sell_volume || 0),
+    size: 108,
+    meta: { align: "right", numeric: true },
+    cell: (c) => {
+      const r = c.row.original;
+      return (
+        <span className="tabular-nums text-[var(--text-secondary)]">
+          {fmtInt(r.buy_volume || 0)} / {fmtInt(r.sell_volume || 0)}
+        </span>
+      );
+    },
+  },
+  {
+    id: "daily_isk",
+    header: t("query.columns.dailyIsk"),
+    accessorKey: "daily_isk",
+    size: 96,
+    meta: { align: "right", numeric: true },
+    cell: (c) => {
+      const v = Number(c.getValue() || 0);
+      return <span className="tabular-nums">{v > 0 ? fmtCompactIsk(v) : "—"}</span>;
+    },
+  },
+  {
+    id: "awareness",
+    header: t("query.columns.awareness"),
+    enableSorting: false,
+    size: 118,
+    meta: { align: "center" },
+    cell: (c) => <InventoryAwarenessBadge entry={awarenessMap?.[c.row.original.type_id]} />,
   },
   {
     id: "volume",

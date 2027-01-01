@@ -3,8 +3,8 @@
  */
 
 import { useTranslation } from "react-i18next";
-import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineButton, RhineSearchField, RhineSelect } from "../../../components/ui/RhineControls";
+import { MarketSourceSelect } from "../../../components/commerce/MarketSourceSelect";
 import { RhineIcon } from "../../../components/ui/RhineIcon";
 import { DEFAULT_LIMIT_OPTIONS } from "./mfgModel";
 import type { MfgCategoryOption, MfgFilterOption } from "./types";
@@ -37,6 +37,8 @@ export interface MfgToolbarFilterGroup {
   onMinMarginTextChange: (value: string) => void;
   limit: number;
   onLimitChange: (value: number) => void;
+  hideExposed?: boolean;
+  onHideExposedChange?: (value: boolean) => void;
 }
 
 export interface MfgToolbarParamsGroup {
@@ -100,6 +102,8 @@ export function MfgToolbar({
     onMinMarginTextChange,
     limit,
     onLimitChange,
+    hideExposed = false,
+    onHideExposedChange,
   } = filters;
   const {
     hub,
@@ -137,14 +141,14 @@ export function MfgToolbar({
           className="w-[240px]"
         />
 
-        <label className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+        <label className="inline-flex items-center gap-1 text-[var(--text-secondary)] whitespace-nowrap">
           <span>{t("windows.commerce.mfg.toolbar.hub")}</span>
-          <RhineSelect
+          <MarketSourceSelect
             size="compact"
             value={hub}
-            onChange={onHubChange}
-            options={TRADE_HUBS.map((h) => ({ value: h.name, label: h.name }))}
-            className="min-w-[96px]"
+            onChange={(val) => onHubChange(val)}
+            valueMode="hub_or_source_id"
+            className="min-w-[132px] max-w-[180px]"
           />
         </label>
 
@@ -330,6 +334,17 @@ export function MfgToolbar({
 
         {/* 分组：批量动作 */}
         <div className="flex items-center gap-1.5">
+          {onHideExposedChange && (
+            <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={hideExposed}
+                onChange={(e) => onHideExposedChange(e.target.checked)}
+                className="accent-[var(--primary)]"
+              />
+              <span>{t("common.awareness.hideExposed")}</span>
+            </label>
+          )}
           <RhineButton
             size="compact"
             variant={selectedCount > 0 ? "primary" : "default"}

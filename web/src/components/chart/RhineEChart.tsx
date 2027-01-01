@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as echarts from "echarts/core";
 import type { EChartsOption } from "echarts";
-import { BarChart, CandlestickChart, LineChart, ScatterChart } from "echarts/charts";
+import { BarChart, CandlestickChart, LineChart, PieChart, ScatterChart } from "echarts/charts";
 import {
   AxisPointerComponent,
   BrushComponent,
@@ -28,6 +28,7 @@ echarts.use([
   BarChart,
   CandlestickChart,
   LineChart,
+  PieChart,
   ScatterChart,
   AxisPointerComponent,
   BrushComponent,

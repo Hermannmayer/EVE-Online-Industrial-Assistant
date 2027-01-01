@@ -435,11 +435,18 @@ def patch_price_settings_route(body: PriceSettingsPatchRequest) -> dict[str, Any
 
     for hub_key in ("mat_hub", "prod_hub"):
         if hub_key in patch and patch[hub_key] is not None:
-            if patch[hub_key] not in TRADE_HUBS:
-                raise HTTPException(
-                    status_code=400,
-                    detail=t(f"不支持的贸易中心: {patch[hub_key]}", f"Unsupported trade hub: {patch[hub_key]}"),
-                )
+            raw_hub = str(patch[hub_key]).strip()
+            if raw_hub not in TRADE_HUBS:
+                from services.market import market_source_registry as _ms_reg
+
+                norm_sid = _ms_reg.resolve_source_id(raw_hub)
+                is_builtin, _ = _ms_reg.is_builtin_region_source(norm_sid)
+                if not is_builtin and _ms_reg.get_source(norm_sid) is None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=t(f"不支持的市场源: {raw_hub}", f"Unsupported market source: {raw_hub}"),
+                    )
+                patch[hub_key] = _ms_reg.source_id_to_hub_name(norm_sid) or norm_sid
 
     changed = False
     if "buy_order_broker_pct" in body.model_fields_set:

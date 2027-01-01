@@ -11,6 +11,7 @@ import { apiGet, apiSend, fmtNum } from "../../lib/api";
 import { fetchCached, STALE_TIME } from "../../lib/queryClient";
 import i18n from "../../i18n";
 import { RhineButton } from "../../components/ui/RhineControls";
+import { useInventoryAwareness } from "../../hooks/useInventoryAwareness";
 import { useShellStore } from "../../stores/useShellStore";
 import type { CartRow } from "../windows/commerce/types";
 import {
@@ -41,6 +42,8 @@ export interface TradePageProps {
 export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
   const pushToast = useShellStore((s) => s.pushToast);
   const cartTick = useShellStore((s) => s.eventVersion.trade_cart_changed || 0);
+  const awareness = useInventoryAwareness();
+  const [hideExposed, setHideExposed] = useState(false);
 
   const [filters, setFilters] = useState<TradeFilterState>(INITIAL_FILTER_STATE);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -398,6 +401,11 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
     }
   };
 
+  const displayRows = useMemo(
+    () => (hideExposed ? rows.filter((r) => !awareness.hasExposure(r.type_id)) : rows),
+    [hideExposed, rows, awareness]
+  );
+
   return (
     <div className="flex flex-col w-full h-full min-h-0 bg-[var(--page-bg)] text-[var(--text-primary)]">
       <TradeFilterPanels
@@ -435,7 +443,8 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
       <TradeResultsPane
         active={active}
         strategy={strategy}
-        rows={rows}
+        rows={displayRows}
+        awarenessMap={awareness.awarenessMap}
         loading={loading}
         treeOpen={treeOpen}
         selectedGroupId={filters.selectedGroupId}
@@ -459,6 +468,15 @@ export const TradePage: React.FC<TradePageProps> = ({ active = true }) => {
 
       <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-t border-[var(--border)] bg-[var(--bg-surface)] flex-wrap text-[12px] tabular-nums">
         <div className="flex items-center gap-3 flex-wrap">
+          <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={hideExposed}
+              onChange={(e) => setHideExposed(e.target.checked)}
+              className="accent-[var(--primary)]"
+            />
+            <span>{i18n.t("common.awareness.hideExposed")}</span>
+          </label>
           <span className="font-semibold text-[var(--text-bright)]">
             {i18n.t("trade.haulingPage.scopeSummaryPrefix", {
               from: srcRegion,

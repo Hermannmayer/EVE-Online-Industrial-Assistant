@@ -317,10 +317,25 @@ def _resolve_stock_filter_key(stock_filter: str | int | None) -> str:
 
 
 def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
-    """执行可制造清单 5 维筛选与批量制造评分，输出 12 列完整数据并支持响应级缓存。"""
+    """执行可制造清单 5 维筛选与批量制造评分，输出 12 列完整数据并支持响应级缓存与自定义市场源。"""
+    from services.market import market_source_registry as _ms_reg
+
     sp = req.score_params
-    hub = sp.hub if sp.hub in TRADE_HUB_IDS else "Jita"
-    region_id = int(TRADE_HUB_IDS[hub])
+    norm_sid = _ms_reg.resolve_source_id(sp.hub)
+    is_builtin_src, builtin_rid = _ms_reg.is_builtin_region_source(norm_sid)
+    if is_builtin_src:
+        hub = _ms_reg.source_id_to_hub_name(norm_sid) or "Jita"
+        region_id = int(builtin_rid)
+    else:
+        src_info = _ms_reg.get_source(norm_sid)
+        if src_info is not None:
+            hub = norm_sid
+            region_id = int(src_info.get("region_id") or TRADE_HUB_IDS["Jita"])
+        else:
+            hub = "Jita"
+            norm_sid = _ms_reg.BENCHMARK_SOURCE_ID
+            region_id = int(TRADE_HUB_IDS["Jita"])
+            is_builtin_src = True
 
     cat_key = _resolve_mfg_cat_key(req.category)
     stock_key = _resolve_stock_filter_key(req.stock_filter)
@@ -456,7 +471,13 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
         target_ids = [int(r["id"]) for r in target_rows]
         if missing_ids:
             try:
-                batch_market = get_container().market_repo.get_batch_market_snapshot(target_ids, region_id)
+                batch_market = (
+                    get_container().market_repo.get_batch_market_snapshot(target_ids, region_id)
+                    if is_builtin_src
+                    else get_container().market_repo.get_batch_source_snapshot(
+                        target_ids, norm_sid, allow_fallback=True
+                    )
+                )
             except Exception:
                 log.warning("可制造清单批量市场快照读取失败 hub=%s", hub, exc_info=True)
             try:
@@ -467,7 +488,13 @@ def _run_manufacturable_query(req: ManufacturableRequest) -> dict[str, Any]:
                 research_costs = None
         else:
             try:
-                batch_market = get_container().market_repo.get_batch_market_snapshot(target_ids, region_id)
+                batch_market = (
+                    get_container().market_repo.get_batch_market_snapshot(target_ids, region_id)
+                    if is_builtin_src
+                    else get_container().market_repo.get_batch_source_snapshot(
+                        target_ids, norm_sid, allow_fallback=True
+                    )
+                )
             except Exception:
                 log.warning("可制造清单批量市场快照读取失败 hub=%s", hub, exc_info=True)
 

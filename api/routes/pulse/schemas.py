@@ -149,6 +149,16 @@ def _resolve_region_id(region: str | None = None, region_id: int | None = None) 
     key = (region or "").strip().lower()
     if key in _REGION_ID_BY_NAME:
         return _REGION_ID_BY_NAME[key]
+    if region and region.strip():
+        from services.market import market_source_registry as _ms_reg
+
+        norm_sid = _ms_reg.resolve_source_id(region)
+        is_builtin, builtin_rid = _ms_reg.is_builtin_region_source(norm_sid)
+        if is_builtin:
+            return int(builtin_rid)
+        src = _ms_reg.get_source(norm_sid)
+        if src and src.get("region_id"):
+            return int(src["region_id"])
     return _DEFAULT_REGION_ID
 
 

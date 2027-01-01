@@ -1970,6 +1970,11 @@
     },
     "marketSources": {
       "registeredTitle": "已注册市场源",
+      "defaultSourceLabel": "全局默认市场源",
+      "defaultSourceHint": "物品查询、估价等页面初始化时默认使用该市场源",
+      "defaultSourceSavedTitle": "已保存默认市场源",
+      "defaultSourceSavedBody": "全局默认市场源已切换为 {{source}}",
+      "defaultSourceFailedTitle": "保存默认市场源失败",
       "benchmark": "基准",
       "feeTag": "中介费 {{fee}}%",
       "enabled": "启用",
@@ -1990,6 +1995,9 @@
       "manualNoChar": "暂不绑定抓取角色",
       "manualFeePlaceholder": "自定义中介费 %（可选）",
       "addStructure": "添加玩家堡垒",
+      "grantStructureScope": "一键补授堡垒市场权限",
+      "grantScopeTitle": "ESI 增量授权",
+      "grantScopeStarted": "已为「{{name}}」发起授权，请在浏览器中完成确认",
       "modes": {
         "sde": "搜索星域 / 低安站",
         "discover": "一键发现堡垒",
