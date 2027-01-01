@@ -249,34 +249,34 @@ def run_data_sync(
                     ds._record_sync_meta(key, "skipped", summary, _db=_db)
                     outcomes[key] = {"status": "skipped", "summary": summary}
                 else:
-                    from services.esi import esi_oauth_service
+                    from services.esi import unified_esi_sync
 
                     def _char_cb(_done: int, _total: int, msg: str) -> None:
                         if msg:
                             _emit(str(msg))
 
-                    res = esi_oauth_service.sync_all_characters_wallet_and_orders(
+                    raw_steps = d_opts.get("steps")
+                    step_list = [str(s) for s in raw_steps] if isinstance(raw_steps, list) else None
+                    res = unified_esi_sync.run_unified_esi_sync(
+                        steps=step_list,
+                        force=force,
                         include_corp=None,
                         progress_cb=_char_cb if callable(progress_cb) else None,
                         should_stop=should_stop,
                     )
                     if isinstance(res, dict) and res.get("cancelled"):
-                        outcomes[key] = {"status": "cancelled", "summary": "角色钱包与挂单同步已取消"}
+                        outcomes[key] = {"status": "cancelled", "summary": "角色与 ESI 统一同步已取消"}
                     else:
-                        chars_n = int(res.get("chars") or char_count) if isinstance(res, dict) else char_count
-                        orders_n = int(res.get("orders_count") or 0) if isinstance(res, dict) else 0
-                        char_errs = list(res.get("errors") or []) if isinstance(res, dict) else []
+                        u_st = str((res or {}).get("status") or "ok")
+                        summary = str((res or {}).get("summary") or "统一 ESI 同步完成")
+                        char_errs = list((res or {}).get("errors") or []) if isinstance(res, dict) else []
+                        ds._record_sync_meta(key, u_st, summary, _db=_db)
+                        out_entry: dict[str, Any] = {"status": u_st, "summary": summary}
                         if char_errs:
-                            summary = f"部分成功：{chars_n} 个角色 / {orders_n} 条挂单（{len(char_errs)} 项错误）"
-                            ds._record_sync_meta(key, "partial", summary, _db=_db)
-                            outcomes[key], any_updated = (
-                                {"status": "partial", "summary": summary, "errors": char_errs},
-                                True,
-                            )
-                        else:
-                            summary = f"已同步 {chars_n} 个角色 / {orders_n} 条挂单"
-                            ds._record_sync_meta(key, "ok", summary, _db=_db)
-                            outcomes[key], any_updated = {"status": "ok", "summary": summary}, True
+                            out_entry["errors"] = char_errs
+                        outcomes[key] = out_entry
+                        if u_st in ("ok", "partial"):
+                            any_updated = True
 
             elif key == "history":
                 from services.importers.everef_history import DEFAULT_TRADE_HUB_REGION_IDS, sync_everef_history

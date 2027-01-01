@@ -415,6 +415,8 @@ def sync_all_characters_wallet_and_orders(
         "personal_wallet_total": personal_wallet_total,
         "corp_total": corp_total,
         "include_corp": effective_include_corp,
+        "need_sync_trade_hangar": bool(bridge_res.get("need_sync_trade_hangar")),
+        "trade_hangar_id": bridge_res.get("trade_hangar_id"),
         "errors": list(payload.get("errors") or []),
     }
 

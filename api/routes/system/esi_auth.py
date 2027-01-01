@@ -538,3 +538,43 @@ def revoke_esi_token(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         {"source": "esi_revoke", "character_id": cid, "character_name": result.get("character_name") or ""},
     )
     return result
+
+
+@router.post("/esi/sync-all")
+def run_unified_esi_sync_route(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """统一执行 ESI 全链路同步（钱包挂单 → 已绑定机库 → 工业产线 → 财务账本 → 资产快照）。"""
+    from services.esi import unified_esi_sync
+
+    body = payload if isinstance(payload, dict) else {}
+    raw_steps = body.get("steps")
+    steps = [str(s) for s in raw_steps] if isinstance(raw_steps, list) else None
+    force = bool(body.get("force", False))
+    include_corp_raw = body.get("include_corp")
+    include_corp = bool(include_corp_raw) if include_corp_raw is not None else None
+    return unified_esi_sync.run_unified_esi_sync(
+        steps=steps,
+        force=force,
+        include_corp=include_corp,
+    )
+
+
+@router.get("/esi/reconcile/characters")
+def get_character_alignment() -> dict[str, Any]:
+    """检查本地老角色与已授权 ESI 角色之间的身份对齐状态。"""
+    from services.esi import esi_reconcile_service
+
+    return esi_reconcile_service.inspect_character_alignment()
+
+
+@router.post("/esi/reconcile/align-characters")
+def align_characters_route(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """自动补齐同名老角色 ESI 身份，或按 `mappings` 手动绑定自定义昵称角色。"""
+    from services.esi import esi_reconcile_service
+
+    body = payload if isinstance(payload, dict) else {}
+    raw_mappings = body.get("mappings")
+    mappings: dict[str, int] | None = None
+    if isinstance(raw_mappings, dict):
+        mappings = {str(k): int(v) for k, v in raw_mappings.items() if str(v).isdigit()}
+    auto_match = bool(body.get("auto_match", True))
+    return esi_reconcile_service.align_characters(mappings=mappings, auto_match=auto_match)

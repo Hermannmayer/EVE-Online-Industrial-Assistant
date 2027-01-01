@@ -22,7 +22,7 @@ from services.esi.asset_tree_resolver import (
 from services.infra import name_resolver
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
 from services.market.financial_cost_bridge import lookup_ledger_unit_costs
-from services.storage import esi_blueprint_reconcile, hangar_service
+from services.storage import esi_blueprint_reconcile, esi_hangar_sync_service
 
 from .schemas import _ensure_tables, _normalize_import_mode
 
@@ -546,105 +546,11 @@ def sync_bound_hangar(payload: dict[str, Any]) -> dict[str, Any]:
     if kind not in ("items", "blueprints", "both"):
         raise HTTPException(status_code=400, detail="kind 必须为 items、blueprints 或 both")
     mode = _normalize_import_mode(payload.get("mode"), default="full")
-
-    binding = hangar_service.get_hangar_esi_binding(hangar_id)
-    bind_mode = str(binding.get("mode") or "manual").strip().lower()
-    if bind_mode == "manual":
-        return {
-            "ok": False,
-            "applied": 0,
-            "skipped": 0,
-            "error_code": "manual_mode",
-            "message": "该机库当前为手动模式，未绑定 ESI 仓库/分部，已拒绝覆盖同步。",
-        }
-
-    char_id = int(binding["char_id"]) if binding.get("char_id") else None
-    target_loc = int(binding["location_id"]) if binding.get("location_id") else None
-    target_flag = str(binding.get("location_flag") or binding.get("division") or "").strip()
-    target_corp = int(binding["corporation_id"]) if binding.get("corporation_id") else None
-    include_containers = bool(binding.get("include_containers", True))
-
-    candidate_cids: list[int | None] = [char_id]
-    if bind_mode == "corp" and target_corp:
-        for trow in esi_oauth_service.list_token_rows():
-            tcid = int(trow.get("character_id") or 0)
-            if tcid > 0 and tcid != char_id:
-                candidate_cids.append(tcid)
-
-    kinds = ["items", "blueprints"] if kind == "both" else [kind]
-    total_applied = 0
-    total_skipped = 0
-    messages: list[str] = []
-    last_error: dict[str, Any] | None = None
-
-    for k in kinds:
-        preview: dict[str, Any] | None = None
-        for cid_try in candidate_cids:
-            attempt = _fetch_and_group(
-                scope=bind_mode,
-                kind=k,
-                char_id=cid_try,
-                include_containers=include_containers,
-            )
-            if attempt.get("ok"):
-                if (
-                    bind_mode == "corp"
-                    and target_corp
-                    and attempt.get("corp_id")
-                    and int(attempt["corp_id"]) != target_corp
-                ):
-                    continue
-                preview = attempt
-                break
-            last_error = attempt
-        if preview is None:
-            err_src = last_error or {}
-            return {
-                "ok": False,
-                "applied": total_applied,
-                "skipped": total_skipped,
-                "message": str(err_src.get("error") or "ESI 拉取失败，未写入本地机库"),
-                "error_code": err_src.get("error_code"),
-            }
-
-        matched_groups: list[dict[str, Any]] = []
-        for grp in preview.get("groups") or []:
-            if target_loc and int(grp.get("location_id") or 0) != target_loc:
-                continue
-            if bind_mode == "corp" and target_flag:
-                loc_flag = str(grp.get("location_flag") or "")
-                div_label = str(grp.get("division") or "")
-                if target_flag not in (loc_flag, div_label):
-                    continue
-            matched_groups.append(grp)
-
-        if not matched_groups:
-            messages.append(f"{k}: 未匹配到绑定位置/分部")
-            continue
-
-        res = _apply_groups_to_hangar(
-            hangar_id=hangar_id,
-            scope=bind_mode,
-            kind=k,
-            mode=mode,
-            chosen_groups=matched_groups,
-        )
-        total_applied += int(res.get("applied") or 0)
-        total_skipped += int(res.get("skipped") or 0)
-        messages.append(str(res.get("message") or ""))
-
-    if total_applied > 0:
-        _refresh_asset_snapshot_safe()
-    try:
-        updated_binding = {**binding, "last_synced_at": datetime.now(UTC).isoformat()}
-        hangar_service.save_hangar_esi_binding(hangar_id, updated_binding)
-        binding = updated_binding
-    except Exception:
-        log.debug("更新机库 last_synced_at 跳过", exc_info=True)
-    return {
-        "ok": True,
-        "applied": total_applied,
-        "skipped": total_skipped,
-        "binding": binding,
-        "message": "；".join(m for m in messages if m) or "同步完成",
-    }
+    force = bool(payload.get("force", True))
+    return esi_hangar_sync_service.sync_single_bound_hangar(
+        hangar_id,
+        kind=kind,
+        mode=mode,
+        force=force,
+        refresh_snapshot=True,
+    )

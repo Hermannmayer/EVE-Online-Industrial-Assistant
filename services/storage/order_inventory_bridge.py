@@ -78,6 +78,60 @@ def apply_manual_hangar_settlement(
     return False
 
 
+def _has_matching_wallet_tx(
+    *,
+    type_id: int,
+    is_buy: bool,
+    char_id: int,
+    is_corp: bool = False,
+    since_iso: str,
+) -> bool | None:
+    """交叉校验 `wallet_transactions_archive` 是否存在匹配成交；无对应归档记录时返回 None。"""
+    if type_id <= 0:
+        return None
+    try:
+        from core.container import get_container
+
+        with get_container().db.connect("user") as conn:
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='wallet_transactions_archive'"
+            ).fetchone()
+            if not has_table:
+                return None
+            if is_corp:
+                scope_sql = "owner_type = 'corporation'"
+                scope_params: tuple[Any, ...] = ()
+            elif char_id > 0:
+                scope_sql = "owner_type = 'character' AND owner_id = ?"
+                scope_params = (int(char_id),)
+            else:
+                scope_sql = "1 = 1"
+                scope_params = ()
+
+            total_row = conn.execute(
+                f"SELECT COUNT(*) FROM wallet_transactions_archive WHERE is_ignored = 0 AND {scope_sql}",
+                scope_params,
+            ).fetchone()
+            if not total_row or int(total_row[0] or 0) <= 0:
+                return None
+
+            is_buy_int = 1 if is_buy else 0
+            params: list[Any] = [int(type_id), is_buy_int, *scope_params]
+            sql = (
+                f"SELECT 1 FROM wallet_transactions_archive "
+                f"WHERE type_id = ? AND is_buy = ? AND is_ignored = 0 AND {scope_sql}"
+            )
+            if since_iso:
+                sql += " AND date_iso >= ?"
+                params.append(str(since_iso))
+            sql += " LIMIT 1"
+            hit = conn.execute(sql, tuple(params)).fetchone()
+            return hit is not None
+    except Exception:
+        log.debug("挂单消失交叉校验 wallet_transactions_archive 失败 type_id=%s", type_id, exc_info=True)
+        return None
+
+
 def reconcile_orders_with_trade_hangar(
     old_orders: Sequence[Mapping[str, Any]],
     new_orders: Sequence[Mapping[str, Any]],
@@ -156,9 +210,22 @@ def reconcile_orders_with_trade_hangar(
         if old_remain <= 0:
             continue
         new = new_by_id.get(oid)
+        is_buy = bool(int(old.get("is_buy") or 0))
+        tid = int(old.get("type_id") or 0)
+        cid = int(old.get("char_id") or 0)
         if new is None:
             delta_vol = old_remain
             outcome = "filled"
+            if source == "esi":
+                matched = _has_matching_wallet_tx(
+                    type_id=tid,
+                    is_buy=is_buy,
+                    char_id=cid,
+                    is_corp=bool(int(old.get("is_corp") or 0)),
+                    since_iso=str(old.get("issued") or ""),
+                )
+                if matched is False:
+                    outcome = "cancelled"
         else:
             new_remain = int(new.get("volume_remain") or 0)
             delta_vol = old_remain - new_remain
@@ -166,11 +233,8 @@ def reconcile_orders_with_trade_hangar(
                 continue
             outcome = "filled"
 
-        is_buy = bool(int(old.get("is_buy") or 0))
         price = float(old.get("price") or 0.0)
         unit_cost = float(old.get("unit_cost") or 0.0)
-        tid = int(old.get("type_id") or 0)
-        cid = int(old.get("char_id") or 0)
 
         realized_profit = 0.0
         if not is_buy and outcome == "filled":
