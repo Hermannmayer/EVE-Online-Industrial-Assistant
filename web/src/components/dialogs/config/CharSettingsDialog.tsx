@@ -374,7 +374,11 @@ export const CharSettingsDialog: React.FC = () => {
         {/* Tab 正文 */}
         <div className="flex-1 min-h-0">
           {tab === "esi" ? (
-            <EsiAuthTab onAuthChanged={() => void reloadCharacters()} />
+            <EsiAuthTab
+              selectedCharacterId={selected ? esiMeta[selected]?.esi_character_id : undefined}
+              selectedCharacterName={selected ? (esiMeta[selected]?.esi_name || selected) : undefined}
+              onAuthChanged={() => void reloadCharacters()}
+            />
           ) : !currentChar ? (
             <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
               {t("dialogs.config.charSettings.selectOrAddCharacter")}

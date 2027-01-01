@@ -44,7 +44,41 @@ import { useShellStore } from "../../../stores/useShellStore";
 import { RhineBadge, RhineButton } from "../../ui/RhineControls";
 import { RhineIcon } from "../../ui/RhineIcon";
 
-export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
+/** 根据当前选中角色与已授权账号列表，推导权限勾选框的真实回显范围。 */
+export function resolveAccountScopes(
+  accounts: EsiAccountStatus[],
+  catalog: ScopeItem[],
+  selectedCharacterId?: number,
+  selectedCharacterName?: string
+): string[] {
+  const catalogSet = new Set(catalog.map((item) => item.scope));
+  const coreDefaults = catalog.filter((item) => item.tier === "core").map((item) => item.scope);
+  const nameLower = (selectedCharacterName || "").trim().toLowerCase();
+
+  let matched: EsiAccountStatus | undefined;
+  if (selectedCharacterId && selectedCharacterId > 0) {
+    matched = accounts.find((acc) => acc.character_id === selectedCharacterId);
+  }
+  if (!matched && nameLower) {
+    matched = accounts.find((acc) => (acc.character_name || "").trim().toLowerCase() === nameLower);
+  }
+  if (!matched && accounts.length > 0 && !selectedCharacterId && !nameLower) {
+    matched = [...accounts].sort((a, b) => (b.granted_scopes?.length ?? 0) - (a.granted_scopes?.length ?? 0))[0];
+  }
+  if (matched && Array.isArray(matched.granted_scopes) && matched.granted_scopes.length > 0) {
+    const valid = matched.granted_scopes.filter((s) => catalogSet.has(s));
+    if (valid.length > 0) {
+      return Array.from(new Set(valid));
+    }
+  }
+  return coreDefaults;
+}
+
+export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({
+  selectedCharacterId,
+  selectedCharacterName,
+  onAuthChanged,
+}) => {
   const { t } = useTranslation();
   const pushToast = useShellStore((s) => s.pushToast);
 
@@ -61,27 +95,47 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({ onAuthChanged }) => {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [clientIdOpen, setClientIdOpen] = useState(false);
 
-  /** 拉取 ESI 授权状态与权限目录；默认仅勾选 core 核心基础权限（开箱即用不报 invalid_scope）。 */
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await apiGet<EsiStatusResponse>("/api/system/esi/status");
-      setStatus(res);
-      setClientIdInput(res.is_custom_client_id ? res.client_id : "");
-      if (!scopesInitialized && Array.isArray(res.scope_catalog)) {
-        const defaults = res.scope_catalog
-          .filter((item) => item.tier === "core")
-          .map((item) => item.scope);
-        setSelectedScopes(defaults);
-        setScopesInitialized(true);
+  /** 拉取 ESI 授权状态与权限目录；首次加载或授权完成后同步回显当前角色真实已授权权限。 */
+  const loadStatus = useCallback(
+    async (syncSelection = false) => {
+      setLoading(true);
+      setError("");
+      try {
+        const res = await apiGet<EsiStatusResponse>("/api/system/esi/status");
+        setStatus(res);
+        setClientIdInput(res.is_custom_client_id ? res.client_id : "");
+        if ((syncSelection || !scopesInitialized) && Array.isArray(res.scope_catalog)) {
+          const nextScopes = resolveAccountScopes(
+            Array.isArray(res.accounts) ? res.accounts : [],
+            res.scope_catalog,
+            selectedCharacterId,
+            selectedCharacterName
+          );
+          setSelectedScopes(nextScopes);
+          setScopesInitialized(true);
+        }
+      } catch (err) {
+        setError(t("dialogs.config.esiAuth.loadStatusFailed", { error: String(err) }));
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      setError(t("dialogs.config.esiAuth.loadStatusFailed", { error: String(err) }));
-    } finally {
-      setLoading(false);
-    }
-  }, [scopesInitialized]);
+    },
+    [scopesInitialized, selectedCharacterId, selectedCharacterName, t]
+  );
+
+  // 切换顶部角色时，同步回显该角色真实的已授权权限集合
+  useEffect(() => {
+    if (!status || !Array.isArray(status.scope_catalog)) return;
+    setSelectedScopes(
+      resolveAccountScopes(
+        Array.isArray(status.accounts) ? status.accounts : [],
+        status.scope_catalog,
+        selectedCharacterId,
+        selectedCharacterName
+      )
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCharacterId, selectedCharacterName]);
 
   const handleSaveClientId = async () => {
     setSavingClientId(true);

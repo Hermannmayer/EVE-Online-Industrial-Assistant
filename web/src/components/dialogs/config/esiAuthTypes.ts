@@ -38,6 +38,10 @@ export interface EsiStatusResponse {
 }
 
 export interface EsiAuthTabProps {
+  /** Currently selected local character's ESI character ID, if bound. */
+  selectedCharacterId?: number;
+  /** Currently selected local character's ESI name or display name. */
+  selectedCharacterName?: string;
   /** Notify parent dialog to refresh character list after auth/revoke. */
   onAuthChanged?: () => void;
 }

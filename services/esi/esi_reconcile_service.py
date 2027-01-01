@@ -150,3 +150,150 @@ def align_characters(
         "updated": updated,
         "alignment": inspect_character_alignment(),
     }
+
+
+def get_esi_local_health_report() -> dict[str, Any]:
+    """只读扫描本地数据与 ESI 实盘之间的 5 项衔接健康状态，供向导弹窗展示。"""
+    from core.container import get_container
+    from services.storage import esi_blueprint_reconcile, hangar_service
+
+    alignment = inspect_character_alignment()
+    esi_configured = bool(esi_oauth_tokens.list_token_rows())
+
+    hangars = hangar_service.get_hangars()
+    bindings = hangar_service.get_all_hangar_esi_bindings()
+    esi_bound_count = sum(1 for b in bindings.values() if str(b.get("mode") or "manual").lower() != "manual")
+
+    manual_with_stock: list[dict[str, Any]] = []
+    local_cost_item_count = 0
+    opening_lots_count = 0
+    local_plan_lots_count = 0
+    unbound_active_plans = 0
+    pending_started_count = 0
+
+    try:
+        with get_container().db.connect("user") as conn:
+            has_inv = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='inventory_items'"
+            ).fetchone()
+            if has_inv:
+                inv_stats: dict[int, tuple[int, int]] = {}
+                for hid, cnt, cost_cnt in conn.execute(
+                    "SELECT hangar_id, COUNT(*), SUM(CASE WHEN cost_price > 0 THEN 1 ELSE 0 END) "
+                    "FROM inventory_items WHERE quantity > 0 GROUP BY hangar_id"
+                ).fetchall():
+                    inv_stats[int(hid)] = (int(cnt or 0), int(cost_cnt or 0))
+                for h in hangars:
+                    hid = int(h["id"])
+                    mode = str((bindings.get(str(hid)) or {}).get("mode") or "manual").lower()
+                    if mode == "manual" and hid in inv_stats:
+                        cnt, cost_cnt = inv_stats[hid]
+                        if cnt > 0:
+                            manual_with_stock.append(
+                                {
+                                    "hangar_id": hid,
+                                    "name": str(h.get("name") or f"#{hid}"),
+                                    "item_count": cnt,
+                                    "cost_item_count": cost_cnt,
+                                }
+                            )
+                row_cost = conn.execute(
+                    "SELECT COUNT(DISTINCT type_id) FROM inventory_items WHERE quantity > 0 AND cost_price > 0"
+                ).fetchone()
+                local_cost_item_count = int(row_cost[0] or 0) if row_cost else 0
+
+            has_lots = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cost_lot_entries'"
+            ).fetchone()
+            if has_lots:
+                for sk, cnt in conn.execute(
+                    "SELECT source_kind, COUNT(*) FROM cost_lot_entries "
+                    "WHERE source_kind IN ('local_inventory_opening', 'local_plan_output') GROUP BY source_kind"
+                ).fetchall():
+                    if sk == "local_inventory_opening":
+                        opening_lots_count = int(cnt or 0)
+                    elif sk == "local_plan_output":
+                        local_plan_lots_count = int(cnt or 0)
+
+            has_plans = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='production_plans'"
+            ).fetchone()
+            has_jobs = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='esi_industry_jobs'"
+            ).fetchone()
+            has_binds = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='plan_esi_job_bindings'"
+            ).fetchone()
+            if has_plans:
+                bound_plan_ids: set[int] = set()
+                bound_job_ids: set[int] = set()
+                if has_binds:
+                    for pid, jid in conn.execute("SELECT plan_id, job_id FROM plan_esi_job_bindings").fetchall():
+                        if pid:
+                            bound_plan_ids.add(int(pid))
+                        if jid:
+                            bound_job_ids.add(int(jid))
+                active_rows = conn.execute(
+                    "SELECT id FROM production_plans WHERE LOWER(status) IN ('in_progress', 'running', 'ready')"
+                ).fetchall()
+                unbound_active_plans = sum(1 for r in active_rows if int(r[0]) not in bound_plan_ids)
+                if has_jobs:
+                    active_job_tids = {
+                        int(r[1])
+                        for r in conn.execute(
+                            "SELECT job_id, product_type_id FROM esi_industry_jobs "
+                            "WHERE LOWER(status) IN ('active', 'ready') AND product_type_id > 0"
+                        ).fetchall()
+                        if int(r[0]) not in bound_job_ids
+                    }
+                    if active_job_tids:
+                        pending_rows = conn.execute(
+                            "SELECT product_type_id FROM production_plans WHERE LOWER(status) = 'pending'"
+                        ).fetchall()
+                        pending_started_count = sum(1 for r in pending_rows if int(r[0] or 0) in active_job_tids)
+    except Exception:
+        log.debug("扫描衔接健康状态时部分表查询失败，返回已统计项", exc_info=True)
+
+    dup_preview: dict[str, Any] = {"pairs": []}
+    try:
+        dup_preview = esi_blueprint_reconcile.preview_and_merge_duplicate_blueprints(dry_run=True)
+    except Exception:
+        log.debug("扫描重复蓝图跳过", exc_info=True)
+    dup_pairs = list(dup_preview.get("pairs") or [])
+
+    auto_cnt = len(alignment["auto_matchable"])
+    unlinked_local_cnt = len(alignment["unlinked_local"])
+    unlinked_esi_cnt = len(alignment["unlinked_esi"])
+    dup_cnt = len(dup_pairs)
+    cost_gap = 1 if (local_cost_item_count > 0 and opening_lots_count == 0) else 0
+    issue_count = auto_cnt + unlinked_local_cnt + dup_cnt + pending_started_count + cost_gap
+
+    return {
+        "ok": True,
+        "esi_configured": esi_configured,
+        "issue_count": issue_count,
+        "characters": {
+            **alignment,
+            "auto_matchable_count": auto_cnt,
+            "unlinked_local_count": unlinked_local_cnt,
+            "unlinked_esi_count": unlinked_esi_cnt,
+        },
+        "manual_hangars": {
+            "esi_bound_count": esi_bound_count,
+            "manual_with_stock_count": len(manual_with_stock),
+            "items": manual_with_stock,
+        },
+        "duplicate_blueprints": {
+            "duplicate_count": dup_cnt,
+            "pairs": dup_pairs[:20],
+        },
+        "industry_plans": {
+            "unbound_active_plans": unbound_active_plans,
+            "pending_started_count": pending_started_count,
+        },
+        "ledger_costs": {
+            "local_cost_item_count": local_cost_item_count,
+            "opening_lots_count": opening_lots_count,
+            "local_plan_lots_count": local_plan_lots_count,
+        },
+    }

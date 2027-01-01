@@ -1534,6 +1534,10 @@
     "lastSync": "上次同步 {{time}}",
     "syncing": "同步中…",
     "syncLedger": "刷新账本",
+    "reconcileBtn": "数据衔接",
+    "syncAllEsi": "一键同步 ESI",
+    "syncAllEsiDoneTitle": "统一 ESI 同步完成",
+    "syncAllEsiDoneBody": "已完成钱包、机库、产线与财务账本同步",
     "exportCsv": "导出 CSV",
     "range": {
       "7d": "7D",
@@ -1678,6 +1682,59 @@
         "industrial": "工业自产",
         "unmatched": "未匹配成本"
       }
+    }
+  },
+  "esiReconcile": {
+    "title": "本地数据与 ESI 衔接诊断",
+    "subtitle": "检查老角色、手工机库、重复蓝图、产线与期初成本的衔接状态并支持一键修复",
+    "loading": "正在扫描衔接状态…",
+    "rescan": "重新扫描",
+    "syncAll": "一键同步全部 ESI",
+    "syncingAll": "同步中…",
+    "syncAllDone": "统一 ESI 同步已完成",
+    "close": "关闭",
+    "doneTitle": "操作完成",
+    "failTitle": "操作失败",
+    "summary": "当前检测到 {{count}} 项可优化衔接项",
+    "statusClean": "衔接健康",
+    "statusNeedsAction": "建议处理",
+    "selectEsiChar": "选择要绑定的 ESI 角色",
+    "alignDone": "已对齐 {{count}} 个角色身份",
+    "mergeBpDone": "已无损合并 {{count}} 对重复蓝图",
+    "reconcilePlansDone": "已完成产线去重与自动对齐",
+    "importOpeningDone": "已导入 {{count}} 种物品的期初成本",
+    "clearOpeningDone": "已撤回 {{count}} 条期初成本批次",
+    "chars": {
+      "title": "1. 老角色与 ESI 身份对齐",
+      "badge": "可自动补齐 {{auto}} · 未绑定 {{unlinked}}",
+      "autoBtn": "自动对齐同名角色",
+      "bindBtn": "保存手动绑定",
+      "desc": "同名老角色可一键补齐 esi_character_id；自定义昵称可手动指定对应 ESI 角色，防止产线误判。"
+    },
+    "hangars": {
+      "title": "2. 手工机库与资产防双计",
+      "badge": "已绑 ESI {{bound}} · 含库存手工仓 {{manual}}",
+      "openBtn": "打开机库设置",
+      "desc": "若老手工机库与新 ESI 同步机库同时保留相同存量，总净资产会重复计算；建议绑定 ESI 或归档旧仓。"
+    },
+    "blueprints": {
+      "title": "3. 重复蓝图无损合并",
+      "badge": "可合并 {{count}} 对",
+      "mergeBtn": "一键合并重复蓝图",
+      "desc": "自动识别同机库手工旧图与 ESI 新图重复对，保留 ESI 身份并继承原 cost_per_run 与计划绑定。"
+    },
+    "plans": {
+      "title": "4. 产线计划与 ESI 实盘对齐",
+      "badge": "待关联开工 {{pending}} · 未绑运行 {{unbound}}",
+      "btn": "一键去重对齐产线",
+      "desc": "自动绑定匹配运行中的本地计划并清理多余占位重复行。"
+    },
+    "costs": {
+      "title": "5. 本地库存期初成本导入账本",
+      "badge": "本地成本 {{local}} 种 · 已导期初 {{opening}} · 产线批次 {{planLots}}",
+      "importBtn": "导入期初成本",
+      "clearBtn": "撤回期初导入",
+      "desc": "将接入 ESI 前本地机库中带成本价的存量物品显式导入长期财务账本，可随时一键撤回。"
     }
   }
 }

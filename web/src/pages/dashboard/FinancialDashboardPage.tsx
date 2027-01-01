@@ -7,6 +7,7 @@ import { HelpPopover } from "../../components/ui/HelpPopover";
 import { RhineBadge, RhineButton, RhineSelect, RhineTabs } from "../../components/ui/RhineControls";
 import { OnboardingChecklistCard } from "../../components/onboarding/OnboardingChecklistCard";
 import { OrderChangeDialog } from "../../components/dialogs/QueryDialogs";
+import { EsiReconcileWizardDialog } from "../../components/dialogs/config/EsiReconcileWizardDialog";
 import { useShellStore } from "../../stores/useShellStore";
 import { useQueryPage } from "../query/hooks/useQueryPage";
 import { FinancialItemsTab } from "./components/FinancialItemsTab";
@@ -35,6 +36,8 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
   const [mountedTabs, setMountedTabs] = useState<Set<DashTab>>(() => new Set(["overview"]));
   const [chartModeOverride, setChartModeOverride] = useState<"pnl" | "asset" | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [syncingAll, setSyncingAll] = useState(false);
   const expenseSectionRef = useRef<HTMLDivElement | null>(null);
   const opsSectionRef = useRef<HTMLDivElement | null>(null);
   const [owner, setOwner] = useState("all");
@@ -103,6 +106,29 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
       pushToast(t("dashboard.syncFailedTitle"), String(err), "error");
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleSyncAllEsi = async () => {
+    if (syncingAll) return;
+    setSyncingAll(true);
+    try {
+      const res = await apiSend<{ ok?: boolean; status?: string; summary?: string }>(
+        "POST",
+        "/api/system/esi/sync-all",
+        { force: false }
+      );
+      pushToast(
+        t("dashboard.syncAllEsiDoneTitle"),
+        res.summary || t("dashboard.syncAllEsiDoneBody"),
+        res.status === "partial" ? "warning" : res.ok === false ? "error" : "success"
+      );
+      setRefreshToken((v) => v + 1);
+      query.handleRefreshDashboard();
+    } catch (err) {
+      pushToast(t("dashboard.syncFailedTitle"), String(err), "error");
+    } finally {
+      setSyncingAll(false);
     }
   };
 
@@ -231,8 +257,18 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
               {t("dashboard.lastSync", { time: overview.settings.last_synced_at })}
             </span>
           )}
+          <RhineButton size="compact" onClick={() => setReconcileOpen(true)}>
+            {t("dashboard.reconcileBtn")}
+          </RhineButton>
           <RhineButton size="compact" onClick={() => setManualOpen(true)}>
             {t("dashboard.manual.openBtn")}
+          </RhineButton>
+          <RhineButton
+            size="compact"
+            disabled={syncingAll || !esiConfigured}
+            onClick={() => void handleSyncAllEsi()}
+          >
+            {syncingAll ? t("dashboard.syncing") : t("dashboard.syncAllEsi")}
           </RhineButton>
           <RhineButton
             size="compact"
@@ -512,6 +548,15 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
         open={manualOpen}
         onOpenChange={setManualOpen}
         onSaved={() => setRefreshToken((v) => v + 1)}
+      />
+
+      <EsiReconcileWizardDialog
+        open={reconcileOpen}
+        onOpenChange={setReconcileOpen}
+        onReconciled={() => {
+          setRefreshToken((v) => v + 1);
+          query.handleRefreshDashboard();
+        }}
       />
 
       <OrderChangeDialog

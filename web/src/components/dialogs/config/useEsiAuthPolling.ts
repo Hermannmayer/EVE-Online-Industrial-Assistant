@@ -39,7 +39,7 @@ interface UseEsiAuthPollingParams {
   t: TFunction;
   pushToast: (title: string, msg: string, type: "success" | "error" | "warning" | "info") => void;
   setError: (msg: string) => void;
-  loadStatus: () => Promise<void>;
+  loadStatus: (syncSelection?: boolean) => Promise<void>;
   onAuthChanged?: () => void;
 }
 
@@ -133,13 +133,13 @@ export function useEsiAuthPolling({
                 st.note || t("dialogs.config.esiAuth.authSuccessFallback", { name: st.character_name || "" }),
                 "success"
               );
-              await loadStatus();
+              await loadStatus(true);
               onAuthChanged?.();
             } else if (st.state === "partial") {
               const msg = st.note || t("dialogs.config.esiAuth.partialFallback", { name: st.character_name || "" });
               setPartialWarning(msg);
               pushToast(t("dialogs.config.esiAuth.partialTitle"), msg, "warning");
-              await loadStatus();
+              await loadStatus(true);
               onAuthChanged?.();
             } else if (st.state === "cancelled") {
               // 用户主动取消

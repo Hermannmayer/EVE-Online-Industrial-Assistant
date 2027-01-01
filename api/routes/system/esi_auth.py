@@ -89,6 +89,48 @@ def _update_auth_job(job_id: str, **fields: Any) -> None:
             job["_updated_mono"] = time.monotonic()
 
 
+def _resolve_esi_lookup_name(target_name: str | None) -> str | None:
+    """将本地显示昵称（如 `"1"`）解析为 `esi_tokens` 中对应的真实 ESI 角色名。"""
+    raw = str(target_name or "").strip()
+    if not raw:
+        return None
+    try:
+        all_data = char_config_resolver.load_all_data() or {}
+        chars = all_data.get("characters") or {}
+        entry = chars.get(raw) if isinstance(chars, dict) else None
+        if isinstance(entry, dict):
+            esi_name = str(entry.get("esi_name") or "").strip()
+            if esi_name:
+                return esi_name
+            raw_cid = entry.get("esi_character_id")
+            if raw_cid not in (None, "", 0):
+                target_cid = int(raw_cid)
+                for row in esi_oauth_service.list_token_rows():
+                    if int(row.get("character_id") or 0) == target_cid:
+                        cname = str(row.get("character_name") or "").strip()
+                        if cname:
+                            return cname
+    except Exception:
+        log.debug("解析本地昵称到 ESI 角色名失败 target=%s", raw, exc_info=True)
+    return raw
+
+
+def _preserve_existing_scopes(lookup_name: str | None, scopes: list[str] | None) -> list[str] | None:
+    """未显式传入 `scopes` 且角色已有扩展授权时，自动沿用现有权限并集，防止重授权静默降级。"""
+    if scopes is not None or not lookup_name:
+        return scopes
+    try:
+        target_low = lookup_name.strip().lower()
+        for acc in esi_oauth_service.list_esi_auth_status():
+            if str(acc.get("character_name") or "").strip().lower() == target_low:
+                granted = [str(s).strip() for s in (acc.get("granted_scopes") or []) if str(s).strip()]
+                if granted:
+                    return list(dict.fromkeys([*esi_oauth_service.CORE_SCOPES, *granted]))
+    except Exception:
+        log.debug("读取角色既有 granted_scopes 失败 target=%s", lookup_name, exc_info=True)
+    return None
+
+
 def _run_authorize_job(
     job_id: str,
     target_name: str | None,
@@ -100,12 +142,14 @@ def _run_authorize_job(
         if not cancel_event.is_set():
             _update_auth_job(job_id, stage=stage)
 
+    lookup_name = _resolve_esi_lookup_name(target_name)
+    eff_scopes = _preserve_existing_scopes(lookup_name, scopes)
     try:
         if import_skills:
             esi_payload = esi_oauth_service.import_character_esi_payload(
-                character_name=target_name,
+                character_name=lookup_name,
                 force_browser=True,
-                requested_scopes=scopes,
+                requested_scopes=eff_scopes,
                 cancel_event=cancel_event,
                 on_stage=_on_stage,
                 decouple_skills=True,
@@ -150,8 +194,8 @@ def _run_authorize_job(
             return
 
         account = esi_oauth_service.authorize_character_scopes(
-            character_name=target_name,
-            scopes=scopes,
+            character_name=lookup_name,
+            scopes=eff_scopes,
             force_browser=True,
             cancel_event=cancel_event,
             on_stage=_on_stage,
@@ -314,12 +358,14 @@ def import_character_from_esi(payload: dict[str, Any] | None = None) -> dict[str
     """从 ESI OAuth 导入或刷新单个角色的技能与三槽增效体并持久化。"""
     body = payload if isinstance(payload, dict) else {}
     target_name = str(body.get("character_name") or "").strip() or None
+    lookup_name = _resolve_esi_lookup_name(target_name)
     force_browser = bool(body.get("force_browser", False))
-    scopes = _parse_scopes(body.get("scopes"))
+    raw_scopes = _parse_scopes(body.get("scopes"))
+    scopes = _preserve_existing_scopes(lookup_name, raw_scopes) if force_browser else raw_scopes
 
     try:
         esi_payload = esi_oauth_service.import_character_esi_payload(
-            character_name=target_name,
+            character_name=lookup_name,
             force_browser=force_browser,
             requested_scopes=scopes,
         )
@@ -393,13 +439,14 @@ def authorize_esi_scopes(payload: dict[str, Any] | None = None) -> dict[str, Any
     """按所选 scope 发起或重新进行浏览器 PKCE 授权，可选顺带导入技能与增效体。"""
     body = payload if isinstance(payload, dict) else {}
     target_name = str(body.get("character_name") or "").strip() or None
-    scopes = _parse_scopes(body.get("scopes"))
+    lookup_name = _resolve_esi_lookup_name(target_name)
+    scopes = _preserve_existing_scopes(lookup_name, _parse_scopes(body.get("scopes")))
     import_skills = bool(body.get("import_skills", True))
 
     try:
         if import_skills:
             esi_payload = esi_oauth_service.import_character_esi_payload(
-                character_name=target_name,
+                character_name=lookup_name,
                 force_browser=True,
                 requested_scopes=scopes,
             )
@@ -410,7 +457,7 @@ def authorize_esi_scopes(payload: dict[str, Any] | None = None) -> dict[str, Any
             result["account"] = account
             return result
         account = esi_oauth_service.authorize_character_scopes(
-            character_name=target_name,
+            character_name=lookup_name,
             scopes=scopes,
             force_browser=True,
         )
@@ -578,3 +625,30 @@ def align_characters_route(payload: dict[str, Any] | None = None) -> dict[str, A
         mappings = {str(k): int(v) for k, v in raw_mappings.items() if str(v).isdigit()}
     auto_match = bool(body.get("auto_match", True))
     return esi_reconcile_service.align_characters(mappings=mappings, auto_match=auto_match)
+
+
+@router.get("/esi/reconcile/health")
+def get_esi_local_health_report_route() -> dict[str, Any]:
+    """返回本地数据与 ESI 实盘之间的 5 项衔接健康度只读诊断报告。"""
+    from services.esi import esi_reconcile_service
+
+    return esi_reconcile_service.get_esi_local_health_report()
+
+
+@router.post("/esi/reconcile/import-opening-costs")
+def import_opening_costs_route(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """显式将本地机库带成本存量物品导入长期财务账本期初成本池。"""
+    from services.market import financial_cost_bridge
+
+    body = payload if isinstance(payload, dict) else {}
+    raw_hids = body.get("hangar_ids")
+    hangar_ids = [int(h) for h in raw_hids if str(h).isdigit()] if isinstance(raw_hids, list) else None
+    return financial_cost_bridge.import_local_inventory_opening_lots(hangar_ids=hangar_ids)
+
+
+@router.delete("/esi/reconcile/opening-costs")
+def clear_opening_costs_route() -> dict[str, Any]:
+    """一键撤回所有已导入的本地期初成本批次。"""
+    from services.market import financial_cost_bridge
+
+    return financial_cost_bridge.clear_local_inventory_opening_lots()

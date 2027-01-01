@@ -1534,6 +1534,10 @@
     "lastSync": "Last sync {{time}}",
     "syncing": "Syncing...",
     "syncLedger": "Sync Ledger",
+    "reconcileBtn": "Data Bridge",
+    "syncAllEsi": "Sync All ESI",
+    "syncAllEsiDoneTitle": "Unified ESI sync complete",
+    "syncAllEsiDoneBody": "Wallet, hangars, industry jobs and ledger synced",
     "exportCsv": "Export CSV",
     "range": {
       "7d": "7D",
@@ -1678,6 +1682,59 @@
         "industrial": "Industrial",
         "unmatched": "Unmatched"
       }
+    }
+  },
+  "esiReconcile": {
+    "title": "Local Data & ESI Reconciliation",
+    "subtitle": "Inspect legacy characters, hangars, blueprints, industry plans, and opening costs with one-click fixes",
+    "loading": "Scanning reconciliation health...",
+    "rescan": "Rescan",
+    "syncAll": "Sync All ESI",
+    "syncingAll": "Syncing...",
+    "syncAllDone": "Unified ESI sync completed",
+    "close": "Close",
+    "doneTitle": "Completed",
+    "failTitle": "Action failed",
+    "summary": "{{count}} reconciliation item(s) detected",
+    "statusClean": "Healthy",
+    "statusNeedsAction": "Action suggested",
+    "selectEsiChar": "Select ESI character",
+    "alignDone": "Aligned {{count}} character(s)",
+    "mergeBpDone": "Merged {{count}} duplicate blueprint pair(s)",
+    "reconcilePlansDone": "Industry plans deduplicated and aligned",
+    "importOpeningDone": "Imported opening costs for {{count}} item(s)",
+    "clearOpeningDone": "Cleared {{count}} opening cost lot(s)",
+    "chars": {
+      "title": "1. Legacy Character Alignment",
+      "badge": "Auto {{auto}} · Unlinked {{unlinked}}",
+      "autoBtn": "Auto-align matching names",
+      "bindBtn": "Save manual bindings",
+      "desc": "Fill missing esi_character_id for same-name characters or map custom nicknames to ESI characters."
+    },
+    "hangars": {
+      "title": "2. Manual Hangars & Double-Count Guard",
+      "badge": "ESI-bound {{bound}} · Manual w/ stock {{manual}}",
+      "openBtn": "Open Hangar Settings",
+      "desc": "Keeping duplicate stock in both manual and ESI-bound hangars double-counts total net worth."
+    },
+    "blueprints": {
+      "title": "3. Lossless Duplicate Blueprint Merge",
+      "badge": "{{count}} pair(s)",
+      "mergeBtn": "Merge duplicates",
+      "desc": "Merge manual legacy blueprints with ESI rows while preserving cost_per_run and plan bindings."
+    },
+    "plans": {
+      "title": "4. Industry Plan Reconciliation",
+      "badge": "Pending started {{pending}} · Unbound {{unbound}}",
+      "btn": "Reconcile plans",
+      "desc": "Auto-bind matching active jobs and clean redundant placeholder plans."
+    },
+    "costs": {
+      "title": "5. Local Opening Costs to Ledger",
+      "badge": "Local priced {{local}} · Opening {{opening}} · Plan lots {{planLots}}",
+      "importBtn": "Import opening costs",
+      "clearBtn": "Clear imported",
+      "desc": "Explicitly import pre-ESI local inventory costs into the financial ledger; fully reversible."
     }
   }
 }
