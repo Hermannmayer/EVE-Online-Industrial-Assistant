@@ -24,6 +24,7 @@ FRESH_ENV_VAR = "EVE_ASSISTANT_APP_ROOT"
 DEFAULT_API_PORT = 8765
 DEFAULT_WEB_PORT = 5173
 IS_WINDOWS = os.name == "nt"
+_RESTART_REQUESTED = 75
 
 
 @dataclass
@@ -253,27 +254,63 @@ def _guard_port(port: int, *, label: str, kill_port: bool) -> bool:
     return not _port_in_use(port)
 
 
-def _print_banner(mode: str, root_label: str, lines: list[str]) -> None:
+def _print_banner(mode: str, root_label: str, lines: list[str], *, allow_restart: bool = False) -> None:
     """输出统一的启动信息横幅。"""
     print("=" * 64)
     print(f"  EVE Online 工业助手 · 一键调试启动器  [{mode}]")
     print(f"  数据根: {root_label}")
     for line in lines:
         print(f"  {line}")
-    print("  按 Ctrl+C 优雅停止全部子进程")
+    if allow_restart:
+        print("  运行中按 [r] 一键热重启，按 [q] 或 Ctrl+C 停止")
+    else:
+        print("  按 Ctrl+C 优雅停止全部子进程")
     print("=" * 64)
 
 
-def _monitor_processes(procs: list[tuple[str, subprocess.Popen[bytes]]]) -> int:
-    """阻塞守护子进程列表；任意主进程退出或收到中断时清理整棵进程树。"""
+def _poll_console_hotkey() -> str | None:
+    """非阻塞轮询 Windows 控制台热键（r=重启, q=停止），非 Windows/非 TTY 返回 None。"""
+    if not IS_WINDOWS or not sys.stdin.isatty():
+        return None
+    import msvcrt
+
+    if not msvcrt.kbhit():
+        return None
+    ch = msvcrt.getwch()
+    if ch in ("\x00", "\xe0"):
+        if msvcrt.kbhit():
+            msvcrt.getwch()
+        return None
+    low = ch.lower()
+    if low == "r":
+        return "restart"
+    if low == "q":
+        return "quit"
+    return None
+
+
+def _monitor_processes(
+    procs: list[tuple[str, subprocess.Popen[bytes]]],
+    *,
+    allow_restart: bool = False,
+) -> int:
+    """阻塞守护子进程列表；任意主进程退出、热键触发或收到中断时清理整棵进程树。"""
     try:
         while True:
+            if allow_restart:
+                action = _poll_console_hotkey()
+                if action == "restart":
+                    print("\n[restart] 收到按键 r，正在停止旧进程并重新启动...")
+                    return _RESTART_REQUESTED
+                if action == "quit":
+                    print("\n[stop] 收到按键 q，正在停止全部调试进程...")
+                    return 0
             for name, proc in procs:
                 code = proc.poll()
                 if code is not None:
                     print(f"[exit] 进程 {name} 已退出 (code={code})，正在清理其余进程...")
                     return int(code)
-            time.sleep(0.4)
+            time.sleep(0.3)
     except KeyboardInterrupt:
         print("\n[stop] 收到 Ctrl+C，正在停止全部调试进程...")
         return 0
@@ -299,6 +336,7 @@ def _run_electron(args: argparse.Namespace, tools: EnvTools) -> int:
         print("       直接跑 --dev 会导致前端请求打向 Vite(5173) 而不是 Sidecar 动态端口。")
         print("       已保留你指定的 --hot；如需正常联调建议使用默认 electron 模式或 web 模式。")
 
+    allow_restart = bool(getattr(args, "_allow_restart", False))
     if use_hot:
         _ensure_npm_deps(WEB_DIR, tools)
         if not _guard_port(args.web_port, label="Vite", kill_port=args.kill_port):
@@ -307,9 +345,10 @@ def _run_electron(args: argparse.Namespace, tools: EnvTools) -> int:
             "Electron + Vite 热重载",
             root_label,
             [f"前端 Vite: http://127.0.0.1:{args.web_port}", "后端 Sidecar: 由 Electron 动态端口拉起"],
+            allow_restart=allow_restart,
         )
         proc = _spawn([str(tools.npm), "run", "dev"], cwd=ELECTRON_DIR, env=env)
-        return _monitor_processes([("electron-dev", proc)])
+        return _monitor_processes([("electron-dev", proc)], allow_restart=allow_restart)
 
     _ensure_web_build(tools, force=args.rebuild)
     hint = (
@@ -317,9 +356,9 @@ def _run_electron(args: argparse.Namespace, tools: EnvTools) -> int:
         if hot_supported
         else "（直连 Sidecar 动态端口，等同发版行为；改前端请用 web 模式或加 --rebuild）"
     )
-    _print_banner("Electron 桌面调试", root_label, [f"模式说明: {hint}"])
+    _print_banner("Electron 桌面调试", root_label, [f"模式说明: {hint}"], allow_restart=allow_restart)
     proc = _spawn([str(electron_cmd), "."], cwd=ELECTRON_DIR, env=env)
-    return _monitor_processes([("electron", proc)])
+    return _monitor_processes([("electron", proc)], allow_restart=allow_restart)
 
 
 def _run_web(args: argparse.Namespace, tools: EnvTools) -> int:
@@ -350,6 +389,7 @@ def _run_web(args: argparse.Namespace, tools: EnvTools) -> int:
         web_url = f"http://127.0.0.1:{args.web_port}"
         if args.port != DEFAULT_API_PORT:
             print(f"[warn] 当前后端端口为 {args.port}，而 web/vite.config.ts 默认代理到 {DEFAULT_API_PORT}。")
+        allow_restart = bool(getattr(args, "_allow_restart", False))
         _print_banner(
             "Web 浏览器热重载",
             root_label,
@@ -358,10 +398,11 @@ def _run_web(args: argparse.Namespace, tools: EnvTools) -> int:
                 f"API 文档: http://127.0.0.1:{args.port}/docs",
                 f"健康检查: http://127.0.0.1:{args.port}/api/health",
             ],
+            allow_restart=allow_restart,
         )
         if not args.no_browser:
             webbrowser.open(web_url)
-        return _monitor_processes(procs)
+        return _monitor_processes(procs, allow_restart=allow_restart)
     finally:
         for _, proc in reversed(procs):
             if proc.poll() is None:
@@ -376,6 +417,7 @@ def _run_api(args: argparse.Namespace, tools: EnvTools) -> int:
     api_cmd = [str(tools.python_exe), "api/server.py", "--host", "127.0.0.1", "--port", str(args.port)]
     if args.token:
         api_cmd.extend(["--token", str(args.token)])
+    allow_restart = bool(getattr(args, "_allow_restart", False))
     _print_banner(
         "仅后端 API",
         root_label,
@@ -385,9 +427,10 @@ def _run_api(args: argparse.Namespace, tools: EnvTools) -> int:
             f"健康检查: http://127.0.0.1:{args.port}/api/health",
             f"鉴权令牌: {'已启用' if args.token else '未启用（便于浏览器调试）'}",
         ],
+        allow_restart=allow_restart,
     )
     proc = _spawn(api_cmd, cwd=ROOT, env=env)
-    return _monitor_processes([("fastapi", proc)])
+    return _monitor_processes([("fastapi", proc)], allow_restart=allow_restart)
 
 
 def _run_check(tools: EnvTools) -> int:
@@ -491,25 +534,30 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    """解析参数并分发到对应启动或检查流程。"""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
-    if hasattr(sys.stderr, "reconfigure"):
-        sys.stderr.reconfigure(errors="replace")
-    args = _build_parser().parse_args(argv)
-    tools = _locate_tools()
-    mode = args.mode
-    if mode is None:
-        if sys.stdin.isatty():
-            mode = _interactive_choice()
-            if mode is None:
-                return 0
-        else:
-            mode = "check"
+def _post_run_prompt(last_mode: str, exit_code: int) -> str:
+    """交互模式下运行结束后询问下一步动作：restart / menu / quit。"""
+    try:
+        raw = input(
+            f"\n[done] 已退出 (code={exit_code})。按 [回车] 立刻重启 [{last_mode}]，输入 [m] 返回菜单，输入 [q] 退出: "
+        )
+    except (EOFError, KeyboardInterrupt):
+        return "quit"
+    ans = raw.strip().lower()
+    if ans == "":
+        return "restart"
+    if ans in {"m", "menu"}:
+        return "menu"
+    if ans in {"q", "quit", "exit"}:
+        return "quit"
+    return "menu"
+
+
+def _dispatch_mode(mode: str, args: argparse.Namespace, tools: EnvTools) -> int:
+    """按模式名分发到对应运行或检查函数。"""
     if mode == "fresh":
         args.fresh = True
-        mode = "electron"
+        return _run_electron(args, tools)
+    args.fresh = False if getattr(args, "_allow_restart", False) else args.fresh
     if mode == "electron":
         return _run_electron(args, tools)
     if mode == "web":
@@ -521,6 +569,40 @@ def main(argv: list[str] | None = None) -> int:
     if mode == "build":
         return _run_build(tools)
     return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    """解析参数并分发到对应启动或检查流程。"""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(errors="replace")
+    args = _build_parser().parse_args(argv)
+    tools = _locate_tools()
+    if args.mode is None and sys.stdin.isatty():
+        args._allow_restart = True
+        mode = _interactive_choice()
+        if mode is None:
+            return 0
+        while True:
+            code = _dispatch_mode(mode, args, tools)
+            if code == _RESTART_REQUESTED:
+                print()
+                continue
+            nxt = _post_run_prompt(mode, code)
+            if nxt == "restart":
+                print()
+                continue
+            if nxt == "menu":
+                print()
+                mode = _interactive_choice()
+                if mode is None:
+                    return 0
+                continue
+            return 0
+
+    mode = args.mode if args.mode is not None else "check"
+    return _dispatch_mode(mode, args, tools)
 
 
 if __name__ == "__main__":
