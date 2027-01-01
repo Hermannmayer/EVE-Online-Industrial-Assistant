@@ -406,7 +406,21 @@ def start_plan(
             message += "；材料机库已绑定 ESI，已锁定成本快照，库存数量由 ESI 同步维护"
     if bp_short_warn:
         message += f"\n{bp_short_warn}"
-    return {"ok": True, "code": "ok", "message": message, "shortfalls": shortfalls, "plan_id": plan_id}
+    absorbed_job_ids: list[int] = []
+    try:
+        from services.industry import esi_job_matching
+
+        absorbed_job_ids = esi_job_matching.try_absorb_cached_esi_jobs_for_plan(int(plan_id))
+    except Exception:
+        log.debug("启动计划后自动吸纳缓存 ESI 作业跳过 plan_id=%s", plan_id, exc_info=True)
+    return {
+        "ok": True,
+        "code": "ok",
+        "message": message,
+        "shortfalls": shortfalls,
+        "plan_id": plan_id,
+        "absorbed_job_ids": absorbed_job_ids,
+    }
 
 
 def _rollback_split(

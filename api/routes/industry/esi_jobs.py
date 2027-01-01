@@ -180,6 +180,29 @@ def bind_and_start_pending_plan(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "plan_id": plan_id, "job_ids": job_ids, "status": next_status}
 
 
+@router.post("/esi-jobs/calibrate-plan")
+def calibrate_plan_from_esi(payload: dict[str, Any]) -> dict[str, Any]:
+    """按当前已绑定的在制/可交付 ESI 作业精确校准本地计划的轮数与线数。"""
+    from services.industry import esi_job_matching
+    from services.infra.event_bus import EVENT_PLANS_CHANGED, get_event_bus
+
+    try:
+        plan_id = int(payload["plan_id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="请提供有效的 plan_id") from exc
+    res = esi_job_matching.calibrate_plan_to_esi_runs(plan_id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=str(res.get("error") or "校准失败"))
+    get_event_bus().publish(EVENT_PLANS_CHANGED, {"action": "calibrate_from_esi", **res})
+    try:
+        from services.storage import asset_snapshot_service
+
+        asset_snapshot_service.record_snapshot()
+    except Exception:
+        log.debug("校准计划后刷新快照跳过", exc_info=True)
+    return res
+
+
 @router.post("/esi-jobs/confirm-complete")
 def confirm_esi_complete(payload: dict[str, Any]) -> dict[str, Any]:
     """一键确认将指定本地计划推进为 `ready` 或走完整完工链路推进为 `completed` 并刷新快照。"""

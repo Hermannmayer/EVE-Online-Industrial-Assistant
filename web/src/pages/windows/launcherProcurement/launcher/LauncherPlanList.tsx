@@ -150,6 +150,24 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                       {t("windows.launcher.planList.materialShortBadge", { count: p.shortfall_count })}
                     </RhineBadge>
                   )}
+                  {st === "pending" && Number(p.esi_unmatched_runs || 0) > 0 && (
+                    <RhineBadge tone="cyan" className="shrink-0">
+                      {t("windows.launcher.planList.esiUnmatchedBadge", {
+                        esi: p.esi_unmatched_runs,
+                        planned: p.planned_total_runs ?? Math.max(1, Number(p.runs || 1)) * Math.max(1, Number(p.parallels || 1)),
+                      })}
+                    </RhineBadge>
+                  )}
+                  {isRunning &&
+                    Number(p.esi_bound_runs || 0) > 0 &&
+                    Number(p.esi_bound_runs || 0) !== Number(p.planned_total_runs || 0) && (
+                      <RhineBadge tone="yellow" className="shrink-0">
+                        {t("windows.launcher.planList.esiBoundMismatchBadge", {
+                          esi: p.esi_bound_runs,
+                          planned: p.planned_total_runs,
+                        })}
+                      </RhineBadge>
+                    )}
                 </div>
                 <div className="text-[11px] text-[var(--text-secondary)] truncate flex items-center gap-2">
                   <span>

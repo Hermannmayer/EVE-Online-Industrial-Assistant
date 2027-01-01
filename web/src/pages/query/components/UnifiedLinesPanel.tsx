@@ -45,6 +45,11 @@ export interface UnifiedLineGroup {
   earliest_remaining_text?: string;
   latest_remaining_text?: string;
   progress_pct: number;
+  planned_total_runs?: number;
+  bound_esi_runs?: number;
+  bound_esi_lines?: number;
+  planned_lines?: number;
+  runs_delta?: number;
   binding_status: string;
   action_needed?: string | null;
   plan_ids: number[];
@@ -75,6 +80,10 @@ export interface EsiReconcileDiffItem {
   product_name?: string;
   plan_ids?: number[];
   job_ids?: number[];
+  planned_runs?: number;
+  esi_runs?: number;
+  planned_lines?: number;
+  esi_lines?: number;
   diff_key?: string;
 }
 
@@ -111,7 +120,7 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
   const [diffBusyKey, setDiffBusyKey] = useState<string | null>(null);
 
   const handleDiffAction = async (
-    action: "dedup" | "confirm" | "claim" | "ignore",
+    action: "dedup" | "confirm" | "claim" | "bind_start" | "calibrate" | "ignore",
     diff: EsiReconcileDiffItem,
     key: string
   ) => {
@@ -120,6 +129,17 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
       if (action === "dedup") {
         await apiSend("POST", "/api/industry/esi-jobs/reconcile-dedup");
         pushToast(t("query.occupancy.diffActionDone"), t("query.occupancy.dedupBtn"), "success");
+      } else if (action === "bind_start" && diff.plan_ids?.[0] && diff.job_ids && diff.job_ids.length > 0) {
+        await apiSend("POST", "/api/industry/esi-jobs/bind-and-start", {
+          plan_id: diff.plan_ids[0],
+          job_ids: diff.job_ids,
+        });
+        pushToast(t("query.occupancy.diffActionDone"), t("query.occupancy.diffActionBindStart"), "success");
+      } else if (action === "calibrate" && diff.plan_ids?.[0]) {
+        await apiSend("POST", "/api/industry/esi-jobs/calibrate-plan", {
+          plan_id: diff.plan_ids[0],
+        });
+        pushToast(t("query.occupancy.diffActionDone"), t("query.occupancy.calibrateDone"), "success");
       } else if (action === "confirm" && diff.plan_ids && diff.plan_ids.length > 0) {
         await apiSend("POST", "/api/industry/esi-jobs/confirm-complete", {
           plan_ids: diff.plan_ids,
@@ -436,14 +456,34 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
                       {diff.message || diff.title || diff.product_name || diff.kind}
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
-                      <RhineButton
-                        size="compact"
-                        disabled={busy}
-                        onClick={() => void handleDiffAction("dedup", diff, key)}
-                      >
-                        {t("query.occupancy.diffActionBind")}
-                      </RhineButton>
-                      {hasPlans && (
+                      {diff.kind === "pending_started_in_game" && hasPlans && hasJobs ? (
+                        <RhineButton
+                          size="compact"
+                          variant="soft"
+                          disabled={busy}
+                          onClick={() => void handleDiffAction("bind_start", diff, key)}
+                        >
+                          {t("query.occupancy.diffActionBindStart")}
+                        </RhineButton>
+                      ) : diff.kind === "runs_mismatch" && hasPlans ? (
+                        <RhineButton
+                          size="compact"
+                          variant="soft"
+                          disabled={busy}
+                          onClick={() => void handleDiffAction("calibrate", diff, key)}
+                        >
+                          {t("query.occupancy.diffActionCalibrate")}
+                        </RhineButton>
+                      ) : (
+                        <RhineButton
+                          size="compact"
+                          disabled={busy}
+                          onClick={() => void handleDiffAction("dedup", diff, key)}
+                        >
+                          {t("query.occupancy.diffActionBind")}
+                        </RhineButton>
+                      )}
+                      {hasPlans && diff.kind !== "pending_started_in_game" && diff.kind !== "runs_mismatch" && (
                         <RhineButton
                           size="compact"
                           disabled={busy}
@@ -525,6 +565,26 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
                       <span className="truncate">{g.product_name}</span>
                     </span>
                     <span className="shrink-0 text-[11px] text-[var(--text-secondary)] tabular-nums flex items-center gap-1">
+                      {(g.bound_esi_runs ?? 0) > 0 && (g.planned_total_runs ?? 0) > 0 && (g.runs_delta ?? 0) !== 0 && (
+                        <span
+                          className={`px-1 rounded-[2px] border ${
+                            (g.runs_delta ?? 0) < 0
+                              ? "bg-[var(--accent-yellow)]/15 text-[var(--accent-yellow)] border-[var(--accent-yellow)]/40"
+                              : "bg-[var(--accent-cyan)]/15 text-[var(--accent-cyan)] border-[var(--accent-cyan)]/40"
+                          }`}
+                        >
+                          {(g.runs_delta ?? 0) < 0
+                            ? t("query.occupancy.runsDeltaShort", {
+                                esi: g.bound_esi_runs,
+                                planned: g.planned_total_runs,
+                              })
+                            : t("query.occupancy.runsDeltaOver", {
+                                esi: g.bound_esi_runs,
+                                planned: g.planned_total_runs,
+                                delta: g.runs_delta,
+                              })}
+                        </span>
+                      )}
                       {(g.duplicate_local_count ?? 0) > 0 && (
                         <span className="px-1 rounded-[2px] bg-[var(--accent-yellow)]/15 text-[var(--accent-yellow)] border border-[var(--accent-yellow)]/40">
                           {t("query.occupancy.dupLocalBadge", { count: g.duplicate_local_count })}

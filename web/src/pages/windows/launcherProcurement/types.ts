@@ -49,6 +49,12 @@ export interface LauncherPlanRow extends IndustryPlanRow {
   executor_options?: LauncherExecutorOption[];
   line_type?: string;
   line_label?: string;
+  planned_total_runs?: number;
+  esi_bound_runs?: number;
+  esi_bound_lines?: number;
+  esi_unmatched_runs?: number;
+  esi_unmatched_lines?: number;
+  esi_unmatched_job_ids?: number[];
 }
 
 export interface LauncherPayload {

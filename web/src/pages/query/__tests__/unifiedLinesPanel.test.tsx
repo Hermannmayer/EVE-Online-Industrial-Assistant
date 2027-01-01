@@ -158,4 +158,52 @@ describe("UnifiedLinesPanel", () => {
     expect(screen.getByText("query.occupancy.modeSoloCorp")).toBeTruthy();
     expect(screen.getByText(/CorpAlt/)).toBeTruthy();
   });
+
+  it("runs_mismatch 差异卡片显示按实开校准按钮并发送 calibrate-plan 请求", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, plan_id: 42, total_runs: 12 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    const onRefresh = vi.fn();
+    render(
+      <UnifiedLinesPanel
+        groups={sampleGroups}
+        loading={false}
+        error={null}
+        diffCount={1}
+        reconcileDiffs={[
+          {
+            kind: "runs_mismatch",
+            diff_key: "runs_mismatch:42:301",
+            plan_ids: [42],
+            job_ids: [301],
+            planned_runs: 10,
+            esi_runs: 12,
+            message: "实开 12/10 轮",
+          },
+        ]}
+        onRefresh={onRefresh}
+      />
+    );
+
+    const diffToggle = screen.getByText("query.occupancy.diffHint").closest("button");
+    expect(diffToggle).toBeTruthy();
+    fireEvent.click(diffToggle!);
+    const calBtn = screen.getByRole("button", { name: "query.occupancy.diffActionCalibrate" });
+    fireEvent.click(calBtn);
+
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/industry/esi-jobs/calibrate-plan"),
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ plan_id: 42 }),
+        })
+      );
+      expect(onRefresh).toHaveBeenCalled();
+    });
+    fetchSpy.mockRestore();
+  });
 });

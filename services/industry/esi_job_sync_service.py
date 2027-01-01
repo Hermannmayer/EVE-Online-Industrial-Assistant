@@ -136,51 +136,20 @@ def upsert_jobs_and_mark_delivered(jobs: list[dict[str, Any]], *, scope: str) ->
 
 
 def auto_bind_matching_jobs(jobs: list[dict[str, Any]], local_plans: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
-    """按「角色优先 + `parallels` 配额」自动将属于本人的未绑定 ESI job 关联到运行中/待交付本地计划。"""
+    """按「总轮数弹性配额 + 多维软优先打分」自动将属于本人的未绑定 ESI job 关联到运行中/待交付本地计划。"""
+    from services.industry import esi_job_matching
+
     bindings = load_bindings_map(active_only=True)
     active_plans = [p for p in local_plans if str(p.get("status") or "").lower() in (*PLAN_RUNNING_STATUSES, "ready")]
-    used_by_plan: dict[int, int] = {}
-    for b in bindings.values():
-        pid_b = int(b["plan_id"])
-        used_by_plan[pid_b] = used_by_plan.get(pid_b, 0) + 1
+    hints: dict[int, dict[str, Any]] = {}
+    try:
+        from services.industry.esi_job_queries import load_plan_match_hints
 
-    plan_by_key: dict[tuple[int, int], list[dict[str, Any]]] = {}
-    for p in active_plans:
-        pid = int(p.get("product_type_id") or 0)
-        if pid > 0:
-            plan_by_key.setdefault((pid, _norm_activity_bucket(_plan_activity_id(p))), []).append(p)
-    new_pairs: list[tuple[int, int]] = []
-    for j in jobs:
-        if j.get("is_mine") is False:
-            continue
-        jid = int(j.get("job_id") or 0)
-        if jid <= 0 or jid in bindings:
-            continue
-        pid = int(j.get("product_type_id") or j.get("blueprint_type_id") or 0)
-        key = (pid, _norm_activity_bucket(int(j.get("activity_id") or 1)))
-        candidates = plan_by_key.get(key) or []
-        if not candidates:
-            continue
-        owner_hint = str(j.get("matched_local_char") or j.get("installer_name") or "").strip().lower()
-        ordered = sorted(
-            candidates,
-            key=lambda p: (
-                0 if owner_hint and str(p.get("char_name") or "").strip().lower() == owner_hint else 1,
-                int(p["id"]),
-            ),
-        )
-        chosen: dict[str, Any] | None = None
-        for p in ordered:
-            p_id = int(p["id"])
-            quota = max(1, int(p.get("parallels") or 1))
-            if used_by_plan.get(p_id, 0) < quota:
-                chosen = p
-                break
-        if chosen is None:
-            continue
-        target_pid = int(chosen["id"])
-        used_by_plan[target_pid] = used_by_plan.get(target_pid, 0) + 1
-        new_pairs.append((target_pid, jid))
+        hints = load_plan_match_hints(active_plans)
+    except Exception:
+        log.debug("读取计划匹配提示跳过", exc_info=True)
+    new_pairs = esi_job_matching.allocate_jobs_to_plans(jobs, active_plans, bindings, hints)
+    for target_pid, jid in new_pairs:
         bindings[jid] = {"plan_id": target_pid, "bind_mode": "auto"}
     if new_pairs:
         now_iso = datetime.now(UTC).isoformat()
@@ -318,6 +287,33 @@ def reconcile_with_local(
             if dkey not in ignored_keys:
                 item["diff_key"] = dkey
                 diffs.append(item)
+        bound_runs = sum(max(1, int(j.get("runs") or 1)) for j in matched)
+        planned_lines = max(1, int(p.get("parallels") or 1))
+        planned_runs = max(1, int(p.get("runs") or 1)) * planned_lines
+        if bound_runs != planned_runs:
+            delta = bound_runs - planned_runs
+            msg = (
+                f"「{p_name}」(#{pid_row}) 实开 {bound_runs}/{planned_runs} 轮（欠开 {-delta} 轮，实开 {len(matched)} 线 vs 计划 {planned_lines} 线）"
+                if delta < 0
+                else f"「{p_name}」(#{pid_row}) 实开 {bound_runs}/{planned_runs} 轮（复用剩图 +{delta} 轮，实开 {len(matched)} 线 vs 计划 {planned_lines} 线）"
+            )
+            item = {
+                "kind": "runs_mismatch",
+                "severity": "info",
+                "product_type_id": int(p.get("product_type_id") or 0),
+                "product_name": p_name,
+                "plan_ids": [pid_row],
+                "job_ids": [int(j["job_id"]) for j in matched],
+                "planned_runs": planned_runs,
+                "esi_runs": bound_runs,
+                "planned_lines": planned_lines,
+                "esi_lines": len(matched),
+                "message": msg,
+            }
+            dkey = build_reconcile_diff_key(item)
+            if dkey not in ignored_keys:
+                item["diff_key"] = dkey
+                diffs.append(item)
 
     pending_by_key: dict[tuple[int, int], list[dict[str, Any]]] = {}
     for p in local_plans:
@@ -400,9 +396,19 @@ def build_unified_groups(
         return g
 
     bound_count_by_plan: dict[int, int] = {}
-    for b in bindings.values():
+    bound_runs_by_plan: dict[int, int] = {}
+    jobs_by_id = {int(j.get("job_id") or 0): j for j in jobs if j.get("job_id")}
+    for jid_b, b in bindings.items():
         p_id = int(b["plan_id"])
         bound_count_by_plan[p_id] = bound_count_by_plan.get(p_id, 0) + 1
+        j_obj = jobs_by_id.get(int(jid_b))
+        bound_runs_by_plan[p_id] = bound_runs_by_plan.get(p_id, 0) + (
+            max(1, int(j_obj.get("runs") or 1)) if j_obj else 1
+        )
+    planned_runs_by_group: dict[tuple[int, int], int] = {}
+    planned_lines_by_group: dict[tuple[int, int], int] = {}
+    bound_runs_by_group: dict[tuple[int, int], int] = {}
+    bound_lines_by_group: dict[tuple[int, int], int] = {}
     for j in jobs:
         prod_tid = int(j.get("product_type_id") or j.get("blueprint_type_id") or 0)
         act_id = int(j.get("activity_id") or 1)
@@ -453,16 +459,29 @@ def build_unified_groups(
         pid_row = int(p["id"])
         p_status = str(p.get("status") or "").lower()
         par = max(1, int(p.get("parallels") or 1))
+        runs = max(1, int(p.get("runs") or 1))
+        target_runs = runs * par
         bound_n = bound_count_by_plan.get(pid_row, 0)
-        rem_par = max(0, par - bound_n) if p_status in (*PLAN_RUNNING_STATUSES, "ready") else par
-        if p_status in (*PLAN_RUNNING_STATUSES, "ready") and bound_n > 0 and rem_par <= 0:
-            continue
+        bound_r = bound_runs_by_plan.get(pid_row, 0)
         prod_tid = int(p.get("product_type_id") or 0)
         act_id = _plan_activity_id(p)
+        g_key = (prod_tid, _norm_activity_bucket(act_id))
+        if p_status in (*PLAN_RUNNING_STATUSES, "ready") and bound_n > 0:
+            planned_runs_by_group[g_key] = planned_runs_by_group.get(g_key, 0) + target_runs
+            planned_lines_by_group[g_key] = planned_lines_by_group.get(g_key, 0) + par
+            bound_runs_by_group[g_key] = bound_runs_by_group.get(g_key, 0) + bound_r
+            bound_lines_by_group[g_key] = bound_lines_by_group.get(g_key, 0) + bound_n
+            rem_runs = max(0, target_runs - bound_r)
+            if rem_runs <= 0:
+                continue
+            rem_par = 1
+            display_runs = rem_runs
+        else:
+            rem_par = par
+            display_runs = target_runs
         g = _bucket(prod_tid, act_id, str(p.get("product_name") or prod_tid))
         if pid_row not in g["plan_ids"]:
             g["plan_ids"].append(pid_row)
-        runs = max(1, int(p.get("runs") or 1))
         if p_status == "pending":
             g["planned_count"] += rem_par
         elif p_status == "ready":
@@ -470,7 +489,7 @@ def build_unified_groups(
         else:
             g["active_count"] += rem_par
         g["line_count"] += rem_par
-        g["total_runs"] += runs * rem_par
+        g["total_runs"] += display_runs
         g["items"].append(
             {
                 "kind": "local_plan",
@@ -479,7 +498,7 @@ def build_unified_groups(
                 "source": "local",
                 "source_label": "本地",
                 "owner": str(p.get("char_name") or ""),
-                "runs": runs * rem_par,
+                "runs": display_runs,
                 "status": "planned" if p_status == "pending" else p_status,
                 "progress_pct": 100.0 if p_status == "ready" else 0.0,
                 "remaining_seconds": None,
@@ -492,6 +511,14 @@ def build_unified_groups(
 
     out = list(groups.values())
     for g in out:
+        g_key = (int(g["product_type_id"]), int(g["activity_id"]))
+        p_total = planned_runs_by_group.get(g_key, 0)
+        b_runs = bound_runs_by_group.get(g_key, 0)
+        g["planned_total_runs"] = p_total
+        g["bound_esi_runs"] = b_runs
+        g["bound_esi_lines"] = bound_lines_by_group.get(g_key, 0)
+        g["planned_lines"] = planned_lines_by_group.get(g_key, 0)
+        g["runs_delta"] = (b_runs - p_total) if (b_runs > 0 and p_total > 0) else 0
         e_rem = g["earliest_remaining_seconds"]
         l_rem = g["latest_remaining_seconds"]
         g["earliest_remaining_text"] = _format_remaining(e_rem) if e_rem is not None else ""

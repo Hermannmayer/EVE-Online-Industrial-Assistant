@@ -3918,6 +3918,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/industry/esi-jobs/calibrate-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Calibrate Plan From Esi
+         * @description 按当前已绑定的在制/可交付 ESI 作业精确校准本地计划的轮数与线数。
+         */
+        post: operations["calibrate_plan_from_esi_api_industry_esi_jobs_calibrate_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/industry/esi-jobs/confirm-complete": {
         parameters: {
             query?: never;
@@ -13072,6 +13092,43 @@ export interface operations {
         };
     };
     bind_and_start_pending_plan_api_industry_esi_jobs_bind_and_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    calibrate_plan_from_esi_api_industry_esi_jobs_calibrate_plan_post: {
         parameters: {
             query?: never;
             header?: never;

@@ -87,6 +87,31 @@ def get_launcher(
     hangar_ids.discard(0)
     stocks = industry_view_service.fetch_material_stock(hangar_ids) if hangar_ids else {}
 
+    from services.industry import esi_job_dedup, esi_job_queries
+
+    esi_bound_by_plan: dict[int, list[dict[str, Any]]] = {}
+    esi_unmatched_by_key: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    try:
+        cached_jobs = esi_job_queries.load_cached_esi_jobs_for_occupancy(include_corp=True)
+        if cached_jobs:
+            bindings_map = esi_job_queries.load_bindings_map(active_only=True)
+            own_cfg = esi_job_dedup.get_ownership_config()
+            local_names, local_ids = esi_job_dedup.load_local_char_names_and_ids()
+            for j in cached_jobs:
+                is_mine, _ = esi_job_dedup.resolve_job_ownership(j, local_names, local_ids, own_cfg)
+                if not is_mine:
+                    continue
+                jid = int(j.get("job_id") or 0)
+                b = bindings_map.get(jid)
+                if b:
+                    esi_bound_by_plan.setdefault(int(b["plan_id"]), []).append(j)
+                else:
+                    prod_tid = int(j.get("product_type_id") or j.get("blueprint_type_id") or 0)
+                    act_b = esi_job_queries._norm_activity_bucket(int(j.get("activity_id") or 1))
+                    esi_unmatched_by_key.setdefault((prod_tid, act_b), []).append(j)
+    except Exception:
+        log.debug("启动器读取 ESI 产线缓存徽标跳过", exc_info=True)
+
     enriched: list[dict[str, Any]] = []
     for p in visible:
         row = dict(p)
@@ -221,6 +246,25 @@ def get_launcher(
         row["line_label"] = line_label(cat)
         row["executor_options"] = executor_options
         row["indent"] = level
+        p_runs = max(1, int(row.get("runs") or 1))
+        p_par = max(1, int(row.get("parallels") or 1))
+        row["planned_total_runs"] = p_runs * p_par
+        bound_jobs = esi_bound_by_plan.get(pid) or []
+        row["esi_bound_lines"] = len(bound_jobs)
+        row["esi_bound_runs"] = sum(max(1, int(j.get("runs") or 1)) for j in bound_jobs)
+        if status == PLAN_STATUS_PENDING:
+            u_key = (
+                int(row.get("product_type_id") or 0),
+                esi_job_queries._norm_activity_bucket(esi_job_queries._plan_activity_id(row)),
+            )
+            u_jobs = esi_unmatched_by_key.get(u_key) or []
+            row["esi_unmatched_lines"] = len(u_jobs)
+            row["esi_unmatched_runs"] = sum(max(1, int(j.get("runs") or 1)) for j in u_jobs)
+            row["esi_unmatched_job_ids"] = [int(j["job_id"]) for j in u_jobs if int(j.get("job_id") or 0) > 0]
+        else:
+            row["esi_unmatched_lines"] = 0
+            row["esi_unmatched_runs"] = 0
+            row["esi_unmatched_job_ids"] = []
         enriched.append(row)
 
     return {

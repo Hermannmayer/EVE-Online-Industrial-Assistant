@@ -399,6 +399,8 @@
         "statusPending": "Pending start",
         "missingBlueprint": "Missing BP",
         "materialShortBadge": "Materials short {{count}}",
+        "esiUnmatchedBadge": "ESI live {{esi}}/{{planned}}",
+        "esiBoundMismatchBadge": "ESI {{esi}}/{{planned}} runs",
         "expand": "Expand ({{count}})",
         "collapse": "Collapse",
         "completeTip": "Click to deliver to hangar",

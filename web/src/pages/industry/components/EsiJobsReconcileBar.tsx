@@ -23,6 +23,7 @@ export interface EsiJobItem {
   product_type_id?: number;
   runs?: number;
   status?: string;
+  is_mine?: boolean;
   progress_pct?: number;
   remaining_seconds?: number;
   remaining_text?: string;
@@ -93,16 +94,22 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
 }) => {
   const { t } = useTranslation();
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
+  const [showOthers, setShowOthers] = useState(false);
 
   const summary = data?.summary ?? { total: 0, personal: 0, corp: 0, ready: 0, active: 0 };
   const diffs = data?.reconcile_diffs ?? [];
 
+  const otherCorpCount = useMemo(
+    () => (data?.jobs ?? []).filter((j) => j.is_mine === false).length,
+    [data]
+  );
+
   const filteredJobs = useMemo(() => {
-    const jobs = data?.jobs ?? [];
+    const jobs = (data?.jobs ?? []).filter((j) => showOthers || j.is_mine !== false);
     if (scopeFilter === "personal") return jobs.filter((j) => !isCorpJob(j));
     if (scopeFilter === "corp") return jobs.filter((j) => isCorpJob(j));
     return jobs;
-  }, [data, scopeFilter]);
+  }, [data, scopeFilter, showOthers]);
 
   if (!open) return null;
 
@@ -154,6 +161,17 @@ export const EsiJobsReconcileBar: React.FC<EsiJobsReconcileBarProps> = ({
               );
             })}
           </div>
+          {otherCorpCount > 0 && (
+            <RhineButton
+              size="compact"
+              variant={showOthers ? "soft" : "ghost"}
+              onClick={() => setShowOthers((v) => !v)}
+            >
+              {showOthers
+                ? t("industry.esiReconcile.hideOthers", { count: otherCorpCount })
+                : t("industry.esiReconcile.showOthers", { count: otherCorpCount })}
+            </RhineButton>
+          )}
           <RhineButton size="compact" disabled={loading} onClick={onRefresh}>
             {loading ? t("industry.esiReconcile.syncing") : t("industry.esiReconcile.refresh")}
           </RhineButton>

@@ -66,4 +66,38 @@ describe("EsiJobsReconcileBar", () => {
     expect(screen.getByText("Rifter")).toBeInTheDocument();
     expect(screen.queryByText("Hurricane")).not.toBeInTheDocument();
   });
+
+  it("默认隐藏非本人军团产线，点击切换按钮后展示", () => {
+    const withOther: EsiJobsResp = {
+      ...SAMPLE_DATA,
+      jobs: [
+        ...SAMPLE_DATA.jobs,
+        {
+          job_id: 303,
+          source: "corp",
+          is_mine: false,
+          installer_name: "Other Member",
+          product_name: "Stranger Carrier",
+          status: "active",
+          progress_pct: 10,
+        },
+      ],
+    };
+    render(
+      <EsiJobsReconcileBar
+        open={true}
+        loading={false}
+        error={null}
+        data={withOther}
+        onRefresh={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByText("Stranger Carrier")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "industry.esiReconcile.showOthers" }));
+    expect(screen.getByText("Stranger Carrier")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "industry.esiReconcile.hideOthers" }));
+    expect(screen.queryByText("Stranger Carrier")).not.toBeInTheDocument();
+  });
 });

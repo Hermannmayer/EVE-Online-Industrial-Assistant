@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from core.constants import PLAN_RUNNING_STATUSES
@@ -56,14 +57,105 @@ def load_local_plans_for_reconcile(*, include_pending: bool = True) -> list[dict
     try:
         rows = get_container().db.query_all(
             "user",
-            f"SELECT id, product_type_id, product_name, runs, parallels, char_name, status, activity, started_at, calculated_time "
+            f"SELECT id, product_type_id, product_name, runs, parallels, char_name, status, activity, "
+            f"started_at, calculated_time, mat_hangar_id, deposit_hangar_id "
             f"FROM production_plans WHERE LOWER(COALESCE(status, '')) IN ({ph})",
             statuses,
         )
         return [dict(r) for r in rows]
     except Exception:
-        log.debug("读取本地工业计划失败", exc_info=True)
-        return []
+        try:
+            rows = get_container().db.query_all(
+                "user",
+                f"SELECT id, product_type_id, product_name, runs, parallels, char_name, status, activity, started_at, calculated_time "
+                f"FROM production_plans WHERE LOWER(COALESCE(status, '')) IN ({ph})",
+                statuses,
+            )
+            return [dict(r) for r in rows]
+        except Exception:
+            log.debug("读取本地工业计划失败", exc_info=True)
+            return []
+
+
+def load_plan_match_hints(plans: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """为本地计划推导 ESI 匹配提示（来源偏好、建筑 ID 与已绑定蓝图实体 ID）。"""
+    plan_ids = [int(p["id"]) for p in plans if p.get("id") and int(p["id"]) > 0]
+    if not plan_ids:
+        return {}
+    hints: dict[int, dict[str, Any]] = {
+        pid: {"preferred_source": None, "preferred_location_id": None, "bound_bp_ids": set()} for pid in plan_ids
+    }
+    hangar_ids = {
+        int(hid) for p in plans for hid in (p.get("mat_hangar_id"), p.get("deposit_hangar_id")) if hid and int(hid) > 0
+    }
+    try:
+        with get_container().db.connect("user") as conn:
+            tables = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            hangar_meta: dict[int, tuple[str | None, int | None]] = {}
+            if hangar_ids and "hangars" in tables:
+                cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(hangars)").fetchall()}
+                if "esi_binding" in cols:
+                    hph = ",".join("?" for _ in hangar_ids)
+                    for hid_raw, raw_bind in conn.execute(
+                        f"SELECT id, esi_binding FROM hangars WHERE id IN ({hph})",
+                        tuple(sorted(hangar_ids)),
+                    ).fetchall():
+                        if not raw_bind:
+                            continue
+                        try:
+                            b = json.loads(str(raw_bind)) if isinstance(raw_bind, str) else dict(raw_bind)
+                        except (TypeError, ValueError):
+                            continue
+                        mode = str(b.get("mode") or "").strip().lower()
+                        pref_src = mode if mode in ("corp", "personal") else None
+                        loc_raw = b.get("location_id")
+                        pref_loc = int(loc_raw) if loc_raw and str(loc_raw).isdigit() and int(loc_raw) > 0 else None
+                        hangar_meta[int(hid_raw)] = (pref_src, pref_loc)
+            for p in plans:
+                pid = int(p.get("id") or 0)
+                if pid not in hints:
+                    continue
+                for hid_raw in (p.get("mat_hangar_id"), p.get("deposit_hangar_id")):
+                    if not hid_raw or int(hid_raw) <= 0:
+                        continue
+                    meta = hangar_meta.get(int(hid_raw))
+                    if not meta:
+                        continue
+                    if hints[pid]["preferred_source"] is None and meta[0] is not None:
+                        hints[pid]["preferred_source"] = meta[0]
+                    if hints[pid]["preferred_location_id"] is None and meta[1] is not None:
+                        hints[pid]["preferred_location_id"] = meta[1]
+
+            if "plan_blueprint_bindings" in tables:
+                pph = ",".join("?" for _ in plan_ids)
+                if "user_blueprints" in tables:
+                    ub_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(user_blueprints)").fetchall()}
+                    if "esi_item_id" in ub_cols:
+                        for pid_raw, bp_id, esi_item_id in conn.execute(
+                            f"SELECT b.plan_id, b.blueprint_id, ub.esi_item_id "
+                            f"FROM plan_blueprint_bindings b "
+                            f"LEFT JOIN user_blueprints ub ON ub.id = b.blueprint_id "
+                            f"WHERE b.plan_id IN ({pph})",
+                            tuple(plan_ids),
+                        ).fetchall():
+                            h = hints.get(int(pid_raw))
+                            if h is None:
+                                continue
+                            if esi_item_id and int(esi_item_id) > 0:
+                                h["bound_bp_ids"].add(int(esi_item_id))
+                            elif bp_id and int(bp_id) > 0:
+                                h["bound_bp_ids"].add(int(bp_id))
+                    else:
+                        for pid_raw, bp_id in conn.execute(
+                            f"SELECT plan_id, blueprint_id FROM plan_blueprint_bindings WHERE plan_id IN ({pph})",
+                            tuple(plan_ids),
+                        ).fetchall():
+                            h = hints.get(int(pid_raw))
+                            if h is not None and bp_id and int(bp_id) > 0:
+                                h["bound_bp_ids"].add(int(bp_id))
+    except Exception:
+        log.debug("读取计划 ESI 匹配提示失败，降级为空提示", exc_info=True)
+    return hints
 
 
 def load_bindings_map(*, active_only: bool = True) -> dict[int, dict[str, Any]]:
@@ -116,4 +208,5 @@ __all__ = [
     "load_bindings_map",
     "load_cached_esi_jobs_for_occupancy",
     "load_local_plans_for_reconcile",
+    "load_plan_match_hints",
 ]

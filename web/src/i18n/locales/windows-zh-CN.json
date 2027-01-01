@@ -399,6 +399,8 @@
         "statusPending": "待启动",
         "missingBlueprint": "缺图",
         "materialShortBadge": "缺料 {{count}}",
+        "esiUnmatchedBadge": "ESI 已开 {{esi}}/{{planned}} 轮",
+        "esiBoundMismatchBadge": "ESI {{esi}}/{{planned}} 轮",
         "expand": "展开({{count}})",
         "collapse": "折叠",
         "completeTip": "点击下线入库",
