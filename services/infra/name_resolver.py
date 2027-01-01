@@ -442,10 +442,13 @@ def resolve_system_name(conn: sqlite3.Connection, solar_system_id: int) -> str:
 def resolve_system_names_batch(
     conn: sqlite3.Connection,
     solar_system_ids: list[int],
+    *,
+    language: str | None = None,
 ) -> dict[int, str]:
-    """批量查询星系显示名（中英对照），减少数据库往返。"""
+    """批量查询星系显示名；默认中英对照，language='en-US' 时仅返回英文名。"""
     if not solar_system_ids:
         return {}
+    en_only = language == "en-US"
     result: dict[int, str] = {}
     for chunk in chunked(list(dict.fromkeys(solar_system_ids))):
         placeholders = in_placeholders(len(chunk))
@@ -456,20 +459,27 @@ def resolve_system_names_batch(
         for sid, en in rows:
             sid = int(sid)
             en = en or ""
-            zh = term.system_name(en) if en else None
-            result[sid] = f"{zh} ({en})" if zh else (en or str(sid))
+            if en_only:
+                result[sid] = en or str(sid)
+            else:
+                zh = term.system_name(en) if en else None
+                result[sid] = f"{zh} ({en})" if zh else (en or str(sid))
     return result
 
 
 def resolve_system_display_names_batch(solar_system_ids: list[int]) -> dict[int, str]:
-    """批量查询星系显示名；异常返回空 dict。"""
+    """批量查询星系显示名（按当前界面语言返回英文或中英对照）；异常返回空 dict。"""
     if not solar_system_ids:
         return {}
     try:
         from core.container import get_container
 
         with get_container().db.connect("ref") as conn:
-            return resolve_system_names_batch(conn, solar_system_ids)
+            return resolve_system_names_batch(
+                conn,
+                solar_system_ids,
+                language=current_item_language(),
+            )
     except Exception:
         # 吞的是 reference.db 查询异常：调用方对空 dict 已有兜底
         log.warning("星系显示名批量解析失败，按空结果处理", exc_info=True)

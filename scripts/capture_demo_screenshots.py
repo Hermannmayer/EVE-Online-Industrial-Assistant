@@ -17,6 +17,8 @@ def _run_capture(theme: str, lang: str, out_dir: Path) -> int:
     env["CAPTURE_SHOTS"] = "1"
     env["SHOT_THEME"] = theme
     env["SHOT_LANG"] = lang
+    env["EVE_DEMO_LANG"] = lang
+    env["E2E_PORT"] = "18766" if lang == "en-US" else "18765"
     env["SHOT_OUT"] = str(out_dir.resolve())
 
     npx = shutil.which("npx") or "npx"

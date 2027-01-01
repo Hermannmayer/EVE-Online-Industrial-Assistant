@@ -55,7 +55,7 @@
       "hoursMinutes": "{{hours}}h {{minutes}}m"
     },
     "columns": {
-      "zhName": "Chinese name",
+      "zhName": "Item",
       "enName": "English name",
       "item": "Item",
       "title": "Title",

@@ -70,6 +70,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="构建完全合成的演示数据集（公开 README 截图用，零账号数据）")
     parser.add_argument("--root", default=str(DEMO_ROOT), help="演示根目录（默认 %%TEMP%%/eve-demo-root）")
     parser.add_argument("--source-root", default=str(SOURCE_ROOT), help="公共 schema/SDE 来源（默认本仓库）")
+    parser.add_argument("--lang", choices=("zh-CN", "en-US"), default="zh-CN", help="演示数据语言")
     parser.add_argument("--anchor-date", default="", help="数据锚定日期 YYYY-MM-DD（默认今天）；用于复现同一份数据")
     parser.add_argument("--check-only", action="store_true", help="只跑自检，不重建数据")
     args = parser.parse_args()

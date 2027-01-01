@@ -112,13 +112,17 @@ class BlueprintRepository:
                     JOIN ancestors a ON mt.market_group_id = a.id
                     WHERE mt.parent_group_id IS NOT NULL
                 )
-                SELECT DISTINCT mt.market_group_id, mt.parent_group_id, mt.zh_name
+                SELECT DISTINCT mt.market_group_id, mt.parent_group_id, mt.zh_name, mt.en_name
                 FROM market_tree mt
                 WHERE mt.market_group_id IN (SELECT id FROM ancestors)
-                ORDER BY mt.zh_name
                 """
             ).fetchall()
-            return [{"id": i, "p": p, "n": z or f"G{i}"} for i, p, z in rows]
+            from services.infra import name_resolver
+
+            lang = name_resolver.current_item_language()
+            out = [{"id": i, "p": p, "n": name_resolver.pick_item_name(z, e, lang) or f"G{i}"} for i, p, z, e in rows]
+            out.sort(key=lambda d: str(d["n"]).lower())
+            return out
 
     def get_product_market_groups(self, type_ids: Iterable[int]) -> dict[int, int]:
         """产物 type_id → 市场分类 id（`{product_type_id: market_group_id}`）。

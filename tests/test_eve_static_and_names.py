@@ -233,6 +233,12 @@ class TestResolveSystemNamesBatch:
             result = name_resolver.resolve_system_names_batch(conn, [30000142, 30000143])
         assert result == {30000142: "吉他 (Jita)", 30000143: "Maire"}
 
+    def test_batch_en_only(self, db_manager):
+        _add_solar_systems(db_manager)
+        with db_manager.connect("ref") as conn:
+            result = name_resolver.resolve_system_names_batch(conn, [30000142, 30000143], language="en-US")
+        assert result == {30000142: "Jita", 30000143: "Maire"}
+
     def test_empty(self, db_manager):
         with db_manager.connect("ref") as conn:
             assert name_resolver.resolve_system_names_batch(conn, []) == {}

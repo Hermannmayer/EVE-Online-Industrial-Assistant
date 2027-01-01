@@ -582,7 +582,7 @@
           "salesTax": "Sales tax: {{value}} ISK"
         },
         "columns": {
-          "zhName": "Chinese name",
+          "zhName": "Name",
           "buyPrice": "Buy price ({{hub}})",
           "sellPrice": "Sell price ({{hub}})",
           "cost": "Cost",

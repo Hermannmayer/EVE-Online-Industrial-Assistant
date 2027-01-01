@@ -54,10 +54,17 @@ def _rows_to_dicts(rows) -> list[dict]:
 
 
 def fetch_market_tree() -> list[dict]:
+    from services.infra import name_resolver
+
+    lang = name_resolver.current_item_language()
     with get_container().db.connect("ref") as conn:
         c = conn.cursor()
-        c.execute("SELECT market_group_id,parent_group_id,zh_name FROM market_tree ORDER BY zh_name")
-        return [{"id": i, "p": p, "n": z or f"G{i}"} for i, p, z in c.fetchall()]
+        c.execute("SELECT market_group_id,parent_group_id,zh_name,en_name FROM market_tree")
+        out = [
+            {"id": i, "p": p, "n": name_resolver.pick_item_name(z, e, lang) or f"G{i}"} for i, p, z, e in c.fetchall()
+        ]
+        out.sort(key=lambda d: str(d["n"]).lower())
+        return out
 
 
 def fetch_items(

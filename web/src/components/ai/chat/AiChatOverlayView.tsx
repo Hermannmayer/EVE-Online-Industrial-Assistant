@@ -74,7 +74,11 @@ export const AiChatOverlayView: React.FC<AiChatOverlayViewProps> = ({
     scrollToBottom,
   } = chat;
 
-  const sessionTitle = activeSession?.title || t("shell.ai");
+  const rawTitle = activeSession?.title?.trim() || "";
+  const sessionTitle =
+    !rawTitle || rawTitle === "\u9ed8\u8ba4\u5bf9\u8bdd" || rawTitle === "\u65b0\u5bf9\u8bdd"
+      ? t("common.ai.session.newTitle")
+      : rawTitle;
   const pinnedOpen = isWide && drawerOpen;
 
   return (

@@ -62,16 +62,32 @@ _DEMO_SEED = json.loads(
 
 SEED = int(_DEMO_SEED["seed"])
 
-CHAR_MAIN = str(_DEMO_SEED["characters"]["main"])
-CHAR_ALT = str(_DEMO_SEED["characters"]["alt"])
+DEMO_LANG = (_argv_value("--lang") or os.environ.get("EVE_DEMO_LANG") or "zh-CN").strip()
+IS_DEMO_EN = DEMO_LANG.lower().startswith("en")
+
+DEMO_ISSUERS: tuple[tuple[int, str], ...]
+if IS_DEMO_EN:
+    CHAR_MAIN = "Demo Industrialist"
+    CHAR_ALT = "Demo Trader"
+    HANGAR_MAIN = "Demo Main Hangar"
+    HANGAR_LINE = "Demo Production Line"
+    HANGAR_REACTOR = "Demo Reactor"
+    HANGAR_TRADE = "Demo Trade Hub"
+    DEMO_ISSUERS = (
+        (900000001, "Demo Logistics Corp"),
+        (900000002, "Demo Freight Co"),
+        (900000003, "Demo Mining Group"),
+    )
+else:
+    CHAR_MAIN = str(_DEMO_SEED["characters"]["main"])
+    CHAR_ALT = str(_DEMO_SEED["characters"]["alt"])
+    HANGAR_MAIN = str(_DEMO_SEED["hangars"]["main"])
+    HANGAR_LINE = str(_DEMO_SEED["hangars"]["line"])
+    HANGAR_REACTOR = str(_DEMO_SEED["hangars"]["reactor"])
+    HANGAR_TRADE = str(_DEMO_SEED["hangars"]["trade"])
+    DEMO_ISSUERS = tuple((int(cid), str(name)) for cid, name in _DEMO_SEED["demo_issuers"])
+
 CHAR_NAMES = (CHAR_MAIN, CHAR_ALT)
-
-HANGAR_MAIN = str(_DEMO_SEED["hangars"]["main"])
-HANGAR_LINE = str(_DEMO_SEED["hangars"]["line"])
-HANGAR_REACTOR = str(_DEMO_SEED["hangars"]["reactor"])
-HANGAR_TRADE = str(_DEMO_SEED["hangars"]["trade"])
-
-DEMO_ISSUERS = tuple((int(cid), str(name)) for cid, name in _DEMO_SEED["demo_issuers"])
 
 HUB_REGIONS: dict[str, int] = {str(k): int(v) for k, v in _DEMO_SEED["hub_regions"].items()}
 
@@ -187,15 +203,16 @@ def _connect_demo_ref() -> sqlite3.Connection:
 
 def pick_demo_items(conn: sqlite3.Connection) -> dict:
     """从公共 SDE 里确定性挑出演示用物品种类（可制造品/反应产物/材料/矿石/蓝图）。"""
-    # 可制造品：有 manufacturing 蓝图产物、且是已发布的市场物品（有中文名）
+    name_col = "i.en_name" if IS_DEMO_EN else "i.zh_name"
+    # 可制造品：有 manufacturing 蓝图产物、且是已发布的市场物品
     products = conn.execute(
-        """
-        SELECT bp.product_type_id, bp.blueprint_type_id, i.zh_name
+        f"""
+        SELECT bp.product_type_id, bp.blueprint_type_id, {name_col}
           FROM bp.blueprint_products bp
           JOIN item i ON i.type_id = bp.product_type_id
          WHERE bp.activity = 'manufacturing'
            AND i.market_group_id IS NOT NULL
-           AND COALESCE(i.zh_name, '') <> ''
+           AND COALESCE({name_col}, '') <> ''
            AND bp.product_type_id > 0
          GROUP BY bp.product_type_id
          ORDER BY bp.product_type_id
@@ -210,13 +227,13 @@ def pick_demo_items(conn: sqlite3.Connection) -> dict:
 
     # 反应产物
     reactions = conn.execute(
-        """
-        SELECT bp.product_type_id, bp.blueprint_type_id, i.zh_name
+        f"""
+        SELECT bp.product_type_id, bp.blueprint_type_id, {name_col}
           FROM bp.blueprint_products bp
           JOIN item i ON i.type_id = bp.product_type_id
          WHERE bp.activity = 'reaction'
            AND i.market_group_id IS NOT NULL
-           AND COALESCE(i.zh_name, '') <> ''
+           AND COALESCE({name_col}, '') <> ''
          GROUP BY bp.product_type_id
          ORDER BY bp.product_type_id
          LIMIT 60

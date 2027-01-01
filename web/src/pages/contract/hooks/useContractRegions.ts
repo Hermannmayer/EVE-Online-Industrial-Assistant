@@ -65,7 +65,8 @@ function loadSelectedRegionIdsFromStorage(): number[] {
  * @returns 星域状态与操作方法集合
  */
 export function useContractRegions(defaultLabel: string): ContractRegionsState {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isEn = i18n.resolvedLanguage === "en-US";
   const regionBoxRef = useRef<HTMLDivElement>(null);
   const regionSuggestReqRef = useRef(0);
 
@@ -107,12 +108,18 @@ export function useContractRegions(defaultLabel: string): ContractRegionsState {
     if (selectedRegionIds.length === 1) {
       const found = savedRegions.find((r) => r.region_id === selectedRegionIds[0]);
       if (found) {
-        setRegionLabel(found.en_name ? `${found.name} (${found.en_name})` : found.name);
+        setRegionLabel(
+          isEn
+            ? found.en_name || found.name
+            : found.en_name
+              ? `${found.name} (${found.en_name})`
+              : found.name
+        );
       }
       return;
     }
     setRegionLabel(t("contract.region.selectedCount", { count: selectedRegionIds.length }));
-  }, [selectedRegionIds, savedRegions, t]);
+  }, [selectedRegionIds, savedRegions, t, isEn]);
 
   useEffect(() => {
     const q = regionQuery.trim();

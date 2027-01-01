@@ -272,18 +272,25 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
                           className="flex-1 min-w-0 h-5 px-1 rounded-[2px] bg-[var(--bg-dark)] border border-[var(--primary)] text-[var(--text-bright)] outline-none"
                           style={{ fontSize: "var(--fs-xs)" }}
                         />
-                      ) : (
-                        <span
-                          className="flex-1 min-w-0 truncate"
-                          title={s.title || t("common.ai.session.newTitle")}
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            startEditing(s);
-                          }}
-                        >
-                          {s.title || t("common.ai.session.newTitle")}
-                        </span>
-                      )}
+                      ) : (() => {
+                        const rawTitle = s.title?.trim() || "";
+                        const displayTitle =
+                          !rawTitle || rawTitle === "\u9ed8\u8ba4\u5bf9\u8bdd" || rawTitle === "\u65b0\u5bf9\u8bdd"
+                            ? t("common.ai.session.newTitle")
+                            : rawTitle;
+                        return (
+                          <span
+                            className="flex-1 min-w-0 truncate"
+                            title={displayTitle}
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              startEditing(s);
+                            }}
+                          >
+                            {displayTitle}
+                          </span>
+                        );
+                      })()}
 
                       {!isEditing && (
                         <div className="hidden group-hover:flex items-center gap-0.5 shrink-0 bg-inherit pl-1">

@@ -50,6 +50,7 @@ async function shot(page: Page, filename: string): Promise<void> {
 
 test.describe("Demo screenshots capture", () => {
   test.skip(!ENABLED, "Set CAPTURE_SHOTS=1 via scripts/capture_demo_screenshots.py to run");
+  test.use({ locale: SHOT_LANG });
 
   test("captures 7 showcase screenshots", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -60,18 +61,21 @@ test.describe("Demo screenshots capture", () => {
       { lang: SHOT_LANG }
     );
 
-    // 先通过 API 写入目标主题与语言
+    // 先通过 API 写入目标主题与语言（后端仅支持 PATCH）
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    await page.request.put("/api/system/settings", {
+    const patchResp = await page.request.patch("/api/system/settings", {
       data: {
         theme: SHOT_THEME,
         language: SHOT_LANG,
-        splash_enabled: false,
       },
     });
+    expect(patchResp.ok()).toBeTruthy();
     await page.reload({ waitUntil: "networkidle" });
     const sidebar = page.locator('nav[data-tour-id="tour-sidebar-nav"]');
     await expect(sidebar).toBeVisible();
+    await expect(sidebar.locator('button[data-nav-key="industry"]')).toContainText(
+      SHOT_LANG === "en-US" ? /Industry/ : /工业制造/
+    );
     await page.waitForTimeout(1000);
     await dismissInitDialog(page);
     await dismissOnboardingCard(page);

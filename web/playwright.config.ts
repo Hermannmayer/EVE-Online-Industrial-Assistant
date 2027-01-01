@@ -26,7 +26,8 @@ export default defineConfig({
     command: `uv run --frozen python scripts/e2e_server.py --port ${port}`,
     cwd: repoRoot,
     url: `${baseURL}/api/health`,
-    reuseExistingServer: !process.env.CI && process.env.E2E_FORCE_SYNTHETIC !== "1",
+    reuseExistingServer:
+      !process.env.CI && process.env.E2E_FORCE_SYNTHETIC !== "1" && process.env.CAPTURE_SHOTS !== "1",
     timeout: 120_000,
   },
 });

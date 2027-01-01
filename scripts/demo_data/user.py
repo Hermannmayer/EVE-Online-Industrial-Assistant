@@ -20,6 +20,7 @@ from .common import (
     HANGAR_REACTOR,
     HANGAR_TRADE,
     HUB_REGIONS,
+    IS_DEMO_EN,
     MINERAL_TYPES,
     PLEX_TYPE_ID,
     SOURCE_DATA_DIR,
@@ -58,10 +59,42 @@ def build_user_db(
 
         # ── 机库（名字全部虚构） ──
         hangars = [
-            (1, HANGAR_MAIN, "演示用总仓（合成数据）", 30000142, "npc_station", 0.0, None),
-            (2, HANGAR_LINE, "演示用生产线（合成数据）", 30000142, "engineering_complex", 0.03, None),
-            (3, HANGAR_REACTOR, "演示用反应堆（合成数据）", 30002187, "refinery", 0.05, None),
-            (4, HANGAR_TRADE, "演示用贸易仓（合成数据）", 30000142, "npc_station", 0.0, None),
+            (
+                1,
+                HANGAR_MAIN,
+                "Demo Main Hangar (synthetic)" if IS_DEMO_EN else "演示用总仓（合成数据）",
+                30000142,
+                "npc_station",
+                0.0,
+                None,
+            ),
+            (
+                2,
+                HANGAR_LINE,
+                "Demo Production Line (synthetic)" if IS_DEMO_EN else "演示用生产线（合成数据）",
+                30000142,
+                "engineering_complex",
+                0.03,
+                None,
+            ),
+            (
+                3,
+                HANGAR_REACTOR,
+                "Demo Reactor (synthetic)" if IS_DEMO_EN else "演示用反应堆（合成数据）",
+                30002187,
+                "refinery",
+                0.05,
+                None,
+            ),
+            (
+                4,
+                HANGAR_TRADE,
+                "Demo Trade Hub (synthetic)" if IS_DEMO_EN else "演示用贸易仓（合成数据）",
+                30000142,
+                "npc_station",
+                0.0,
+                None,
+            ),
         ]
         conn.executemany(
             "INSERT OR REPLACE INTO hangars (id, name, notes, solar_system_id, facility_type, facility_tax, rigs) "
@@ -124,7 +157,7 @@ def build_user_db(
                     rng.choice([0, 12, 16, 20]),
                     runs,
                     1 if is_bpo else rng.randint(1, 4),
-                    "演示蓝图（合成数据）",
+                    "Demo blueprint (synthetic)" if IS_DEMO_EN else "演示蓝图（合成数据）",
                     round(price_of(bp_type_id) * 0.02, 2),
                 )
             )
@@ -207,7 +240,7 @@ def build_user_db(
                     qty_total,
                     remain,
                     60003760,
-                    f"演示枢纽空间站 {index % 4 + 1}",
+                    f"Demo Hub Station {index % 4 + 1}" if IS_DEMO_EN else f"演示枢纽空间站 {index % 4 + 1}",
                     type_id,
                     _item_name(conn_ref, type_id),
                     f"{(anchor - timedelta(days=index)).isoformat()}T11:20:00Z",
@@ -241,10 +274,10 @@ def build_user_db(
             sell_now = price_of(type_id) * 1.04
             if index == 2:  # 这一行触发：卖价 ≥ 阈值
                 threshold_sell = round(sell_now * 0.95, 2)
-                note = "演示：已触发卖价提醒（合成数据）"
+                note = "Demo: sell alert triggered (synthetic)" if IS_DEMO_EN else "演示：已触发卖价提醒（合成数据）"
             else:
                 threshold_sell = round(sell_now * 1.35, 2)
-                note = "演示关注（合成数据）"
+                note = "Demo watchlist (synthetic)" if IS_DEMO_EN else "演示关注（合成数据）"
             watch_rows.append(
                 (
                     type_id,
@@ -278,7 +311,7 @@ def build_user_db(
                     "Jita",
                     "normal",
                     "pending",
-                    "演示采购项（合成数据）",
+                    "Demo procurement item (synthetic)" if IS_DEMO_EN else "演示采购项（合成数据）",
                     f"{anchor.isoformat()} 09:20:00",
                 )
                 for index in range(6)
@@ -353,9 +386,11 @@ def _count(conn: sqlite3.Connection, table: str) -> int:
 
 def _item_name(conn_ref: sqlite3.Connection, type_id: int) -> str:
     row = conn_ref.execute("SELECT zh_name, en_name FROM item WHERE type_id = ?", (int(type_id),)).fetchone()
+    fallback = f"Demo Item #{type_id}" if IS_DEMO_EN else f"演示物品 #{type_id}"
     if not row:
-        return f"演示物品 #{type_id}"
-    return str(row[0] or row[1] or f"演示物品 #{type_id}")
+        return fallback
+    primary, secondary = (row[1], row[0]) if IS_DEMO_EN else (row[0], row[1])
+    return str(primary or secondary or fallback)
 
 
 def _build_plan_rows(
@@ -411,7 +446,7 @@ def _build_plan_rows(
         output_location=HANGAR_MAIN,
         materials_ready=0,
         material_short="",
-        notes="演示：待启动，材料缺口由小助手显示",
+        notes="Demo: ready to start, shortage tracked" if IS_DEMO_EN else "演示：待启动，材料缺口由小助手显示",
         activity="manufacturing",
         **mother,
     )
@@ -437,7 +472,7 @@ def _build_plan_rows(
         component_parent_type_id=int(products[0][0]),
         output_location=HANGAR_MAIN,
         materials_ready=1,
-        notes="演示：母项 1 的自制件",
+        notes="Demo: sub-component of plan 1" if IS_DEMO_EN else "演示：母项 1 的自制件",
         activity="manufacturing",
         **child_a,
     )
@@ -462,7 +497,7 @@ def _build_plan_rows(
         component_parent_type_id=int(products[0][0]),
         output_location=HANGAR_MAIN,
         materials_ready=1,
-        notes="演示：母项 1 的自制件（第二张）",
+        notes="Demo: sub-component #2 of plan 1" if IS_DEMO_EN else "演示：母项 1 的自制件（第二张）",
         activity="manufacturing",
         **child_b,
     )
@@ -492,7 +527,7 @@ def _build_plan_rows(
             },
             ensure_ascii=False,
         ),
-        notes="演示：生产中",
+        notes="Demo: in production" if IS_DEMO_EN else "演示：生产中",
         activity="manufacturing",
         **prod4,
     )
@@ -517,7 +552,7 @@ def _build_plan_rows(
         demand=0,
         output_location=HANGAR_REACTOR,
         materials_ready=1,
-        notes="演示：反应作业进行中",
+        notes="Demo: reaction in progress" if IS_DEMO_EN else "演示：反应作业进行中",
         activity="reaction",
         profit=round(float(prices.price.get(int(reaction_product[0])) or 1000.0) * 90, 2),
         margin=18.5,
@@ -543,7 +578,7 @@ def _build_plan_rows(
         output_location=HANGAR_MAIN,
         materials_ready=1,
         deposited=0,
-        notes="演示：成品待下线",
+        notes="Demo: ready to deliver" if IS_DEMO_EN else "演示：成品待下线",
         activity="manufacturing",
         **prod6,
     )
@@ -552,7 +587,7 @@ def _build_plan_rows(
     row7 = _spec(
         id=7,
         product_type_id=copy_bp,
-        product_name=_bp_display_name(bp_label="演示拷贝"),
+        product_name=_bp_display_name(bp_label="Demo Copy" if IS_DEMO_EN else "演示拷贝"),
         blueprint_type_id=copy_bp,
         assigned_blueprint_id=bpo_by_type.get(copy_bp),
         status="pending",
@@ -565,7 +600,7 @@ def _build_plan_rows(
         solar_system_id=30000142,
         output_location=HANGAR_MAIN,
         materials_ready=1,
-        notes="演示：拷贝作业（科研）",
+        notes="Demo: copying job (science)" if IS_DEMO_EN else "演示：拷贝作业（科研）",
         activity="copying",
         profit=0.0,
         margin=0.0,
@@ -577,7 +612,7 @@ def _build_plan_rows(
     row8 = _spec(
         id=8,
         product_type_id=invention_bp,
-        product_name=_bp_display_name(bp_label="演示发明"),
+        product_name=_bp_display_name(bp_label="Demo Invention" if IS_DEMO_EN else "演示发明"),
         blueprint_type_id=invention_bp,
         assigned_blueprint_id=any_bp.get(invention_bp),
         status="pending",
@@ -590,7 +625,7 @@ def _build_plan_rows(
         solar_system_id=30000142,
         output_location=HANGAR_MAIN,
         materials_ready=1,
-        notes="演示：发明作业（科研）",
+        notes="Demo: invention job (science)" if IS_DEMO_EN else "演示：发明作业（科研）",
         activity="invention",
         decryptor_type_id=34268,
         success_rate=0.52,
@@ -604,7 +639,7 @@ def _build_plan_rows(
     row9 = _spec(
         id=9,
         product_type_id=research_bp,
-        product_name=_bp_display_name(bp_label="演示材料效率研究"),
+        product_name=_bp_display_name(bp_label="Demo ME Research" if IS_DEMO_EN else "演示材料效率研究"),
         blueprint_type_id=research_bp,
         assigned_blueprint_id=bpo_by_type.get(research_bp),
         status="pending",
@@ -617,7 +652,7 @@ def _build_plan_rows(
         solar_system_id=30000142,
         output_location=HANGAR_MAIN,
         materials_ready=1,
-        notes="演示：材料效率研究（科研）",
+        notes="Demo: ME research (science)" if IS_DEMO_EN else "演示：材料效率研究（科研）",
         activity="researching_material_efficiency",
         research_target_level=10,
         profit=0.0,
@@ -629,7 +664,7 @@ def _build_plan_rows(
     row10 = _spec(
         id=10,
         product_type_id=research_bp2,
-        product_name=_bp_display_name(bp_label="演示生产效率研究"),
+        product_name=_bp_display_name(bp_label="Demo TE Research" if IS_DEMO_EN else "演示生产效率研究"),
         blueprint_type_id=research_bp2,
         assigned_blueprint_id=bpo_by_type.get(research_bp2),
         status="pending",
@@ -642,7 +677,7 @@ def _build_plan_rows(
         solar_system_id=30000142,
         output_location=HANGAR_MAIN,
         materials_ready=1,
-        notes="演示：生产效率研究（科研）",
+        notes="Demo: TE research (science)" if IS_DEMO_EN else "演示：生产效率研究（科研）",
         activity="researching_time_efficiency",
         research_target_level=10,
         profit=0.0,
@@ -668,7 +703,7 @@ def _build_plan_rows(
         output_location=HANGAR_MAIN,
         materials_ready=1,
         deposited=1,
-        notes="演示：已完成",
+        notes="Demo: completed" if IS_DEMO_EN else "演示：已完成",
         activity="manufacturing",
         **prod11,
     )
@@ -688,7 +723,7 @@ def _build_plan_rows(
         solar_system_id=30002187,
         output_location=HANGAR_REACTOR,
         materials_ready=1,
-        notes="演示：第二个人物的产线",
+        notes="Demo: second character line" if IS_DEMO_EN else "演示：第二个人物的产线",
         activity="manufacturing",
         **prod12,
     )
@@ -759,7 +794,7 @@ def _spec(**fields) -> dict:
 
 def _bp_display_name(bp_label: str) -> str:
     """科研计划的 `product_name`（产物是蓝图）—— 名字明显是演示数据。"""
-    return f"{bp_label}（演示蓝图）"
+    return f"{bp_label} (Demo Blueprint)" if IS_DEMO_EN else f"{bp_label}（演示蓝图）"
 
 
 # ════════════════════════════════════════════════════════════════
@@ -802,6 +837,7 @@ def build_data_dir(anchor: date, market: dict) -> dict:
         {
             "update_regions": list(HUB_REGIONS.keys()),
             "theme": "rhine-lab-dark",
+            "language": "en-US" if IS_DEMO_EN else "zh-CN",
             "settings_version": 1,
             "default_mat_hangar_id": 2,
             "price_settings": {
@@ -876,14 +912,14 @@ def build_data_dir(anchor: date, market: dict) -> dict:
             "items": [
                 {
                     "type_id": int(market["history_types"][3]),
-                    "name": "演示候选物品 1",
+                    "name": "Demo Candidate 1" if IS_DEMO_EN else "演示候选物品 1",
                     "from_hub": "Jita",
                     "to_hub": "Amarr",
                     "qty": 500,
                 },
                 {
                     "type_id": int(market["history_types"][9]),
-                    "name": "演示候选物品 2",
+                    "name": "Demo Candidate 2" if IS_DEMO_EN else "演示候选物品 2",
                     "from_hub": "Amarr",
                     "to_hub": "Dodixie",
                     "qty": 1200,

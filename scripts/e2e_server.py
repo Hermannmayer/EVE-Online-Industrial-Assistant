@@ -166,7 +166,7 @@ def _bootstrap_minimal_dbs(app_root: Path) -> None:
     init_fresh_user_db(db_dir / "user.db")
 
 
-def _seed_onboarding_done(app_root: Path) -> None:
+def _seed_onboarding_done(app_root: Path, demo_lang: str = "zh-CN") -> None:
     """预设已完成新手引导与演示模式设置，避免弹窗遮罩阻挡 E2E 交互。"""
     data_dir = app_root / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -187,6 +187,7 @@ def _seed_onboarding_done(app_root: Path) -> None:
     }
     existing["ui_layout"] = ui_layout
     existing["splash_enabled"] = False
+    existing["language"] = demo_lang
     settings_path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -263,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     force_synthetic = args.synthetic or os.environ.get("E2E_FORCE_SYNTHETIC") == "1"
+    demo_lang = os.environ.get("EVE_DEMO_LANG", "zh-CN").strip() or "zh-CN"
     temp_root = Path(tempfile.mkdtemp(prefix="eve-e2e-")).resolve()
     os.environ["EVE_ASSISTANT_APP_ROOT"] = str(temp_root)
     if str(ROOT) not in sys.path:
@@ -273,7 +275,14 @@ def main(argv: list[str] | None = None) -> int:
         src_bp = ROOT / "database" / "blueprint.db"
         if not force_synthetic and src_ref.exists() and src_bp.exists():
             proc = subprocess.run(
-                [sys.executable, str(ROOT / "scripts" / "build_demo_data.py"), "--root", str(temp_root)],
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "build_demo_data.py"),
+                    "--root",
+                    str(temp_root),
+                    "--lang",
+                    demo_lang,
+                ],
                 cwd=ROOT,
                 check=False,
             )
@@ -290,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
         ensure_all_schemas()
         get_container().plan_repo.ensure_table()
         ensure_inventory_tables()
-        _seed_onboarding_done(temp_root)
+        _seed_onboarding_done(temp_root, demo_lang=demo_lang)
 
         from api.app import create_app
 

@@ -115,6 +115,7 @@ _RELEASE_ALLOWED_EXACT = frozenset(
         "pyproject.toml",
         "uv.lock",
         "README.md",
+        "README.zh-CN.md",
         "desktop-electron/package.json",
         "desktop-electron/package-lock.json",
         "desktop-electron/electron-builder.yml",

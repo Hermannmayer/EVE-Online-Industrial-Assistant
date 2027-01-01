@@ -48,7 +48,8 @@ export const ContractToolbar: React.FC<ContractToolbarProps> = ({
   selectUniverseAll,
   setCharName,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isEn = i18n.resolvedLanguage === "en-US";
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -69,7 +70,10 @@ export const ContractToolbar: React.FC<ContractToolbarProps> = ({
     if (selectedRegionIds.length === 0) return t("contract.region.allUniverse");
     if (selectedRegionIds.length === 1) {
       const found = savedRegions.find((r) => r.region_id === selectedRegionIds[0]);
-      if (found) return found.en_name ? `${found.name} (${found.en_name})` : found.name;
+      if (found) {
+        if (isEn) return found.en_name || found.name;
+        return found.en_name ? `${found.name} (${found.en_name})` : found.name;
+      }
       return regionLabel || String(selectedRegionIds[0]);
     }
     return t("contract.region.selectedCount", { count: selectedRegionIds.length });
@@ -115,8 +119,14 @@ export const ContractToolbar: React.FC<ContractToolbarProps> = ({
                           className="flex items-center justify-between gap-1.5 px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
                         >
                           <div className="min-w-0 truncate">
-                            <span className="text-[var(--text-primary)] font-medium">{s.name}</span>
-                            <span className="text-[var(--text-secondary)] ml-1">({s.en_name})</span>
+                            {isEn ? (
+                              <span className="text-[var(--text-primary)] font-medium">{s.en_name || s.name}</span>
+                            ) : (
+                              <>
+                                <span className="text-[var(--text-primary)] font-medium">{s.name}</span>
+                                <span className="text-[var(--text-secondary)] ml-1">({s.en_name})</span>
+                              </>
+                            )}
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
                             {!alreadySaved && (
@@ -177,11 +187,17 @@ export const ContractToolbar: React.FC<ContractToolbarProps> = ({
                         onChange={() => toggleSelectRegion(r.region_id)}
                         className="accent-[var(--primary)] shrink-0 cursor-pointer"
                       />
-                      <span className="truncate font-medium">{r.name}</span>
-                      {r.en_name && (
-                        <span className="text-[11px] text-[var(--text-secondary)] truncate">
-                          ({r.en_name})
-                        </span>
+                      {isEn ? (
+                        <span className="truncate font-medium">{r.en_name || r.name}</span>
+                      ) : (
+                        <>
+                          <span className="truncate font-medium">{r.name}</span>
+                          {r.en_name && (
+                            <span className="text-[11px] text-[var(--text-secondary)] truncate">
+                              ({r.en_name})
+                            </span>
+                          )}
+                        </>
                       )}
                     </label>
                     <div className="flex items-center gap-1 shrink-0">

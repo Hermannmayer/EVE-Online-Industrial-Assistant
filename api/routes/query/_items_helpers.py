@@ -147,7 +147,8 @@ for _evt in (
 
 
 def _get_cached_flat_tree(manufacturable_only: bool) -> list[dict[str, Any]]:
-    cache_key = "mfg" if manufacturable_only else "all"
+    lang = name_resolver.current_item_language()
+    cache_key = f"{'mfg' if manufacturable_only else 'all'}:{lang}"
     cached = _mfg_tree_cache.get(cache_key)
     if cached is not None:
         return cast(list[dict[str, Any]], cached)
