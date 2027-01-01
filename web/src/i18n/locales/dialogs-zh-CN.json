@@ -1727,7 +1727,7 @@
         "coreGroupSubtitle": "默认勾选，已验证可用，均为基础只读/常用能力",
         "personalGroupTitle": "个人仓库与工业（可选）",
         "personalGroupSubtitle": "按需勾选即可授权读取个人资产、蓝图与工业产线",
-        "corpGroupTitle": "小军团仓库与工业（可选）",
+        "corpGroupTitle": "军团仓库与工业（可选）",
         "corpGroupSubtitle": "按需勾选即可授权；角色在游戏内需具备标注的军团权限",
         "groupSelectedRatio": "{{selected}}/{{total}} 已选",
         "authorizeNewBtn": "按所选权限授权 / 添加新角色"

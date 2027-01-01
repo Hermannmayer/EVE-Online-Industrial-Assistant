@@ -2847,7 +2847,7 @@ export interface paths {
         };
         /**
          * Preview Esi Inventory
-         * @description 拉取个人或军团 ESI 资产/蓝图并按空间站/建筑与 CorpSAG 分部返回聚合预览树。
+         * @description 拉取个人或军团 ESI 资产/蓝图并按星系/空间站或建筑/CorpSAG 分部返回聚合预览树。
          */
         get: operations["preview_esi_inventory_api_inventory_esi_preview_get"];
         put?: never;

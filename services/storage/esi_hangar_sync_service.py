@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import time
 from datetime import UTC, datetime
 from typing import Any
 
 from core.container import get_container
 from core.logger import log
+from core.sql_utils import chunked, in_placeholders
 from services.esi import esi_oauth_service
 from services.esi.asset_tree_resolver import (
+    PLAYER_STRUCTURE_ID_MIN,
     format_division_label,
     get_cached_tree,
     invalidate_asset_tree_cache,
@@ -23,6 +27,86 @@ from services.market.financial_cost_bridge import lookup_ledger_unit_costs
 from services.storage import esi_blueprint_reconcile, hangar_service
 
 DEFAULT_HANGAR_CACHE_TTL_SECONDS = 3600
+_CORP_NAME_CACHE: dict[int, tuple[float, str]] = {}
+_CORP_NAME_TTL_S = 86400.0
+
+
+def _resolve_corp_name(corp_id: int) -> str:
+    """通过公开 ESI 获取军团名称（带 24h 进程内缓存，失败优雅降级为空串）。"""
+    cid = int(corp_id or 0)
+    if cid <= 0:
+        return ""
+    now = time.monotonic()
+    cached = _CORP_NAME_CACHE.get(cid)
+    if cached and (now - cached[0]) < _CORP_NAME_TTL_S:
+        return cached[1]
+    try:
+        import urllib.request
+
+        from core.outbound_http import OutboundPolicy, open_url
+        from services.esi import esi_oauth_scopes
+
+        req = urllib.request.Request(
+            f"{esi_oauth_scopes.ESI_BASE.rstrip('/')}/corporations/{cid}/",
+            headers={"User-Agent": "EVE-Industrial-Assistant"},
+        )
+        with open_url(req, policy=OutboundPolicy.TRUSTED_API, timeout=3.0, max_retries=0) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        name = str((payload or {}).get("name") or "").strip()
+        if name:
+            _CORP_NAME_CACHE[cid] = (now, name)
+        return name
+    except Exception:
+        log.debug("解析军团名称失败 corp_id=%s", cid, exc_info=True)
+        return ""
+
+
+def _resolve_station_meta(loc_ids: set[int]) -> dict[int, tuple[str, int, str]]:
+    """批量解析 NPC 空间站为 `{station_id: (station_name, solar_system_id, solar_system_en_name)}`。"""
+    npc_ids = sorted(int(lid) for lid in loc_ids if 0 < int(lid) < PLAYER_STRUCTURE_ID_MIN)
+    if not npc_ids:
+        return {}
+    out: dict[int, tuple[str, int, str]] = {}
+    try:
+        with get_container().db.connect("ref") as conn:
+            for batch in chunked(npc_ids, 400):
+                marks = in_placeholders(len(batch))
+                rows = conn.execute(
+                    f"SELECT s.station_id, s.station_name, COALESCE(s.solar_system_id, 0), COALESCE(ss.solar_system_name, '') "
+                    f"FROM station s LEFT JOIN solar_system ss ON ss.solar_system_id = s.solar_system_id "
+                    f"WHERE s.station_id IN ({marks})",
+                    tuple(batch),
+                ).fetchall()
+                for sid, sname, sys_id, sys_name in rows:
+                    out[int(sid)] = (str(sname or f"位置 {sid}"), int(sys_id or 0), str(sys_name or ""))
+    except Exception:
+        log.debug("ESI 预览批量解析 NPC 空间站与星系失败", exc_info=True)
+    return out
+
+
+def _resolve_systems_by_prefix(names: set[str]) -> dict[str, tuple[int, str]]:
+    """根据建筑名前缀（如 `New Caldari - ...`）批量匹配 `solar_system` 表。"""
+    clean = sorted({n.strip() for n in names if n and n.strip()})
+    if not clean:
+        return {}
+    out: dict[str, tuple[int, str]] = {}
+    try:
+        with get_container().db.connect("ref") as conn:
+            for batch in chunked(clean, 200):
+                lower_vals = [n.lower() for n in batch]
+                marks = in_placeholders(len(lower_vals))
+                rows = conn.execute(
+                    f"SELECT solar_system_id, solar_system_name FROM solar_system "
+                    f"WHERE LOWER(solar_system_name) IN ({marks})",
+                    tuple(lower_vals),
+                ).fetchall()
+                for sys_id, sys_name in rows:
+                    key = str(sys_name or "").strip().lower()
+                    if key:
+                        out[key] = (int(sys_id), str(sys_name or ""))
+    except Exception:
+        log.debug("按玩家建筑前缀解析星系失败", exc_info=True)
+    return out
 
 
 def _resolve_type_names(type_ids: set[int]) -> dict[int, str]:
@@ -138,10 +222,39 @@ def fetch_and_group_esi_inventory(
     type_ids = {int(it.get("type_id") or 0) for it in raw_items if int(it.get("type_id") or 0) > 0}
     loc_ids = {int(it.get("location_id") or 0) for it in raw_items if int(it.get("location_id") or 0) > 0}
     type_names = _resolve_type_names(type_ids)
-    station_names = _resolve_station_names(loc_ids)
+    station_meta = _resolve_station_meta(loc_ids)
     struct_names = safe_resolve_structure_names(char_id or res.get("character_id"), loc_ids)
-    if struct_names:
-        station_names.update(struct_names)
+
+    prefixes = {
+        sname.split(" - ", 1)[0].strip() for sname in struct_names.values() if isinstance(sname, str) and " - " in sname
+    }
+    prefix_sys_map = _resolve_systems_by_prefix(prefixes)
+
+    loc_info: dict[int, tuple[str, int, str, str]] = {}
+    all_sys_ids: set[int] = set()
+    for lid in loc_ids:
+        if lid in station_meta:
+            sname, sys_id, sys_name = station_meta[lid]
+            loc_info[lid] = (sname, sys_id, sys_name, "station")
+            if sys_id > 0:
+                all_sys_ids.add(sys_id)
+        elif lid in struct_names:
+            sname = str(struct_names[lid] or f"建筑 #{lid}")
+            pref = sname.split(" - ", 1)[0].strip().lower() if " - " in sname else ""
+            sys_id, sys_name = prefix_sys_map.get(pref, (0, ""))
+            loc_info[lid] = (sname, sys_id, sys_name, "structure")
+            if sys_id > 0:
+                all_sys_ids.add(sys_id)
+        else:
+            kind_lbl = "structure" if lid >= PLAYER_STRUCTURE_ID_MIN else "other"
+            loc_info[lid] = (f"建筑/容器 #{lid}" if lid > 0 else "未知位置", 0, "", kind_lbl)
+
+    sys_display_map: dict[int, str] = {}
+    if all_sys_ids:
+        try:
+            sys_display_map = name_resolver.resolve_system_display_names_batch(sorted(all_sys_ids))
+        except Exception:
+            log.debug("解析星系双语名称跳过", exc_info=True)
 
     grouped: dict[str, dict[str, Any]] = {}
     for raw in raw_items:
@@ -152,15 +265,21 @@ def fetch_and_group_esi_inventory(
         loc_flag = str(raw.get("location_flag") or ("CorpSAG1" if is_corp else "Hangar"))
         div_label = format_division_label(loc_flag, divisions, is_corp=is_corp)
         key = f"{lid}:{loc_flag}"
-        loc_name = station_names.get(lid) or (f"建筑/容器 #{lid}" if lid > 0 else "未知位置")
+        loc_name, sys_id, raw_sys_name, loc_kind = loc_info.get(
+            lid, (f"建筑/容器 #{lid}" if lid > 0 else "未知位置", 0, "", "other")
+        )
+        sys_display = sys_display_map.get(sys_id) or raw_sys_name or "未知星系"
         bucket = grouped.get(key)
         if bucket is None:
             label = f"{loc_name} · {div_label}" if is_corp else loc_name
             bucket = {
                 "key": key,
                 "label": label,
+                "solar_system_id": sys_id,
+                "solar_system_name": sys_display,
                 "location_id": lid,
                 "location_name": loc_name,
+                "location_kind": loc_kind,
                 "division": div_label,
                 "location_flag": loc_flag,
                 "count": 0,
@@ -199,13 +318,38 @@ def fetch_and_group_esi_inventory(
         bucket["items"].append(item_entry)
         bucket["count"] += 1
 
-    groups = sorted(grouped.values(), key=lambda g: (-int(g["count"]), str(g["label"])))
+    for bucket in grouped.values():
+        agg_qty: dict[int, tuple[str, int]] = {}
+        for it in bucket["items"]:
+            it_tid = int(it.get("type_id") or 0)
+            if it_tid <= 0:
+                continue
+            prev = agg_qty.get(it_tid)
+            q_add = max(1, int(it.get("quantity") or 1))
+            if prev is None:
+                agg_qty[it_tid] = (str(it.get("name") or it_tid), q_add)
+            else:
+                agg_qty[it_tid] = (prev[0], prev[1] + q_add)
+        top_sorted = sorted(agg_qty.items(), key=lambda kv: (-kv[1][1], kv[1][0]))[:5]
+        bucket["top_items"] = [{"type_id": k, "name": v[0], "quantity": v[1]} for k, v in top_sorted]
+
+    groups = sorted(
+        grouped.values(),
+        key=lambda g: (
+            str(g.get("solar_system_name") or ""),
+            str(g.get("location_name") or ""),
+            str(g.get("location_flag") or ""),
+        ),
+    )
+    corp_id_val = res.get("corporation_id")
+    corp_name = _resolve_corp_name(int(corp_id_val or 0)) if (is_corp and corp_id_val) else ""
     return {
         "ok": True,
         "scope": scope,
         "kind": kind,
         "char_id": res.get("character_id"),
-        "corp_id": res.get("corporation_id"),
+        "corp_id": corp_id_val,
+        "corp_name": corp_name,
         "groups": groups,
         "warnings": warnings,
         "divisions_warning": res.get("divisions_warning"),

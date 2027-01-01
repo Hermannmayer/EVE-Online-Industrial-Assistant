@@ -235,8 +235,8 @@ def preview_esi_inventory(
     include_containers: bool = Query(default=True),
     force_refresh: bool = Query(default=False),
 ) -> dict[str, Any]:
-    """拉取个人或军团 ESI 资产/蓝图并按空间站/建筑与 CorpSAG 分部返回聚合预览树。"""
-    return _fetch_and_group(
+    """拉取个人或军团 ESI 资产/蓝图并按星系/空间站或建筑/CorpSAG 分部返回聚合预览树。"""
+    return esi_hangar_sync_service.fetch_and_group_esi_inventory(
         scope=scope,
         kind=kind,
         char_id=char_id,
@@ -502,8 +502,9 @@ def apply_esi_inventory(payload: dict[str, Any]) -> dict[str, Any]:
     char_id = int(char_id_raw) if char_id_raw not in (None, "", 0) else None
     group_keys_raw = payload.get("group_keys") or []
     selected_keys = {str(k) for k in group_keys_raw if str(k).strip()}
+    save_binding = bool(payload.get("save_binding", False))
 
-    preview = _fetch_and_group(
+    preview = esi_hangar_sync_service.fetch_and_group_esi_inventory(
         scope=scope,
         kind=kind,
         char_id=char_id,
@@ -528,6 +529,31 @@ def apply_esi_inventory(payload: dict[str, Any]) -> dict[str, Any]:
         mode=mode,
         chosen_groups=chosen_groups,
     )
+    if res.get("ok") and save_binding and len(chosen_groups) == 1:
+        from services.storage import hangar_service
+
+        grp = chosen_groups[0]
+        binding_payload: dict[str, Any] = {
+            "mode": scope,
+            "char_id": char_id or preview.get("char_id"),
+            "corporation_id": preview.get("corp_id") if scope == "corp" else None,
+            "location_id": grp.get("location_id"),
+            "location_name": grp.get("location_name"),
+            "location_flag": grp.get("location_flag"),
+            "division": grp.get("location_flag") if scope == "corp" else None,
+            "division_label": grp.get("division") if scope == "corp" else None,
+            "last_synced_at": datetime.now(UTC).isoformat(),
+        }
+        try:
+            hangar_service.save_hangar_esi_binding(hangar_id, binding_payload)
+            res["bound"] = True
+            sys_id = int(grp.get("solar_system_id") or 0)
+            if sys_id > 0 and not hangar_service.get_hangar_system_id(hangar_id):
+                hangar_service.update_hangar_system(hangar_id, sys_id)
+        except Exception as exc:
+            log.warning("ESI 导入后自动绑定机库失败 hid=%s: %s", hangar_id, exc)
+            res["bound"] = False
+            res["binding_warning"] = str(exc)
     if res.get("ok") and int(res.get("applied") or 0) > 0:
         _refresh_asset_snapshot_safe()
     return res
