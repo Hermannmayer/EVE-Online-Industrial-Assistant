@@ -2,10 +2,12 @@
  * 机库设置对话框：双 Tab（机库配置 / 默认机库）与两步删除确认。
  */
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RhineDialog } from "../../ui/RhineDialog";
-import { RhineButton, RhineSelect, RhineTabs } from "../../ui/RhineControls";
+import { RhineBadge, RhineButton, RhineSelect, RhineTabs } from "../../ui/RhineControls";
+import { EsiDiscoverHangarsDialog } from "./EsiDiscoverHangarsDialog";
+import { buildHangarSettingsTree, countHangarsByLocation } from "./hangarTree";
 import {
   CORP_DIVISION_OPTIONS,
   DEFAULT_HANGAR_ROWS,
@@ -62,8 +64,26 @@ export const HangarSettingsDialog: React.FC = () => {
     requestDelete,
     confirmDelete,
     saveAll,
+    loadHangars,
     otherHangars,
   } = useHangarSettings();
+
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+
+  const hangarTree = useMemo(
+    () =>
+      buildHangarSettingsTree(hangars, drafts, {
+        unboundSystemLabel: t("dialogs.config.hangarSettings.unboundSystem"),
+        unboundLocationLabel: t("dialogs.config.hangarSettings.unboundLocation"),
+      }),
+    [hangars, drafts, t]
+  );
+
+  const sharedLocationCount = useMemo(() => {
+    const locId = Number(currentDraft?.esi_binding?.location_id ?? 0);
+    if (locId <= 0) return 0;
+    return countHangarsByLocation(hangars, drafts).get(locId) ?? 0;
+  }, [currentDraft?.esi_binding?.location_id, hangars, drafts]);
 
   return (
     <>
@@ -103,6 +123,13 @@ export const HangarSettingsDialog: React.FC = () => {
                 {/* 左侧：增删改 + 列表 */}
                 <div className="w-[260px] shrink-0 flex flex-col gap-2 min-h-0">
                   <div className="flex flex-wrap gap-1">
+                    <RhineButton
+                      size="compact"
+                      variant="primary"
+                      onClick={() => setDiscoverOpen(true)}
+                    >
+                      {t("dialogs.config.hangarSettings.discoverBtn")}
+                    </RhineButton>
                     <RhineButton
                       size="compact"
                       onClick={() => {
@@ -157,34 +184,58 @@ export const HangarSettingsDialog: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="flex-1 min-h-0 overflow-auto rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)]">
+                  <div className="flex-1 min-h-0 overflow-auto rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] p-1 space-y-1.5">
                     {hangars.length === 0 ? (
                       <div className="p-4 text-center text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>
                         {t("dialogs.config.hangarSettings.noHangars")}
                       </div>
                     ) : (
-                      hangars.map((h) => {
-                        const d = drafts[h.id];
-                        const active = h.id === selectedId;
-                        const label = d?.system_name ? `${d.name} (${d.system_name})` : d?.name || h.name;
-                        return (
-                          <button
-                            key={h.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedId(h.id);
-                              setDeleteTarget(null);
-                            }}
-                            className={`w-full text-left px-2.5 h-8 truncate cursor-pointer border-b border-[var(--border)]/30 transition-colors ${
-                              active
-                                ? "bg-[var(--bg-surface-light)] text-[var(--text-bright)] font-medium"
-                                : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                            }`}
-                          >
-                            {dirtyIds.has(h.id) ? `• ${label}` : label}
-                          </button>
-                        );
-                      })
+                      hangarTree.map((sys) => (
+                        <div key={sys.systemKey} className="space-y-0.5">
+                          <div className="px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] truncate">
+                            {sys.systemName}
+                          </div>
+                          {sys.locations.map((loc) => (
+                            <div key={loc.locationKey} className="space-y-0.5">
+                              <div className="px-2 py-0.5 text-[10px] text-[var(--text-secondary)]/85 truncate bg-[var(--bg-muted)]/35 rounded-[2px]">
+                                {loc.locationName}
+                              </div>
+                              {loc.items.map((leaf) => {
+                                const active = leaf.hangar.id === selectedId;
+                                const modeLabel =
+                                  leaf.mode === "corp"
+                                    ? t("dialogs.config.hangarSettings.modeCorpShort")
+                                    : leaf.mode === "personal"
+                                    ? t("dialogs.config.hangarSettings.modePersonalShort")
+                                    : t("dialogs.config.hangarSettings.modeManualShort");
+                                const tone = leaf.mode === "corp" ? "cyan" : leaf.mode === "personal" ? "green" : "neutral";
+                                return (
+                                  <button
+                                    key={leaf.hangar.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedId(leaf.hangar.id);
+                                      setDeleteTarget(null);
+                                    }}
+                                    className={`w-full text-left pl-3 pr-2 py-1 rounded-[2px] flex items-center justify-between gap-1.5 cursor-pointer transition-colors ${
+                                      active
+                                        ? "bg-[var(--bg-surface-light)] text-[var(--text-bright)] font-medium border border-[var(--primary)]/40"
+                                        : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-transparent"
+                                    }`}
+                                  >
+                                    <span className="truncate text-[11px]">
+                                      {dirtyIds.has(leaf.hangar.id) ? `• ${leaf.draft?.name || leaf.hangar.name}` : leaf.draft?.name || leaf.hangar.name}
+                                    </span>
+                                    <RhineBadge tone={tone} className="!text-[9px] shrink-0">
+                                      {modeLabel}
+                                    </RhineBadge>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ))}
+                        </div>
+                      ))
                     )}
                   </div>
                 </div>
@@ -221,10 +272,64 @@ export const HangarSettingsDialog: React.FC = () => {
                         </div>
                       </div>
 
+                      {/* 快捷默认用途 */}
+                      <div className="p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="font-semibold text-[var(--text-bright)]">
+                            {t("dialogs.config.hangarSettings.quickDefaultsTitle")}
+                          </div>
+                          <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>
+                            {t("dialogs.config.hangarSettings.quickDefaultsHint")}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {DEFAULT_HANGAR_ROWS.map((row) => {
+                            const checked = defaults[row.key] === selectedId;
+                            return (
+                              <label
+                                key={row.key}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border cursor-pointer transition-colors ${
+                                  checked
+                                    ? "bg-[var(--primary)]/12 border-[var(--primary)]/60 text-[var(--text-bright)]"
+                                    : "bg-[var(--bg-dark)]/40 border-[var(--border)] text-[var(--text-primary)] hover:border-[var(--primary)]/40"
+                                }`}
+                                style={{ fontSize: "var(--fs-sm)" }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const nextChecked = e.target.checked;
+                                    setDefaults((prev) => ({
+                                      ...prev,
+                                      [row.key]: nextChecked
+                                        ? selectedId
+                                        : prev[row.key] === selectedId
+                                          ? ""
+                                          : prev[row.key],
+                                    }));
+                                    setDefaultsDirty(true);
+                                  }}
+                                  className="accent-[var(--primary)]"
+                                />
+                                <span>{row.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       {/* 设施类型 */}
                       <div className="p-3 rounded-[2px] bg-[var(--bg-surface)] border border-[var(--border)] space-y-2">
-                        <div className="font-semibold text-[var(--text-bright)]">
-                          {t("dialogs.config.hangarSettings.facilityTitle")}
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="font-semibold text-[var(--text-bright)]">
+                            {t("dialogs.config.hangarSettings.facilityTitle")}
+                          </div>
+                          {sharedLocationCount >= 2 && (
+                            <RhineBadge tone="green" className="!text-[10px]">
+                              {t("dialogs.config.hangarSettings.sharedLocationHint", { count: sharedLocationCount })}
+                            </RhineBadge>
+                          )}
                         </div>
                         <div className="grid grid-cols-[72px_1fr] gap-2 items-center">
                           <span className="text-right text-[var(--text-secondary)]">
@@ -624,6 +729,14 @@ export const HangarSettingsDialog: React.FC = () => {
           const display = sys.zh_name || sys.name || String(sys.solar_system_id);
           patchDraft(selectedId, { system_id: sys.solar_system_id, system_name: display });
         }}
+      />
+
+      <EsiDiscoverHangarsDialog
+        open={discoverOpen}
+        onOpenChange={setDiscoverOpen}
+        hangars={hangars}
+        esiChars={esiChars}
+        onProvisioned={() => loadHangars(selectedId)}
       />
     </>
   );

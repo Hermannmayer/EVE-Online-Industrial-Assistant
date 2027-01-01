@@ -433,6 +433,7 @@ export function useHangarSettings() {
     requestDelete,
     confirmDelete,
     saveAll,
+    loadHangars,
     otherHangars,
   };
 }

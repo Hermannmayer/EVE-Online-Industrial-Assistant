@@ -426,3 +426,79 @@ def delete_hangar_esi_binding(hangar_id: int) -> None:
         data = dict(data)
         data["esi_bindings"] = next_bindings
         write_json(_hangar_config_path(), data, indent=2, fsync=True)
+
+
+def get_all_location_profiles() -> dict[str, dict]:
+    """从 `hangar_config.json` 读取全部建筑级设施档案（key 为 `location_id` 字符串）。"""
+    with _ESI_BINDING_LOCK:
+        data, failed = read_json_strict(_hangar_config_path())
+        if failed or not isinstance(data, dict):
+            return {}
+        raw = data.get("location_profiles")
+        if not isinstance(raw, dict):
+            return {}
+        return {str(k): dict(v) for k, v in raw.items() if isinstance(v, dict)}
+
+
+def get_location_profile(location_id: int | None) -> dict | None:
+    """读取指定 `location_id` 的共享设施档案，不存在则返回 None。"""
+    if not location_id or int(location_id) <= 0:
+        return None
+    return get_all_location_profiles().get(str(int(location_id)))
+
+
+def save_location_profile_and_sync_hangars(
+    location_id: int,
+    *,
+    location_name: str = "",
+    solar_system_id: int | None = None,
+    facility_type: str | None = None,
+    facility_tax: float | None = None,
+    rigs: list[int] | None = None,
+    _db: DatabaseManager | None = None,
+) -> dict:
+    """持久化建筑级共享设施档案，并自动同步到该建筑下绑定的全部机库。"""
+    loc_id = int(location_id or 0)
+    if loc_id <= 0:
+        return {"ok": False, "location_id": loc_id, "synced_hangar_ids": [], "profile": None}
+    key = str(loc_id)
+    with _ESI_BINDING_LOCK:
+        data, failed = read_json_strict(_hangar_config_path())
+        merged = dict(data) if (not failed and isinstance(data, dict)) else {}
+        profiles = (
+            dict(merged.get("location_profiles") or {}) if isinstance(merged.get("location_profiles"), dict) else {}
+        )
+        prev = dict(profiles.get(key) or {})
+        profile: dict = {
+            "location_id": loc_id,
+            "location_name": location_name or str(prev.get("location_name") or ""),
+            "solar_system_id": solar_system_id if solar_system_id is not None else prev.get("solar_system_id"),
+            "facility_type": facility_type if facility_type is not None else (prev.get("facility_type") or "npc"),
+            "facility_tax": facility_tax if facility_tax is not None else prev.get("facility_tax"),
+            "rigs": list(rigs) if rigs is not None else list(prev.get("rigs") or []),
+        }
+        profiles[key] = profile
+        merged["location_profiles"] = profiles
+        write_json(_hangar_config_path(), merged, indent=2, fsync=True)
+
+    bindings = get_all_hangar_esi_bindings()
+    synced_ids: list[int] = []
+    for hid_str, b in bindings.items():
+        if int(b.get("location_id") or 0) != loc_id:
+            continue
+        try:
+            hid = int(hid_str)
+        except (TypeError, ValueError):
+            continue
+        update_hangar_config(
+            hid,
+            str(profile["facility_type"] or "npc"),
+            profile["facility_tax"],
+            list(profile["rigs"] or []),
+            _db=_db,
+        )
+        if profile.get("solar_system_id") is not None:
+            update_hangar_system(hid, int(profile["solar_system_id"]), _db=_db)
+        synced_ids.append(hid)
+
+    return {"ok": True, "location_id": loc_id, "synced_hangar_ids": sorted(synced_ids), "profile": profile}

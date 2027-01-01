@@ -1004,6 +1004,26 @@ export interface paths {
         patch: operations["update_hangar_api_system_hangars__hangar_id__patch"];
         trace?: never;
     };
+    "/api/system/hangars/provision-from-esi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Provision Hangars From Esi
+         * @description 从 ESI 发现结果一键批量创建分部机库，或将已有手工老机库无损迁移绑定到真实分部。
+         */
+        post: operations["provision_hangars_from_esi_api_system_hangars_provision_from_esi_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/hangars/{hangar_id}/references": {
         parameters: {
             query?: never;
@@ -7578,6 +7598,43 @@ export interface operations {
             path: {
                 hangar_id: number;
             };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    provision_hangars_from_esi_api_system_hangars_provision_from_esi_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody: {

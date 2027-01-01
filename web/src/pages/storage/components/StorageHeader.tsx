@@ -6,6 +6,7 @@ import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getHangarDisplayLabel, type HangarOption } from "../../../components/dialogs/StorageDialogs";
 import { parseEsiBinding, type HangarEsiBinding } from "../../../components/dialogs/config/hangarSchema";
+import { buildGroupedHangarSelectOptions } from "../../../components/dialogs/config/hangarTree";
 import { RhineBadge, RhineButton, RhineSelect, RhineTabs } from "../../../components/ui/RhineControls";
 import { apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -55,13 +56,29 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
   const pushToast = useShellStore((s) => s.pushToast);
   const [syncingBinding, setSyncingBinding] = useState(false);
 
+  const selectedHangar = useMemo(
+    () => (hangarId !== null ? hangars.find((h) => h.id === hangarId) ?? null : null),
+    [hangars, hangarId]
+  );
+
+  const hangarOptions = useMemo(
+    () =>
+      buildGroupedHangarSelectOptions(hangars as HangarOptionWithBinding[], {
+        unboundGroupLabel: t("storage.header.unboundGroup"),
+        modeCorpLabel: t("storage.header.scopeCorp"),
+        modePersonalLabel: t("storage.header.scopePersonal"),
+        modeManualLabel: t("storage.header.scopeManual"),
+      }),
+    [hangars, t]
+  );
+
   const activeBinding = useMemo(() => {
-    if (hangarId === null) return null;
-    const hit = hangars.find((h) => h.id === hangarId) as HangarOptionWithBinding | undefined;
+    if (!selectedHangar) return null;
+    const hit = selectedHangar as HangarOptionWithBinding;
     if (!hit?.esi_binding) return null;
     const parsed = parseEsiBinding(hit.esi_binding);
     return parsed.mode === "manual" ? null : parsed;
-  }, [hangars, hangarId]);
+  }, [selectedHangar]);
 
   const handleSyncBinding = async () => {
     if (hangarId === null || !activeBinding || syncingBinding) return;
@@ -112,10 +129,9 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
             onChange={(val) => {
               if (val) onHangarChange(Number(val));
             }}
-            options={hangars.map((h) => ({
-              value: String(h.id),
-              label: getHangarDisplayLabel(h),
-            }))}
+            options={hangarOptions}
+            searchable={hangars.length >= 6}
+            triggerLabel={selectedHangar ? getHangarDisplayLabel(selectedHangar) : undefined}
             placeholder={t("storage.header.noHangars")}
             ariaLabel={t("storage.header.hangar")}
             className="min-w-[240px] max-w-[360px]"

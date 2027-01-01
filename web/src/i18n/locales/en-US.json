@@ -1100,6 +1100,8 @@
       "unconfiguredHangar": "No hangar configured",
       "scopeCorp": "Corp",
       "scopePersonal": "Personal",
+      "scopeManual": "Manual",
+      "unboundGroup": "Unbound / Manual",
       "bindingSyncFailed": "Binding sync failed",
       "esiSyncFailed": "ESI sync failed",
       "bindingSyncOk": "Synced via binding",

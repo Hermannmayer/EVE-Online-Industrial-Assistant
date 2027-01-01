@@ -1100,6 +1100,8 @@
       "unconfiguredHangar": "未配置机库",
       "scopeCorp": "军团",
       "scopePersonal": "个人",
+      "scopeManual": "手工",
+      "unboundGroup": "未绑定建筑 / 手工机库",
       "bindingSyncFailed": "按绑定同步失败",
       "esiSyncFailed": "ESI 同步未成功",
       "bindingSyncOk": "已按绑定同步",

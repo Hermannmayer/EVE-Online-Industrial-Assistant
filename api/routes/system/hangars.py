@@ -256,14 +256,162 @@ def update_hangar(hangar_id: int, payload: dict[str, Any]) -> dict[str, Any]:
     updated = next((h for h in inventory_manager.get_hangars() if int(h["id"]) == hangar_id), None)
     if updated is not None:
         updated = {**updated, "esi_binding": saved_binding}
+
+    synced_location_hangar_ids: list[int] = []
+    has_facility_change = any(
+        k in payload for k in ("facility_type", "facility_tax", "rigs", "solar_system_id", "system_id")
+    )
+    sync_same_loc = bool(payload.get("sync_same_location", True))
+    bound_loc_id = int(saved_binding.get("location_id") or 0) if isinstance(saved_binding, dict) else 0
+    if has_facility_change and sync_same_loc and bound_loc_id > 0:
+        sync_res = hangar_service.save_location_profile_and_sync_hangars(
+            bound_loc_id,
+            location_name=str(saved_binding.get("location_name") or ""),
+            solar_system_id=int(next_system_id) if next_system_id is not None else None,
+            facility_type=next_ft,
+            facility_tax=next_tax,
+            rigs=next_rigs,
+        )
+        synced_location_hangar_ids = list(sync_res.get("synced_hangar_ids") or [])
+
     resolved = resolve_hangar_industry_config(hangar_id, system_id=next_system_id)
-    get_event_bus().publish(EVENT_HANGAR_CONFIG_CHANGED, {"hangar_id": hangar_id})
+    get_event_bus().publish(
+        EVENT_HANGAR_CONFIG_CHANGED,
+        {"hangar_id": hangar_id, "synced_location_hangar_ids": synced_location_hangar_ids},
+    )
     return {
         "ok": True,
         "id": hangar_id,
         "hangar": updated,
         "bonuses": resolved,
         "esi_binding": saved_binding,
+        "synced_location_hangar_ids": synced_location_hangar_ids,
+    }
+
+
+@router.post("/hangars/provision-from-esi")
+def provision_hangars_from_esi(payload: dict[str, Any]) -> dict[str, Any]:
+    """从 ESI 发现结果一键批量创建分部机库，或将已有手工老机库无损迁移绑定到真实分部。"""
+    scope = str(payload.get("scope") or "corp").strip().lower()
+    if scope not in ("personal", "corp"):
+        raise HTTPException(
+            status_code=400, detail=t("scope 必须为 personal 或 corp", "scope must be personal or corp")
+        )
+    char_id = int(payload["char_id"]) if payload.get("char_id") not in (None, "", 0) else None
+    corp_id = int(payload["corp_id"]) if payload.get("corp_id") not in (None, "", 0) else None
+    items = payload.get("items")
+    if not isinstance(items, list) or not items:
+        raise HTTPException(status_code=400, detail=t("items 不能为空", "items cannot be empty"))
+
+    existing_hangars = inventory_manager.get_hangars()
+    existing_names = {str(h.get("name") or "").strip().lower() for h in existing_hangars}
+    existing_bindings = hangar_service.get_all_hangar_esi_bindings()
+
+    def _find_existing_by_source(loc_id: int, flag: str) -> int | None:
+        for hid_str, b in existing_bindings.items():
+            if str(b.get("mode") or "") != scope:
+                continue
+            if int(b.get("location_id") or 0) != loc_id:
+                continue
+            b_flag = str(b.get("location_flag") or b.get("division") or ("CorpSAG1" if scope == "corp" else "Hangar"))
+            if b_flag == flag:
+                return int(hid_str)
+        return None
+
+    def _unique_name(base: str) -> str:
+        clean = base.strip() or "ESI Hangar"
+        if clean.lower() not in existing_names:
+            existing_names.add(clean.lower())
+            return clean
+        idx = 2
+        while f"{clean} #{idx}".lower() in existing_names:
+            idx += 1
+        out = f"{clean} #{idx}"
+        existing_names.add(out.lower())
+        return out
+
+    created: list[dict[str, Any]] = []
+    migrated: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        loc_id = int(raw.get("location_id") or 0)
+        loc_name = str(raw.get("location_name") or "").strip()
+        sys_id = int(raw["solar_system_id"]) if raw.get("solar_system_id") not in (None, "", 0) else None
+        flag = str(raw.get("location_flag") or ("CorpSAG1" if scope == "corp" else "Hangar")).strip()
+        div_label = str(raw.get("division_label") or flag).strip()
+        desired_name = str(raw.get("hangar_name") or f"{loc_name} · {div_label}").strip()
+        migrate_hid = int(raw["migrate_hangar_id"]) if raw.get("migrate_hangar_id") not in (None, "", 0) else 0
+
+        if loc_id <= 0:
+            errors.append(f"{desired_name}: 缺少有效的 location_id")
+            continue
+
+        binding_obj: dict[str, Any] = {
+            "mode": scope,
+            "char_id": char_id,
+            "corporation_id": corp_id if scope == "corp" else None,
+            "location_id": loc_id,
+            "location_name": loc_name,
+            "location_flag": flag,
+            "division": flag if scope == "corp" else None,
+            "division_label": div_label if scope == "corp" else None,
+        }
+        profile = hangar_service.get_location_profile(loc_id)
+
+        try:
+            if migrate_hid > 0:
+                if sys_id is not None:
+                    inventory_manager.update_hangar_system(migrate_hid, sys_id)
+                hangar_service.save_hangar_esi_binding(migrate_hid, binding_obj)
+                if profile is not None:
+                    inventory_manager.update_hangar_config(
+                        migrate_hid,
+                        str(profile.get("facility_type") or "npc"),
+                        profile.get("facility_tax"),
+                        list(profile.get("rigs") or []),
+                    )
+                existing_bindings[str(migrate_hid)] = binding_obj
+                migrated.append({"hangar_id": migrate_hid, "location_id": loc_id, "location_flag": flag})
+                continue
+
+            dup_hid = _find_existing_by_source(loc_id, flag)
+            if dup_hid is not None:
+                skipped.append({"hangar_id": dup_hid, "location_id": loc_id, "location_flag": flag, "reason": "exists"})
+                continue
+
+            name = _unique_name(desired_name)
+            new_hid = inventory_manager.create_hangar(name, solar_system_id=sys_id)
+            if new_hid <= 0:
+                errors.append(f"{name}: 创建机库失败")
+                continue
+            hangar_service.save_hangar_esi_binding(new_hid, binding_obj)
+            if profile is not None:
+                inventory_manager.update_hangar_config(
+                    new_hid,
+                    str(profile.get("facility_type") or "npc"),
+                    profile.get("facility_tax"),
+                    list(profile.get("rigs") or []),
+                )
+            existing_bindings[str(new_hid)] = binding_obj
+            created.append({"hangar_id": new_hid, "name": name, "location_id": loc_id, "location_flag": flag})
+        except ValueError as exc:
+            errors.append(f"{desired_name}: {exc}")
+
+    if created or migrated:
+        get_event_bus().publish(
+            EVENT_HANGAR_CONFIG_CHANGED,
+            {"action": "provision_from_esi", "created": len(created), "migrated": len(migrated)},
+        )
+    return {
+        "ok": len(errors) == 0 or bool(created or migrated),
+        "created": created,
+        "migrated": migrated,
+        "skipped": skipped,
+        "errors": errors,
     }
 
 
