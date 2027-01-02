@@ -44,9 +44,17 @@ def detect_install_location() -> Path | None:
     return None
 
 
+def _normalize_win_path_for_prefix(raw: str) -> str:
+    """将 Windows/POSIX 路径统一归一化为小写正斜杠前缀形式（兼容 Linux CI 单元测试）。"""
+    normalized = str(raw or "").strip().replace("\\", "/")
+    while "//" in normalized:
+        normalized = normalized.replace("//", "/")
+    return normalized.rstrip("/").lower()
+
+
 def is_protected_system_dir(path: Path) -> bool:
     """判断安装目录是否位于受保护系统目录（如 Program Files）。"""
-    norm = os.path.normcase(os.path.normpath(str(path)))
+    norm = _normalize_win_path_for_prefix(str(path))
     protected_envs = (
         os.environ.get("ProgramFiles", r"C:\Program Files"),
         os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
@@ -56,8 +64,8 @@ def is_protected_system_dir(path: Path) -> bool:
     for raw_root in protected_envs:
         if not raw_root:
             continue
-        root = os.path.normcase(os.path.normpath(raw_root))
-        if norm == root or norm.startswith(root + os.sep):
+        root = _normalize_win_path_for_prefix(raw_root)
+        if norm == root or norm.startswith(root + "/"):
             return True
     return False
 

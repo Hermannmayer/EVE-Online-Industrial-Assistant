@@ -72,7 +72,11 @@ test.describe("Core business flows E2E", () => {
     const parseResp = page.waitForResponse(
       (r) => r.url().includes("/api/estimate/parse") && r.request().method() === "POST"
     );
-    await page.getByRole("button", { name: /开始估价|解析估价|估价|Appraise|Parse/i }).first().click();
+    await page
+      .locator("main")
+      .getByRole("button", { name: /解析并估价|开始估价|解析估价|Parse & Appraise|Appraise|Parse/i })
+      .first()
+      .click();
     expect((await parseResp).status()).toBe(200);
 
     await expect(page.locator("main")).toContainText(/三钛合金|Tritanium/);

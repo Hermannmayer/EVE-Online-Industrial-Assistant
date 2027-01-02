@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from services.market import logistics, market_macro_alerts
+from services.market import logistics, logistics_routing, market_macro_alerts
 from services.market.market_chain_core import (
     JITA_RID,
     PLEX_REGION_ID,
@@ -44,6 +44,7 @@ def test_compute_safe_routes_batch_matches_single_route_exactly(monkeypatch) -> 
         10: 0.8,
     }
     monkeypatch.setattr(logistics, "_load_gate_graph", lambda: (graph, security))
+    monkeypatch.setattr(logistics_routing, "_load_gate_graph", lambda: (graph, security))
 
     pairs = [
         (1, 1),
