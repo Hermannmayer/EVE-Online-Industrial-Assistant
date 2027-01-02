@@ -15,7 +15,6 @@ _FACILITY_OPS_REF_TYPES = frozenset(
         "contract_reward_deposited",
         "structure_gate_jump",
         "market_provider_tax",
-        "contract_collateral_deposited",
     }
 )
 

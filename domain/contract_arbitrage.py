@@ -142,7 +142,7 @@ def evaluate_contract_arbitrage(
                 buy_inverted = True
             p_buy = min(raw_p_buy, p_sell) if (p_sell > 0 and raw_p_buy > 0) else raw_p_buy
             priced += 1
-            bpo_buy_value += (p_buy if p_buy > 0 else p_sell) * qty
+            bpo_buy_value += p_buy * qty
             bpo_sell_value += (p_sell if p_sell > 0 else p_buy) * qty
             recipe = recipe_map.get(tid)
             if recipe is not None:
@@ -267,11 +267,9 @@ def evaluate_contract_arbitrage(
     bp_verdict_profit_instant: float | None = (bp_value_instant - implied_bp_cost_instant) if has_bp else None
     total_mfg_material_cost = bpc_mfg_material_cost + bpo_mfg_material_cost
     total_mfg_product_sell = bpc_mfg_product_sell + bpo_mfg_product_sell
-    sell_tax_fee = (
-        (retail_item_value + bpo_sell_value) * (tax_sale + tax_broker)
-        + bpc_sell_tax_fee
-        + (bpo_sell_tax_fee if (has_bpo and not has_bpc) else 0.0)
-    )
+    bpo_direct_sell_fee = bpo_sell_value * (tax_sale + tax_broker)
+    sell_tax_fee = (retail_item_value + bpo_sell_value) * (tax_sale + tax_broker) + bpc_sell_tax_fee
+    bpo_mfg_sell_tax_fee = bpo_sell_tax_fee if (has_bpo and not has_bpc) else 0.0
     bp_plus_mfg_cost = effective_cost + total_mfg_material_cost
     mfg_profit_excl_bp: float | None = bpc_mfg_value if has_bpc else (bpo_mfg_ref_sum if has_bpo else None)
     bpo_single_run_ref: float | None = bpo_mfg_ref_sum if (has_bpo and not has_bpc) else None
@@ -281,6 +279,8 @@ def evaluate_contract_arbitrage(
         "status": status,
         "buy_inverted": buy_inverted,
         "sell_tax_fee": sell_tax_fee,
+        "bpo_direct_sell_fee": bpo_direct_sell_fee,
+        "bpo_mfg_sell_tax_fee": bpo_mfg_sell_tax_fee,
         "mfg_profit_excl_bp": mfg_profit_excl_bp,
         "bpo_single_run_ref": bpo_single_run_ref,
         "raw_cost": raw_cost,

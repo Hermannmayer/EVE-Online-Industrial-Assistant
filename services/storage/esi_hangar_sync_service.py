@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import OrderedDict
 from datetime import UTC, datetime
 from typing import Any
 
@@ -27,18 +28,30 @@ from services.market.financial_cost_bridge import lookup_ledger_unit_costs
 from services.storage import esi_blueprint_reconcile, hangar_service
 
 DEFAULT_HANGAR_CACHE_TTL_SECONDS = 3600
-_CORP_NAME_CACHE: dict[int, tuple[float, str]] = {}
+_CORP_NAME_CACHE: OrderedDict[int, tuple[float, str]] = OrderedDict()
 _CORP_NAME_TTL_S = 86400.0
+_CORP_NAME_MAX_SIZE = 512
+
+
+def invalidate_corp_name_cache(*_args: Any, **_kwargs: Any) -> None:
+    """清空军团名称缓存。"""
+    _CORP_NAME_CACHE.clear()
+
+
+from core.cache_generation import register_cache_invalidator as _register_cache_invalidator  # noqa: E402
+
+_register_cache_invalidator(invalidate_corp_name_cache)
 
 
 def _resolve_corp_name(corp_id: int) -> str:
-    """通过公开 ESI 获取军团名称（带 24h 进程内缓存，失败优雅降级为空串）。"""
+    """通过公开 ESI 获取军团名称（带 24h 有界 LRU 缓存，失败优雅降级为空串）。"""
     cid = int(corp_id or 0)
     if cid <= 0:
         return ""
     now = time.monotonic()
     cached = _CORP_NAME_CACHE.get(cid)
     if cached and (now - cached[0]) < _CORP_NAME_TTL_S:
+        _CORP_NAME_CACHE.move_to_end(cid)
         return cached[1]
     try:
         import urllib.request
@@ -55,6 +68,9 @@ def _resolve_corp_name(corp_id: int) -> str:
         name = str((payload or {}).get("name") or "").strip()
         if name:
             _CORP_NAME_CACHE[cid] = (now, name)
+            _CORP_NAME_CACHE.move_to_end(cid)
+            while len(_CORP_NAME_CACHE) > _CORP_NAME_MAX_SIZE:
+                _CORP_NAME_CACHE.popitem(last=False)
         return name
     except Exception:
         log.debug("解析军团名称失败 corp_id=%s", cid, exc_info=True)

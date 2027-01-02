@@ -304,10 +304,11 @@ class TestExchangeBlueprints:
         row = next(r for r in service.load_exchange_contracts(10000002) if r["contract_id"] == 3)
         assert row["has_blueprint"] is True
         assert row["blueprint_value"] == 0.0  # BPC 不取 BPO 全价
-        # 3 次作业：产物 3 × 1,000,000 − 材料 3 × 100 × 1.0
-        assert row["manufacturing_profit"] == 3_000_000.0 - 300.0
-        assert row["market_value"] == 3_000_000.0 - 300.0
-        assert row["price_diff"] == row["market_value"] - 10_000.0
+        # 3 次作业：产物 3 × 1,000,000（默认无技能扣 7.5% 销售税 + 3% 中介费） − 材料 3 × 100 × 1.0
+        expected_profit = 3_000_000.0 * (1.0 - 0.075 - 0.03) - 300.0
+        assert row["manufacturing_profit"] == pytest.approx(expected_profit)
+        assert row["market_value"] == pytest.approx(expected_profit)
+        assert row["price_diff"] == pytest.approx(row["market_value"] - 10_000.0)
 
     def test_auction_entry_cost_prefers_buyout(self, service):
         row = next(r for r in service.load_auction_contracts(10000002) if r["contract_id"] == 4)

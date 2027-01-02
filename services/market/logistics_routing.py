@@ -13,16 +13,16 @@ from core.logger import log
 
 HIGHSEC_MIN_SECURITY = 0.45
 TRADE_HUB_DISTANCES: dict[tuple[str, str], int] = {
-    ("Jita", "Amarr"): 72,
-    ("Jita", "Dodixie"): 12,
-    ("Jita", "Rens"): 18,
-    ("Amarr", "Dodixie"): 62,
-    ("Amarr", "Rens"): 60,
-    ("Dodixie", "Rens"): 30,
-    ("Hek", "Amarr"): 76,
-    ("Hek", "Dodixie"): 28,
-    ("Hek", "Jita"): 21,
-    ("Hek", "Rens"): 5,
+    ("Jita", "Amarr"): 45,
+    ("Jita", "Dodixie"): 15,
+    ("Jita", "Rens"): 25,
+    ("Amarr", "Dodixie"): 34,
+    ("Amarr", "Rens"): 20,
+    ("Dodixie", "Rens"): 14,
+    ("Hek", "Amarr"): 26,
+    ("Hek", "Dodixie"): 8,
+    ("Hek", "Jita"): 19,
+    ("Hek", "Rens"): 6,
 }
 for (_a, _b), _d in list(TRADE_HUB_DISTANCES.items()):
     TRADE_HUB_DISTANCES[(_b, _a)] = _d

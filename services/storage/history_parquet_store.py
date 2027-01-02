@@ -12,6 +12,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -27,6 +28,7 @@ __all__ = [
     "default_parquet_dir",
     "export_sqlite_history_to_parquet",
     "has_parquet_history",
+    "invalidate_latest_date_cache",
     "query_daily_weighted_index",
     "query_item_history",
     "query_latest_history_date",
@@ -40,8 +42,20 @@ _SHARED_READ_CON: duckdb.DuckDBPyConnection | None = None
 _SHARED_READ_LAST_USED: float = 0.0
 _SHARED_READ_IDLE_SEC: float = 120.0
 _LATEST_DATE_TTL_SEC = 30.0
-_LATEST_DATE_CACHE: dict[tuple[str, int | None], tuple[float, int, str | None]] = {}
+_LATEST_DATE_MAX_SIZE = 128
+_LATEST_DATE_CACHE: OrderedDict[tuple[str, int | None], tuple[float, int, str | None]] = OrderedDict()
 _LATEST_DATE_LOCK = threading.Lock()
+
+
+def invalidate_latest_date_cache(*_args: Any, **_kwargs: Any) -> None:
+    """清空 Parquet 最新日期缓存。"""
+    with _LATEST_DATE_LOCK:
+        _LATEST_DATE_CACHE.clear()
+
+
+from core.cache_generation import register_cache_invalidator as _register_cache_invalidator  # noqa: E402
+
+_register_cache_invalidator(invalidate_latest_date_cache)
 
 
 def release_idle_duckdb(*, force: bool = False) -> None:
@@ -335,6 +349,7 @@ def export_sqlite_history_to_parquet(
             raise
     if backup_dir.exists():
         shutil.rmtree(backup_dir, ignore_errors=True)
+    invalidate_latest_date_cache()
 
     parquet_bytes = _dir_size_bytes(target_dir)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -467,6 +482,8 @@ def append_history_rows(
                         tmp_file.unlink()
                     except OSError:
                         pass
+    if written > 0:
+        invalidate_latest_date_cache()
     return written
 
 
@@ -693,4 +710,7 @@ def query_latest_history_date(region_id: int | None = None, *, parquet_dir: str 
         result = _query_glob(_parquet_glob(root))
     with _LATEST_DATE_LOCK:
         _LATEST_DATE_CACHE[cache_key] = (now, gen, result)
+        _LATEST_DATE_CACHE.move_to_end(cache_key)
+        while len(_LATEST_DATE_CACHE) > _LATEST_DATE_MAX_SIZE:
+            _LATEST_DATE_CACHE.popitem(last=False)
     return result

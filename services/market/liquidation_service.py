@@ -287,11 +287,15 @@ async def analyze_liquidation(
             except ValueError:
                 pass
         rtype = str(j.get("ref_type") or "")
-        amt = abs(float(j.get("amount") or 0.0))
+        raw_amt = float(j.get("amount") or 0.0)
+        # 负数代表费用支出，正数（如退税/返还）冲减费用
+        expense = -raw_amt
         if rtype == "brokers_fee":
-            total_broker_fees += amt
+            total_broker_fees += expense
         elif rtype == "transaction_tax":
-            total_sales_taxes += amt
+            total_sales_taxes += expense
+    total_broker_fees = max(0.0, total_broker_fees)
+    total_sales_taxes = max(0.0, total_sales_taxes)
 
     net_cash_flow = (total_sales - total_purchases) - total_broker_fees - total_sales_taxes
     if matched_cogs > 0:
@@ -363,7 +367,7 @@ async def analyze_liquidation(
         )
 
         flags: list[str] = []
-        if best_sell > 0 and best_sell < my_price - 0.01:
+        if best_sell > 0 and best_sell < my_price - 1e-6:
             flags.append("undercut")
         if age_days >= stale_days:
             flags.append("stale")

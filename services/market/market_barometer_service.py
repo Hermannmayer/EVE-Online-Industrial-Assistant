@@ -15,6 +15,7 @@ from services.infra.database_manager import get_db
 from services.infra.name_resolver import pick_item_name
 from services.market.market_barometer_recompute import (
     _estimate_accelerator_specs,
+    _sp_cost_row,
 )
 from services.market.market_barometer_recompute import (
     recompute_economic_barometer_in_memory as recompute_economic_barometer_in_memory,
@@ -142,32 +143,6 @@ def get_economic_barometer(
             if buy_v > 0:
                 return round(buy_v, 2)
         return None
-
-    def _sp_cost_row(
-        method: str,
-        sp_gain: int | None,
-        unit_price: float | None,
-        note: str = "",
-        *,
-        is_user_tier: bool = False,
-        time_1m_sp: str = "—",
-    ) -> dict[str, Any]:
-        isk_per_100k: float | None = None
-        cost_1m_sp: float | None = None
-        if unit_price is not None and unit_price > 0 and sp_gain is not None and sp_gain > 0:
-            isk_per_100k = round(unit_price / (sp_gain / 100_000.0), 2)
-            cost_1m_sp = round(unit_price * (1_000_000.0 / sp_gain), 2)
-        return {
-            "method": method,
-            "sp_gain": sp_gain,
-            "unit_price": round(unit_price, 2) if unit_price is not None else None,
-            "isk_per_100k_sp": isk_per_100k,
-            "cost_1m_sp": cost_1m_sp,
-            "time_1m_sp": time_1m_sp,
-            "note": note,
-            "is_user_tier": is_user_tier,
-            "recommended": False,
-        }
 
     with conn_mgr.connect("mkt", "ref") as conn:
         has_history = _table_exists(conn, "price_history")

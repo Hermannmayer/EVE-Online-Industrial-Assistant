@@ -429,6 +429,18 @@ def calc_reaction_score(
 
         materials = tuple((mat_id, resolve_item_name(conn, mat_id), mat_qty) for mat_id, mat_qty in mat_rows)
 
+        system_security: float | None = None
+        if system_id:
+            try:
+                sec_row = conn.execute(
+                    "SELECT security FROM solar_system WHERE solar_system_id = ?",
+                    (int(system_id),),
+                ).fetchone()
+                if sec_row and sec_row[0] is not None:
+                    system_security = float(sec_row[0])
+            except Exception:
+                log.debug("查询反应星系安等失败 system_id=%s", system_id, exc_info=True)
+
         result = _pure_reaction(
             product_type_id=type_id,
             prod_qty=prod_qty,
@@ -446,6 +458,7 @@ def calc_reaction_score(
             structure_time_mod=structure_time_mod,
             facility_tax_pct=facility_tax_pct,
             mat_price_mult=mat_price_mult,
+            system_security=system_security,
         )
 
     return result

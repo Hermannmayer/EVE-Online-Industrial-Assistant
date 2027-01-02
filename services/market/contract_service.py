@@ -367,11 +367,34 @@ def load_exchange_contracts(
         needed.update(mat_id for mat_id, _ in recipe["materials"])
     price_map = price_map_for(needed, region_id, price_type)
 
+    from core.eve_formulas import calc_broker_rate, calc_sales_tax_rate
+    from services.esi.char_config_resolver import resolve_char_config
+
+    char_cfg = resolve_char_config() or {}
+    skills = char_cfg.get("skills") or {}
+    hub_key = {
+        10000002: "jita",
+        10000043: "amarr",
+        10000032: "dodixie",
+        10000030: "rens",
+        10000042: "hek",
+    }.get(int(region_id), "jita")
+    market_data = (char_cfg.get("market") or {}).get(hub_key) or {}
+    sales_tax_rate = float(calc_sales_tax_rate(skills)) / 100.0
+    broker_fee_rate = float(calc_broker_rate(skills, market_data)) / 100.0
     for row in rows:
         contract_items = items.get(int(row["contract_id"]), [])
         has_blueprint = any(int(it["type_id"]) in blueprint_ids for it in contract_items)
         metrics = (
-            ca.blueprint_exchange_metrics(row, contract_items, price_map, recipes, blueprint_ids)
+            ca.blueprint_exchange_metrics(
+                row,
+                contract_items,
+                price_map,
+                recipes,
+                blueprint_ids,
+                sales_tax_rate=sales_tax_rate,
+                broker_fee_rate=broker_fee_rate,
+            )
             if has_blueprint
             else ca.exchange_metrics(row, contract_items, price_map)
         )

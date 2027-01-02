@@ -358,6 +358,22 @@ def add_manual_ledger_entry(
             "VALUES ('manual', 0, 1, ?, ?, ?, ?, ?, ?)",
             (next_tx_id, iso, tid, qty, price, is_buy),
         )
+        if norm_side == "buy":
+            conn.execute(
+                """
+                INSERT INTO cost_lot_entries (
+                    owner_type, owner_id, type_id, quantity, unit_cost,
+                    manual_unit_cost, source_kind, source_ref_id,
+                    included_job_tax, cost_basis, is_ignored, occurred_at
+                ) VALUES ('manual', 0, ?, ?, ?, NULL, 'manual_buy', ?, 0, 'actual', 0, ?)
+                ON CONFLICT(source_kind, owner_type, owner_id, source_ref_id, type_id) DO UPDATE SET
+                    quantity = excluded.quantity,
+                    unit_cost = excluded.unit_cost,
+                    is_ignored = 0,
+                    occurred_at = excluded.occurred_at
+                """,
+                (tid, float(qty), price, next_tx_id, iso),
+            )
         conn.commit()
     invalidate_financial_ledger_cache()
     return {
@@ -428,10 +444,21 @@ def patch_ledger_entry(
     manual_unit_cost: float | None = None,
     adopt_estimated: bool = False,
     type_id: int | None = None,
+    owner_type: str | None = None,
+    owner_id: int | None = None,
 ) -> dict[str, Any]:
-    """人工纠偏：支持忽略/恢复批次或交易、手动覆写单位成本或一键采纳市场估算成本。"""
+    """人工纠偏：支持忽略/恢复批次或交易、手动覆写单位成本或一键采纳市场估算成本。
+
+    可选传入 ``owner_type`` + ``owner_id`` 限定作用域，防止跨主体误改同名 ``transaction_id`` / ``journal_id``。
+    忽略/恢复手动买入交易时，同步联动 ``cost_lot_entries`` 中对应的 ``manual_buy`` 批次。
+    """
     k = str(kind or "").strip().lower()
     eid = int(entry_id)
+    has_owner = owner_type is not None and owner_id is not None
+    owner_sql = " AND owner_type = ? AND owner_id = ?" if has_owner else ""
+    owner_params: tuple[Any, ...] = (
+        (str(owner_type), int(owner_id)) if (owner_type is not None and owner_id is not None) else ()
+    )
     db = get_container().db
     with db.connect("user") as conn:
         esi_wallet_archive.ensure_financial_ledger_tables(conn)
@@ -440,30 +467,37 @@ def patch_ledger_entry(
                 ref_px = _load_market_ref_prices({int(type_id)}).get(int(type_id), 0.0)
                 if ref_px > 0:
                     conn.execute(
-                        "UPDATE cost_lot_entries SET manual_unit_cost = ?, cost_basis = 'estimated_market' WHERE id = ?",
-                        (ref_px, eid),
+                        f"UPDATE cost_lot_entries SET manual_unit_cost = ?, cost_basis = 'estimated_market' WHERE id = ?{owner_sql}",
+                        (ref_px, eid, *owner_params),
                     )
             if manual_unit_cost is not None:
                 conn.execute(
-                    "UPDATE cost_lot_entries SET manual_unit_cost = ? WHERE id = ?",
-                    (max(0.0, float(manual_unit_cost)), eid),
+                    f"UPDATE cost_lot_entries SET manual_unit_cost = ? WHERE id = ?{owner_sql}",
+                    (max(0.0, float(manual_unit_cost)), eid, *owner_params),
                 )
             if is_ignored is not None:
                 conn.execute(
-                    "UPDATE cost_lot_entries SET is_ignored = ? WHERE id = ?",
-                    (1 if is_ignored else 0, eid),
+                    f"UPDATE cost_lot_entries SET is_ignored = ? WHERE id = ?{owner_sql}",
+                    (1 if is_ignored else 0, eid, *owner_params),
                 )
         elif k == "transaction":
             if is_ignored is not None:
+                flag = 1 if is_ignored else 0
                 conn.execute(
-                    "UPDATE wallet_transactions_archive SET is_ignored = ? WHERE transaction_id = ?",
-                    (1 if is_ignored else 0, eid),
+                    f"UPDATE wallet_transactions_archive SET is_ignored = ? WHERE transaction_id = ?{owner_sql}",
+                    (flag, eid, *owner_params),
                 )
+                if (not has_owner or (str(owner_type) == "manual" and owner_id == 0)) and eid < 0:
+                    conn.execute(
+                        "UPDATE cost_lot_entries SET is_ignored = ? "
+                        "WHERE source_kind = 'manual_buy' AND owner_type = 'manual' AND owner_id = 0 AND source_ref_id = ?",
+                        (flag, eid),
+                    )
         elif k == "journal":
             if is_ignored is not None:
                 conn.execute(
-                    "UPDATE wallet_journal_archive SET is_ignored = ? WHERE journal_id = ?",
-                    (1 if is_ignored else 0, eid),
+                    f"UPDATE wallet_journal_archive SET is_ignored = ? WHERE journal_id = ?{owner_sql}",
+                    (1 if is_ignored else 0, eid, *owner_params),
                 )
         else:
             return {"ok": False, "error": f"不支持的条目类型: {kind}"}

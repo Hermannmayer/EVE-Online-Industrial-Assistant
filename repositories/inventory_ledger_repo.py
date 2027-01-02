@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from core.cache import TtlLRUCache
+from core.cache_generation import register_cache_invalidator
 from domain.inventory_ledger import (
     TERMINAL_ORDER_EVENTS,
     InventoryPosition,
@@ -130,9 +131,14 @@ class InventoryLedgerRepository:
                 cur = conn.execute(_INSERT_LEDGER_SQL, _entry_to_params(entry))
                 if cur.rowcount == 1:
                     inserted += 1
+            if inserted > 0:
+                invalidate_ledger_cache()
             return inserted
         with UnitOfWork(self._db_path) as uow:
-            return self.append_entries(entries, conn=uow.conn)
+            inserted = self.append_entries(entries, conn=uow.conn)
+        if inserted > 0:
+            invalidate_ledger_cache()
+        return inserted
 
     def get_terminal_order_ids(
         self,
@@ -210,3 +216,6 @@ class InventoryLedgerRepository:
         with _LEDGER_CACHE_LOCK:
             _LEDGER_POSITIONS_CACHE.set(cache_key, positions)
         return dict(positions)
+
+
+register_cache_invalidator(invalidate_ledger_cache)

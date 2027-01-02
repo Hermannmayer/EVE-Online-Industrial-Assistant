@@ -381,6 +381,9 @@ def buyer_ask_value(
     for it in items:
         if _included(it):
             continue
+        if bool(it.get("is_blueprint_copy")):
+            missing += 1
+            continue
         tid = int(it.get("type_id") or 0)
         qty = int(it.get("quantity") or 0)
         p1 = float(price_map.get(tid) or 0.0)

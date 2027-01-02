@@ -160,15 +160,19 @@ class RefiningService:
                 "output": [],
                 "total_value": 0,
                 "input_value": 0,
+                "remainder_qty": max(0, int(quantity)),
                 "profit": 0,
                 "margin_pct": 0,
             }
 
         output = []
         total_value = 0.0
+        eff_portion = max(1, portion_size)
+        batches = int(quantity) // eff_portion
+        consumed_qty = batches * eff_portion
+        remainder_qty = int(quantity) - consumed_qty
         with self._db.connect("ref") as conn:
             cur = conn.cursor()
-            batches = int(quantity) // max(1, portion_size)
             for mat_id, mat_qty in materials:
                 qty = math.floor(mat_qty * yield_rate * batches + 1e-9)
                 price = self._pricing.get_price(mat_id, "sell", price_hub) or 0.0
@@ -186,7 +190,7 @@ class RefiningService:
                 total_value += total
 
         input_price = self._pricing.get_price(type_id, "sell", price_hub) or 0.0
-        input_value = input_price * quantity
+        input_value = input_price * consumed_qty
         profit = total_value - input_value
         margin_pct = (profit / input_value * 100) if input_value > 0 else 0.0
 
@@ -195,6 +199,7 @@ class RefiningService:
             "output": output,
             "total_value": round(total_value, 2),
             "input_value": round(input_value, 2),
+            "remainder_qty": remainder_qty,
             "profit": round(profit, 2),
             "margin_pct": round(margin_pct, 2),
         }

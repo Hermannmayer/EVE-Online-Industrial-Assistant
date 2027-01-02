@@ -93,7 +93,7 @@ def _load_market_liquidity(db: Any, type_ids: list[int], region_id: int) -> dict
                         chunk = type_ids[i : i + 500]
                         ph = in_placeholders(len(chunk))
                         rows = conn.execute(
-                            f"SELECT type_id, AVG(average), AVG(volume), "
+                            f"SELECT type_id, AVG(average), SUM(volume) / 10.0, "
                             f"AVG(CASE WHEN highest > lowest THEN (average - lowest) * 1.0 / (highest - lowest) "
                             f"ELSE NULL END) "
                             f"FROM price_history "

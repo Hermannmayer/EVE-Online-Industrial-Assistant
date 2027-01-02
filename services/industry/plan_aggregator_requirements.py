@@ -68,23 +68,31 @@ _SOURCE_TPL = {
     ACTIVITY_COPYING: "被{act}蓝图",  # 被拷贝蓝图
     ACTIVITY_INVENTION: "{act}输入",  # 发明输入
 }
+_SOURCE_TPL_EN = {
+    ACTIVITY_COPYING: "Source for {act}",
+    ACTIVITY_INVENTION: "{act} Input",
+}
 #: ME/TE 研究行：模板里的活动词取术语中心的聚合键 `research`（"研究"），
 #: 不是 `researching_material_efficiency` 那个长名（否则成「被材料效率研究蓝图」）。
 _RESEARCH_SOURCE_TPL = "被{act}蓝图"  # 被研究蓝图
+_RESEARCH_SOURCE_TPL_EN = "Source for {act}"
 
 
 def _source_label(activity: str | None) -> str:
     """「用途/来源」列文案 —— 这张蓝图在本计划里是干什么用的。
 
-    活动中文名一律走术语中心（铁律：不硬编码活动名），模板只加前后缀。
+    活动名一律走术语中心或 `is_english()` 语言分支。
     """
+    from services.infra.ui_text import is_english
+
     act = normalize(activity)
-    tpl = _SOURCE_TPL.get(act)
+    en_mode = is_english()
+    tpl = (_SOURCE_TPL_EN if en_mode else _SOURCE_TPL).get(act)
     if tpl:
         return tpl.format(act=term.activity(act))
     if act in (ACTIVITY_RESEARCH_ME, ACTIVITY_RESEARCH_TE):
-        return _RESEARCH_SOURCE_TPL.format(act=term.activity("research"))
-    return f"{term.activity(act)}蓝图"  # 制造蓝图 / 反应蓝图
+        return (_RESEARCH_SOURCE_TPL_EN if en_mode else _RESEARCH_SOURCE_TPL).format(act=term.activity("research"))
+    return f"{term.activity(act)} Blueprint" if en_mode else f"{term.activity(act)}蓝图"
 
 
 def _bound_blueprint_type(conn, plan: dict) -> int | None:
@@ -189,9 +197,11 @@ def _invention_input_suffix(conn, activity: str, bp_tid: int) -> str:
     是不是蓝图走 `item_kind.blueprint_type_ids` —— 全仓唯一的蓝图判定口径
     （group 名后缀谓词，不依赖老库里可能为 NULL 的 `item.category_id`）。
     """
+    from services.infra.ui_text import text as t
+
     if activity != ACTIVITY_INVENTION:
         return ""
-    return "" if blueprint_type_ids(conn, [bp_tid]) else "（遗物）"
+    return "" if blueprint_type_ids(conn, [bp_tid]) else t("（遗物）", " (Relic)")
 
 
 def expand_blueprint_requirements(

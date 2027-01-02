@@ -126,6 +126,7 @@ def _build_raw_tree(
     bp_cache: dict[int, dict[str, Any] | None],
     recipe_cache: dict[int, tuple[int, str, int, list[tuple[int, int]]] | None],
     collected_ids: set[int],
+    structure_mat_saving: float = 1.0,
 ) -> dict[str, Any]:
     tid = int(type_id)
     collected_ids.add(tid)
@@ -215,7 +216,14 @@ def _build_raw_tree(
     for mat_id, base_qty in mats:
         mid = int(mat_id)
         collected_ids.add(mid)
-        need = float(calc_material_for_runs(int(base_qty), me_level=eff_me, runs=runs_needed))
+        need = float(
+            calc_material_for_runs(
+                int(base_qty),
+                me_level=eff_me,
+                runs=runs_needed,
+                structure_mat_saving=structure_mat_saving if act != "reaction" else 1.0,
+            )
+        )
         if need <= 0:
             continue
         child = _build_raw_tree(
@@ -229,6 +237,7 @@ def _build_raw_tree(
             bp_cache=bp_cache,
             recipe_cache=recipe_cache,
             collected_ids=collected_ids,
+            structure_mat_saving=structure_mat_saving,
         )
         child["eiv_qty"] = int(base_qty) * int(runs_needed)
         children.append(child)
@@ -243,6 +252,7 @@ def _estimate_node_job_fee(
     system_id: int | None,
     hub: str,
     facility_tax_pct: float | None,
+    structure_cost_mult: float = 1.0,
     adj_cache: dict[int, float],
 ) -> float:
     """按 EVE 加法公式估算节点作业安装费；EIV 取子节点 ME0 基础用量 `eiv_qty`。"""
@@ -257,7 +267,14 @@ def _estimate_node_job_fee(
     eiv = calc_eiv(eiv_items)
     sci = float(pricing_svc.get_system_cost_index(system_id, node["activity"], hub) or 0.0)
     tax = float(facility_tax_pct) / 100.0 if facility_tax_pct is not None else FACILITY_TAX_NPC
-    return float(calc_job_cost_fees(eiv=eiv, sci=sci, facility_tax=tax)["total_fee"])
+    return float(
+        calc_job_cost_fees(
+            eiv=eiv,
+            sci=sci,
+            structure_mult=structure_cost_mult,
+            facility_tax=tax,
+        )["total_fee"]
+    )
 
 
 def _evaluate_node(
@@ -269,6 +286,7 @@ def _evaluate_node(
     system_id: int | None,
     hub: str,
     facility_tax_pct: float | None,
+    structure_cost_mult: float = 1.0,
     adj_cache: dict[int, float],
     all_makeable_ids: set[int],
     recommended_make_ids: set[int],
@@ -290,6 +308,7 @@ def _evaluate_node(
             system_id=system_id,
             hub=hub,
             facility_tax_pct=facility_tax_pct,
+            structure_cost_mult=structure_cost_mult,
             adj_cache=adj_cache,
             all_makeable_ids=all_makeable_ids,
             recommended_make_ids=recommended_make_ids,
@@ -324,6 +343,7 @@ def _evaluate_node(
             system_id=system_id,
             hub=hub,
             facility_tax_pct=facility_tax_pct,
+            structure_cost_mult=structure_cost_mult,
             adj_cache=adj_cache,
         )
         make_total_optimal = sum(float(c["optimal_cost"]) for c in eval_children) + node_job_fee
@@ -517,6 +537,23 @@ def build_plan_decision_tree(
     system_id = plan.get("solar_system_id")
     mat_hangar_id = int(plan.get("mat_hangar_id") or 0) or None
 
+    from services.industry.hangar_industry_config import resolve_hangar_industry_config
+
+    hangar_cfg = resolve_hangar_industry_config(
+        mat_hangar_id,
+        activity=str(plan.get("activity") or "manufacturing"),
+        product_type_id=root_type_id,
+        system_id=system_id,
+        _db=c.db,
+    )
+    structure_mat_saving = float(hangar_cfg.get("structure_mat_saving") or 1.0)
+    plan_cost_mult = float(plan.get("facility_cost_mult") or 1.0)
+    structure_cost_mult = (
+        plan_cost_mult if plan_cost_mult != 1.0 else float(hangar_cfg.get("structure_cost_mult") or 1.0)
+    )
+    if facility_tax_pct is None and hangar_cfg.get("facility_tax") is not None:
+        facility_tax_pct = float(hangar_cfg["facility_tax"])
+
     existing_child_plans = _collect_existing_child_plans(c.db, plan)
     inv_map = _load_hangar_inventory(c.db, mat_hangar_id)
 
@@ -538,6 +575,7 @@ def build_plan_decision_tree(
             bp_cache={},
             recipe_cache={},
             collected_ids=collected_ids,
+            structure_mat_saving=structure_mat_saving,
         )
 
     pricing_svc = c.pricing_service
@@ -561,6 +599,7 @@ def build_plan_decision_tree(
         system_id=system_id,
         hub=mat_hub,
         facility_tax_pct=facility_tax_pct,
+        structure_cost_mult=structure_cost_mult,
         adj_cache={},
         all_makeable_ids=all_makeable_ids,
         recommended_make_ids=recommended_make_ids,
@@ -585,7 +624,11 @@ def build_plan_decision_tree(
         bd = m.get("breakdown") or {}
         mult = max(int(val_dto.get("total_mult") or total_runs), 1)
         revenue = float(m.get("revenue") or 0.0)
-        market_fee = float(bd.get("broker_fee") or 0.0) * mult + float(bd.get("sales_tax") or 0.0) * mult
+        market_fee = (
+            float(bd.get("broker_init") or 0.0)
+            + float(bd.get("broker_relist") or 0.0)
+            + float(bd.get("sales_tax") or 0.0)
+        ) * mult
     except Exception:
         log.debug("计算根计划估值与税费失败，回退外购总额", exc_info=True)
         revenue = float(tree["outsource_total"])

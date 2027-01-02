@@ -22,6 +22,34 @@ _ACCELERATOR_SPECS: tuple[tuple[tuple[str, ...], int, float], ...] = (
 )
 
 
+def _sp_cost_row(
+    method: str,
+    sp_gain: int | None,
+    unit_price: float | None,
+    note: str = "",
+    *,
+    is_user_tier: bool = False,
+    time_1m_sp: str = "—",
+) -> dict[str, Any]:
+    """构造单条 SP 获取成本比较行（含每 10 万 SP 与每 100 万 SP 单价）。"""
+    isk_per_100k: float | None = None
+    cost_1m_sp: float | None = None
+    if unit_price is not None and unit_price > 0 and sp_gain is not None and sp_gain > 0:
+        isk_per_100k = round(unit_price / (sp_gain / 100_000.0), 2)
+        cost_1m_sp = round(unit_price * (1_000_000.0 / sp_gain), 2)
+    return {
+        "method": method,
+        "sp_gain": sp_gain,
+        "unit_price": round(unit_price, 2) if unit_price is not None else None,
+        "isk_per_100k_sp": isk_per_100k,
+        "cost_1m_sp": cost_1m_sp,
+        "time_1m_sp": time_1m_sp,
+        "note": note,
+        "is_user_tier": is_user_tier,
+        "recommended": False,
+    }
+
+
 def _estimate_accelerator_specs(name: str) -> tuple[int, float] | None:
     """估算脑部加速器的 `(属性加成, 基础持续小时)`；非加速器返回 None。"""
     s = str(name or "").strip()
@@ -140,32 +168,6 @@ def recompute_economic_barometer_in_memory(
         else None
     )
 
-    def _sp_row(
-        method: str,
-        sp_gain: int | None,
-        unit_price: float | None,
-        note: str = "",
-        *,
-        is_user_tier: bool = False,
-        time_1m_sp: str = "—",
-    ) -> dict[str, Any]:
-        isk_per_100k: float | None = None
-        cost_1m_sp: float | None = None
-        if unit_price is not None and unit_price > 0 and sp_gain is not None and sp_gain > 0:
-            isk_per_100k = round(unit_price / (sp_gain / 100_000.0), 2)
-            cost_1m_sp = round(unit_price * (1_000_000.0 / sp_gain), 2)
-        return {
-            "method": method,
-            "sp_gain": sp_gain,
-            "unit_price": round(unit_price, 2) if unit_price is not None else None,
-            "isk_per_100k_sp": isk_per_100k,
-            "cost_1m_sp": cost_1m_sp,
-            "time_1m_sp": time_1m_sp,
-            "note": note,
-            "is_user_tier": is_user_tier,
-            "recommended": False,
-        }
-
     remap_label = (
         t("优化洗点 27/21", "Optimized remap 27/21")
         if remap_key == "optimal"
@@ -175,7 +177,7 @@ def recompute_economic_barometer_in_memory(
         f"约 {1_000_000.0 / sp_per_hour / 24.0:.1f} 天",
         f"About {1_000_000.0 / sp_per_hour / 24.0:.1f} days",
     )
-    omega_row = _sp_row(
+    omega_row = _sp_cost_row(
         t(
             f"{int(m_plex)} PLEX 月卡自然训练（+{imp}脑插 · {remap_label}）",
             f"{int(m_plex)} PLEX monthly natural training (+{imp} implant · {remap_label})",
@@ -191,7 +193,7 @@ def recompute_economic_barometer_in_memory(
     )
     sp_cost_table: list[dict[str, Any]] = [
         omega_row,
-        _sp_row(
+        _sp_cost_row(
             t("大型技能注入器（50万SP 档，<500万SP）", "Large Skill Injector (500k SP tier, <5M SP)"),
             500_000,
             inj_p,
@@ -199,7 +201,7 @@ def recompute_economic_barometer_in_memory(
             is_user_tier=(tier_key == "under_5m"),
             time_1m_sp=t("瞬间完成", "Instant"),
         ),
-        _sp_row(
+        _sp_cost_row(
             t("大型技能注入器（40万SP 档，500万~5000万SP）", "Large Skill Injector (400k SP tier, 5M–50M SP)"),
             400_000,
             inj_p,
@@ -207,7 +209,7 @@ def recompute_economic_barometer_in_memory(
             is_user_tier=(tier_key == "5m_50m"),
             time_1m_sp=t("瞬间完成", "Instant"),
         ),
-        _sp_row(
+        _sp_cost_row(
             t("大型技能注入器（30万SP 档，5000万~8000万SP）", "Large Skill Injector (300k SP tier, 50M–80M SP)"),
             300_000,
             inj_p,
@@ -215,7 +217,7 @@ def recompute_economic_barometer_in_memory(
             is_user_tier=(tier_key == "50m_80m"),
             time_1m_sp=t("瞬间完成", "Instant"),
         ),
-        _sp_row(
+        _sp_cost_row(
             t("大型技能注入器（15万SP 档，>8000万SP）", "Large Skill Injector (150k SP tier, >80M SP)"),
             150_000,
             inj_p,
@@ -232,7 +234,7 @@ def recompute_economic_barometer_in_memory(
             "over_80m": 30_000,
         }[tier_key]
         sp_cost_table.append(
-            _sp_row(
+            _sp_cost_row(
                 t(
                     f"小型技能注入器（{tier_small_sp // 10_000}万SP 档）",
                     f"Small Skill Injector ({tier_small_sp // 1_000}k SP tier)",
@@ -274,7 +276,7 @@ def recompute_economic_barometer_in_memory(
                 "当前吉他卖价（收益取决于生物技能）",
                 "Current Jita sell price (returns depend on Biology skill)",
             )
-        sp_cost_table.append(_sp_row(disp_name, sp_gain, asell, note, time_1m_sp=accel_time_1m))
+        sp_cost_table.append(_sp_cost_row(disp_name, sp_gain, asell, note, time_1m_sp=accel_time_1m))
 
     sp_cost_table.sort(
         key=lambda r: (

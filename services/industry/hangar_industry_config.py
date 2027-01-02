@@ -454,7 +454,7 @@ def _lookup_system_security(system_id: int | None, *, _db: DatabaseManager | Non
     try:
         with conn_mgr.connect("ref") as conn:
             row = conn.execute(
-                "SELECT security_status FROM systems WHERE system_id = ?",
+                "SELECT security FROM solar_system WHERE solar_system_id = ?",
                 (int(system_id),),
             ).fetchone()
             if row and row[0] is not None:

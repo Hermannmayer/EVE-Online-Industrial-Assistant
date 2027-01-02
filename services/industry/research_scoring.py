@@ -142,6 +142,7 @@ def _estimate_downstream_t2_metrics(
     expected_runs: float,
     fac_tax: float,
     mfg_calc_fn: Any = None,
+    mat_hangar_id: int | None = None,
 ) -> dict:
     """估算发明产出 T2 蓝图对应的下游单流程制造收益（已扣减本次发明分摊费）。"""
     empty = {
@@ -188,6 +189,7 @@ def _estimate_downstream_t2_metrics(
                 "parallels": 1,
                 "solar_system_id": system_id,
                 "facility_tax": fac_tax,
+                "mat_hangar_id": mat_hangar_id,
             },
             char_config or {},
             mat_hub=mat_hub,
@@ -413,6 +415,7 @@ def calculate_research_metrics(
             alpha_tax=alpha_tax,
         )
         job_k = max(1, runs)
+        fee_denom = max(1, total_attempts)
         output_runs = int(cost["output_runs"])
         extra = {
             "success_rate": cost["success_rate"],
@@ -446,6 +449,7 @@ def calculate_research_metrics(
             alpha_tax=alpha_tax,
         )
         job_k = total_runs
+        fee_denom = max(1, job_k)
         output_runs = total_runs
         extra = {
             "copies": copies,
@@ -477,6 +481,7 @@ def calculate_research_metrics(
         else:
             cost = {"material_cost": 0.0, "fee": 0.0, "total_cost": 0.0, "materials": []}
         job_k = levels_to_do
+        fee_denom = max(1, job_k)
         output_runs = 1
         extra = {
             "target_level": target_level,
@@ -547,6 +552,7 @@ def calculate_research_metrics(
             expected_runs=exp_runs_f,
             fac_tax=fac_tax,
             mfg_calc_fn=mfg_calc_fn,
+            mat_hangar_id=plan_data.get("mat_hangar_id"),
         )
         if downstream.get("downstream_available"):
             revenue = round(float(downstream["downstream_revenue_per_run"]) * max(0.0, exp_runs_f), 2)
@@ -590,7 +596,7 @@ def calculate_research_metrics(
         "revenue_per_run": round(
             revenue / (exp_runs_f if (activity == ACTIVITY_INVENTION and exp_runs_f > 0) else max(1, job_k)), 2
         ),
-        "fees_per_run": round(fee / max(1, job_k), 2),
+        "fees_per_run": round(fee / fee_denom, 2),
         "structure_mat_saving": 1.0,
         "structure_time_mod": round(structure_time_mod, 4),
         "structure_cost_mult": round(structure_mult, 4),

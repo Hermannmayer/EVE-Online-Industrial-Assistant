@@ -77,14 +77,14 @@ def add_item(
             avg_cost = (old_qty * old_cost + quantity * cost_price) / total_qty if total_qty > 0 else 0
             c.execute(
                 "UPDATE inventory_items SET quantity = ?, cost_price = ?, created_at = ? WHERE id = ?",
-                (total_qty, round(avg_cost, 2), now, item_id),
+                (total_qty, round(avg_cost, 4), now, item_id),
             )
             _record_ledger(c, hangar_id, type_id, LedgerEventType.STOCK_IN, quantity, cost_price, note="add_item")
             return int(item_id)
         cur = c.execute(
             """INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price, created_at)
                      VALUES (?, ?, ?, ?, ?)""",
-            (hangar_id, type_id, quantity, cost_price, now),
+            (hangar_id, type_id, quantity, round(cost_price, 4), now),
         )
         _record_ledger(c, hangar_id, type_id, LedgerEventType.STOCK_IN, quantity, cost_price, note="add_item")
         return cur.lastrowid or 0
@@ -138,7 +138,7 @@ def set_item_quantity(
                 new_cost = float(cost_price)
             c.execute(
                 "UPDATE inventory_items SET quantity = ?, cost_price = ?, created_at = ? WHERE id = ?",
-                (quantity, round(new_cost, 2), now, row[0]),
+                (quantity, round(new_cost, 4), now, row[0]),
             )
             _record_ledger(
                 c, hangar_id, type_id, LedgerEventType.STOCK_ADJUST, quantity - old_qty, new_cost, note="set_qty"

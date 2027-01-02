@@ -340,7 +340,7 @@ def update_cost_price(item_id: int, cost_price: float) -> bool:
                 int(row[1]),
                 LedgerEventType.STOCK_ADJUST,
                 0,
-                rounded,
+                max(0.0, rounded),
                 note="update_cost_price",
             )
         return c.rowcount > 0

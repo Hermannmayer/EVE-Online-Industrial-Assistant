@@ -99,17 +99,49 @@ def _compute_inventory_awareness() -> dict[int, dict[str, int]]:
                     bound_job_ids.add(int(row[0]))
 
         if _table_exists(conn, "production_plans"):
+            from domain.research import SCIENCE_ACTIVITIES
+
+            plan_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(production_plans)").fetchall()}
             ph = ",".join("?" for _ in _ACTIVE_PLAN_STATUSES)
-            for row in conn.execute(
-                f"SELECT product_type_id, runs, parallels FROM production_plans "
-                f"WHERE lower(COALESCE(status, '')) IN ({ph})",
-                _ACTIVE_PLAN_STATUSES,
-            ).fetchall():
+            if "activity" in plan_cols:
+                sci_ph = ",".join("?" for _ in SCIENCE_ACTIVITIES)
+                plan_rows = conn.execute(
+                    f"SELECT product_type_id, runs, parallels, COALESCE(NULLIF(activity, ''), 'manufacturing') "
+                    f"FROM production_plans "
+                    f"WHERE lower(COALESCE(status, '')) IN ({ph}) "
+                    f"AND lower(COALESCE(NULLIF(activity, ''), 'manufacturing')) NOT IN ({sci_ph})",
+                    (*_ACTIVE_PLAN_STATUSES, *sorted(SCIENCE_ACTIVITIES)),
+                ).fetchall()
+            else:
+                plan_rows = conn.execute(
+                    f"SELECT product_type_id, runs, parallels, 'manufacturing' "
+                    f"FROM production_plans "
+                    f"WHERE lower(COALESCE(status, '')) IN ({ph})",
+                    _ACTIVE_PLAN_STATUSES,
+                ).fetchall()
+            out_qty_map: dict[tuple[int, str], int] = {}
+            plan_pairs = {
+                (int(r[0] or 0), str(r[3] or "manufacturing").lower()) for r in plan_rows if int(r[0] or 0) > 0
+            }
+            if plan_pairs:
+                try:
+                    from services.storage.blueprint_reader import get_blueprint_products
+
+                    with db.connect("bp", "ref") as bp_conn:
+                        for ptid, act in plan_pairs:
+                            bp_info = get_blueprint_products(bp_conn, ptid, act)
+                            if bp_info and int(bp_info[1] or 0) > 0:
+                                out_qty_map[(ptid, act)] = int(bp_info[1])
+                except Exception:
+                    log.debug("批量读取蓝图单轮产出失败，回退 1", exc_info=True)
+            for row in plan_rows:
                 tid = int(row[0] or 0)
                 runs = max(1, int(row[1] or 1))
                 parallels = max(1, int(row[2] or 1))
+                act = str(row[3] or "manufacturing").lower()
                 if tid > 0:
-                    _ensure_entry(result, tid)["in_production_qty"] += runs * parallels
+                    per_run = out_qty_map.get((tid, act), 1)
+                    _ensure_entry(result, tid)["in_production_qty"] += runs * parallels * per_run
 
         if _table_exists(conn, "esi_industry_jobs"):
             job_sql = (

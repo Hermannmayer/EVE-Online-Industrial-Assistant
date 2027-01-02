@@ -467,15 +467,17 @@ def scan_courier_contracts(
 
         collateral = float(r["collateral"] or 0.0)
         volume = float(r["volume"] or 0.0)
-        isk_per_jump = round(reward / max(1, jumps), 0) if jumps is not None else 0.0
+        isk_per_jump: float | None = round(reward / max(1, jumps), 0) if jumps is not None else None
         total_j = (
             ((approach_jumps or 0) + jumps)
             if (jumps is not None and (start_sys <= 0 or approach_jumps is not None))
             else None
         )
-        total_isk_per_jump = round(reward / max(1, total_j), 0) if total_j is not None else 0.0
-        isk_per_m3_jump = round(reward / (volume * max(1, jumps)), 2) if (jumps is not None and volume > 0) else 0.0
-        if min_isk_per_jump > 0 and isk_per_jump < min_isk_per_jump:
+        total_isk_per_jump: float | None = round(reward / max(1, total_j), 0) if total_j is not None else None
+        isk_per_m3_jump: float | None = (
+            round(reward / (volume * max(1, jumps)), 2) if (jumps is not None and volume > 0) else None
+        )
+        if min_isk_per_jump > 0 and (isk_per_jump is None or isk_per_jump < min_isk_per_jump):
             continue
 
         out.append(

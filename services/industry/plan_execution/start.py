@@ -362,17 +362,26 @@ def start_plan(
                 snapshot_units: dict[str, float] = {}
                 for r in reqs:
                     tid = int(r["type_id"])
+                    need_qty = int(r["need"] or 0)
+                    unit_cost = float(unit_costs.get(tid, 0.0))
                     if mat_esi_bound:
-                        need_qty = int(r["need"] or 0)
                         if need_qty > 0:
-                            cost_total += float(unit_costs.get(tid, 0.0)) * need_qty
-                            snapshot_units[str(tid)] = round(float(unit_costs.get(tid, 0.0)), 4)
+                            cost_total += unit_cost * need_qty
+                            snapshot_units[str(tid)] = round(unit_cost, 4)
                     else:
                         deducted = inventory_manager.deduct_item(mat_hangar_id, r["type_id"], r["need"], conn=conn)
                         if deducted > 0:
                             deducted_snapshot[str(r["type_id"])] = deducted
-                            cost_total += float(unit_costs.get(tid, 0.0)) * deducted
-                            snapshot_units[str(tid)] = round(float(unit_costs.get(tid, 0.0)), 4)
+                            cost_total += unit_cost * deducted
+                            snapshot_units[str(tid)] = round(unit_cost, 4)
+                        gap_qty = max(0, need_qty - deducted)
+                        if gap_qty > 0 and allow_short:
+                            gap_unit = unit_cost
+                            if gap_unit <= 0:
+                                gap_unit = float(inventory_manager.get_item_price(tid) or 0.0)
+                            cost_total += gap_unit * gap_qty
+                            if str(tid) not in snapshot_units and gap_unit > 0:
+                                snapshot_units[str(tid)] = round(gap_unit, 4)
                 deducted_json = "" if mat_esi_bound else json.dumps(deducted_snapshot, ensure_ascii=False)
                 cost_snapshot_json = json.dumps(
                     {

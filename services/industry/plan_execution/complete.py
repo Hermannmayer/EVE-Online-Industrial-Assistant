@@ -297,7 +297,7 @@ def complete_plan(
                     plan_id=int(plan_id),
                     product_type_id=int(product_type_id),
                     quantity=float(total_qty),
-                    unit_cost=round(cost_price, 2),
+                    unit_cost=round(cost_price, 4),
                     installation_fee=inst_fee_val,
                 )
             if is_esi_bound_hangar(deposit_hangar_id):
@@ -310,7 +310,7 @@ def complete_plan(
                 )
             else:
                 inventory_manager.add_item(
-                    deposit_hangar_id, product_type_id, total_qty, round(cost_price, 2), conn=conn
+                    deposit_hangar_id, product_type_id, total_qty, round(cost_price, 4), conn=conn
                 )
                 deposited = 1
                 messages.append(t(f"成品 {total_qty} 件已入库", f"{total_qty} units deposited into stock"))

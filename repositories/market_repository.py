@@ -44,7 +44,7 @@ class MarketRepository:
             return float(r[0]) if r and r[0] is not None and float(r[0]) > 0 else None
 
     def get_volume(self, type_id: int, vol_type: str = "total", hub: str | None = None) -> int:
-        """获取成交量。vol_type: 'buy' / 'sell' / 'total'"""
+        """获取指定区域盘口挂单量（buy/sell/total_volume），非历史成交量。"""
         with self._db.connect("mkt") as conn:
             if hub:
                 rid = TRADE_HUB_IDS.get(hub, TRADE_HUB_IDS["Jita"])

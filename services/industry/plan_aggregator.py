@@ -495,7 +495,7 @@ def aggregate_procurement(
                         chunk = ids[i : i + 500]
                         ph = ",".join("?" for _ in chunk)
                         for tid_r, avg_p, daily_v, sell_dom in conn.execute(
-                            f"SELECT type_id, AVG(average), AVG(volume), "
+                            f"SELECT type_id, AVG(average), SUM(volume) / 10.0, "
                             f"AVG(CASE WHEN highest > lowest THEN (average - lowest) * 1.0 / (highest - lowest) ELSE NULL END) "
                             f"FROM price_history "
                             f"WHERE region_id = ? AND date >= date('now', '-10 days') AND type_id IN ({ph}) "

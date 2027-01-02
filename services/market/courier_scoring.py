@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from core.cache_generation import register_cache_invalidator
 from core.logger import log
 from services.esi.client import APIClient
 from services.esi.esi_oauth_service import (
@@ -22,6 +23,16 @@ _STRUCTURE_403_TTL_S = 6 * 3600.0
 _PUBLIC_STRUCTURE_TTL_S = 24 * 3600.0
 _PUBLIC_STRUCTURES_LOCK = threading.Lock()
 _PUBLIC_STRUCTURES_CACHE: tuple[float, set[int]] = (0.0, set())
+
+
+def invalidate_public_structures_cache(*_args: Any, **_kwargs: Any) -> None:
+    """清空公开玩家建筑 ID 集合缓存。"""
+    global _PUBLIC_STRUCTURES_CACHE
+    with _PUBLIC_STRUCTURES_LOCK:
+        _PUBLIC_STRUCTURES_CACHE = (0.0, set())
+
+
+register_cache_invalidator(invalidate_public_structures_cache)
 
 STRUCTURE_ACCESS_DDL = """
     CREATE TABLE IF NOT EXISTS structure_access_cache (

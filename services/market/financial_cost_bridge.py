@@ -53,6 +53,9 @@ def record_local_plan_cost_lot(
     unit_cost: float,
     installation_fee: float = 0.0,
     occurred_at: str | None = None,
+    owner_type: str = "local",
+    owner_id: int = 0,
+    invalidate_cache: bool = True,
 ) -> bool:
     """将本地生产计划完工成品成本幂等写入 `cost_lot_entries`（与调用方同事务）。"""
     pid = int(plan_id or 0)
@@ -63,6 +66,8 @@ def record_local_plan_cost_lot(
         return False
     iso = str(occurred_at or "").strip() or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     fee = max(0.0, float(installation_fee or 0.0))
+    eff_owner_type = str(owner_type or "local").strip() or "local"
+    eff_owner_id = int(owner_id or 0)
     try:
         _ensure_ledger_tables(conn)
         conn.execute(
@@ -71,7 +76,7 @@ def record_local_plan_cost_lot(
                 owner_type, owner_id, type_id, quantity, unit_cost,
                 manual_unit_cost, source_kind, source_ref_id,
                 included_job_tax, cost_basis, is_ignored, occurred_at
-            ) VALUES ('local', 0, ?, ?, ?, NULL, ?, ?, ?, 'actual', 0, ?)
+            ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 'actual', 0, ?)
             ON CONFLICT(source_kind, owner_type, owner_id, source_ref_id, type_id) DO UPDATE SET
                 quantity = excluded.quantity,
                 unit_cost = excluded.unit_cost,
@@ -80,12 +85,13 @@ def record_local_plan_cost_lot(
                 is_ignored = 0,
                 occurred_at = excluded.occurred_at
             """,
-            (tid, qty, round(cost, 4), LOCAL_PLAN_SOURCE_KIND, pid, round(fee, 2), iso),
+            (eff_owner_type, eff_owner_id, tid, qty, round(cost, 4), LOCAL_PLAN_SOURCE_KIND, pid, round(fee, 2), iso),
         )
     except Exception:
         log.warning("写入本地计划成本批次失败 plan_id=%s type_id=%s", pid, tid, exc_info=True)
         return False
-    _invalidate_ledger_cache_safe()
+    if invalidate_cache:
+        _invalidate_ledger_cache_safe()
     return True
 
 
@@ -172,9 +178,16 @@ def _opening_occurred_at(conn: sqlite3.Connection) -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def import_local_inventory_opening_lots(hangar_ids: list[int] | None = None) -> dict[str, Any]:
+def import_local_inventory_opening_lots(
+    hangar_ids: list[int] | None = None,
+    *,
+    owner_type: str = "local",
+    owner_id: int = 0,
+) -> dict[str, Any]:
     """将本地机库中存量且带正成本的物品按跨机库加权均价幂等导入账本期初成本池。"""
     clean_hids = [int(h) for h in (hangar_ids or []) if int(h or 0) > 0]
+    eff_owner_type = str(owner_type or "local").strip() or "local"
+    eff_owner_id = int(owner_id or 0)
     with get_container().db.connect("user") as conn:
         _ensure_ledger_tables(conn)
         has_inv = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inventory_items'").fetchone()
@@ -211,7 +224,7 @@ def import_local_inventory_opening_lots(hangar_ids: list[int] | None = None) -> 
             if t_id <= 0 or q <= 0 or c <= 0:
                 continue
             avg_cost = round(c / q, 4)
-            params.append((t_id, q, avg_cost, LOCAL_OPENING_SOURCE_KIND, occurred_at))
+            params.append((eff_owner_type, eff_owner_id, t_id, q, avg_cost, LOCAL_OPENING_SOURCE_KIND, occurred_at))
 
         if params:
             conn.executemany(
@@ -220,7 +233,7 @@ def import_local_inventory_opening_lots(hangar_ids: list[int] | None = None) -> 
                     owner_type, owner_id, type_id, quantity, unit_cost,
                     manual_unit_cost, source_kind, source_ref_id,
                     included_job_tax, cost_basis, is_ignored, occurred_at
-                ) VALUES ('local', 0, ?, ?, ?, NULL, ?, 0, 0, 'actual', 0, ?)
+                ) VALUES (?, ?, ?, ?, ?, NULL, ?, 0, 0, 'actual', 0, ?)
                 ON CONFLICT(source_kind, owner_type, owner_id, source_ref_id, type_id) DO UPDATE SET
                     quantity = excluded.quantity,
                     unit_cost = excluded.unit_cost,

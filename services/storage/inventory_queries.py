@@ -8,9 +8,11 @@ from core.constants import PLAN_LOCKED_STATUSES
 from core.container import get_container
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
+from domain.formulas import calc_material_for_runs
 from domain.market_depth import sell_price_reliable as _domain_sell_price_reliable
 from services.infra.database_manager import DatabaseManager
 from services.infra.terminology import term
+from services.storage.blueprint_reader import get_blueprint_products
 
 
 def _sell_price_reliable(row: dict) -> bool | None:
@@ -86,31 +88,111 @@ def get_items(
         type_ids = list(dict.fromkeys(r[1] for r in rows))
         usage_map: dict[int, tuple[int, int]] = {}
         if include_derived and type_ids:
-            locked_placeholders = in_placeholders(len(PLAN_LOCKED_STATUSES))
             try:
-                for batch in chunked(type_ids):
-                    placeholders = in_placeholders(len(batch))
-                    c.execute(
-                        f"""
-                        SELECT bm.material_type_id,
-                            COALESCE(SUM(CASE WHEN pp.status = 'pending'
-                                             THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0),
-                            COALESCE(SUM(CASE WHEN pp.status IN ({locked_placeholders})
-                                             THEN bm.quantity * pp.runs * pp.parallels ELSE 0 END), 0)
-                        FROM production_plans pp
-                        JOIN (SELECT product_type_id, activity, MIN(blueprint_type_id) AS blueprint_type_id
-                              FROM bp.blueprint_products GROUP BY product_type_id, activity) bp
-                            ON bp.product_type_id = pp.product_type_id AND bp.activity = COALESCE(NULLIF(pp.activity, ''), 'manufacturing')
-                        JOIN bp.blueprint_materials bm ON bm.blueprint_type_id = bp.blueprint_type_id AND bm.activity = bp.activity
-                        WHERE bm.material_type_id IN ({placeholders})
-                        GROUP BY bm.material_type_id
-                    """,
-                        (*PLAN_LOCKED_STATUSES, *batch),
+                from services.industry.hangar_industry_config import resolve_hangar_industry_config
+
+                plan_cols = {str(r[1]) for r in c.execute("PRAGMA table_info(production_plans)").fetchall()}
+                if not plan_cols:
+                    plan_rows = []
+                else:
+                    act_expr = (
+                        "COALESCE(NULLIF(activity, ''), 'manufacturing')"
+                        if "activity" in plan_cols
+                        else "'manufacturing'"
                     )
-                    for row in c.fetchall():
-                        usage_map[int(row[0])] = (int(row[1] or 0), int(row[2] or 0))
+                    me_expr = "COALESCE(me_level, 0)" if "me_level" in plan_cols else "0"
+                    hid_expr = "mat_hangar_id" if "mat_hangar_id" in plan_cols else "NULL"
+                    sys_expr = "solar_system_id" if "solar_system_id" in plan_cols else "NULL"
+                    where_hid = "mat_hangar_id = ? AND " if "mat_hangar_id" in plan_cols else ""
+                    params_q: tuple[object, ...] = (
+                        (hangar_id, *PLAN_LOCKED_STATUSES)
+                        if "mat_hangar_id" in plan_cols
+                        else tuple(PLAN_LOCKED_STATUSES)
+                    )
+                    plan_rows = c.execute(
+                        f"""
+                        SELECT id, product_type_id, runs, parallels,
+                               {act_expr} AS activity,
+                               {me_expr} AS me_level,
+                               COALESCE(status, '') AS status,
+                               {hid_expr}, {sys_expr}
+                        FROM production_plans
+                        WHERE {where_hid}status IN ('pending', {in_placeholders(len(PLAN_LOCKED_STATUSES))})
+                        """,
+                        params_q,
+                    ).fetchall()
+                need_set = set(type_ids)
+                bp_cache: dict[tuple[int, str], tuple[int, int, int] | None] = {}
+                mat_cache: dict[tuple[int, str], list[tuple[int, int]]] = {}
+                hangar_cfg_cache: dict[tuple[int | None, str, int, int | None], float] = {}
+                for (
+                    _pid,
+                    prod_tid,
+                    p_runs,
+                    p_par,
+                    p_act,
+                    p_me,
+                    p_status,
+                    p_hid,
+                    p_sys,
+                ) in plan_rows:
+                    if not prod_tid:
+                        continue
+                    act = str(p_act or "manufacturing")
+                    key = (int(prod_tid), act)
+                    if key not in bp_cache:
+                        bp_cache[key] = get_blueprint_products(c.connection, key[0], key[1])
+                    bp_info = bp_cache[key]
+                    if not bp_info:
+                        continue
+                    bp_tid = int(bp_info[0])
+                    mat_key = (bp_tid, act)
+                    if mat_key not in mat_cache:
+                        mat_cache[mat_key] = [
+                            (int(mr[0]), int(mr[1] or 0))
+                            for mr in c.execute(
+                                "SELECT material_type_id, quantity FROM bp.blueprint_materials "
+                                "WHERE blueprint_type_id = ? AND activity = ?",
+                                mat_key,
+                            ).fetchall()
+                        ]
+                    mats = mat_cache[mat_key]
+                    if not mats:
+                        continue
+                    cfg_key = (int(p_hid) if p_hid else None, act, int(prod_tid), int(p_sys) if p_sys else None)
+                    if cfg_key not in hangar_cfg_cache:
+                        cfg = resolve_hangar_industry_config(
+                            cfg_key[0],
+                            activity=act,
+                            product_type_id=cfg_key[2],
+                            system_id=cfg_key[3],
+                            _db=_resolve_db(_db),
+                        )
+                        hangar_cfg_cache[cfg_key] = float(cfg.get("structure_mat_saving") or 1.0)
+                    mat_saving = hangar_cfg_cache[cfg_key]
+                    eff_me = 0 if act == "reaction" else int(p_me or 0)
+                    runs_i = max(1, int(p_runs or 1))
+                    par_i = max(1, int(p_par or 1))
+                    is_pending = str(p_status or "") == "pending"
+                    for mid, base_qty in mats:
+                        if mid not in need_set or base_qty <= 0:
+                            continue
+                        qty_need = (
+                            calc_material_for_runs(
+                                base_qty,
+                                me_level=eff_me,
+                                runs=runs_i,
+                                structure_mat_saving=mat_saving if act != "reaction" else 1.0,
+                            )
+                            * par_i
+                        )
+                        old_p, old_a = usage_map.get(mid, (0, 0))
+                        if is_pending:
+                            usage_map[mid] = (old_p + int(qty_need), old_a)
+                        else:
+                            usage_map[mid] = (old_p, old_a + int(qty_need))
             except sqlite3.OperationalError as exc:
-                if "no such table" not in str(exc).lower():
+                if "no such table" not in str(exc).lower() and "no such column" not in str(exc).lower():
                     raise
                 log.debug("蓝图或计划表尚未初始化，跳过库存占用聚合", exc_info=True)
                 usage_map = {}
@@ -188,7 +270,7 @@ def _ledger_positions_if_populated(conn, hangar_id: int | None = None):
 
 
 def get_inventory_cost_map(_db: DatabaseManager | None = None) -> dict[int, tuple[int, float]]:
-    """跨机库汇总各物品库存数量与加权平均成本（优先重放 inventory_ledger 单一真相源）。
+    """跨机库汇总各物品库存数量与加权平均成本（按机库判断：有账本机库走重放，未迁移机库读快照）。
 
     零成本库存（cost_price 为 0 或 NULL）也计入库存，加权成本按 0 处理；
     quantity <= 0 的行不计入（视为无库存）。
@@ -203,12 +285,29 @@ def get_inventory_cost_map(_db: DatabaseManager | None = None) -> dict[int, tupl
     with _resolve_db(_db).connect("user") as conn:
         positions = _ledger_positions_if_populated(conn)
         if positions is not None:
+            ledger_hangars = {hid for (hid, _tid) in positions}
             totals: dict[int, tuple[int, float]] = {}
             for (_hid, tid), pos in positions.items():
                 if pos.available_qty <= 0:
                     continue
                 old_q, old_val = totals.get(tid, (0, 0.0))
                 totals[tid] = (old_q + pos.available_qty, old_val + pos.available_qty * pos.avg_unit_cost)
+            if ledger_hangars:
+                ph = in_placeholders(len(ledger_hangars))
+                legacy_rows = conn.execute(
+                    f"""
+                    SELECT type_id, quantity, COALESCE(cost_price, 0)
+                    FROM inventory_items
+                    WHERE quantity > 0 AND hangar_id NOT IN ({ph})
+                    """,
+                    tuple(sorted(ledger_hangars)),
+                ).fetchall()
+                for tid, qty, cost in legacy_rows:
+                    q = int(qty or 0)
+                    if q <= 0:
+                        continue
+                    old_q, old_val = totals.get(int(tid), (0, 0.0))
+                    totals[int(tid)] = (old_q + q, old_val + q * float(cost or 0.0))
             return {tid: (qty, val / qty) for tid, (qty, val) in totals.items() if qty > 0}
         c = conn.cursor()
         c.execute(

@@ -332,8 +332,9 @@ class TestPriceCredibleValuation:
         im.add_item(hid, 1001, 10000)
         with full_db.connect("user") as conn:
             conn.execute(
-                "INSERT INTO production_plans (product_type_id, blueprint_type_id, runs, parallels, status)"
-                " VALUES (2001, 3001, 2, 3, 'in_progress')"
+                "INSERT INTO production_plans (product_type_id, blueprint_type_id, runs, parallels, status, mat_hangar_id)"
+                " VALUES (2001, 3001, 2, 3, 'in_progress', ?)",
+                (hid,),
             )
         items = im.get_items(hid)
         target = next(it for it in items if it["type_id"] == 1001)

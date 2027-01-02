@@ -388,7 +388,8 @@ def calc_trade_score(
 
     gross_profit = sell_revenue - buy_cost
     margin_pct = gross_profit / buy_cost * 100 if buy_cost > 0 else 0
-    profit_per_m3 = gross_profit / volume_m3 if volume_m3 > 0 else gross_profit
+    total_vol = volume_m3 * max(1, quantity)
+    profit_per_m3 = gross_profit / total_vol if total_vol > 0 else gross_profit
 
     if gross_profit <= 0:
         result["margin_pct"] = round(margin_pct, 2)

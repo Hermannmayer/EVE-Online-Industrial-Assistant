@@ -113,22 +113,62 @@ def _active_plans_for_material_check() -> list[dict]:
 
     为什么按需查一次而不是让每个调用方传：`check_materials` 的 5 个调用点形状各异
     （启动闸门 / 部分启动预览 / 状态列标注 / 产线小助手 5s 轮询），它们手里未必有全量行；
-    而这里只读 `status/sub_level/product_type_id/runs/parallels` 几个列，一次查询很便宜。
+    读取 `group_number`/`source_mother_ids` 以隔离跨组无关子项的产出抵扣。
     已完工行排除：它们的产出早已入库，再算一次会重复计。
     """
     with _container().db.connect("user") as conn:
+        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(production_plans)").fetchall()}
+        extra_cols = []
+        if "group_number" in cols:
+            extra_cols.append("group_number")
+        if "source_mother_ids" in cols:
+            extra_cols.append("source_mother_ids")
+        extra_sql = (", " + ", ".join(extra_cols)) if extra_cols else ""
         return [
             dict(r)
             for r in conn.execute(
-                "SELECT status, sub_level, product_type_id, runs, parallels, COALESCE(activity, 'manufacturing') AS activity FROM production_plans "
+                "SELECT status, sub_level, product_type_id, runs, parallels, "
+                f"COALESCE(activity, 'manufacturing') AS activity{extra_sql} FROM production_plans "
                 f"WHERE status NOT IN ({_placeholders(PLAN_TERMINAL_STATUSES)})",
                 PLAN_TERMINAL_STATUSES,
             )
         ]
 
 
-def _pending_children_output_by_type(all_plans: list[dict]) -> dict[int, int]:
-    """子线将产出的成品数量 {type_id: 数量}（只算**未完成**的子项行）。
+def _child_belongs_to_plan(child: dict, plan: dict | None) -> bool:
+    """判断子项行是否归属目标母项（按 `source_mother_ids` / `group_number` 隔离）。
+
+    ``plan`` 为空或子项/母项均未携带分组/母项引用时保持兼容放行；
+    一旦母项具备 ``id`` 或 ``group_number`` 且子项携带归属信息，则严格排除跨组无关子项。
+    """
+    if not plan:
+        return True
+    plan_id = int(plan.get("id") or 0)
+    plan_gid = int(plan.get("group_number") or plan.get("group_id") or 0)
+    if plan_id <= 0 and plan_gid <= 0:
+        return True
+    raw_sources = str(child.get("source_mother_ids") or "").strip()
+    sources = {int(tok) for tok in raw_sources.split(",") if tok.strip().isdigit()}
+    child_gid = int(child.get("group_number") or child.get("group_id") or 0)
+    if sources:
+        if plan_id > 0 and plan_id in sources:
+            return True
+        if child_gid > 0 and plan_gid > 0 and child_gid == plan_gid:
+            return True
+        return False
+    if child_gid > 0:
+        if plan_gid > 0:
+            return child_gid == plan_gid
+        return False
+    return True
+
+
+def _pending_children_output_by_type(
+    all_plans: list[dict],
+    *,
+    target_plan: dict | None = None,
+) -> dict[int, int]:
+    """子线将产出的成品数量 {type_id: 数量}（只算**未完成**且归属当前母项组的子项行）。
 
     口径 = `runs × parallels × 每轮产出`，与「整批产出」同一条公式（`services/char_capacity.py:3`）。
     `runs=0` 的行产 0；已完工（completed/done）的行**不计** —— 那时产出已入库，
@@ -148,6 +188,7 @@ def _pending_children_output_by_type(all_plans: list[dict]) -> dict[int, int]:
         if int(p.get("child_level") or p.get("sub_level") or 0) > 0
         and (p.get("status") or "").lower() not in done
         and int(p.get("product_type_id") or 0)
+        and _child_belongs_to_plan(p, target_plan)
     ]
     if not pending:
         return out
@@ -200,7 +241,7 @@ def check_materials(
     if isinstance(all_plans, dict):
         from_children = all_plans
     elif all_plans:
-        from_children = _pending_children_output_by_type(all_plans)
+        from_children = _pending_children_output_by_type(all_plans, target_plan=plan)
     else:
         from_children = {}
     result = []

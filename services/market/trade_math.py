@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 #: 1 跳卫星 Upwell 星城收单白名单（仅对存在成熟 1 跳收单枢纽的星域暴露开关）。
-#: Hek (10000028/10000042) 与 Rens (10000030) 不在此表，前端自动隐藏开关。
+#: Hek (10000042, Metropolis) 与 Rens (10000030) 不在此表，前端自动隐藏开关。
 SATELLITE_BUY_HUBS: dict[int, dict[str, Any]] = {
     10000002: {"name": "Perimeter", "system_id": 30000144, "default_owner_tax": 0.0},
     10000043: {"name": "Ashab", "system_id": 30003491, "default_owner_tax": 0.0},
@@ -92,33 +92,30 @@ def eve_tick_size(price: float) -> float:
 
 
 def round_eve_price(price: float) -> float:
-    """将任意正价格规整为最接近的合法 EVE 四位有效数字报价（下限 0.01）。"""
+    """将任意正价格规整为最接近的合法 EVE 四位有效数字报价（下限 0.01，委托 domain.eve_tick）。"""
     if price <= 0:
         return 0.01
-    step = eve_tick_size(price)
-    return max(0.01, round(round(price / step) * step, 2))
+    from domain.eve_tick import round_eve_price as _round_eve_price
+
+    return max(0.01, _round_eve_price(price))
 
 
 def next_buy_price(best_buy: float) -> float:
-    """买一价 + 1 个合法 tick，自动处理 999.9 -> 1000.0 等进位边界。"""
+    """买一价 + 1 个合法 tick，委托 domain.eve_tick 处理进位边界（下限 0.01）。"""
     if best_buy <= 0:
         return 0.01
-    step = eve_tick_size(best_buy)
-    snapped = math.floor(best_buy / step + 1e-9) * step
-    return max(0.01, round(snapped + step, 2))
+    from domain.eve_tick import next_undercut_price
+
+    return max(0.01, next_undercut_price(best_buy, side="buy"))
 
 
 def next_sell_price(best_sell: float) -> float:
-    """卖一价 - 1 个合法 tick，自动处理 1000.0 -> 999.9 等退位边界（下限 0.01）。"""
+    """卖一价 - 1 个合法 tick，委托 domain.eve_tick 处理退位边界（下限 0.01）。"""
     if best_sell <= 0.01:
         return 0.01
-    exp = math.floor(math.log10(best_sell))
-    if exp >= 2 and abs(best_sell - 10.0**exp) <= 1e-9 * 10.0**exp:
-        step = max(0.01, 10.0 ** (exp - 4))
-        return max(0.01, round(best_sell - step, 2))
-    step = eve_tick_size(best_sell)
-    snapped = math.ceil(best_sell / step - 1e-9) * step
-    return max(0.01, round(snapped - step, 2))
+    from domain.eve_tick import next_undercut_price
+
+    return max(0.01, next_undercut_price(best_sell, side="sell"))
 
 
 def calc_unit_net_profit(

@@ -9,6 +9,7 @@ from typing import Any
 
 from core.container import get_container
 from core.logger import log
+from domain.formulas import calc_material_for_runs
 from services.esi import esi_oauth_resources as _rs
 from services.esi import esi_oauth_tokens as _tk
 from services.esi import esi_wallet_archive as archive_svc
@@ -326,12 +327,8 @@ def _load_bp_meta(
 
 
 def _apply_me_qty(base_qty: int, runs: int, me_level: int) -> int:
-    if base_qty <= 1:
-        return max(0, base_qty * runs)
-    factor = max(0.0, 1.0 - max(0, min(10, me_level)) / 100.0)
-    import math
-
-    return max(runs, int(math.ceil(base_qty * runs * factor)))
+    """复用 domain.formulas.calc_material_for_runs 计算含 ME 减免的制造耗料量。"""
+    return int(calc_material_for_runs(int(base_qty), me_level=int(me_level), runs=max(1, int(runs))))
 
 
 def compute_industrial_backfill_lots(
@@ -587,12 +584,17 @@ def backfill_industrial_cost_lots(*, include_corp: bool = True) -> dict[str, Any
                 unit_cost=unit_cost,
                 installation_fee=inst_fee,
                 occurred_at=occurred or None,
+                invalidate_cache=False,
             ):
                 recorded_plan_ids.add(pid)
                 bound_job_ids.add(jid)
                 plan_lots_added += 1
         if plan_lots_added > 0:
             conn.commit()
+    if plan_lots_added > 0:
+        from services.market.financial_cost_bridge import _invalidate_ledger_cache_safe
+
+        _invalidate_ledger_cache_safe()
 
     mat_tids = {m_tid for mlist in bp_materials.values() for m_tid, _q in mlist if m_tid > 0}
 

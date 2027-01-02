@@ -30,6 +30,25 @@ ACTIVITY_LABELS: dict[int, str] = {
     9: "反应",
     11: "反应",
 }
+_ACTIVITY_LABELS_EN: dict[int, str] = {
+    1: "Manufacturing",
+    3: "TE Research",
+    4: "ME Research",
+    5: "Copying",
+    8: "Invention",
+    9: "Reaction",
+    11: "Reaction",
+}
+
+
+def _activity_label(activity_id: int) -> str:
+    from services.infra.ui_text import is_english
+
+    if is_english():
+        return _ACTIVITY_LABELS_EN.get(activity_id, f"Job {activity_id}")
+    return ACTIVITY_LABELS.get(activity_id, f"作业 {activity_id}")
+
+
 _ACTIVITY_ID_TO_KEY: dict[int, str] = {
     1: "manufacturing",
     3: "research_time",
@@ -372,7 +391,7 @@ def build_unified_groups(
                 "product_type_id": prod_tid,
                 "product_name": name or str(prod_tid),
                 "activity_id": ab,
-                "activity_label": ACTIVITY_LABELS.get(ab, f"作业 {ab}"),
+                "activity_label": _activity_label(ab),
                 "line_count": 0,
                 "total_runs": 0,
                 "ready_count": 0,
@@ -704,7 +723,7 @@ def fetch_sync_and_reconcile(*, scope: str = "all") -> dict[str, Any]:
                 "installer_name": inst_name,
                 "corporation_id": j["_corp_id"],
                 "activity_id": act_id,
-                "activity_label": ACTIVITY_LABELS.get(act_id, f"作业 {act_id}"),
+                "activity_label": _activity_label(act_id),
                 "blueprint_id": int(j.get("blueprint_id") or 0) or None,
                 "blueprint_type_id": bp_tid,
                 "blueprint_name": type_names.get(bp_tid) or str(bp_tid),

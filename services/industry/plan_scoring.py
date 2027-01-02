@@ -519,23 +519,20 @@ def reaction_product_ids(db, type_ids: list[int]) -> set[int]:
 
 
 def best_blueprint_levels(db, type_ids: list[int]) -> dict[int, tuple[int, int]]:
-    """查询用户库存中各制造产物对应最佳蓝图的 (ME, TE) 等级（分块防超 SQLite 参数上限）。"""
+    """查询用户库存中各制造产物对应最佳单张蓝图的 (ME, TE) 等级（排除测试蓝图，分块防超参数上限）。"""
     ids = [int(t) for t in type_ids if t]
     if not ids:
         return {}
+    from services.storage.blueprint_reader import get_blueprint_products
+
     prod2bp: dict[int, int] = {}
     best: dict[int, tuple[int, int]] = {}
     try:
-        with db.connect("bp", "user") as conn:
-            for i in range(0, len(ids), 500):
-                chunk = ids[i : i + 500]
-                placeholders = ",".join("?" for _ in chunk)
-                for r in conn.execute(
-                    f"SELECT product_type_id, blueprint_type_id FROM blueprint_products "
-                    f"WHERE activity='manufacturing' AND product_type_id IN ({placeholders})",
-                    tuple(chunk),
-                ).fetchall():
-                    prod2bp[int(r[0])] = int(r[1])
+        with db.connect("bp", "user", "ref") as conn:
+            for tid in ids:
+                bp_row = get_blueprint_products(conn, tid, "manufacturing")
+                if bp_row:
+                    prod2bp[tid] = int(bp_row[0])
             if not prod2bp:
                 return {}
             bps = sorted(set(prod2bp.values()))
@@ -543,11 +540,14 @@ def best_blueprint_levels(db, type_ids: list[int]) -> dict[int, tuple[int, int]]
                 chunk = bps[i : i + 500]
                 bp_ph = ",".join("?" for _ in chunk)
                 for r in conn.execute(
-                    f"SELECT blueprint_type_id, MAX(me_level), MAX(te_level) FROM user_blueprints "
-                    f"WHERE blueprint_type_id IN ({bp_ph}) GROUP BY blueprint_type_id",
+                    f"SELECT blueprint_type_id, me_level, te_level FROM user_blueprints "
+                    f"WHERE blueprint_type_id IN ({bp_ph}) "
+                    f"ORDER BY blueprint_type_id ASC, is_bpo DESC, me_level DESC, te_level DESC",
                     tuple(chunk),
                 ).fetchall():
-                    best[int(r[0])] = (int(r[1] or 0), int(r[2] or 0))
+                    bpid = int(r[0])
+                    if bpid not in best:
+                        best[bpid] = (int(r[1] or 0), int(r[2] or 0))
     except Exception:
         log.exception("读最佳蓝图等级失败")
         return {}
@@ -574,7 +574,7 @@ def manufacturing_unit_costs(
     use_tiered_mat = price_type_mat == "tiered"
     svc_price_type_mat = "sell" if use_tiered_mat else price_type_mat
 
-    structure_cost_mult, structure_bonus, structure_time_mod, structure_mat_saving = 1.0, 0.0, 1.0, 1.0
+    structure_cost_mult, structure_time_mod, structure_mat_saving = 1.0, 1.0, 1.0
     if hangar_id:
         from services.industry.hangar_industry_config import resolve_hangar_industry_config
         from services.storage.inventory_manager import get_hangar_system_id
@@ -583,7 +583,6 @@ def manufacturing_unit_costs(
             system_id = get_hangar_system_id(hangar_id, _db=svc._db)
         cfg = resolve_hangar_industry_config(hangar_id, system_id=system_id, _db=svc._db)
         structure_cost_mult = float(cfg["structure_cost_mult"])
-        structure_bonus = structure_cost_mult - 1.0
         structure_time_mod = float(cfg["structure_time_mod"])
         structure_mat_saving = float(cfg["structure_mat_saving"])
         if facility_tax_pct <= 0 and cfg.get("facility_tax") is not None:
@@ -598,7 +597,22 @@ def manufacturing_unit_costs(
         line_time_mod = structure_time_mod
         line_mat_saving = structure_mat_saving
         line_tax_pct = facility_tax_pct
-        if hangar_id and tid in reaction_ids:
+        if hangar_id and tid not in reaction_ids:
+            from services.industry.hangar_industry_config import resolve_hangar_industry_config
+
+            mfg_cfg = resolve_hangar_industry_config(
+                hangar_id,
+                activity="manufacturing",
+                product_type_id=tid,
+                system_id=system_id,
+                _db=svc._db,
+            )
+            line_cost_mult = float(mfg_cfg["structure_cost_mult"])
+            line_time_mod = float(mfg_cfg["structure_time_mod"])
+            line_mat_saving = float(mfg_cfg["structure_mat_saving"])
+            if facility_tax_pct <= 0 and mfg_cfg.get("facility_tax") is not None:
+                line_tax_pct = float(mfg_cfg["facility_tax"])
+        elif hangar_id and tid in reaction_ids:
             from services.industry.hangar_industry_config import resolve_hangar_industry_config
 
             reaction_cfg = resolve_hangar_industry_config(
@@ -642,7 +656,7 @@ def manufacturing_unit_costs(
                     bp_te=te,
                     system_id=system_id,
                     facility_tax_pct=line_tax_pct,
-                    structure_bonus=structure_bonus,
+                    structure_bonus=line_cost_mult - 1.0,
                     structure_time_mod=line_time_mod,
                     structure_mat_saving=line_mat_saving,
                     mat_price_mult=mat_mult,

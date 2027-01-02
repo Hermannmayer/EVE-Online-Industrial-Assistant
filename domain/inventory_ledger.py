@@ -107,7 +107,7 @@ def apply_ledger_event(pos: InventoryPosition, entry: LedgerEntry) -> InventoryP
             avail += delta
         elif delta < 0:
             avail = max(0, avail + delta)
-        elif entry.unit_cost > 0:
+        elif entry.unit_cost > 0 or entry.note in ("update_cost_price", "cost_adjust"):
             avg_cost = round(max(0.0, float(entry.unit_cost)), 4)
     elif et == LedgerEventType.ORDER_FREEZE:
         avail += int(entry.qty_delta)

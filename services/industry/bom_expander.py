@@ -302,8 +302,8 @@ def expand_bom(
             cache=cache,
         )
 
-        # 收集叶子节点和中间产品
-        raw_materials: list[dict] = []
+        # 收集叶子节点（按 type_id 合并用量与小计）和中间产品
+        raw_map: dict[int, dict[str, Any]] = {}
         intermediates: list[dict] = []
         max_depth_reached = 0
 
@@ -313,16 +313,19 @@ def expand_bom(
                 max_depth_reached = node.depth
 
             if not node.is_intermediate:
-                # 叶子节点
-                raw_materials.append(
-                    {
-                        "type_id": node.type_id,
+                tid = int(node.type_id)
+                cur = raw_map.get(tid)
+                if cur is None:
+                    raw_map[tid] = {
+                        "type_id": tid,
                         "name": node.name,
-                        "total_qty": round(node.quantity, 2),
-                        "unit_price": round(node.unit_price, 2),
-                        "subtotal": round(node.subtotal, 2),
+                        "total_qty": float(node.quantity),
+                        "unit_price": float(node.unit_price),
+                        "subtotal": float(node.subtotal),
                     }
-                )
+                else:
+                    cur["total_qty"] += float(node.quantity)
+                    cur["subtotal"] += float(node.subtotal)
             else:
                 # 中间产品
                 intermediates.append(
@@ -340,6 +343,16 @@ def expand_bom(
                     _collect(child)
 
         _collect(tree)
+        raw_materials = [
+            {
+                "type_id": m["type_id"],
+                "name": m["name"],
+                "total_qty": round(m["total_qty"], 2),
+                "unit_price": round(m["unit_price"], 2),
+                "subtotal": round(m["subtotal"], 2),
+            }
+            for m in raw_map.values()
+        ]
 
         # 计算总成本
         full_cost = tree.subtotal

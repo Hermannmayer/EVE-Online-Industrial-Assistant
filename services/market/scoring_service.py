@@ -92,6 +92,37 @@ def get_adjusted_price(
 
 _research_cost_cache = TtlLRUCache(max_size=2000, ttl_seconds=3600)
 _RESEARCH_MISS = object()
+_SCORING_INSTANCES: list[TtlLRUCache] = []
+
+
+def _clear_all_scoring_caches(*_args, **_kwargs) -> None:
+    """清空研究成本缓存及全部已注册的 ScoringService 实例缓存。"""
+    _research_cost_cache.invalidate()
+    for cache in list(_SCORING_INSTANCES):
+        try:
+            cache.invalidate()
+        except Exception:
+            from core.logger import log
+
+            log.debug("失效 ScoringService 缓存实例失败", exc_info=True)
+
+
+def _register_scoring_cache(cache: TtlLRUCache | None) -> None:
+    if cache is None:
+        return
+    if cache not in _SCORING_INSTANCES:
+        _SCORING_INSTANCES.append(cache)
+
+
+def _wire_scoring_cache_invalidators() -> None:
+    from core.cache_generation import register_cache_invalidator
+    from services.infra.event_bus import EVENT_PRICES_UPDATED, get_event_bus
+
+    register_cache_invalidator(_clear_all_scoring_caches)
+    get_event_bus().subscribe(EVENT_PRICES_UPDATED, _clear_all_scoring_caches)
+
+
+_wire_scoring_cache_invalidators()
 
 
 def _research_cost_cached(_db: DatabaseManager, type_id: int, *, solar_system_id: int | None = None) -> float:
@@ -130,6 +161,7 @@ class ScoringService:
         self._db = db
         self._cache = cache
         self._char_config = char_config or {}
+        _register_scoring_cache(cache)
 
     def invalidate_cache(self) -> None:
         """清空评分缓存（价格刷新后调用）。"""
