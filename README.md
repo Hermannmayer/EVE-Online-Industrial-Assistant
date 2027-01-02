@@ -27,7 +27,7 @@
 | Common Pain Point | How EVE Industrial Assistant Solves It |
 | --- | --- |
 | **Laggy web apps, paywalls, or dead servers** | **100% Local Engine**: Built-in SQLite + DuckDB analytics scan hundreds of thousands of market rows in milliseconds — zero subscriptions, zero third-party backend. |
-| **Painful setup or Python dependency hell** | **Ready Out of the Box**: Ships with a bundled SDE seed database and icon pack. Double-click to install and start calculating in seconds. |
+| **Painful setup or Python dependency hell** | **Ready Out of the Box**: Ships with a bundled SDE seed database; deduplicated icon packs auto-restore from mirrors on first run (with per-icon fallback). Double-click to install and start calculating in seconds. |
 | **Alt-tabbing between EVE and browser tabs** | **Always-on-Top Tool Windows**: Pop out Procurement Lists, Manufacturable Scanner, Trade Cart, or AI Assistant right alongside your EVE client for effortless Multibuy. |
 | **Disconnected single-step calculators** | **End-to-End Industry Loop**: Blueprint binding, multi-tier BOM build-vs-buy, taxes & system cost indices, shortage aggregation, and weighted inventory costing in one place. |
 
@@ -76,7 +76,7 @@
 ## Get Started in 3 Steps
 
 1. **Download**: Grab `EVE-Industrial-Assistant-*-x64.exe` (per-user Inno Setup installer, no UAC prompt, preserves user data on upgrade) or the portable `*-portable.zip` from [GitHub Releases](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/latest).
-2. **Launch**: Built-in SDE and icon seeds initialize locally in seconds. **No EVE login is required** to explore public market data and manufacturing math.
+2. **Launch**: The bundled SDE seed initializes locally in seconds, and deduplicated icon packs auto-download via mirrors (with per-icon fallback). **No EVE login is required** to explore public market data and manufacturing math.
 3. **Optional ESI Link**: Authorize via official EVE SSO in Settings whenever you want automatic blueprint, asset, wallet, and order sync.
 
 > [!NOTE]
@@ -99,7 +99,7 @@
 
 ### Architecture
 
-- **Desktop Shell**: Thin zero-business Electron shell (`desktop-electron/`, ≤ 1,000 lines) managing an embedded Python Sidecar (`python-build-standalone`)
+- **Desktop Shell**: Thin zero-business Electron shell (`desktop-electron/`, ≤ 1,500 lines) managing an embedded Python Sidecar (`python-build-standalone`)
 - **Frontend**: React 19 + TypeScript + Tailwind CSS v4 + TanStack Query/Virtual + ECharts (`web/`)
 - **Backend & Storage**: FastAPI (`api/`) + pure domain formulas (`domain/`) + domain services (`services/`) + 4-DB SQLite (`reference` / `blueprint` / `market` / `user`) + DuckDB Parquet history store
 

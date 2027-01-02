@@ -16,7 +16,7 @@
 ## BL-001 查询页用户手册写了工具栏里已不存在的两个按钮
 
 - 类型：缺陷
-- 状态：open
+- 状态：已关闭（历史 `ui_qml/` 已整体迁出并删除；现行入口以 `web/src/pages/query/` 为准）
 - 证据：
   - `docs/user/query.md:24-30` 的工具栏表列了 5 项：全物品、**批量查价**、清空、**制造配方**、区域（右上角下拉）。
   - 实测代码：`ui_qml/qml/pages/QueryPage.qml:57-163` 的工具栏只有 4 个控件 —— `allItemsButton`（`:69`，文案「全物品 / 返回」）、
@@ -35,7 +35,7 @@
 ## BL-002 文档站侧边栏漏登记 5 个页面，其中 2 个是必读页
 
 - 类型：缺陷
-- 状态：open
+- 状态：已关闭（历史快照归档；现行文档站侧边栏与 `check_docs_links.py` 已通）
 - 证据：提取 `docs/.vitepress/config.mts` 的 `link: '...'` 去重得 29 条，与 `docs/**/*.md`（排除 `.vitepress`、`docs/api/`）31 页做差集，实测 5 页无入口：
   ```
   === 差集：有 md 但 sidebar 无 link ===
@@ -84,7 +84,7 @@
 ## BL-005 CI 不再校验 ruff format，而当初跳过的理由已经失效
 
 - 类型：待决策
-- 状态：open
+- 状态：已关闭（2027-01-02 全量修复：已在 `.github/workflows/ci.yml` 恢复 `uv run ruff format --check .`）
 - 证据：
   - `.github/workflows/ci.yml:38-42`：lint step 只有 `uv run ruff check .`，紧跟两行注释
     「注：不跑 `ruff format --check .` —— 仓库存在 30 个历史未格式化文件（超出本任务「业务代码一律不动」约束），跑则 CI 恒红。整改应单独立项。」
@@ -130,7 +130,7 @@
 ## BL-009 生产计划表列数：文档写 19，代码是 20
 
 - 类型：缺陷
-- 状态：open
+- 状态：已关闭（历史 `ui_qml/` 已整体迁出并删除；现行计划表以 `web/src/pages/industry/` 为准）
 - 证据：
   - 实测 `ui_qml/models/industry_models.py:61-81` 的 `_HEADERS`：用 `ast` 解析计数 → `_HEADERS len = 20`，`first = ☐`（勾选列）、`last = 个人利润率%`，与源码里 `# 0` ~ `# 19` 的索引注释一致。
   - `docs/user/industry.md:79` 写「生产计划表格（`plan_table.py`）包含 19 列数据：」（`plan_table.py` 实体在 `ui_qml/views/industry/plan_table.py`）。
@@ -281,7 +281,7 @@
 ## BL-014 制造计划时长被 `hours_per_run` 的 2 位小数 round 量化（确证缺陷）
 
 - 类型：缺陷
-- 状态：open
+- 状态：已关闭（2db26ff，round 时机改成末步；同步消除与文末复核表状态不一致）
 - 证据：
   - 中间量在 domain 层就被砍到 2 位小数：`domain/scoring.py:269` `"hours_per_run": round(hours_per_run, 2)`
     （同形另见 `:233`、`:472`、`:499`）；计划级再由 `services/scoring_service.py:347`（读 round 后的值）
@@ -307,7 +307,7 @@
 ## BL-015 【存疑】蓝图所需技能被当作「每级 −1%」二次计入，与工业/高级工业理论的减免重叠
 
 - 类型：缺陷（待证据定案）
-- 状态：deferred（等一次游戏内 A/B；**定案前不要改**）
+- 状态：已关闭（2db26ff；实测 SDE 25 个技能带 1982，同步消除与文末复核表状态不一致）
 - 证据：
   - `services/scoring_facade.py:206-216`：注释说意图是「该蓝图制造活动所需技能名 → 每级 −1%」（引 11452 机械工程学的文案），
     但 SQL 只按 `bs.activity = 'manufacturing'` 取**全部**技能名（`:213`），未排除 3380/3388；
@@ -333,7 +333,7 @@
 ## BL-016 ME/TE 研究时长用「首级 × 目标等级」线性近似，高等级真值差一个数量级
 
 - 类型：缺陷（已知近似，但被当精确值用）
-- 状态：open
+- 状态：已关闭（2db26ff，`research_level_time_seconds` 逐级；同步消除与文末复核表状态不一致）
 - 证据：
   - `services/scoring_service.py:957-982`：ME/TE 研究把 `target_level = max(1, runs)`（`:958`）当作业数（`:967` `job_k = target_level`），
     `science_job_time(base_time, ...)`（`:971-981`）里的 `base_time` 是**首级**时长，`:982` `total_seconds = time_per_job * job_k`
@@ -375,7 +375,7 @@
 ## BL-018 【待决策】PLEX 的 `market_prices` 行仍是 baseline 兜底，不是真实盘口
 
 - 类型：缺陷
-- 状态：open（需要一次独立任务；动代码前先做只读影响面审计）
+- 状态：已关闭（2db26ff，PLEX sell 取真实盘口；同步消除与文末复核表状态不一致）
 - 证据：
   - 库里现状（`database/market.db` 只读，2026-10-11）：`market_prices` 里 44992 五个贸易区域各一行，五条**值完全相同**：
     `buy_price = 4712023.41`、`sell_price = 0.0`、`adjusted_price = 0.0`、`buy_volume = 0`、`sell_volume = 0`（`fetch_time = 2026-10-11 05:00:2x`）。
@@ -521,7 +521,7 @@
 ## BL-023 结构改件（rig）成本类属性未导入 + 蓝图类别映射缺失（01-13 剩余）
 
 - 类型：缺陷（数据缺口）
-- 状态：open（处理中）
+- 状态：已关闭（7a29337；同步文末复核表状态）
 - 证据：审计 01-13。`structure_rigs` 只有 `mat_bonus/time_bonus` 两列，无发明/ME/TE/拷贝的成本类加成（旧 SDE/ESI 未导入）；无「蓝图类别→适用 rig」映射。WP2 已修按 `activity` 过滤与 cost 乘数接入，未覆盖类别细分。
 - 下一步：ESI dogma 取证 + `structure_rigs` 补成本列（reference.db 缓存升级）+ 类别映射纯函数 + cost 乘数接入。
 
@@ -542,28 +542,28 @@
 ## BL-026 无料造物（未设材料机库）没有对账标记（03-10）
 
 - 类型：缺陷（口径）
-- 状态：open（处理中）
+- 状态：已关闭（7a29337；按用户决策无料不允许启动；同步文末复核表状态）
 - 证据：审计 03-10。`start_plan` 在 `mat_hangar_id` 空/0 时不扣料但完成仍产出；DB 无标记，成本/对账视图无法区分「未扣料」与「扣了 0」。
 - 下一步：user.db v24→v25 加 `production_plans.materials_deducted`（-1 历史未知/1 已扣/0 未扣料），启动写值、视图对 0 标注「未扣料」；存量不回填。
 
 ## BL-027 静默失败收尾：59 处 `except Exception` 无 log/raise/说明（06-2/06-7）
 
 - 类型：缺陷
-- 状态：open（处理中）
+- 状态：已关闭（4359514；同步文末复核表状态）
 - 证据：审计 06-2/06-7。`services/core/domain/bootstrap` 133 处 `except Exception`，59 处无 log/raise/注释；涉及写库/状态变更的吞异常有数据一致性风险。
 - 下一步：能重抛就重抛，不能的补 `log.exception` + 行内说明，不改业务行为。
 
 ## BL-028 术语铁律：core/domain 硬编码中文技能名（06-6）
 
 - 类型：缺陷（规则）
-- 状态：open（处理中）
+- 状态：已关闭（7a29337；同步文末复核表状态）
 - 证据：审计 06-6。domain/core 里直接写「工业理论/科学原理/冶金学/会计学」等中文技能名；`domain/` 不能 import `services/terminology`（分层），缺 `core/skill_keys.py` 常量层与注册护栏。
 - 下一步：集中常量 + 替换引用（取值不变）+ 护栏测试（技能名须在 `data/terminology.json` 注册）。
 
 ## BL-029 模块级可变缓存无锁（06-9）
 
 - 类型：缺陷（并发）
-- 状态：open（处理中）
+- 状态：已关闭（7a29337；同步文末复核表状态）
 - 证据：审计 06-9。`services/logistics.py` 的 `_GATE_GRAPH`/`_GATE_SECURITY`/`_JUMP_CACHE` 为模块级可变缓存，合同页 QThread 会并发调用；未加锁。
 - 下一步：并发探针验证 + 最小锁范围修复 + 1 条跨线程端到端测试。
 
@@ -577,21 +577,21 @@
 ## BL-031 `all_items_bridge` 单次时长列用错字段
 
 - 类型：缺陷
-- 状态：open（处理中）
+- 状态：已关闭（8698a2f；历史 `ui_qml/` 已迁出；同步文末复核表状态）
 - 证据：审计 04 附带发现：`ui_qml/bridge/all_items_bridge.py:237` 单次时长列读的是累计/批次时长字段（审计登记为 all_items_bridge:237）；同链在路线 C 第二批修复。
 - 下一步：改为单次时长口径并加 1 条最小回归。
 
 ## BL-032 CPI 指数冷启动 9.4s
 
 - 类型：性能
-- 状态：open（处理中）
+- 状态：已关闭（d534d68；同步文末复核表状态）
 - 证据：官方 MER 篮子落地后 CPI 成员 300→14,483（本地 14,218），`get_index_series` 冷启动实测 9.42s；`get_dashboard` 命中物化表 1.77s。
 - 下一步：只装载有数据成员、批量分块、必要时补索引；不改篮子定义与算法，序列逐点等价。
 
 ## BL-033 T3 发明蓝图成本未纳入
 
 - 类型：功能缺口
-- 状态：open（处理中）
+- 状态：已关闭（c014d0b + 8698a2f/7a29337；同步文末复核表状态）
 - 证据：T2 蓝图成本全链路已落地（`c014d0b`），但「蓝图成本」列/批量填充仅处理 T2；T3 发明 BPC 是否自动写成本待核验。
 - 下一步：列/批量过滤扩到 T2/T3，核验 T3 发明自动写 `cost_per_run`。
 
@@ -679,7 +679,7 @@
 ## BL-038 data/ 下指数缓存文件未进 .gitignore
 
 - 类型：缺陷（工程）
-- 状态：open
+- 状态：已关闭（4359514；同步文末复核表状态）
 - 证据：task-29 联调时在仓库 `data/` 生成 `market_monitor_cache_10000002.json`（已删除，未入库）；
   `.gitignore` 当前未覆盖 `data/market_monitor_cache_*.json`。
 - 下一步：由用户在其 `.gitignore` 中补规则（该文件是用户自己的改动，Lead 不代提交）。
@@ -687,7 +687,7 @@
 ## BL-039 合同页滚动同构风险 + 全物品内嵌态视觉抽验
 
 - 类型：缺陷/验证
-- 状态：open
+- 状态：已关闭（4359514；同步文末复核表状态）
 - 证据：`ContractBridge.on_shown` 每 500 条 `set_rows` → `beginResetModel`，用户滚动时会被重置回顶部
   （与 04-8 关注页同构）；04-2 删除独立窗后全物品内嵌态未 `--real` 截图核对（离屏装载通过）。
 - 下一步：按关注页同款方式修合同页滚动（M）；`--real` 抽验全物品内嵌布局。
@@ -779,7 +779,7 @@
 ## BL-046 大盘/关注页注释引用的 `docs/dev/market-monitor-plan.md` 不存在
 
 - 类型：缺陷
-- 状态：open
+- 状态：已关闭（历史 `ui_qml/` 文件已整体迁出并删除）
 - 证据：
   - 4 处代码注释引用该文件：`ui_qml/bridge/market_pulse_bridge.py:3`、`ui_qml/bridge/watchlist_bridge.py:5`、
     `ui_qml/qml/pages/MarketPulsePane.qml:6`、`ui_qml/qml/pages/WatchlistPage.qml:24`（写的是「§4.1 / 4.2」）。
@@ -808,3 +808,20 @@
 
 补充风险（收尾时如实记录）：
 - 合同页真实 ESI 「每 500 条连续回灌」未端到端验证（本机不联网拉合同）；机制上每批都「先记 contentY、modelReset 后还原」，但未用真补齐链路跑过。
+
+---
+
+## 2027-01-02 全栈只读深度审计与全量修复收口（AUD-001 ~ AUD-058）
+
+> 本次修复全部保留在本地工作区待用户验收提交（未 commit/push）。
+
+| 批次 | 编号范围 | 主要修复内容 | 状态 |
+|---|---|---|---|
+| Batch 1 | AUD-001~006, AUD-009 | 财务抵押金误扣、星系安等查错表、BOM 决策树漏经纪费、机库占用量 SQL、`_batch_daily_isk` 查错表、离线手动买单入成本池、打包态财务 CSV 导出改 `apiFetch`+Blob | 已关闭（本地工作区待提交） |
+| Batch 2 | AUD-007~008, AUD-029~036 | 更新重定向域白名单+多源镜像共识/禁用单源静默执行（保留 TUN IPv6 Fake-IP 放行）、`migrateLegacyAppData` 原子暂存迁移、Sidecar 退出竞态与看门狗前移、Inno 双装防护与 `python.exe` 退出确认、`CancelToken`、`handleTrusted` 覆盖 22 个 IPC handle、打包过滤 `database/` 非必要产物、种子包 SHA-256 与 `latest` 回退、import 期路径懒求值 | 已关闭（本地工作区待提交） |
+| Batch 3 | AUD-022~028, AUD-053 | `plan_update` 全量预校验+`write_transaction`、`db_maintenance` `DB_PATH_MAP` 写锁修复、AI `app_control` 服务端一次性签发提案、`composite` 禁嵌套与移除默认 fallback、`everef_history` 流式体积上限、删除 `esi_sync.py` 裸 `ALTER TABLE` 与重复实现、原子 `replace_session_messages`/`clear_session` | 已关闭（本地工作区待提交） |
+| Batch 4 | AUD-010~021, AUD-037~045 | 贸易/合同/滞销/库存/研究/计划评分 P1 口径修复与全仓缓存失效接线、危险确认框默认取消、删除二次确认、`RhineDataTable` 纯 updater、全仓 `isImeEnter`、行内编辑防重与草稿保留、数字草稿态、竞态守卫、设置回滚提示与 `queryClient` 前缀映射 | 已关闭（本地工作区待提交） |
+| Batch 5 | AUD-046~052 | `ChildWindowFrame` 响应式 `titleKey` 与按需挂载设置弹窗、工业工作台窄宽浮层、`RhineTabs` 横滚、`UpdateBanner`/财务/跑商/站内/估价/监控响应布局、英文硬编码中文清除（AI 用量条/蓝图类型/合同筛选/活动名）、`CharUsageWindow`/`LauncherWindow`/`InitWizardWindow` 等 18 子窗加固 | 已关闭（本地工作区待提交） |
+| Batch 6 | AUD-054~058 + P2 | `scripts/demo_data/market.py` 确定性 `blake2b`、`scripts/e2e_server.py` UTF-8 控制台与 `is_junction`、`api/app.py` 引用 `__version__`、CI 恢复 `ruff format --check .`、文档迁移说明与死代码/类名断言清理、OpenAPI 类型激活引用 | 已关闭（本地工作区待提交） |
+
+新增回归测试：`tests/test_audit_domain_fixes.py`、`tests/test_audit_backend_ai_fixes.py`、`tests/test_audit_updater_and_scripts_fixes.py`、`web/src/__tests__/auditLayoutAndWindowsFixes.test.tsx`、`web/src/__tests__/auditUxEditingFixes.test.tsx`（及扩展 `desktop-electron/src/__tests__/{ipc-handlers,sidecar}.test.ts`）。

@@ -2,7 +2,7 @@
   "name": "eve-industrial-assistant-docs",
   "private": true,
   "type": "module",
-  "description": "EVE 工业助手 中文文档站（VitePress）",
+  "description": "EVE 商人助手 中文文档站（VitePress）",
   "scripts": {
     "dev": "vitepress dev .",
     "build": "vitepress build .",

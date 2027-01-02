@@ -1,5 +1,8 @@
 # 决策记录
 
+> [!NOTE]
+> **历史架构迁移说明（2027-01-02）**：本文记录了仓库早期演进中的核心决策因果链。其中出现的 `CLAUDE.md`、`ui_qml/`、`ui_pyside6/`、`services/schema_migrations.py` 等均为历史路径——现行规则源已迁至仓库根目录 `AGENTS.md`，前端已迁至 `web/`（React 19）与 `desktop-electron/`，迁移引擎位于 `services/infra/schema_migrations.py`。
+
 本页是**决策因果链归档**：把仓库里已经生效、但只有结论没有「为什么」的架构与流程决策，补上背景、理由、证据。
 
 **边界与优先级**

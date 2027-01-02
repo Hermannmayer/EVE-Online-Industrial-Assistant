@@ -1,7 +1,7 @@
 ---
 layout: home
 hero:
-  name: EVE 工业助手
+  name: EVE 商人助手
   text: 新伊甸工业与贸易桌面工作台
   tagline: 本地优先 · 多层 BOM 自制/外购核算 · 五大商区行情与避险跑商 · 独立浮窗与可选 AI 参谋
   actions:
@@ -87,5 +87,5 @@ features:
 ## 知识库与版本动态
 
 - [EVE 工业知识库](/eve_wiki_knowledge_base) — SDE 字段口径、制造/精炼公式验证记录与游戏机制速查
-- [更新日志](/guide/changelog) — 从早期版本到 **v1.0.4** 的完整变更与发布记录
+- [更新日志](/guide/changelog) — 从早期版本到最新版本的完整变更与发布记录
 - [项目简介](/guide/intro) — 为什么做成重型本地桌面工作台而非纯网页工具

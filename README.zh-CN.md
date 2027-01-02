@@ -1,6 +1,6 @@
 <div align="center">
 
-# EVE Online 工业助手
+# EVE Online 商人助手
 
 [English](./README.md) | **简体中文**
 
@@ -18,16 +18,16 @@
 <br />
 
 <!-- 提示：后续可替换为暗/亮双主题拼图或 10 秒核心流程 GIF -->
-<img src="docs/public/screenshots/industry.png" alt="EVE Online 工业助手主界面 — 莱茵生命暗色主题" width="100%" />
+<img src="docs/public/screenshots/industry.png" alt="EVE Online 商人助手主界面 — 莱茵生命暗色主题" width="100%" />
 
 </div>
 
 ## 为什么选择它？（而不是 Excel 或网页小工具）
 
-| 痛点 | 工业助手的解法 |
+| 痛点 | 商人助手的解法 |
 | --- | --- |
 | **网页站卡顿、收费或断连** | **纯本地桌面算力**：内置 SQLite + DuckDB 分析引擎，几十万条市场行情毫秒级筛选，无任何订阅费或自营云端。 |
-| **装软件还得配 Python / 挂梯子** | **开箱即用**：内置完整 SDE 静态种子库、图标种子包与多条国内加速镜像，双击安装 10 秒即可开算。 |
+| **装软件还得配 Python / 挂梯子** | **开箱即用**：内置完整 SDE 静态种子库，首次启动通过多条国内加速镜像自动恢复去重图标包（失败可回退逐个拉取），双击安装即可开算。 |
 | **网页工具切回游戏极不顺手** | **游戏叠加置顶小窗**：采购清单、可制造筛选、交易车、AI 助手均可独立拆窗置顶，切回 EVE 边看边一键多买。 |
 | **只算单步利润，实操对不上账** | **完整工业闭环**：从蓝图绑定、多层 BOM 自制/外购决策、税费与系统系数、采购缺口到完工入库成本一条龙核算。 |
 
@@ -80,7 +80,7 @@
 ## 3 步快速上手
 
 1. **下载安装包**：前往 [GitHub Releases 最新版本](https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/latest)，下载 Windows 安装器 `EVE-Industrial-Assistant-*-x64.exe`（免 UAC 每用户安装，覆盖升级保留全部数据），或免安装便携版 `*-portable.zip`。
-2. **双击启动初始化**：软件内置完整 SDE 与图标种子包，首次启动按引导完成本地初始化即可直接离线算账，**无需登录 EVE 账号也能先体验全部公共市场与制造计算**。
+2. **双击启动初始化**：软件内置完整 SDE 种子库，首次启动自动经镜像拉取去重图标包并完成初始化即可直接离线算账，**无需登录 EVE 账号也能先体验全部公共市场与制造计算**。
 3. **按需绑定 ESI（可选）**：需要自动同步角色蓝图、资产、钱包与订单时，在设置中通过 EVE 官方 OAuth 授权即可。
 
 > [!NOTE]
@@ -103,7 +103,7 @@
 
 ### 架构速览
 
-- **桌面壳**：Electron（`desktop-electron/`，零业务逻辑极薄壳，总行数 ≤ 1,000）+ 嵌入式 Python Sidecar（`python-build-standalone`）
+- **桌面壳**：Electron（`desktop-electron/`，零业务逻辑极薄壳，总行数 ≤ 1,500）+ 嵌入式 Python Sidecar（`python-build-standalone`）
 - **前端**：React 19 + TypeScript + Tailwind CSS v4 + TanStack Query/Virtual + ECharts（`web/`）
 - **后端与存储**：FastAPI（`api/`）+ 纯公式领域层（`domain/`）+ 业务服务（`services/`）+ 4 库分离 SQLite（`reference` / `blueprint` / `market` / `user`）+ DuckDB Parquet 历史分析
 

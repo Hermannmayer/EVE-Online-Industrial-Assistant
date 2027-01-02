@@ -15,12 +15,12 @@ function readAppVersion(): string {
   } catch {
     // 回退默认版本，避免孤立构建失败
   }
-  return '1.0.4'
+  return '1.1.1'
 }
 
 const APP_VERSION = readAppVersion()
 
-// VitePress 配置 — EVE 工业助手 中英双语文档站（莱茵生命设计风格 · 玩家/开发者双轨）
+// VitePress 配置 — EVE 商人助手 中英双语文档站（莱茵生命设计风格 · 玩家/开发者双轨）
 // GitHub Pages 站点根路径为 /EVE-Online-Industrial-Assistant/（仓库名），base 必须匹配
 export default withMermaid(
   defineConfig({
@@ -29,6 +29,7 @@ export default withMermaid(
     head: [
       ['meta', { name: 'theme-color', content: '#ff6b2b' }],
       ['meta', { name: 'og:type', content: 'website' }],
+      ['meta', { property: 'og:image', content: '/social-preview.png' }],
     ],
 
     // 构建时自动同步 core/version.py 版本到首页下载按钮（无需每次发版手改 docs/index.md）
@@ -71,11 +72,11 @@ export default withMermaid(
       root: {
         label: '简体中文',
         lang: 'zh-CN',
-        title: 'EVE 工业助手',
+        title: 'EVE 商人助手',
         description:
           '面向 EVE Online 工业玩家与贸易商的本地开源桌面工作台 — 多区域行情、多层 BOM 制造核算、避险跑商、仓储与可选 AI 参谋',
         themeConfig: {
-          siteTitle: 'EVE 工业助手',
+          siteTitle: 'EVE 商人助手',
           nav: [
             { text: '首页', link: '/' },
             {

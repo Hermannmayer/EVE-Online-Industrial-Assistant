@@ -1,8 +1,8 @@
 # 项目简介
 
-## EVE 工业助手是什么
+## EVE 商人助手是什么
 
-EVE Online 工业助手是一个本地优先的开源桌面工作台，面向 [EVE Online](https://www.eveonline.com/) 的工业、市场与贸易玩家。桌面壳使用 **Electron + React 19 + TypeScript**，本地 API 与计算使用 **FastAPI + Python Sidecar**，所有业务公式与数据访问都留在 Python 后端。
+EVE Online 商人助手是一个本地优先的开源桌面工作台，面向 [EVE Online](https://www.eveonline.com/) 的工业、市场与贸易玩家。桌面壳使用 **Electron + React 19 + TypeScript**，本地 API 与计算使用 **FastAPI + Python Sidecar**，所有业务公式与数据访问都留在 Python 后端。
 
 - 🔍 **物品查询** — 多贸易中心价格、订单簿、价格走势、精炼与制造材料
 - ⭐ **工业制造** — 生产计划、BOM 展开、成本核算、科研与甘特图
@@ -20,7 +20,6 @@ EVE Online 工业助手是一个本地优先的开源桌面工作台，面向 [E
 | 本地 API | FastAPI + Uvicorn |
 | 异步 HTTP | aiohttp |
 | 数据库 | SQLite（aiosqlite）+ DuckDB/Parquet |
-| 请求重试 | tenacity |
 | 打包 | python-build-standalone Sidecar + electron-builder |
 | 依赖管理 | uv + npm |
 | 代码质量 | ruff（lint + format）+ mypy + tsc |
@@ -41,7 +40,7 @@ EVE Online 工业助手是一个本地优先的开源桌面工作台，面向 [E
 
 ## 项目状态
 
-- **版本阶段**：当前 0.x 开发阶段，功能与 API 均可能随时变化
+- **版本阶段**：当前 1.x 正式发布阶段，迭代记录见更新日志
 - **许可证**：Apache License 2.0
 - **来源数据**：ESI（市场价格）+ SDE（物品参考数据）
 - **安全模型**：本地 Sidecar 使用每次启动生成的 `X-App-Token`，详见根目录 `SECURITY.md`

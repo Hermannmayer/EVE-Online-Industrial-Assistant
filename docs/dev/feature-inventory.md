@@ -1,5 +1,8 @@
 # 功能清单（内部核对底账）
 
+> [!WARNING]
+> **历史文档归档说明（2027-01-02）**：本文正文保留的是早期 `ui_qml/` + `Main.py`（已删除）时代的功能盘点快照。现行架构已全面迁移至 **Electron + React 19 (TypeScript) + FastAPI**，真实页面与入口以 `web/src/App.tsx`、`web/src/pages/` 与 `api/routes/` 为准。
+
 > **用途**：维护 `README.md` 时逐条核对「这条宣传点是否真有界面入口」。写 README 的原则是
 > **宁可少写一条，也不写界面里点不到的东西**。本文件不进宣传文案，只作事实底账。
 >
@@ -41,8 +44,8 @@
 
 双主题：`ui_qml/theme/registry.py:THEME_REGISTRY`（`fluent-dark`「Fluent 深色」/ `fluent-light`「Fluent 浅色」，
 界面卡片文案取 `name_zh`，见 `ui_qml/bridge/settings_bridge.py:ThemeSelectorBridge`）。
-程序自称 **EVE 商人助手**（`Main.py:main` 的 `setApplicationName`、`build_release.py` 的发行包名、
-`LICENSE`）；文档站标题仍写「EVE 工业助手」（`docs/.vitepress/config.mts`、`docs/index.md`）——**以程序名为准**。
+程序自称 **EVE 商人助手**（`api/app.py`、`api/server.py`、`web/index.html`、
+`desktop-electron/package.json`、`README.zh-CN.md`、文档站标题 `docs/.vitepress/config.mts`、`docs/index.md`）。
 
 ---
 
@@ -339,7 +342,7 @@
 | 「贸易评分独立页面」 | 贸易评分只有独立窗的评分模式入口，而独立窗不可达（见第 10 节）；不要单列成页面功能。 |
 | 「物流规划页 / 运费计算器」 | `services/logistics.py:calc_transport_profit` / `estimate_freight_cost` 无 UI 调用方；可写的只有合同页的跳数与每跳 ISK。 |
 | 「完全离线 / 不联网也能用」 | 查询页选中物品会**自动**去 ESI 取订单（`query_detail_bridge.py:QueryDetailBridge.reloadOrders` / `_load_orders`，缓存 TTL 5 分钟）；合同页进入或切页签会**自动**后台补齐（`contract_bridge.py:ContractBridge.on_shown` / `_start_backfill`）。准确说法：数据来自公开 ESI，需要时联网拉取并落本地库，查询/排行/评分都查本地库。 |
-| 「EVE 工业助手」（作为程序名） | 程序自称 **EVE 商人助手**（`Main.py:main` 的 `setApplicationName`、发行包名、`LICENSE`）；「EVE 工业助手」只是文档站标题。 |
+| 「EVE 工业助手」（旧称） | 程序中文名与文档站已统一自称 **EVE 商人助手**（`api/app.py`、`api/server.py`、`web/index.html`、`docs/.vitepress/config.mts`、`README.zh-CN.md`）。 |
 | 「自动交易 / 自动下单 / 自动启动产线」 | 只读工具：没有任何 ESI 写操作，产线状态是本地账目。 |
 | 「云同步 / 多设备 / 账号」 | 没有账号体系，也不上传数据。 |
 | 「保证盈利 / 投资建议」 | 大盘与挂单建议页面上都写明「按规则推导，不是预测、也不是投资建议」。 |
