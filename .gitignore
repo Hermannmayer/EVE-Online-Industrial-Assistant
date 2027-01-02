@@ -133,6 +133,9 @@ research/
 /CLAUDE.md
 /AGENTS.md
 
+# 根目录临时依赖/缓存目录
+/node_modules/
+
 # Web 前端依赖与构建产物
 web/node_modules/
 web/dist/
