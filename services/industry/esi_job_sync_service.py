@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -125,10 +126,13 @@ def unbind_job(job_id: int) -> dict[str, Any]:
     return {"ok": True, "removed": int(cur.rowcount or 0), "job_id": int(job_id)}
 
 
-def upsert_jobs_and_mark_delivered(jobs: list[dict[str, Any]], *, scope: str) -> None:
-    """持久化本次抓取到的活跃产线，并将此前 active/ready 但未再出现的同范围记录标为 `delivered`。"""
+def upsert_jobs_and_mark_delivered(
+    jobs: list[dict[str, Any]], *, scope: str, succeeded_owners: Sequence[tuple[str, int]] | None = None
+) -> None:
+    """持久化本次抓取到的活跃产线，并仅对成功拉取范围的未出现记录标为 `delivered`。"""
     now_iso = datetime.now(UTC).isoformat()
-    live_ids = {int(j["job_id"]) for j in jobs if int(j.get("job_id") or 0) > 0}
+    live_sorted = sorted({int(j["job_id"]) for j in jobs if int(j.get("job_id") or 0) > 0})
+    not_in_sql = f" AND job_id NOT IN ({','.join('?' for _ in live_sorted)})" if live_sorted else ""
     from core.paths import USR_DB_PATH
     from repositories.industry_write_repo import IndustryWriteRepository
 
@@ -136,20 +140,21 @@ def upsert_jobs_and_mark_delivered(jobs: list[dict[str, Any]], *, scope: str) ->
     with get_container().db.connect("user") as conn:
         ensure_tables(conn)
         repo.upsert_jobs(jobs, source="personal" if scope == "all" else scope, fetch_ok=True, conn=conn)
-        src_filter = "" if scope == "all" else "AND source = ?"
-        params: tuple[Any, ...] = (now_iso,) if scope == "all" else (now_iso, scope)
-        if live_ids:
-            ph = ",".join("?" for _ in live_ids)
-            conn.execute(
-                f"UPDATE esi_industry_jobs SET status = 'delivered', synced_at = ? "
-                f"WHERE status IN ('active', 'ready') {src_filter} AND job_id NOT IN ({ph})",
-                (*params, *sorted(live_ids)),
-            )
+        if succeeded_owners is not None:
+            for src, oid in succeeded_owners:
+                col = "corporation_id" if src == "corp" else "character_id"
+                conn.execute(
+                    f"UPDATE esi_industry_jobs SET status = 'delivered', synced_at = ? "
+                    f"WHERE status IN ('active', 'ready') AND source = ? AND {col} = ?{not_in_sql}",
+                    (now_iso, src, int(oid), *live_sorted),
+                )
         else:
+            src_filter = "" if scope == "all" else "AND source = ?"
+            params: tuple[Any, ...] = (now_iso,) if scope == "all" else (now_iso, scope)
             conn.execute(
                 f"UPDATE esi_industry_jobs SET status = 'delivered', synced_at = ? "
-                f"WHERE status IN ('active', 'ready') {src_filter}",
-                params,
+                f"WHERE status IN ('active', 'ready') {src_filter}{not_in_sql}",
+                (*params, *live_sorted),
             )
         conn.commit()
 
@@ -597,6 +602,7 @@ def fetch_sync_and_reconcile(*, scope: str = "all") -> dict[str, Any]:
     now_dt = datetime.now(UTC)
     seen_job_ids: set[int] = set()
     seen_corps: set[int] = set()
+    succeeded_chars: set[int] = set()
     corp_errors: dict[int, str] = {}
     raw_jobs: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -654,6 +660,7 @@ def fetch_sync_and_reconcile(*, scope: str = "all") -> dict[str, Any]:
                 continue
             res = esi_oauth_service.fetch_personal_industry_jobs(cid)
             if res.get("ok"):
+                succeeded_chars.add(cid)
                 for item in res.get("items") or []:
                     jid = int(item.get("job_id") or 0)
                     if jid <= 0 or jid in seen_job_ids:
@@ -764,8 +771,9 @@ def fetch_sync_and_reconcile(*, scope: str = "all") -> dict[str, Any]:
                 }
             else:
                 entry["job_count"] += 1
+    succeeded_owners = [("corp", c) for c in sorted(seen_corps)] + [("personal", c) for c in sorted(succeeded_chars)]
     try:
-        upsert_jobs_and_mark_delivered(jobs, scope=scope)
+        upsert_jobs_and_mark_delivered(jobs, scope=scope, succeeded_owners=succeeded_owners)
     except Exception:
         log.debug("持久化 esi_industry_jobs 失败", exc_info=True)
     bindings = auto_bind_matching_jobs(jobs, local_plans)

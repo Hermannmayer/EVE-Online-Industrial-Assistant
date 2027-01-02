@@ -26,13 +26,18 @@ const RECOMMENDED_OPTIONAL_SCOPES = [
   "esi-markets.structure_markets.v1",
 ];
 
-function computeAccountTone(acc: EsiAccountStatus): "green" | "yellow" | "red" {
+function computeAccountTone(
+  acc: EsiAccountStatus,
+  sharedOptionalGranted?: Set<string>
+): "green" | "yellow" | "red" {
   const state = String(acc.token_state || "").toLowerCase();
   if (state === "revoked" || state === "error" || state === "expired") {
     return "red";
   }
   const scopes = new Set(acc.granted_scopes || []);
-  const hasMissingOptional = RECOMMENDED_OPTIONAL_SCOPES.some((sc) => !scopes.has(sc));
+  const hasMissingOptional = RECOMMENDED_OPTIONAL_SCOPES.some(
+    (sc) => !scopes.has(sc) && !sharedOptionalGranted?.has(sc)
+  );
   if (state === "expiring" || hasMissingOptional) {
     return "yellow";
   }
@@ -94,7 +99,15 @@ export const EsiStatusCapsule: React.FC = () => {
     };
   }, [open]);
 
-  const tones = accounts.map(computeAccountTone);
+  const sharedOptionalGranted = new Set<string>();
+  for (const acc of accounts) {
+    for (const sc of acc.granted_scopes || []) {
+      if (RECOMMENDED_OPTIONAL_SCOPES.includes(sc)) {
+        sharedOptionalGranted.add(sc);
+      }
+    }
+  }
+  const tones = accounts.map((acc) => computeAccountTone(acc, sharedOptionalGranted));
   const overallTone: "green" | "yellow" | "red" =
     accounts.length === 0 || tones.includes("red")
       ? "red"
@@ -190,7 +203,7 @@ export const EsiStatusCapsule: React.FC = () => {
           ) : (
             <div className="space-y-1 max-h-[180px] overflow-auto">
               {accounts.map((acc) => {
-                const tone = computeAccountTone(acc);
+                const tone = computeAccountTone(acc, sharedOptionalGranted);
                 const cDot =
                   tone === "green"
                     ? "var(--accent-green)"

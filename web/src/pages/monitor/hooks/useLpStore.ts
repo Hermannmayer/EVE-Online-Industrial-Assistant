@@ -83,6 +83,8 @@ export function useLpStore({
   const lpReqRef = useRef(0);
   const bpcReqRef = useRef(0);
   const stationReqRef = useRef(0);
+  const favoriteCorpsRef = useRef(favoriteCorps);
+  favoriteCorpsRef.current = favoriteCorps;
 
   useEffect(() => {
     void apiGet<{ hangars?: HangarOption[]; items?: HangarOption[] }>("/api/system/hangars")
@@ -104,19 +106,19 @@ export function useLpStore({
     (corpName: string) => {
       const clean = corpName.trim();
       if (!clean) return;
-      setFavoriteCorps((prev) => {
-        const exists = prev.includes(clean);
-        const next = exists ? prev.filter((x) => x !== clean) : [...prev, clean];
-        saveFavCorps(next);
-        pushToast(
-          t("monitor.lp.favCorpsToastTitle"),
-          exists
-            ? t("monitor.lp.unfavoritedCorp", { name: clean })
-            : t("monitor.lp.favoritedCorp", { name: clean }),
-          "info"
-        );
-        return next;
-      });
+      const prev = favoriteCorpsRef.current;
+      const exists = prev.includes(clean);
+      const next = exists ? prev.filter((x) => x !== clean) : [...prev, clean];
+      favoriteCorpsRef.current = next;
+      setFavoriteCorps(next);
+      saveFavCorps(next);
+      pushToast(
+        t("monitor.lp.favCorpsToastTitle"),
+        exists
+          ? t("monitor.lp.unfavoritedCorp", { name: clean })
+          : t("monitor.lp.favoritedCorp", { name: clean }),
+        "info"
+      );
     },
     [pushToast, t]
   );

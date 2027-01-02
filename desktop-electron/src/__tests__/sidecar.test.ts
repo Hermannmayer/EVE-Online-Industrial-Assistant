@@ -58,6 +58,8 @@ function makeFakeChild() {
   return child;
 }
 
+const VALID_SQLITE_BYTES = Buffer.concat([Buffer.from("SQLite format 3\0", "ascii"), Buffer.from("legacy-db-payload")]);
+
 describe("Sidecar packaged app root, legacy migration, and health polling", () => {
   let tmpDir: string;
   let origResourcesPath: string;
@@ -84,7 +86,9 @@ describe("Sidecar packaged app root, legacy migration, and health polling", () =
     const userDataDir = path.join(tmpDir, "userData");
     fs.mkdirSync(path.join(legacyAppDir, "database"), { recursive: true });
     fs.mkdirSync(path.join(legacyAppDir, "data"), { recursive: true });
-    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), "legacy-db");
+    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), VALID_SQLITE_BYTES);
+    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db-wal"), "wal-data");
+    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db-shm"), "shm-data");
     fs.writeFileSync(path.join(legacyAppDir, "data", "settings.json"), '{"hub":"Jita"}');
 
     const child = makeFakeChild();
@@ -106,7 +110,9 @@ describe("Sidecar packaged app root, legacy migration, and health polling", () =
     const spawnOpts = spawnMock.mock.calls[0][2] as { env: Record<string, string> };
     expect(spawnOpts.env.EVE_ASSISTANT_APP_ROOT).toBe(userDataDir);
 
-    expect(fs.readFileSync(path.join(userDataDir, "database", "user.db"), "utf-8")).toBe("legacy-db");
+    expect(fs.readFileSync(path.join(userDataDir, "database", "user.db")).equals(VALID_SQLITE_BYTES)).toBe(true);
+    expect(fs.readFileSync(path.join(userDataDir, "database", "user.db-wal"), "utf-8")).toBe("wal-data");
+    expect(fs.readFileSync(path.join(userDataDir, "database", "user.db-shm"), "utf-8")).toBe("shm-data");
     expect(fs.readFileSync(path.join(userDataDir, "data", "settings.json"), "utf-8")).toBe('{"hub":"Jita"}');
     sidecar.stop();
   });
@@ -205,7 +211,7 @@ describe("Sidecar packaged app root, legacy migration, and health polling", () =
     fs.writeFileSync(externalSecret, "do-not-copy");
     fs.mkdirSync(path.join(legacyAppDir, "database"), { recursive: true });
     fs.mkdirSync(path.join(legacyAppDir, "data"), { recursive: true });
-    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), "legacy-ok");
+    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), VALID_SQLITE_BYTES);
     try {
       fs.symlinkSync(externalSecret, path.join(legacyAppDir, "data", "leak.txt"));
     } catch {
@@ -222,14 +228,55 @@ describe("Sidecar packaged app root, legacy migration, and health polling", () =
     expect(fs.existsSync(path.join(userDataDir, ".legacy-migrated"))).toBe(true);
     expect(fs.existsSync(path.join(userDataDir, ".migrate-tmp"))).toBe(false);
     expect(fs.existsSync(path.join(userDataDir, "data", "leak.txt"))).toBe(false);
-    expect(fs.readFileSync(path.join(userDataDir, "database", "user.db"), "utf-8")).toBe("legacy-ok");
+    expect(fs.readFileSync(path.join(userDataDir, "database", "user.db")).equals(VALID_SQLITE_BYTES)).toBe(true);
     sidecar.stop();
+  });
+
+  it("rejects corrupted legacy user.db without SQLite magic header and blocks startup", async () => {
+    const legacyAppDir = path.join(tmpDir, "resources", "backend", "app");
+    const userDataDir = path.join(tmpDir, "userData");
+    fs.mkdirSync(path.join(legacyAppDir, "database"), { recursive: true });
+    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), "not-a-sqlite-file");
+
+    const sidecar = new Sidecar();
+    await expect(sidecar.start()).rejects.toThrow("SQLite");
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(userDataDir, ".legacy-migrated"))).toBe(false);
+    expect(fs.existsSync(path.join(userDataDir, "database", "user.db"))).toBe(false);
+  });
+
+  it("rolls back committed database directory when data switch fails and rethrows", async () => {
+    const legacyAppDir = path.join(tmpDir, "resources", "backend", "app");
+    const userDataDir = path.join(tmpDir, "userData");
+    fs.mkdirSync(path.join(legacyAppDir, "database"), { recursive: true });
+    fs.mkdirSync(path.join(legacyAppDir, "data"), { recursive: true });
+    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), VALID_SQLITE_BYTES);
+    fs.writeFileSync(path.join(legacyAppDir, "data", "settings.json"), '{"hub":"Jita"}');
+
+    const origRename = fs.promises.rename.bind(fs.promises);
+    const renameSpy = vi.spyOn(fs.promises, "rename").mockImplementation(async (oldPath, newPath) => {
+      if (String(newPath).endsWith(path.sep + "data")) {
+        throw new Error("simulated data rename failure");
+      }
+      return origRename(oldPath, newPath);
+    });
+
+    const sidecar = new Sidecar();
+    try {
+      await expect(sidecar.start()).rejects.toThrow("simulated data rename failure");
+    } finally {
+      renameSpy.mockRestore();
+    }
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(userDataDir, "database"))).toBe(false);
+    expect(fs.existsSync(path.join(userDataDir, ".legacy-migrated"))).toBe(false);
+    expect(fs.existsSync(path.join(userDataDir, ".migrate-tmp"))).toBe(false);
   });
 
   it("aborts spawn when stop() is called while awaiting command preparation", async () => {
     const legacyAppDir = path.join(tmpDir, "resources", "backend", "app");
     fs.mkdirSync(path.join(legacyAppDir, "database"), { recursive: true });
-    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), "legacy-db");
+    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), VALID_SQLITE_BYTES);
 
     const sidecar = new Sidecar();
     const startPromise = sidecar.start();

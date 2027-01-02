@@ -294,12 +294,12 @@ export function useQueryPage(active = true) {
   useEffect(() => {
     if (selectedId) return;
     void loadDashboard(rangeKey);
-    if (activeNav !== "query") return;
+    if (!active && activeNav !== "query") return;
     const timer = window.setInterval(() => {
       if (!document.hidden) void loadDashboard(rangeKey);
     }, 60000);
     return () => window.clearInterval(timer);
-  }, [selectedId, rangeKey, activeNav, loadDashboard]);
+  }, [selectedId, rangeKey, active, activeNav, loadDashboard]);
 
   useEffect(() => {
     if (prevQueryTick.current === queryEventTick) return;

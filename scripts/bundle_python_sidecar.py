@@ -166,7 +166,7 @@ def _install_dependencies(python_exe: Path, site_packages: Path) -> None:
         req_file = site_packages.parent / "requirements.lock.txt"
         try:
             subprocess.run(
-                [uv, "export", "--frozen", "--no-dev", "--no-emit-project", "--no-hashes", "-o", str(req_file)],
+                [uv, "export", "--frozen", "--no-dev", "--no-emit-project", "-o", str(req_file)],
                 cwd=str(ROOT),
                 check=True,
                 env=env,
@@ -175,6 +175,7 @@ def _install_dependencies(python_exe: Path, site_packages: Path) -> None:
                 uv,
                 "pip",
                 "install",
+                "--require-hashes",
                 "--target",
                 str(site_packages),
                 "--python",
@@ -182,7 +183,7 @@ def _install_dependencies(python_exe: Path, site_packages: Path) -> None:
                 "-r",
                 str(req_file),
             ]
-            print(f"[bundle] 按 uv.lock 安装锁定生产依赖到 {site_packages}")
+            print(f"[bundle] 按 uv.lock（含哈希校验）安装锁定生产依赖到 {site_packages}")
             subprocess.run(command, check=True, env=env)
             return
         finally:

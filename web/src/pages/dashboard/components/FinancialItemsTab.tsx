@@ -37,6 +37,7 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
   const [mode, setMode] = useState<"all" | "trade" | "industrial" | "unmatched">("all");
   const [onlySold, setOnlySold] = useState(true);
   const [hideMaterials, setHideMaterials] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
   const [items, setItems] = useState<FinancialItemRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -46,6 +47,15 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
   const [bulkCostDraft, setBulkCostDraft] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const itemsReqRef = useRef(0);
+  const lotsReqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      itemsReqRef.current += 1;
+      lotsReqRef.current += 1;
+    };
+  }, []);
 
   const fmtUnitCost = (val: number | null | undefined): string => {
     if (val === null || val === undefined || !Number.isFinite(Number(val))) return "";
@@ -59,6 +69,7 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
   };
 
   const loadItems = useCallback(async () => {
+    const reqId = ++itemsReqRef.current;
     setLoading(true);
     try {
       const qs = new URLSearchParams({
@@ -71,11 +82,13 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
         hide_materials: String(hideMaterials),
       });
       const res = await apiGet<FinancialItemsResp>(`/api/financial/items?${qs.toString()}`);
+      if (reqId !== itemsReqRef.current) return;
       setItems(Array.isArray(res?.items) ? res.items : []);
     } catch (err) {
+      if (reqId !== itemsReqRef.current) return;
       pushToast(t("dashboard.items.loadFailed"), String(err), "error");
     } finally {
-      setLoading(false);
+      if (reqId === itemsReqRef.current) setLoading(false);
     }
   }, [owner, rangeKey, excludeInternal, mode, q, onlySold, hideMaterials, pushToast, t]);
 
@@ -85,21 +98,40 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
 
   const loadLots = useCallback(
     async (typeId: number) => {
+      const reqId = ++lotsReqRef.current;
       try {
         const res = await apiGet<FinancialItemLotsResp>(
           `/api/financial/items/${typeId}/lots?owner=${encodeURIComponent(owner)}`
         );
+        if (reqId !== lotsReqRef.current) return;
         setLotsData(res);
       } catch (err) {
+        if (reqId !== lotsReqRef.current) return;
         pushToast(t("dashboard.items.loadFailed"), String(err), "error");
       }
     },
     [owner, pushToast, t]
   );
 
+  const selectedTypeId = selected?.type_id ?? null;
+
+  useEffect(() => {
+    lotsReqRef.current += 1;
+    setLotsData(null);
+    setCostDrafts({});
+    setBulkCostDraft("");
+    if (selectedTypeId !== null) {
+      void loadLots(selectedTypeId);
+    }
+  }, [selectedTypeId, owner, loadLots]);
+
   const handleSelectRow = (row: FinancialItemRow) => {
+    if (selected?.type_id === row.type_id) return;
+    lotsReqRef.current += 1;
+    setLotsData(null);
+    setCostDrafts({});
+    setBulkCostDraft("");
     setSelected(row);
-    void loadLots(row.type_id);
   };
 
   const patchEntry = async (
@@ -127,12 +159,14 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
       return;
     }
     setBulkBusy(true);
+    let appliedCount = 0;
     try {
       for (const lot of lots) {
         const payload = useMarketRef
           ? { adopt_estimated: true, type_id: lot.type_id }
           : { manual_unit_cost: manualVal };
         await apiSend("PATCH", `/api/financial/entries/lot/${lot.id}`, payload);
+        appliedCount += 1;
       }
       pushToast(t("dashboard.items.bulkApplied", { count: lots.length }), "", "success");
       setBulkCostDraft("");
@@ -141,6 +175,11 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
       onMutated();
     } catch (err) {
       pushToast(t("dashboard.items.entryUpdateFailed"), String(err), "error");
+      if (appliedCount > 0) {
+        void loadLots(selected.type_id);
+        void loadItems();
+        onMutated();
+      }
     } finally {
       setBulkBusy(false);
     }
@@ -192,9 +231,16 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
               <span>{t("dashboard.items.hideMaterials")}</span>
             </label>
             <RhineSearchField
-              value={q}
-              onChange={setQ}
-              onSubmit={() => void loadItems()}
+              value={searchInput}
+              onChange={setSearchInput}
+              onDebouncedChange={setQ}
+              onSubmit={(val) => {
+                if (val === q) {
+                  void loadItems();
+                } else {
+                  setQ(val);
+                }
+              }}
               placeholder={t("dashboard.items.searchPlaceholder")}
               className="w-[180px]"
             />

@@ -151,7 +151,7 @@ def test_mixed_ipv4_ipv6_dns_pollution_is_blocked(monkeypatch: pytest.MonkeyPatc
         ]
 
     ok, reason = outbound_http.validate_official_asset_url(
-        "https://github.com/org/repo/releases/download/v1.0.7/app.exe",
+        "https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/download/v1.0.7/app.exe",
         check_dns=True,
         resolver=_mixed_resolver,
     )
@@ -169,7 +169,7 @@ def test_fake_ip_v4_and_v6_are_allowed(monkeypatch: pytest.MonkeyPatch, fake_ip:
         return [(family, socket.SOCK_STREAM, 6, "", (fake_ip, 443))]
 
     ok, reason = outbound_http.validate_official_asset_url(
-        "https://github.com/org/repo/releases/download/v1.0.7/app.exe",
+        "https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/download/v1.0.7/app.exe",
         check_dns=True,
         resolver=_fake_resolver,
     )
@@ -194,14 +194,16 @@ def test_system_proxy_skips_local_dns_precheck(monkeypatch: pytest.MonkeyPatch) 
     assert outbound_http.has_system_proxy() is True
 
     ok, reason = outbound_http.validate_official_asset_url(
-        "https://github.com/org/repo/releases/download/v1.0.7/app.exe",
+        "https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/download/v1.0.7/app.exe",
         check_dns=True,
         resolver=_boom_resolver,
     )
     assert ok is True, reason
 
     ok2, reason2 = update_download._validate_https_host_and_dns(
-        urllib.parse.urlsplit("https://github.com/org/repo/releases/download/v1.0.7/app.exe")
+        urllib.parse.urlsplit(
+            "https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/download/v1.0.7/app.exe"
+        )
     )
     assert ok2 is True, reason2
 
@@ -227,7 +229,7 @@ def test_chinese_space_path_download_and_silent_installer_args(
     )
 
     update_download._download_worker(
-        ["https://github.com/org/repo/releases/download/v1.0.7/app.exe"],
+        ["https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases/download/v1.0.7/app.exe"],
         target,
         expected_sha,
         len(payload),
@@ -248,7 +250,11 @@ def test_chinese_space_path_download_and_silent_installer_args(
 
     monkeypatch.setattr(update_installer, "is_windows", lambda: True)
     monkeypatch.setattr(update_installer.subprocess, "Popen", _fake_popen)
-    res = update_download.open_installer_or_dir(dir_only=False, silent=True)
+    update_download._update_dl_state(silent_install_allowed=True)
+    res_blocked = update_download.open_installer_or_dir(dir_only=False, silent=True)
+    assert res_blocked["mode"] == "directory"
+    assert res_blocked["silent_blocked"] is True
+    res = update_download.open_installer_or_dir(dir_only=False, silent=True, allow_silent=True)
     assert res["ok"] is True
     assert res["mode"] == "installer"
     assert res["silent"] is True

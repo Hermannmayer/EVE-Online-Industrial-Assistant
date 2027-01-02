@@ -170,6 +170,7 @@ export const EsiDiscoverHangarsDialog: React.FC<EsiDiscoverHangarsDialogProps> =
         errors?: string[];
       }>("POST", "/api/system/hangars/provision-from-esi", payload);
 
+      const resErrors = Array.isArray(res.errors) ? res.errors.filter(Boolean) : [];
       pushToast(
         t("dialogs.config.hangarSettings.discoverDoneTitle"),
         t("dialogs.config.hangarSettings.discoverDoneBody", {
@@ -177,9 +178,13 @@ export const EsiDiscoverHangarsDialog: React.FC<EsiDiscoverHangarsDialogProps> =
           migrated: res.migrated?.length ?? 0,
           skipped: res.skipped?.length ?? 0,
         }),
-        res.errors && res.errors.length > 0 ? "warning" : "success"
+        resErrors.length > 0 ? "warning" : "success"
       );
       await onProvisioned();
+      if (resErrors.length > 0) {
+        setError(resErrors.join("\n"));
+        return;
+      }
       onOpenChange(false);
     } catch (err) {
       setError(String(err));
@@ -287,6 +292,16 @@ export const EsiDiscoverHangarsDialog: React.FC<EsiDiscoverHangarsDialogProps> =
                       <div className="divide-y divide-[var(--border)]/40">
                         {loc.groups.map((g) => {
                           const checked = selectedKeys.includes(g.key);
+                          const usedByOthers = new Set(
+                            selectedKeys
+                              .filter((k) => k !== g.key)
+                              .map((k) => migrateMap[k])
+                              .filter((v): v is string => Boolean(v))
+                          );
+                          const rowMigrateOptions = migrateOptions.map((opt) => ({
+                            ...opt,
+                            disabled: opt.value !== "" && usedByOthers.has(opt.value),
+                          }));
                           return (
                             <div key={g.key} className="flex items-center justify-between gap-2 px-2 py-1 text-[11px]">
                               <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
@@ -306,7 +321,7 @@ export const EsiDiscoverHangarsDialog: React.FC<EsiDiscoverHangarsDialogProps> =
                                   size="compact"
                                   value={migrateMap[g.key] ?? ""}
                                   onChange={(val) => setMigrateMap((prev) => ({ ...prev, [g.key]: val }))}
-                                  options={migrateOptions}
+                                  options={rowMigrateOptions}
                                   className="w-[180px] shrink-0"
                                 />
                               )}

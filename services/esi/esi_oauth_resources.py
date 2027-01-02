@@ -194,7 +194,7 @@ def get_character_corporation_id(character_id: int) -> int:
     try:
 
         async def _run() -> int:
-            async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            async with aiohttp.ClientSession(trust_env=True, timeout=_TIMEOUT) as session:
                 return await _fetch_character_corp_id_async(session, cid)
 
         return loop.run_until_complete(_run())
@@ -275,7 +275,7 @@ async def _fetch_esi_resource_async(
     granted = _tk._extract_granted_scopes(access_token)
     warnings: list[str] = []
     base = _sc.ESI_BASE
-    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+    async with aiohttp.ClientSession(trust_env=True, timeout=_TIMEOUT) as session:
         corp_id = 0
         divisions: dict[str, str] = {}
         if is_corp:
@@ -464,7 +464,7 @@ async def _fetch_private_contract_items_async(
 
     granted = _tk._extract_granted_scopes(access_token)
     base = _sc.ESI_BASE
-    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+    async with aiohttp.ClientSession(trust_env=True, timeout=_TIMEOUT) as session:
         if is_corp:
             corp_id = await _fetch_character_corp_id_async(session, cid)
             if corp_id <= 0:

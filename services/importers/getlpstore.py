@@ -12,6 +12,7 @@ import asyncio
 import json
 import sqlite3
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -219,8 +220,11 @@ async def _fetch_corp_offers(
 async def sync_lp_store_offers_async(
     corps: dict[int, str] | list[int] | None = None,
     _db=None,
+    *,
+    progress_cb: Callable[[int, int, str], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
-    """异步拉取公开 ESI LP 商店报价并写入 `market.db.lp_store_offers`。"""
+    """异步拉取公开 ESI LP 商店报价并写入 `market.db.lp_store_offers`（支持实时取消与进度回报）。"""
     if corps is None:
         corp_ids = list(DEFAULT_LP_CORPS.keys())
     elif isinstance(corps, dict):
@@ -228,20 +232,75 @@ async def sync_lp_store_offers_async(
     else:
         corp_ids = [int(cid) for cid in corps]
 
+    def _stopped() -> bool:
+        return bool(should_stop and should_stop())
+
     now_iso = datetime.now(UTC).isoformat()
+    if _stopped():
+        return {
+            "ok": False,
+            "cancelled": True,
+            "synced_corps": 0,
+            "not_modified_corps": 0,
+            "failed_corps": 0,
+            "total_offers": 0,
+            "updated_at": now_iso,
+        }
+
     synced_corps = 0
     not_modified_corps = 0
     failed_corps = 0
     total_offers = 0
+    done_corps = 0
+    total_corps = len(corp_ids)
 
     sem = asyncio.Semaphore(6)
+    results: list[tuple[int, list[dict[str, Any]] | None, str | None, bool]] = []
 
-    async def _bounded_fetch(session: aiohttp.ClientSession, cid: int):
+    async def _bounded_fetch(session: aiohttp.ClientSession, cid: int) -> None:
+        nonlocal done_corps
+        if _stopped():
+            return
         async with sem:
-            return await _fetch_corp_offers(session, cid)
+            if _stopped():
+                return
+            res = await _fetch_corp_offers(session, cid)
+            results.append(res)
+            done_corps += 1
+            if progress_cb is not None:
+                cname = DEFAULT_LP_CORPS.get(cid, str(cid))
+                progress_cb(done_corps, total_corps, f"同步 LP 商店 ({done_corps}/{total_corps}): {cname}")
 
     async with aiohttp.ClientSession(trust_env=True) as session:
-        results = await asyncio.gather(*(_bounded_fetch(session, cid) for cid in corp_ids))
+        tasks = [asyncio.create_task(_bounded_fetch(session, cid)) for cid in corp_ids]
+
+        async def _watcher() -> None:
+            while True:
+                await asyncio.sleep(0.2)
+                if _stopped():
+                    for t in tasks:
+                        if not t.done():
+                            t.cancel()
+                    return
+
+        watcher = asyncio.create_task(_watcher()) if should_stop is not None else None
+        try:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            if watcher is not None and not watcher.done():
+                watcher.cancel()
+                await asyncio.gather(watcher, return_exceptions=True)
+
+    if _stopped():
+        return {
+            "ok": False,
+            "cancelled": True,
+            "synced_corps": synced_corps,
+            "not_modified_corps": not_modified_corps,
+            "failed_corps": failed_corps,
+            "total_offers": total_offers,
+            "updated_at": now_iso,
+        }
 
     conn_mgr = _db or get_db()
     with conn_mgr.connect("mkt") as conn:
@@ -285,6 +344,7 @@ async def sync_lp_store_offers_async(
 
     return {
         "ok": failed_corps < len(corp_ids) if corp_ids else True,
+        "cancelled": False,
         "synced_corps": synced_corps,
         "not_modified_corps": not_modified_corps,
         "failed_corps": failed_corps,
@@ -296,16 +356,20 @@ async def sync_lp_store_offers_async(
 def sync_lp_store_offers(
     corps: dict[int, str] | list[int] | None = None,
     _db=None,
+    *,
+    progress_cb: Callable[[int, int, str], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """同步包装器：在无运行事件循环时直接 `asyncio.run`；否则新开事件循环执行。"""
+    coro = sync_lp_store_offers_async(corps=corps, _db=_db, progress_cb=progress_cb, should_stop=should_stop)
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(sync_lp_store_offers_async(corps=corps, _db=_db))
+        return asyncio.run(coro)
 
     loop = asyncio.new_event_loop()
     try:
-        return loop.run_until_complete(sync_lp_store_offers_async(corps=corps, _db=_db))
+        return loop.run_until_complete(coro)
     finally:
         loop.close()
 

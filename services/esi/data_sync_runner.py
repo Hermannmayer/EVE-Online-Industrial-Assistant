@@ -38,7 +38,7 @@ def _sync_contracts_via_esi(
         if msg:
             emit(f"合同列表 ({done}/{len(region_ids)}): {msg}")
 
-    counts = getcontracts.run_contract_update(region_ids, progress_cb=_list_cb)
+    counts = getcontracts.run_contract_update(region_ids, progress_cb=_list_cb, should_stop=_stopped)
     fetched_total = int(sum(counts.values()))
     if _stopped():
         return {"status": "cancelled", "summary": f"已取消（已拉取列表 {fetched_total} 条）"}
@@ -283,7 +283,19 @@ def run_data_sync(
 
                 raw_days = d_opts.get("days", 30)
                 days = int(raw_days) if int(raw_days) in _VALID_HISTORY_DAYS else 30
-                res = sync_everef_history(region_ids=list(DEFAULT_TRADE_HUB_REGION_IDS), days=days)
+
+                def _hist_cb(done_n: int, tot_n: int, day_s: str) -> None:
+                    _emit(f"同步市场日线历史 ({done_n}/{tot_n}): {day_s}")
+
+                res = sync_everef_history(
+                    region_ids=list(DEFAULT_TRADE_HUB_REGION_IDS),
+                    days=days,
+                    progress_cb=_hist_cb if callable(progress_cb) else None,
+                    should_stop=should_stop,
+                )
+                if isinstance(res, dict) and res.get("cancelled"):
+                    outcomes[key] = {"status": "cancelled", "summary": "市场日线历史同步已取消"}
+                    continue
                 if isinstance(res, dict):
                     days_n = int(res.get("days_synced") or res.get("days_imported") or 0)
                     rows_n = int(res.get("rows_written") or res.get("rows_imported") or 0)
@@ -316,7 +328,17 @@ def run_data_sync(
             elif key == "lp_store":
                 from services.importers.getlpstore import sync_lp_store_offers
 
-                res = sync_lp_store_offers()
+                def _lp_cb(_done_n: int, _tot_n: int, msg: str) -> None:
+                    if msg:
+                        _emit(str(msg))
+
+                res = sync_lp_store_offers(
+                    progress_cb=_lp_cb if callable(progress_cb) else None,
+                    should_stop=should_stop,
+                )
+                if isinstance(res, dict) and res.get("cancelled"):
+                    outcomes[key] = {"status": "cancelled", "summary": "LP 商店目录同步已取消"}
+                    continue
                 if isinstance(res, dict) and res.get("ok") is False:
                     lp_st, summary = (
                         "error",

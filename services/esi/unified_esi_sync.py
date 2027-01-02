@@ -8,10 +8,10 @@ from typing import Any
 from core.logger import log
 
 ALL_UNIFIED_STEPS: tuple[str, ...] = (
+    "financial_ledger",
     "wallet_orders",
     "bound_hangars",
     "industry_jobs",
-    "financial_ledger",
     "snapshot",
 )
 
@@ -120,13 +120,34 @@ def run_unified_esi_sync(
                 from services.industry import esi_job_sync_service
 
                 res = esi_job_sync_service.fetch_sync_and_reconcile(scope="all")
+                is_ok = bool(res.get("ok", True)) if isinstance(res, dict) else False
+                errs = list(res.get("errors") or []) if isinstance(res, dict) else []
                 jobs_n = len(res.get("jobs") or []) if isinstance(res, dict) else 0
                 diffs_n = len(res.get("reconcile_diffs") or []) if isinstance(res, dict) else 0
-                step_results[step] = {
-                    "status": "ok",
-                    "summary": f"{jobs_n} 条产线 / {diffs_n} 项待确认差异",
-                }
-                ok_count += 1
+                if not is_ok:
+                    if errs:
+                        errors.extend(errs)
+                    else:
+                        errors.append("工业产线同步失败")
+                    step_results[step] = {
+                        "status": "error",
+                        "summary": errs[0] if errs else "工业产线同步失败",
+                        "errors": errs,
+                    }
+                elif errs:
+                    errors.extend(errs)
+                    step_results[step] = {
+                        "status": "partial",
+                        "summary": f"{jobs_n} 条产线 / {diffs_n} 项待确认差异（{len(errs)} 项告警）",
+                        "errors": errs,
+                    }
+                    ok_count += 1
+                else:
+                    step_results[step] = {
+                        "status": "ok",
+                        "summary": f"{jobs_n} 条产线 / {diffs_n} 项待确认差异",
+                    }
+                    ok_count += 1
 
             elif step == "financial_ledger":
                 _emit(idx - 1, "正在归档财务账本与成本池…")

@@ -257,15 +257,17 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
     [groups, targetSystemId, searchQuery, onlySameSystem, t]
   );
 
-  const visibleKeys = useMemo(
-    () => tree.flatMap((s) => s.groupKeys),
-    [tree]
-  );
+  const visibleKeys = useMemo(() => tree.flatMap((s) => s.groupKeys), [tree]);
+
+  const visibleSelectedKeys = useMemo(() => {
+    const visibleSet = new Set(visibleKeys);
+    return selectedKeys.filter((k) => visibleSet.has(k));
+  }, [selectedKeys, visibleKeys]);
 
   const selectedCount = useMemo(() => {
-    const keySet = new Set(selectedKeys);
+    const keySet = new Set(visibleSelectedKeys);
     return groups.reduce((acc, g) => (keySet.has(g.key) ? acc + Number(g.count || 0) : acc), 0);
-  }, [groups, selectedKeys]);
+  }, [groups, visibleSelectedKeys]);
 
   const allVisibleSelected =
     visibleKeys.length > 0 && visibleKeys.every((k) => selectedKeys.includes(k));
@@ -320,7 +322,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
       pushToast(t("storage.esiImport.noTargetTitle"), t("storage.esiImport.noTargetMsg"), "warning");
       return;
     }
-    if (selectedKeys.length === 0) {
+    if (visibleSelectedKeys.length === 0) {
       pushToast(t("storage.esiImport.noGroupTitle"), t("storage.esiImport.noGroupMsg"), "warning");
       return;
     }
@@ -332,8 +334,8 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
         kind,
         hangar_id: targetHangarId,
         mode,
-        group_keys: selectedKeys,
-        save_binding: selectedKeys.length === 1 ? saveBinding : false,
+        group_keys: visibleSelectedKeys,
+        save_binding: visibleSelectedKeys.length === 1 ? saveBinding : false,
       };
       const resolvedCharId = charId ? Number(charId) : preview?.char_id;
       if (resolvedCharId && Number.isFinite(resolvedCharId)) {
@@ -400,9 +402,9 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
         <div className="flex items-center justify-between gap-2 w-full flex-wrap">
           <div className="flex items-center gap-3 flex-wrap">
             <span className="text-[var(--text-secondary)] tabular-nums" style={{ fontSize: "var(--fs-xs)" }}>
-              {t("storage.esiImport.selectedSummary", { groups: selectedKeys.length, count: selectedCount })}
+              {t("storage.esiImport.selectedSummary", { groups: visibleSelectedKeys.length, count: selectedCount })}
             </span>
-            {selectedKeys.length === 1 && (
+            {visibleSelectedKeys.length === 1 && (
               <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-primary)] cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -420,7 +422,7 @@ export const EsiImportDialog: React.FC<EsiImportDialogProps> = ({
             </RhineButton>
             <RhineButton
               variant="primary"
-              disabled={applying || loading || !targetHangarId || selectedKeys.length === 0 || Boolean(errorInfo)}
+              disabled={applying || loading || !targetHangarId || visibleSelectedKeys.length === 0 || Boolean(errorInfo)}
               onClick={() => void handleApply()}
             >
               {applying

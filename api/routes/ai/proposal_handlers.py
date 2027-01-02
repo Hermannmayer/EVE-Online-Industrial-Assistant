@@ -437,6 +437,13 @@ def _handle_composite(proposal: dict[str, Any], int_indices: list[int], _raw_ove
                 "kind": "composite",
                 "error_code": "unsupported_kind",
             }
+        if sub_kind == "app_control":
+            return {
+                "ok": False,
+                "note": "组合提案禁止包含不可撤销的应用控制操作，请单独确认执行",
+                "kind": "composite",
+                "error_code": "app_control_not_composable",
+            }
         if sub_kind in _HIGH_RISK_PROPOSAL_KINDS:
             return {
                 "ok": False,
@@ -454,7 +461,21 @@ def _handle_composite(proposal: dict[str, Any], int_indices: list[int], _raw_ove
         sub_prop = items[idx].get("proposal")
         if not isinstance(sub_prop, dict):
             continue
-        sub_res = dispatch_proposal(sub_prop, list(range(len(sub_prop.get("items") or []))), None)
+        try:
+            sub_res = dispatch_proposal(sub_prop, list(range(len(sub_prop.get("items") or []))), None)
+        except Exception as exc:
+            log.exception("组合提案子项执行异常，回滚已成功子项")
+            for prev_undo in reversed(sub_undo):
+                try:
+                    _rollback_undo_record(prev_undo)
+                except Exception:
+                    log.exception("回滚组合提案子项失败")
+            return {
+                "ok": False,
+                "note": f"组合提案子项执行异常并已回滚：{exc}",
+                "kind": "composite",
+                "error_code": "composite_sub_exception",
+            }
         if sub_res.get("ok"):
             all_ids.extend(int(i) for i in (sub_res.get("ids") or []))
             notes.append(str(sub_res.get("note") or ""))

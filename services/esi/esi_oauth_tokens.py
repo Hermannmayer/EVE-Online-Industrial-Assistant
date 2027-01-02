@@ -573,7 +573,7 @@ async def _revoke_character_auth_async(character_id: int) -> dict[str, Any]:
 
     if refresh_token:
         try:
-            async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            async with aiohttp.ClientSession(trust_env=True, timeout=_TIMEOUT) as session:
                 async with session.post(
                     _sc.REVOKE_URL,
                     data={

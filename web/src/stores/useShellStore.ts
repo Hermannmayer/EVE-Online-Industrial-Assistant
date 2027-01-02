@@ -63,6 +63,7 @@ export interface JobSnapshot {
   total: number;
   message: string;
   error?: string;
+  cancelled?: boolean;
 }
 
 import type { AiContextPill } from "../types/aiContext";

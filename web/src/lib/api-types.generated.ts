@@ -5684,6 +5684,10 @@ export interface components {
             adopt_estimated: boolean;
             /** Type Id */
             type_id?: number | null;
+            /** Owner Type */
+            owner_type?: string | null;
+            /** Owner Id */
+            owner_id?: number | null;
         };
         /**
          * FinancialSettingsPatchRequest

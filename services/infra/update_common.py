@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import re
 import shutil
 import threading
@@ -159,6 +160,50 @@ def mirror_hosts_from_spec(mirror_spec: str) -> tuple[str, ...]:
             seen.add(host)
             hosts.append(host)
     return tuple(hosts)
+
+
+_MULTI_LABEL_PUBLIC_SUFFIXES = frozenset(
+    {
+        "co.uk",
+        "org.uk",
+        "ac.uk",
+        "com.cn",
+        "net.cn",
+        "org.cn",
+        "gov.cn",
+        "edu.cn",
+        "com.hk",
+        "com.tw",
+        "co.jp",
+        "ne.jp",
+        "or.jp",
+        "com.au",
+        "net.au",
+        "org.au",
+    }
+)
+
+
+def mirror_operator_key(host_or_url: str) -> str:
+    """提取镜像的独立根域/运营方标识，将同一运营方的多级子域归并为单一投票实体。"""
+    raw = str(host_or_url or "").strip()
+    if not raw:
+        return ""
+    raw_host = (urllib.parse.urlsplit(raw).hostname or "") if "://" in raw else raw
+    host = raw_host.strip().lower().rstrip(".")
+    if not host:
+        return ""
+    try:
+        ipaddress.ip_address(host)
+        return host
+    except ValueError:
+        pass
+    labels = [part for part in host.split(".") if part]
+    if len(labels) <= 2:
+        return ".".join(labels)
+    if ".".join(labels[-2:]) in _MULTI_LABEL_PUBLIC_SUFFIXES and len(labels) >= 3:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
 
 
 def mirror_label(url: str) -> str:

@@ -289,15 +289,15 @@ async def main(
     write_progress(2, 5, pm := "拉取实时订单簿...")
     if progress_cb:
         progress_cb(30, pm)
-    order_prices, complete_regions = await fetch_orders_detailed(regions)
+    order_prices, complete_regions = await fetch_orders_detailed(
+        regions,
+        progress_cb=progress_cb,
+        should_stop=should_stop,
+    )
     failed_regions = [name for name, rid in regions if rid not in complete_regions]
 
-    if regions and not complete_regions:
-        write_progress(5, 5, "失败")
-        raise RuntimeError(f"所有目标区域订单簿均拉取失败：{', '.join(failed_regions)}")
-
     if _stopped():
-        log.info("价格更新已取消（写库前）")
+        log.info("价格更新已取消（订单簿拉取期间）")
         return {
             "ok": False,
             "cancelled": True,
@@ -306,6 +306,10 @@ async def main(
             "failed_regions": failed_regions,
             "written": 0,
         }
+
+    if regions and not complete_regions:
+        write_progress(5, 5, "失败")
+        raise RuntimeError(f"所有目标区域订单簿均拉取失败：{', '.join(failed_regions)}")
 
     write_progress(3, 5, pm := "写入数据库...")
     if progress_cb:
@@ -326,7 +330,7 @@ async def main(
     if not _stopped():
         write_progress(4, 5, "拉取市场历史...")
         try:
-            await fetch_and_save_histories(regions, progress_cb)
+            await fetch_and_save_histories(regions, progress_cb, should_stop=should_stop)
         except Exception:
             # 吞的是「历史这一步的任何异常」——蓝图库缺失、TTL 查询失败、磁盘错误都算：
             # 订单簿价格已经写完了，历史只是附加数据源（日订单量/日成交量），不能连累整次更新
@@ -411,6 +415,7 @@ async def fetch_and_save_histories(
     *,
     use_everef: bool = True,
     full_scan: bool = False,
+    should_stop: Callable[[], bool] | None = None,
 ) -> int:
     """按 TTL 增量拉取「产物 ∪ 材料」+「PLEX 全域」的市场历史，写入 market.db.price_history。
 
@@ -477,6 +482,9 @@ async def fetch_and_save_histories(
     # APIClient 自带全局限流（GLOBAL_ESI_LIMITER，20 req/s）+ 并发闸 + 429 重试
     async with APIClient(concurrency=10, timeout=30) as client:
         for start in range(0, total, _HISTORY_BATCH):
+            if should_stop is not None and should_stop():
+                log.info("市场历史补拉已取消（已完成 %s/%s）", done, total)
+                break
             batch = pending[start : start + _HISTORY_BATCH]
 
             async def _run_item(rid: int, tid: int, etag: str | None):

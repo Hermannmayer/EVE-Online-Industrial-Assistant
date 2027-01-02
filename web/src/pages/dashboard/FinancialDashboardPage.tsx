@@ -50,8 +50,16 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
   const [corpWarnings, setCorpWarnings] = useState<string[]>([]);
   const [missingCorpScope, setMissingCorpScope] = useState(false);
   const [bridgeBannerDismissed, setBridgeBannerDismissed] = useState(false);
+  const overviewReqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      overviewReqRef.current += 1;
+    };
+  }, []);
 
   const loadOverview = useCallback(async () => {
+    const reqId = ++overviewReqRef.current;
     try {
       const qs = new URLSearchParams({
         owner,
@@ -59,8 +67,10 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
         exclude_internal: String(excludeInternal),
       });
       const res = await apiGet<FinancialOverviewResp>(`/api/financial/overview?${qs.toString()}`);
+      if (reqId !== overviewReqRef.current) return;
       setOverview(res);
     } catch (err) {
+      if (reqId !== overviewReqRef.current) return;
       pushToast(t("dashboard.loadFailed"), String(err), "error");
     }
   }, [owner, rangeKey, excludeInternal, pushToast, t]);
@@ -555,8 +565,12 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
                 onReadOrders: query.handleOpenOrderChange,
                 onPasteWalletJournal: query.handlePasteWalletJournal,
                 onDiagnoseOrders: query.handleDiagnoseOrders,
-                onSelectItem: (typeId, name) => {
-                  query.selectItem({ type_id: typeId, zh_name: name || "", en_name: "" });
+                onSelectItem: (typeId) => {
+                  try {
+                    window.sessionStorage.setItem("eve_pending_query_type_id", String(typeId));
+                  } catch {
+                    // ignore storage quota or privacy mode errors
+                  }
                   setNav("query");
                 },
               }}

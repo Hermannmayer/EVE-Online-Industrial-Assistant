@@ -304,17 +304,16 @@ def provision_hangars_from_esi(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=t("items 不能为空", "items cannot be empty"))
 
     existing_hangars = inventory_manager.get_hangars()
+    existing_hangar_ids = {int(h["id"]) for h in existing_hangars if h.get("id") is not None}
     existing_names = {str(h.get("name") or "").strip().lower() for h in existing_hangars}
     existing_bindings = hangar_service.get_all_hangar_esi_bindings()
 
-    def _find_existing_by_source(loc_id: int, flag: str) -> int | None:
+    def _find_existing_by_source(target_binding: dict[str, Any]) -> int | None:
+        target_key = hangar_service._binding_source_key(target_binding)
+        if target_key is None:
+            return None
         for hid_str, b in existing_bindings.items():
-            if str(b.get("mode") or "") != scope:
-                continue
-            if int(b.get("location_id") or 0) != loc_id:
-                continue
-            b_flag = str(b.get("location_flag") or b.get("division") or ("CorpSAG1" if scope == "corp" else "Hangar"))
-            if b_flag == flag:
+            if hangar_service._binding_source_key(b) == target_key:
                 return int(hid_str)
         return None
 
@@ -364,6 +363,9 @@ def provision_hangars_from_esi(payload: dict[str, Any]) -> dict[str, Any]:
 
         try:
             if migrate_hid > 0:
+                if migrate_hid not in existing_hangar_ids:
+                    errors.append(f"{desired_name}: 目标迁移机库 #{migrate_hid} 不存在")
+                    continue
                 if sys_id is not None:
                     inventory_manager.update_hangar_system(migrate_hid, sys_id)
                 hangar_service.save_hangar_esi_binding(migrate_hid, binding_obj)
@@ -378,7 +380,7 @@ def provision_hangars_from_esi(payload: dict[str, Any]) -> dict[str, Any]:
                 migrated.append({"hangar_id": migrate_hid, "location_id": loc_id, "location_flag": flag})
                 continue
 
-            dup_hid = _find_existing_by_source(loc_id, flag)
+            dup_hid = _find_existing_by_source(binding_obj)
             if dup_hid is not None:
                 skipped.append({"hangar_id": dup_hid, "location_id": loc_id, "location_flag": flag, "reason": "exists"})
                 continue

@@ -145,6 +145,37 @@ async def _fetch_esi_page(
         return int(resp.status), None, resp_headers
 
 
+async def _update_source_state_async(
+    source_id: str,
+    *,
+    status: str,
+    last_error: str = "",
+    etag: str | None = None,
+    expires_at: str | None = None,
+    last_sync_at: str | None = None,
+    disable_auto_sync: bool = False,
+) -> None:
+    await asyncio.to_thread(
+        _update_source_state,
+        source_id,
+        status=status,
+        last_error=last_error,
+        etag=etag,
+        expires_at=expires_at,
+        last_sync_at=last_sync_at,
+        disable_auto_sync=disable_auto_sync,
+    )
+
+
+def _publish_source_prices_updated(source_id: str, rows: int) -> None:
+    """写盘成功后失效评分缓存并广播价格更新事件。"""
+    from services.infra.event_bus import EVENT_PRICES_UPDATED, get_event_bus
+    from services.market import scoring_service
+
+    scoring_service.invalidate_cache()
+    get_event_bus().publish(EVENT_PRICES_UPDATED, {"source_id": source_id, "rows": rows})
+
+
 async def sync_market_source_async(source_id: str, *, force: bool = False) -> dict[str, Any]:
     """异步流式同步单个自定义市场源，含 ETag/Expires 跳过、403/404 熔断与 Error-Limit 退避。"""
     import aiohttp
@@ -154,7 +185,7 @@ async def sync_market_source_async(source_id: str, *, force: bool = False) -> di
     if is_builtin:
         return {"ok": True, "source_id": norm, "skipped": True, "reason": "builtin_managed"}
 
-    src = get_source(norm)
+    src = await asyncio.to_thread(get_source, norm)
     if src is None:
         return {"ok": False, "source_id": norm, "error": "市场源不存在"}
 
@@ -170,24 +201,27 @@ async def sync_market_source_async(source_id: str, *, force: bool = False) -> di
     if kind == "structure":
         char_id = src.get("character_id")
         if not char_id:
-            _update_source_state(norm, status="auth_error", last_error="玩家堡垒未绑定抓取角色", disable_auto_sync=True)
+            await _update_source_state_async(
+                norm, status="auth_error", last_error="玩家堡垒未绑定抓取角色", disable_auto_sync=True
+            )
             return {"ok": False, "source_id": norm, "status": "auth_error", "error": "玩家堡垒未绑定抓取角色"}
         from services.esi import esi_oauth_tokens
 
         try:
-            token, _cid, granted_scopes = await esi_oauth_tokens.get_valid_access_token(int(char_id))
+            token, _cid, _char_name = await esi_oauth_tokens.get_valid_access_token(int(char_id))
         except Exception as exc:
-            _update_source_state(
+            await _update_source_state_async(
                 norm, status="auth_error", last_error=f"绑定角色 Token 失效或未授权: {exc}", disable_auto_sync=True
             )
             return {"ok": False, "source_id": norm, "status": "auth_error", "error": str(exc)}
         if not token:
-            _update_source_state(
+            await _update_source_state_async(
                 norm, status="auth_error", last_error="绑定角色 Token 失效或未授权", disable_auto_sync=True
             )
             return {"ok": False, "source_id": norm, "status": "auth_error", "error": "绑定角色 Token 失效或未授权"}
-        if STRUCTURE_MARKET_SCOPE not in str(granted_scopes or "").split():
-            _update_source_state(
+        granted_scopes = esi_oauth_tokens._extract_granted_scopes(token)
+        if STRUCTURE_MARKET_SCOPE not in granted_scopes:
+            await _update_source_state_async(
                 norm,
                 status="auth_error",
                 last_error=f"绑定角色缺少 {STRUCTURE_MARKET_SCOPE} 授权",
@@ -208,17 +242,17 @@ async def sync_market_source_async(source_id: str, *, force: bool = False) -> di
     timeout = aiohttp.ClientTimeout(total=30)
 
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with aiohttp.ClientSession(trust_env=True, timeout=timeout) as session:
             page_sep = "&" if "?" in base_url else "?"
             status, body, rheaders = await _fetch_esi_page(session, f"{base_url}{page_sep}page=1", headers=headers)
             remain_raw = rheaders.get("X-ESI-Error-Limit-Remain") or rheaders.get("x-esi-error-limit-remain")
             if remain_raw is not None and int(remain_raw) < ERROR_LIMIT_THRESHOLD:
                 msg = f"ESI Error-Limit 过低 ({remain_raw})，已触发保护退避"
-                _update_source_state(norm, status="stale", last_error=msg)
+                await _update_source_state_async(norm, status="stale", last_error=msg)
                 return {"ok": False, "source_id": norm, "status": "stale", "error": msg}
             if status == 304:
                 now_iso = datetime.now(UTC).isoformat(timespec="seconds")
-                _update_source_state(
+                await _update_source_state_async(
                     norm,
                     status="ok",
                     last_error="",
@@ -227,7 +261,7 @@ async def sync_market_source_async(source_id: str, *, force: bool = False) -> di
                 )
                 return {"ok": True, "source_id": norm, "not_modified": True, "rows": 0}
             if status == 403:
-                _update_source_state(
+                await _update_source_state_async(
                     norm,
                     status="auth_error",
                     last_error="HTTP 403 无停靠/市场访问权限，已熔断自动同步",
@@ -235,7 +269,7 @@ async def sync_market_source_async(source_id: str, *, force: bool = False) -> di
                 )
                 return {"ok": False, "source_id": norm, "status": "auth_error", "error": "HTTP 403"}
             if status == 404:
-                _update_source_state(
+                await _update_source_state_async(
                     norm,
                     status="not_found",
                     last_error="HTTP 404 堡垒或星域不存在，已熔断自动同步",
@@ -244,7 +278,7 @@ async def sync_market_source_async(source_id: str, *, force: bool = False) -> di
                 return {"ok": False, "source_id": norm, "status": "not_found", "error": "HTTP 404"}
             if status != 200 or not isinstance(body, list):
                 msg = f"ESI 返回异常状态码 HTTP {status}"
-                _update_source_state(norm, status="stale", last_error=msg)
+                await _update_source_state_async(norm, status="stale", last_error=msg)
                 return {"ok": False, "source_id": norm, "status": "stale", "error": msg}
 
             new_etag = rheaders.get("ETag") or rheaders.get("etag") or ""
@@ -261,23 +295,26 @@ async def sync_market_source_async(source_id: str, *, force: bool = False) -> di
                 p_remain = p_rheaders.get("X-ESI-Error-Limit-Remain") or p_rheaders.get("x-esi-error-limit-remain")
                 if p_remain is not None and int(p_remain) < ERROR_LIMIT_THRESHOLD:
                     msg = f"ESI Error-Limit 过低 ({p_remain})，中止后续分页"
-                    _update_source_state(norm, status="stale", last_error=msg)
+                    await _update_source_state_async(norm, status="stale", last_error=msg)
                     return {"ok": False, "source_id": norm, "status": "stale", "error": msg}
                 if p_status == 200 and isinstance(p_body, list):
                     aggregate_orders_page(agg, p_body, filter_location_id=filter_loc, seen_order_ids=seen_ids)
                     del p_body
                 else:
                     msg = f"第 {page}/{total_pages} 页拉取失败 HTTP {p_status}，保留旧数据"
-                    _update_source_state(norm, status="stale", last_error=msg)
+                    await _update_source_state_async(norm, status="stale", last_error=msg)
                     return {"ok": False, "source_id": norm, "status": "stale", "error": msg}
     except Exception as exc:
         log.warning("同步市场源失败 source_id=%s: %s", norm, exc)
-        _update_source_state(norm, status="stale", last_error=str(exc))
+        await _update_source_state_async(norm, status="stale", last_error=str(exc))
         return {"ok": False, "source_id": norm, "status": "stale", "error": str(exc)}
 
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")
     written = await asyncio.to_thread(_write_source_prices_tx, norm, agg, now_iso)
-    _update_source_state(norm, status="ok", last_error="", etag=new_etag, expires_at=new_expires, last_sync_at=now_iso)
+    await _update_source_state_async(
+        norm, status="ok", last_error="", etag=new_etag, expires_at=new_expires, last_sync_at=now_iso
+    )
+    await asyncio.to_thread(_publish_source_prices_updated, norm, written)
     return {"ok": True, "source_id": norm, "rows": written, "updated_at": now_iso}
 
 

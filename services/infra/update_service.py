@@ -11,6 +11,7 @@ import threading
 import time
 import tomllib
 import urllib.parse
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -106,6 +107,7 @@ DEFAULT_DOWNLOAD_MIRRORS: tuple[str, ...] = (
 )
 UPDATE_CACHE_TTL_SECONDS = 12 * 3600
 _REQUEST_TIMEOUT_SECONDS = 15.0
+_OFFICIAL_RACE_GRACE_SECONDS = 1.2
 _DOWNLOAD_TIMEOUT_SECONDS = 25.0
 _DOWNLOAD_CHUNK_SIZE = 256 * 1024
 _USER_AGENT = "EVE-Online-Industrial-Assistant-Updater/1.0"
@@ -162,8 +164,13 @@ def _extract_sha256(digest: Any) -> str:
     return raw if re.fullmatch(r"[0-9a-f]{64}", raw) else ""
 
 
-def _fetch_json(url: str, *, timeout: float = _REQUEST_TIMEOUT_SECONDS) -> dict[str, Any]:
-    """发起受限 HTTPS GET 并解析 JSON 对象。"""
+def _fetch_json(
+    url: str,
+    *,
+    timeout: float = _REQUEST_TIMEOUT_SECONDS,
+    extra_allowed_hosts: Sequence[str] = (),
+) -> dict[str, Any]:
+    """发起受限 HTTPS GET 并解析 JSON 对象；支持透传 extra_allowed_hosts 允许自定义镜像重定向。"""
     raw_url = str(url or "").strip()
     is_official = _is_github_asset_url(raw_url) or raw_url == GITHUB_RELEASES_API_URL
     if not is_official:
@@ -182,6 +189,7 @@ def _fetch_json(url: str, *, timeout: float = _REQUEST_TIMEOUT_SECONDS) -> dict[
             "Accept": "application/json",
         },
         max_bytes=_umf.MAX_JSON_BYTES,
+        extra_allowed_hosts=extra_allowed_hosts,
     )
 
 
@@ -397,8 +405,8 @@ def cancel_download() -> dict[str, Any]:
 
 
 def open_installer_or_dir(*, dir_only: bool = False, silent: bool = False) -> dict[str, Any]:
-    """打开已校验安装包或所在目录（仅 GitHub API 或多源镜像共识允许自动静默安装）。"""
-    allow_silent = True
+    """打开已校验安装包或所在目录（fail-closed：仅 GitHub API 或多源独立镜像共识允许静默安装）。"""
+    allow_silent = False
     with _CACHE_LOCK:
         cached = dict(_LAST_CHECK_RESULT) if _LAST_CHECK_RESULT is not None else None
     if cached is not None and cached.get("ok"):
@@ -437,9 +445,10 @@ def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[
     errors: list[str] = []
     result: dict[str, Any] | None = None
 
+    extra_mirror_hosts = _ud._uc.mirror_hosts_from_spec(mirror_prefix)
     if manifest_url:
         try:
-            manifest_data = _fetch_json(manifest_url)
+            manifest_data = _fetch_json(manifest_url, extra_allowed_hosts=extra_mirror_hosts)
             result = _parse_manifest_payload(
                 manifest_data,
                 current_version=current_version,
@@ -480,29 +489,59 @@ def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[
                     errors.append(f"github: {exc}")
                     return None
 
+            def _fetch_mirror_json(url: str, *, timeout: float = 6.0) -> dict[str, Any]:
+                try:
+                    return _fetch_json(url, timeout=timeout, extra_allowed_hosts=extra_mirror_hosts)
+                except TypeError:
+                    return _fetch_json(url, timeout=timeout)
+
             def _probe_mirror() -> dict[str, Any] | None:
                 return _umf.try_check_via_mirror_manifest(
                     current_version=current_version,
                     mirror_prefix=mirror_prefix,
-                    fetch_json_fn=_fetch_json,
+                    fetch_json_fn=_fetch_mirror_json,
                     parse_manifest_fn=_parse_manifest_payload,
                 )
+
+            def _safe_fut_result(fut: concurrent.futures.Future[dict[str, Any] | None]) -> dict[str, Any] | None:
+                try:
+                    cand = fut.result()
+                except Exception as exc:
+                    log.debug("更新源并发检测任务异常: %s", exc)
+                    return None
+                return cand if isinstance(cand, dict) and cand.get("ok") else None
 
             executor = concurrent.futures.ThreadPoolExecutor(
                 max_workers=2,
                 thread_name_prefix="update-check-race",
             )
             try:
-                futures = [executor.submit(_probe_github), executor.submit(_probe_mirror)]
-                for fut in concurrent.futures.as_completed(futures):
-                    try:
-                        cand = fut.result()
-                    except Exception as exc:
-                        log.debug("更新源并发检测任务异常: %s", exc)
-                        continue
-                    if cand is not None and cand.get("ok"):
-                        result = cand
-                        break
+                gh_fut = executor.submit(_probe_github)
+                mirror_fut = executor.submit(_probe_mirror)
+                done, _ = concurrent.futures.wait({gh_fut}, timeout=max(0.0, _OFFICIAL_RACE_GRACE_SECONDS))
+                if gh_fut in done:
+                    gh_res = _safe_fut_result(gh_fut)
+                    result = gh_res if gh_res is not None else _safe_fut_result(mirror_fut)
+                elif mirror_fut.done():
+                    mirror_res = _safe_fut_result(mirror_fut)
+                    result = mirror_res if mirror_res is not None else _safe_fut_result(gh_fut)
+                else:
+                    pending: set[concurrent.futures.Future[dict[str, Any] | None]] = {gh_fut, mirror_fut}
+                    while pending and result is None:
+                        finished, pending = concurrent.futures.wait(
+                            pending,
+                            return_when=concurrent.futures.FIRST_COMPLETED,
+                        )
+                        if gh_fut in finished:
+                            gh_res = _safe_fut_result(gh_fut)
+                            if gh_res is not None:
+                                result = gh_res
+                                break
+                        if mirror_fut in finished:
+                            mirror_res = _safe_fut_result(mirror_fut)
+                            if mirror_res is not None:
+                                result = mirror_res
+                                break
             finally:
                 executor.shutdown(wait=False, cancel_futures=True)
 
@@ -512,6 +551,7 @@ def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[
     if result is not None and result.get("ok") and result.get("has_update") and isinstance(result.get("asset"), dict):
         matched, _local_path, _local_sha = _ud.check_local_verified_installer_for_asset(
             result["asset"],
+            silent_install_allowed=bool(result.get("silent_install_allowed")),
             downloads_dir_fn=downloads_dir,
         )
         result["already_downloaded"] = bool(matched)

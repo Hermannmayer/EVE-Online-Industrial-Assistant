@@ -66,7 +66,7 @@ async def _fetch_character_skillqueue_async(
     url = f"{_sc.ESI_BASE}/characters/{cid}/skillqueue/"
     from services.esi.client import GLOBAL_ESI_LIMITER
 
-    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+    async with aiohttp.ClientSession(trust_env=True, timeout=_TIMEOUT) as session:
         headers = {"Authorization": f"Bearer {access_token}"}
         try:
             await GLOBAL_ESI_LIMITER.acquire()

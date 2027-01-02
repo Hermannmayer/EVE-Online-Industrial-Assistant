@@ -182,3 +182,36 @@ def test_provision_from_esi_creates_migrates_inherits_and_is_idempotent(
     )
     assert len(second["created"]) == 0
     assert len(second["skipped"]) == 1
+
+
+def test_provision_from_esi_multi_char_same_station_and_missing_migrate_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _setup_hangars_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(hangars_route.get_event_bus(), "publish", lambda *_a, **_kw: None)
+
+    item = {
+        "location_id": 60003760,
+        "location_name": "Jita IV - Moon 4",
+        "solar_system_id": 30000142,
+        "location_flag": "Hangar",
+        "division_label": "Hangar",
+        "hangar_name": "Jita Personal",
+    }
+    res_a = hangars_route.provision_hangars_from_esi({"scope": "personal", "char_id": 1001, "items": [item]})
+    res_b = hangars_route.provision_hangars_from_esi({"scope": "personal", "char_id": 1002, "items": [item]})
+    assert len(res_a["created"]) == 1
+    assert len(res_b["created"]) == 1
+    assert res_a["created"][0]["hangar_id"] != res_b["created"][0]["hangar_id"]
+
+    res_bad = hangars_route.provision_hangars_from_esi(
+        {
+            "scope": "personal",
+            "char_id": 1003,
+            "items": [{**item, "migrate_hangar_id": 99999}],
+        }
+    )
+    assert res_bad["ok"] is False
+    assert len(res_bad["migrated"]) == 0
+    assert len(res_bad["errors"]) == 1
+    assert "99999" not in hangar_service.get_all_hangar_esi_bindings()

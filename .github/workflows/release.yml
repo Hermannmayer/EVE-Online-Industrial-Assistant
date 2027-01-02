@@ -137,7 +137,14 @@ jobs:
         fi
         BODY=""
         DRY_RUN="${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}"
-        if [ "$DRY_RUN" != "true" ] && gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -q '^EVE-Industrial-Assistant-.*-x64\.exe$'; then
+        RELEASE_ASSETS=""
+        if [ "$DRY_RUN" != "true" ]; then
+          RELEASE_ASSETS=$(gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null || true)
+        fi
+        if [ "$DRY_RUN" != "true" ] \
+          && printf '%s\n' "$RELEASE_ASSETS" | grep -q '^EVE-Industrial-Assistant-.*-x64\.exe$' \
+          && printf '%s\n' "$RELEASE_ASSETS" | grep -qx 'update\.json' \
+          && printf '%s\n' "$RELEASE_ASSETS" | grep -qx 'SHA256SUMS\.txt'; then
           NEEDED=false
         else
           NEEDED=true
@@ -202,12 +209,16 @@ jobs:
         fi
 
     - name: Build SDE seed database archive
-      if: steps.rel.outputs.needed == 'true' && steps.sde-cache.outputs.cache-hit != 'true'
+      if: steps.rel.outputs.needed == 'true'
       shell: bash
       run: |
         if [ -s sde-seed.zip ] && [ "${{ github.event_name == 'workflow_dispatch' && inputs.refresh_seeds }}" != "true" ]; then
-          echo "Skipping SDE seed rebuild (archive already present)"
-          exit 0
+          if uv run python -m zipfile -t sde-seed.zip; then
+            echo "Skipping SDE seed rebuild (archive verified)"
+            exit 0
+          fi
+          echo "Cached/reused sde-seed.zip is corrupted; removing and rebuilding..."
+          rm -f sde-seed.zip
         fi
         uv run python scripts/build_sde_seed.py --output sde-seed.zip
       env:
@@ -233,12 +244,16 @@ jobs:
         fi
 
     - name: Build deduplicated icons seed archive
-      if: steps.rel.outputs.needed == 'true' && steps.icons-cache.outputs.cache-hit != 'true'
+      if: steps.rel.outputs.needed == 'true'
       shell: bash
       run: |
         if [ -s icons-seed.zip ] && [ "${{ github.event_name == 'workflow_dispatch' && inputs.refresh_seeds }}" != "true" ]; then
-          echo "Skipping icons seed rebuild (archive already present)"
-          exit 0
+          if uv run python -m zipfile -t icons-seed.zip; then
+            echo "Skipping icons seed rebuild (archive verified)"
+            exit 0
+          fi
+          echo "Cached/reused icons-seed.zip is corrupted; removing and rebuilding..."
+          rm -f icons-seed.zip
         fi
         uv run python scripts/build_icons_seed.py --output icons-seed.zip
       env:
@@ -393,7 +408,7 @@ jobs:
       with:
         tag_name: ${{ needs.build-windows.outputs.tag }}
         body_path: release-bundle/release_notes.md
-        fail_on_unmatched_files: false
+        fail_on_unmatched_files: true
         files: |
           release-bundle/desktop-electron/release/EVE-Industrial-Assistant-*-x64.exe
           release-bundle/desktop-electron/release/EVE-Industrial-Assistant-*-x64-portable.zip

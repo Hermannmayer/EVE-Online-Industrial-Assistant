@@ -30,13 +30,20 @@ def _parse_x_pages(headers: object) -> int:
         return 1
 
 
-async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[dict], bool]:
-    """拉取一个区域的全部公开合同（分页）。
+async def _fetch_contract_pages_detailed(
+    session,
+    region_id: int,
+    *,
+    should_stop: Callable[[], bool] | None = None,
+) -> tuple[list[dict], bool]:
+    """拉取一个区域的全部公开合同（分页），支持取消中断与失败早退。
 
     兼容 aiohttp.ClientSession 与 services.esi.client.APIClient。
     Returns:
-        (contracts, complete)：complete=False 表示列表拉取不完整。
+        (contracts, complete)：complete=False 表示列表拉取不完整或已取消。
     """
+    if should_stop is not None and should_stop():
+        return [], False
     all_contracts: list[dict] = []
     complete = True
     url = f"{ESI_BASE_URL}/contracts/public/{region_id}/"
@@ -95,6 +102,9 @@ async def _fetch_contract_pages_detailed(session, region_id: int) -> tuple[list[
         return []
 
     for batch_start in range(2, total_pages + 1, 10):
+        if not complete or (should_stop is not None and should_stop()):
+            complete = False
+            break
         batch_end = min(batch_start + 10, total_pages + 1)
         pages = list(range(batch_start, batch_end))
         results = await asyncio.gather(*[get_page(p) for p in pages])
@@ -382,6 +392,7 @@ async def _fetch_and_save_list(
     region_ids: list[int],
     progress_cb: Callable[[int, str], None] | None = None,
     *,
+    should_stop: Callable[[], bool] | None = None,
     init_db_fn: Callable | None = None,
     save_contract_list_fn: Callable | None = None,
 ) -> dict[int, int]:
@@ -392,12 +403,19 @@ async def _fetch_and_save_list(
     fetch_time = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")
     counts: dict[int, int] = {}
 
-    async with APIClient(timeout=120) as session:
+    async with APIClient(timeout=45) as session:
         for idx, rid in enumerate(region_ids):
+            if should_stop is not None and should_stop():
+                break
             if progress_cb is not None:
                 progress_cb(idx, f"拉取星域 {rid} 的合同列表...")
             log.info("  拉取星域 %s 的公开合同...", rid)
-            contracts, ok = await _fetch_contract_pages_detailed(session, rid)
+            if should_stop is not None:
+                contracts, ok = await _fetch_contract_pages_detailed(session, rid, should_stop=should_stop)
+            else:
+                contracts, ok = await _fetch_contract_pages_detailed(session, rid)
+            if should_stop is not None and should_stop():
+                break
             counts[rid] = await save_contract_list_fn(rid, contracts, ok, fetch_time)
             log.info("    星域 %s: 落库 %d 条", rid, counts[rid])
             if progress_cb is not None:
@@ -410,6 +428,7 @@ def run_contract_update(
     region_ids: list[int] | None = None,
     progress_cb: Callable[[int, str], None] | None = None,
     *,
+    should_stop: Callable[[], bool] | None = None,
     init_db_fn: Callable | None = None,
     save_contract_list_fn: Callable | None = None,
 ) -> dict[int, int]:
@@ -418,6 +437,7 @@ def run_contract_update(
     Args:
         region_ids: 要拉取的星域 id 列表；None 则拉全部贸易中心。
         progress_cb: `(已完成的星域数, 阶段文案)`
+        should_stop: 可选取消谓词。
     """
     ids = region_ids or [rid for _, rid in TRADE_REGIONS]
     try:
@@ -425,6 +445,7 @@ def run_contract_update(
             _fetch_and_save_list(
                 ids,
                 progress_cb,
+                should_stop=should_stop,
                 init_db_fn=init_db_fn,
                 save_contract_list_fn=save_contract_list_fn,
             )

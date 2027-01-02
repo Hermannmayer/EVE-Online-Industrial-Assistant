@@ -20,6 +20,8 @@ class FinancialEntryPatchRequest(BaseModel):
     manual_unit_cost: float | None = None
     adopt_estimated: bool = False
     type_id: int | None = None
+    owner_type: str | None = None
+    owner_id: int | None = None
 
 
 class FinancialSettingsPatchRequest(BaseModel):
@@ -118,6 +120,8 @@ def patch_financial_entry(
         manual_unit_cost=body.manual_unit_cost,
         adopt_estimated=body.adopt_estimated,
         type_id=body.type_id,
+        owner_type=body.owner_type,
+        owner_id=body.owner_id,
     )
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=str(res.get("error") or "更新失败"))

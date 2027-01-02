@@ -66,3 +66,78 @@ def test_explicit_mode_runs_once_without_prompt(monkeypatch: pytest.MonkeyPatch)
     )
     assert start_dev.main(["check"]) == 0
     assert calls == ["check"]
+
+
+def test_interactive_fresh_flag_not_clobbered_by_menu_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """--fresh 进入交互菜单选 electron 时，不得篡改 args.fresh 且运行参数必须保留 fresh=True。"""
+    seen_fresh: list[bool] = []
+
+    monkeypatch.setattr(start_dev.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(start_dev, "_interactive_choice", lambda: "electron")
+    monkeypatch.setattr(start_dev, "_post_run_prompt", lambda _mode, _code: "quit")
+
+    def _record_fresh(run_args: Any, _tools: Any) -> int:
+        seen_fresh.append(bool(run_args.fresh))
+        return 0
+
+    monkeypatch.setattr(start_dev, "_run_electron", _record_fresh)
+
+    assert start_dev.main(["--fresh"]) == 0
+    assert seen_fresh == [True]
+
+    # 未传 --fresh 时先选 fresh 再返回菜单选 electron，不应互相污染
+    seen_seq: list[bool] = []
+    choices = iter(["fresh", "electron"])
+    prompts = iter(["menu", "quit"])
+    monkeypatch.setattr(start_dev, "_interactive_choice", lambda: next(choices))
+    monkeypatch.setattr(start_dev, "_post_run_prompt", lambda _mode, _code: next(prompts))
+
+    def _record_seq(run_args: Any, _tools: Any) -> int:
+        seen_seq.append(bool(run_args.fresh))
+        return 0
+
+    monkeypatch.setattr(start_dev, "_run_electron", _record_seq)
+
+    assert start_dev.main([]) == 0
+    assert seen_seq == [True, False]
+
+
+def test_print_banner_hotkey_hint_only_on_windows_tty(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """仅在 IS_WINDOWS and sys.stdin.isatty() 为真时显示 [r] 热重启提示。"""
+    monkeypatch.setattr(start_dev, "IS_WINDOWS", False)
+    monkeypatch.setattr(start_dev.sys.stdin, "isatty", lambda: True)
+    start_dev._print_banner("Web", "root", [], allow_restart=True)
+    assert "[r]" not in capsys.readouterr().out
+
+    monkeypatch.setattr(start_dev, "IS_WINDOWS", True)
+    monkeypatch.setattr(start_dev.sys.stdin, "isatty", lambda: False)
+    start_dev._print_banner("Web", "root", [], allow_restart=True)
+    assert "[r]" not in capsys.readouterr().out
+
+    monkeypatch.setattr(start_dev.sys.stdin, "isatty", lambda: True)
+    start_dev._print_banner("Web", "root", [], allow_restart=True)
+    assert "[r]" in capsys.readouterr().out
+
+
+def test_restart_waits_for_ports_released_before_reentry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """热重启返回 _RESTART_REQUESTED 后应轮询等待对应模式端口释放再重入。"""
+    waited_ports: list[list[int]] = []
+    results = iter([start_dev._RESTART_REQUESTED, 0])
+
+    monkeypatch.setattr(start_dev.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(start_dev, "_interactive_choice", lambda: "web")
+    monkeypatch.setattr(start_dev, "_post_run_prompt", lambda _mode, _code: "quit")
+    monkeypatch.setattr(start_dev, "_run_web", lambda _args, _tools: next(results))
+
+    def _fake_wait_ports(ports: list[int], timeout_s: float = 2.0) -> bool:
+        _ = timeout_s
+        waited_ports.append(list(ports))
+        return True
+
+    monkeypatch.setattr(start_dev, "_wait_ports_released", _fake_wait_ports)
+
+    assert start_dev.main([]) == 0
+    assert waited_ports == [[start_dev.DEFAULT_API_PORT, start_dev.DEFAULT_WEB_PORT]]

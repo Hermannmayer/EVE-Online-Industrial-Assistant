@@ -144,16 +144,19 @@ def sync_everef_history(
     days: int = 90,
     progress_cb: Callable[[int, int, str], None] | None = None,
     _db=None,
+    should_stop: Callable[[], bool] | None = None,
+    max_consecutive_errors: int = 3,
 ) -> dict[str, Any]:
     """从 EVE Ref 每日归档回填 `market.db.price_history`。
 
     跳过 `history_archive_meta` 中已记录的 `(date, region_id)`。
-    返回 `{"days_imported": int, "rows_written": int, "days_skipped": int, "errors": list[str]}`。
+    支持 `should_stop` 实时取消与连续下载失败熔断（默认连续 3 天失败即早退）。
+    返回 `{"days_imported": int, "rows_written": int, "days_skipped": int, "errors": list[str], "cancelled": bool}`。
     """
     targets = sorted({int(r) for r in (region_ids or [DEFAULT_REGION_ID]) if int(r) > 0})
     window = max(1, int(days))
     if not targets:
-        return {"days_imported": 0, "rows_written": 0, "days_skipped": 0, "errors": []}
+        return {"days_imported": 0, "rows_written": 0, "days_skipped": 0, "errors": [], "cancelled": False}
 
     today = datetime.now(UTC).date()
     date_list = [(today - timedelta(days=offset)).isoformat() for offset in range(window - 1, -1, -1)]
@@ -175,8 +178,13 @@ def sync_everef_history(
     rows_written = 0
     days_skipped = 0
     errors: list[str] = []
+    consecutive_errors = 0
+    cancelled = False
 
     for idx, day_str in enumerate(date_list, start=1):
+        if should_stop is not None and should_stop():
+            cancelled = True
+            break
         missing_regions = {rid for rid in targets if (day_str, rid) not in existing_meta}
         if not missing_regions:
             days_skipped += 1
@@ -190,10 +198,15 @@ def sync_everef_history(
             payload = _download_archive(url)
         except Exception as exc:
             errors.append(f"{day_str}: {exc}")
+            consecutive_errors += 1
             if progress_cb is not None:
                 progress_cb(idx, total, day_str)
+            if max_consecutive_errors > 0 and consecutive_errors >= max_consecutive_errors:
+                errors.append(f"连续 {consecutive_errors} 天下载失败，已熔断中止剩余日期")
+                break
             continue
 
+        consecutive_errors = 0
         if payload is None:
             # 404（当日或归档尚未发布）静默跳过
             days_skipped += 1
@@ -247,6 +260,7 @@ def sync_everef_history(
         "rows_written": rows_written,
         "days_skipped": days_skipped,
         "errors": errors,
+        "cancelled": cancelled,
     }
 
 

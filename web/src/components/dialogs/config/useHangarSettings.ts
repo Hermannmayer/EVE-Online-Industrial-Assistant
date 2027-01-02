@@ -164,7 +164,28 @@ export function useHangarSettings() {
     setDrafts((prev) => {
       const cur = prev[id];
       if (!cur) return prev;
-      return { ...prev, [id]: { ...cur, ...partial } };
+      const updatedCur: HangarDraft = { ...cur, ...partial };
+      const next: Record<number, HangarDraft> = { ...prev, [id]: updatedCur };
+
+      const sharedPatch: Partial<HangarDraft> = {};
+      if ("system_id" in partial) sharedPatch.system_id = partial.system_id;
+      if ("system_name" in partial) sharedPatch.system_name = partial.system_name;
+      if ("facility_type" in partial) sharedPatch.facility_type = partial.facility_type;
+      if ("tax_follow_default" in partial) sharedPatch.tax_follow_default = partial.tax_follow_default;
+      if ("tax_value" in partial) sharedPatch.tax_value = partial.tax_value;
+      if ("rigs" in partial) sharedPatch.rigs = partial.rigs;
+
+      const locId = Number(updatedCur.esi_binding?.location_id ?? 0);
+      if (locId > 0 && Object.keys(sharedPatch).length > 0) {
+        for (const [key, draft] of Object.entries(prev)) {
+          const otherId = Number(key);
+          if (otherId === id) continue;
+          if (Number(draft.esi_binding?.location_id ?? 0) === locId) {
+            next[otherId] = { ...draft, ...sharedPatch };
+          }
+        }
+      }
+      return next;
     });
     setDirtyIds((prev) => {
       const next = new Set(prev);

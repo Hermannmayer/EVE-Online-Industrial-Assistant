@@ -95,6 +95,7 @@
     "price": "Prices: {{value}}",
     "syncingEllipsis": "Syncing…",
     "stop": "Stop",
+    "stopping": "Stopping…",
     "smartSync": "Smart incremental sync",
     "smartSyncHint": "Fill expired data automatically",
     "fresh": "Fresh",

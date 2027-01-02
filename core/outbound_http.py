@@ -48,6 +48,10 @@ TRUSTED_DOWNLOAD_HOSTS = frozenset(
         "release-assets.githubusercontent.com",
     }
 )
+OFFICIAL_GITHUB_ASSET_PATH_PREFIXES: tuple[str, ...] = (
+    "/hermannmayer/eve-online-industrial-assistant/releases/download/",
+    "/hermannmayer/eve-online-industrial-assistant/releases/latest/download/",
+)
 DEFAULT_MIRROR_HOSTS = frozenset(
     {
         "gh-proxy.com",
@@ -130,9 +134,23 @@ def has_system_proxy() -> bool:
 
 
 def is_github_asset_url(url: str) -> bool:
-    """判断 URL 是否为受信任的官方 GitHub 资产 HTTPS 地址。"""
+    """判断 URL 是否为受信任的官方 GitHub 资产 HTTPS 地址（github.com 锁定官方仓库路径前缀）。"""
     parsed = urllib.parse.urlsplit(str(url or "").strip())
-    return parsed.scheme.lower() == "https" and (parsed.hostname or "").strip().lower() in TRUSTED_DOWNLOAD_HOSTS
+    if parsed.scheme.lower() != "https":
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if host not in TRUSTED_DOWNLOAD_HOSTS:
+        return False
+    if host == "github.com":
+        raw_path = (parsed.path or "").lower()
+        decoded_path = urllib.parse.unquote(parsed.path or "").lower()
+        if "/../" in decoded_path or decoded_path.endswith("/..") or "\\" in decoded_path:
+            return False
+        for prefix in OFFICIAL_GITHUB_ASSET_PATH_PREFIXES:
+            if raw_path.startswith(prefix) and decoded_path.startswith(prefix):
+                return len(decoded_path) > len(prefix)
+        return False
+    return True
 
 
 def validate_https_url_syntax(parsed: urllib.parse.SplitResult) -> tuple[bool, str]:
@@ -221,7 +239,9 @@ def validate_official_asset_url(
     if not ok:
         return False, reason
     host = (parsed.hostname or "").strip().lower()
-    if host not in TRUSTED_DOWNLOAD_HOSTS and not _matches_mirror_template(raw, mirror_templates):
+    if not is_github_asset_url(raw) and not _matches_mirror_template(raw, mirror_templates):
+        if host == "github.com":
+            return False, "不支持的 GitHub 仓库更新路径"
         return False, f"不支持的更新下载域名: {host}"
     if check_dns and not has_system_proxy():
         try:

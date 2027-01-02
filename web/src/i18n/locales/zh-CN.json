@@ -95,6 +95,7 @@
     "price": "价格: {{value}}",
     "syncingEllipsis": "正在同步…",
     "stop": "停止",
+    "stopping": "停止中…",
     "smartSync": "智能增量同步",
     "smartSyncHint": "按过期项自动补齐",
     "fresh": "新鲜",

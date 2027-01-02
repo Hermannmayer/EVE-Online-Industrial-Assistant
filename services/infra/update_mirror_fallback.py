@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import concurrent.futures
 import time
-import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -113,11 +112,11 @@ def try_check_via_mirror_manifest(
         return None
 
     executor = concurrent.futures.ThreadPoolExecutor(
-        max_workers=min(4, len(valid_candidates)),
+        max_workers=min(8, len(valid_candidates)),
         thread_name_prefix="update-mirror-race",
     )
     first_hit: tuple[str, dict[str, Any]] | None = None
-    hosts_by_fp: dict[tuple[str, str, int], set[str]] = {}
+    operators_by_fp: dict[tuple[str, str, int], set[str]] = {}
     deadline: float | None = None
     try:
         pending = {
@@ -154,12 +153,12 @@ def try_check_via_mirror_manifest(
                 if first_hit is None:
                     first_hit = (hit_url, parsed)
                     deadline = time.monotonic() + max(0.0, consensus_window_seconds)
-                host = (urllib.parse.urlsplit(hit_url).hostname or "").strip().lower()
+                operator = _uc.mirror_operator_key(hit_url)
                 fp = _manifest_fingerprint(parsed)
-                seen_hosts = hosts_by_fp.setdefault(fp, set())
-                if host:
-                    seen_hosts.add(host)
-                if len(seen_hosts) >= 2:
+                seen_operators = operators_by_fp.setdefault(fp, set())
+                if operator:
+                    seen_operators.add(operator)
+                if len(seen_operators) >= 2:
                     parsed["manifest_consensus"] = True
                     parsed["silent_install_allowed"] = True
                     _uc.record_preferred_mirror(hit_url)

@@ -40,12 +40,21 @@ export const BpoNpcQuickButton: React.FC<BpoNpcQuickButtonProps> = ({ typeId }) 
   const [highsecOnly, setHighsecOnly] = useState(false);
   const [data, setData] = useState<BpoNpcSellersResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const reqRef = useRef(0);
+  const prevTypeIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      reqRef.current += 1;
+    };
+  }, []);
 
   const load = useCallback(
-    async (tid: number, reg: number, hs: boolean) => {
+    async (tid: number, reg: number, hs: boolean, preserveOnError: boolean) => {
       const reqId = ++reqRef.current;
       setLoading(true);
+      if (preserveOnError) setError(null);
       try {
         const params = new URLSearchParams({
           type_id: String(tid),
@@ -58,28 +67,35 @@ export const BpoNpcQuickButton: React.FC<BpoNpcQuickButtonProps> = ({ typeId }) 
         );
         if (reqId !== reqRef.current) return;
         setData(res);
-      } catch {
+        setError(null);
+      } catch (err) {
         if (reqId !== reqRef.current) return;
-        setData(null);
+        if (preserveOnError) {
+          setError(t("monitor.common.loadFailed", { error: String(err) }));
+        } else {
+          setData(null);
+        }
       } finally {
         if (reqId === reqRef.current) setLoading(false);
       }
     },
-    []
+    [t]
   );
 
   useEffect(() => {
-    setData(null);
-    setOpen(false);
-    if (typeId > 0) {
-      void load(typeId, regionId, highsecOnly);
+    if (typeId !== prevTypeIdRef.current) {
+      prevTypeIdRef.current = typeId;
+      setData(null);
+      setOpen(false);
+      setError(null);
+      if (typeId > 0) {
+        void load(typeId, regionId, highsecOnly, false);
+      }
+      return;
     }
-  }, [typeId]);
-
-  useEffect(() => {
     if (!open || typeId <= 0) return;
-    void load(typeId, regionId, highsecOnly);
-  }, [open, regionId, highsecOnly, typeId, load]);
+    void load(typeId, regionId, highsecOnly, true);
+  }, [typeId, open, regionId, highsecOnly, load]);
 
   const handleCopyStation = useCallback(
     (stationName: string) => {
@@ -151,6 +167,16 @@ export const BpoNpcQuickButton: React.FC<BpoNpcQuickButtonProps> = ({ typeId }) 
             </RhineButton>
             {loading && <RhineBadge tone="cyan">{t("monitor.common.loading")}</RhineBadge>}
           </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="shrink-0 px-2.5 py-1.5 rounded-[2px] border border-[var(--accent-red)]/50 bg-[var(--accent-red)]/10 text-[var(--accent-red)]"
+              style={{ fontSize: "var(--fs-xs)" }}
+            >
+              {error}
+            </div>
+          )}
 
           <div className="flex-1 min-h-0 border border-[var(--border)] rounded-[2px] overflow-hidden">
             <RhineDataTable

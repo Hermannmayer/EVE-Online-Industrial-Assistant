@@ -143,7 +143,7 @@ _DL_STATE: dict[str, Any] = {
     "resumed": False,
     "already_downloaded": False,
     "cancelled": False,
-    "silent_install_allowed": True,
+    "silent_install_allowed": False,
     "sha256_expected": "",
     "sha256_actual": "",
     "sha256_verified": None,
@@ -186,9 +186,10 @@ def _check_disk_space(dl_dir: Path, required_bytes: int) -> tuple[bool, str]:
 def check_local_verified_installer_for_asset(
     asset: dict[str, Any],
     *,
+    silent_install_allowed: bool = False,
     downloads_dir_fn: Any | None = None,
 ) -> tuple[bool, Path | None, str]:
-    """检测 downloads/ 下是否已有与目标资产 SHA-256 完全匹配的安装包；命中时同步置为已完成状态。"""
+    """检测 downloads/ 下是否已有与目标资产 SHA-256 完全匹配的安装包；命中时同步置为已完成状态与静默权限。"""
     raw_asset_url = str(asset.get("raw_url") or asset.get("url") or "").strip()
     if not raw_asset_url:
         return False, None, ""
@@ -220,6 +221,7 @@ def check_local_verified_installer_for_asset(
                 resumed=False,
                 already_downloaded=True,
                 cancelled=False,
+                silent_install_allowed=bool(silent_install_allowed),
                 sha256_expected=expected_sha,
                 sha256_actual=actual_sha,
                 sha256_verified=True,
@@ -565,6 +567,11 @@ def start_download(
     target_path = dl_dir / safe_name
 
     _cleanup_stale_installers(dl_dir, keep_names={safe_name, safe_name + ".part"})
+    silent_allowed = (
+        bool(info.get("silent_install_allowed"))
+        if "silent_install_allowed" in info
+        else _uc.is_silent_install_allowed(info)
+    )
 
     matched_local, actual_local_sha = find_verified_local_installer(target_path, expected_sha, expected_size)
     if matched_local:
@@ -586,6 +593,7 @@ def start_download(
             resumed=False,
             already_downloaded=True,
             cancelled=False,
+            silent_install_allowed=silent_allowed,
             sha256_expected=expected_sha,
             sha256_actual=actual_local_sha,
             sha256_verified=True,
@@ -630,7 +638,6 @@ def start_download(
     if not candidate_urls:
         candidate_urls = [raw_asset_url]
 
-    silent_allowed = bool(info.get("silent_install_allowed")) if "silent_install_allowed" in info else True
     prev_thread: threading.Thread | None = None
     with _DL_LOCK:
         prev_thread = _DL_THREAD
@@ -693,12 +700,12 @@ def open_installer_or_dir(
     *,
     dir_only: bool = False,
     silent: bool = False,
-    allow_silent: bool = True,
+    allow_silent: bool = False,
     downloads_dir_fn: Any | None = None,
 ) -> dict[str, Any]:
-    """打开已通过 SHA256 校验的安装包或仅打开 ``downloads/`` 目录。"""
+    """打开已通过 SHA256 校验的安装包或仅打开 ``downloads/`` 目录（allow_silent 默认 fail-closed）。"""
     state = get_download_status()
-    effective_allow_silent = bool(allow_silent) and bool(state.get("silent_install_allowed", True))
+    effective_allow_silent = bool(allow_silent) and bool(state.get("silent_install_allowed", False))
     return open_installer_or_dir_from_state(
         state,
         dir_only=dir_only,

@@ -53,6 +53,13 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
   const workspaceRef = useRef<HTMLDivElement>(null);
+  const esiJobsReqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      esiJobsReqRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     const el = workspaceRef.current;
@@ -73,21 +80,24 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
   const isNarrowWorkspace = workspaceWidth > 0 && workspaceWidth < 900;
 
   const loadEsiJobs = useCallback(async (silent = false) => {
+    const reqId = ++esiJobsReqRef.current;
     if (!silent) {
       setEsiJobsLoading(true);
       setEsiJobsError(null);
     }
     try {
       const res = await apiGet<EsiJobsResp>("/api/industry/esi-jobs?scope=all");
+      if (reqId !== esiJobsReqRef.current) return;
       if (res && res.ok !== false) {
         setEsiJobsData(res);
       } else if (!silent) {
         setEsiJobsError(res?.error || t("industry.esiReconcile.loadFailed"));
       }
     } catch (err) {
+      if (reqId !== esiJobsReqRef.current) return;
       if (!silent) setEsiJobsError(String(err));
     } finally {
-      if (!silent) setEsiJobsLoading(false);
+      if (!silent && reqId === esiJobsReqRef.current) setEsiJobsLoading(false);
     }
   }, [t]);
 
@@ -196,11 +206,9 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
         }}
         esiReconcileOpen={esiReconcileOpen}
         onToggleEsiReconcile={() => {
-          setEsiReconcileOpen((prev) => {
-            const next = !prev;
-            if (next) void loadEsiJobs(false);
-            return next;
-          });
+          const next = !esiReconcileOpen;
+          setEsiReconcileOpen(next);
+          if (next) void loadEsiJobs(false);
         }}
         esiDiffCount={esiJobsData?.reconcile_diffs?.length ?? 0}
         esiReadyCount={esiJobsData?.summary?.ready ?? 0}

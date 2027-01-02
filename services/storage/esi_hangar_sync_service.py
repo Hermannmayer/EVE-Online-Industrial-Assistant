@@ -162,9 +162,8 @@ def fetch_and_group_esi_inventory(
 ) -> dict[str, Any]:
     """拉取个人或军团 ESI 资产/蓝图并按空间站/建筑与 CorpSAG 分部聚合。"""
     is_corp = scope == "corp"
-    cache_owner = int(char_id or 0)
-    if force_refresh and cache_owner > 0:
-        invalidate_asset_tree_cache(scope, cache_owner)
+    if force_refresh and not is_corp and int(char_id or 0) > 0:
+        invalidate_asset_tree_cache(scope, int(char_id or 0))
 
     if kind == "blueprints":
         res = (
@@ -196,6 +195,8 @@ def fetch_and_group_esi_inventory(
         if is_corp
         else int(res.get("character_id") or char_id or 0)
     )
+    if force_refresh and eff_owner > 0:
+        invalidate_asset_tree_cache(scope, eff_owner)
     raw_items: list[dict[str, Any]] = list(res.get("items") or [])
     divisions: dict[str, str] = dict(res.get("divisions") or {})
     warnings: list[str] = list(res.get("warnings") or [])
@@ -615,6 +616,7 @@ def sync_single_bound_hangar(
                 kind=k,
                 char_id=cid_try,
                 include_containers=include_containers,
+                force_refresh=force,
             )
             if attempt.get("ok"):
                 if (

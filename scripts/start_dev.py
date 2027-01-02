@@ -254,6 +254,20 @@ def _guard_port(port: int, *, label: str, kill_port: bool) -> bool:
     return not _port_in_use(port)
 
 
+def _wait_ports_released(ports: list[int], timeout_s: float = 2.0) -> bool:
+    """热重启杀进程后短暂轮询等待端口释放，全部释放返回 True，超时返回 False。"""
+    unique_ports = [p for p in dict.fromkeys(ports) if p > 0]
+    if not unique_ports:
+        return True
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    while True:
+        if not any(_port_in_use(port) for port in unique_ports):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
 def _print_banner(mode: str, root_label: str, lines: list[str], *, allow_restart: bool = False) -> None:
     """输出统一的启动信息横幅。"""
     print("=" * 64)
@@ -261,7 +275,7 @@ def _print_banner(mode: str, root_label: str, lines: list[str], *, allow_restart
     print(f"  数据根: {root_label}")
     for line in lines:
         print(f"  {line}")
-    if allow_restart:
+    if allow_restart and IS_WINDOWS and sys.stdin.isatty():
         print("  运行中按 [r] 一键热重启，按 [q] 或 Ctrl+C 停止")
     else:
         print("  按 Ctrl+C 优雅停止全部子进程")
@@ -552,18 +566,28 @@ def _post_run_prompt(last_mode: str, exit_code: int) -> str:
     return "menu"
 
 
-def _dispatch_mode(mode: str, args: argparse.Namespace, tools: EnvTools) -> int:
-    """按模式名分发到对应运行或检查函数。"""
-    if mode == "fresh":
-        args.fresh = True
-        return _run_electron(args, tools)
-    args.fresh = False if getattr(args, "_allow_restart", False) else args.fresh
-    if mode == "electron":
-        return _run_electron(args, tools)
+def _mode_ports(mode: str, args: argparse.Namespace) -> list[int]:
+    """返回指定运行模式占用的本机端口列表，供热重启后等待端口释放。"""
     if mode == "web":
-        return _run_web(args, tools)
+        return [int(args.port), int(args.web_port)]
     if mode == "api":
-        return _run_api(args, tools)
+        return [int(args.port)]
+    if mode in ("electron", "fresh") and getattr(args, "hot", False):
+        return [int(args.web_port)]
+    return []
+
+
+def _dispatch_mode(mode: str, args: argparse.Namespace, tools: EnvTools) -> int:
+    """按模式名分发到对应运行或检查函数（使用局部 effective_fresh，不篡改 args.fresh）。"""
+    effective_fresh = True if mode == "fresh" else bool(args.fresh)
+    run_args = argparse.Namespace(**vars(args))
+    run_args.fresh = effective_fresh
+    if mode in ("fresh", "electron"):
+        return _run_electron(run_args, tools)
+    if mode == "web":
+        return _run_web(run_args, tools)
+    if mode == "api":
+        return _run_api(run_args, tools)
     if mode == "check":
         return _run_check(tools)
     if mode == "build":
@@ -587,6 +611,7 @@ def main(argv: list[str] | None = None) -> int:
         while True:
             code = _dispatch_mode(mode, args, tools)
             if code == _RESTART_REQUESTED:
+                _wait_ports_released(_mode_ports(mode, args), timeout_s=2.0)
                 print()
                 continue
             nxt = _post_run_prompt(mode, code)

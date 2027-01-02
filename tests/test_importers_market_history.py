@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
@@ -373,3 +374,166 @@ async def test_fetch_contract_pages_uses_fetch_state_once_and_fails_cleanly():
     contracts_fail, complete_fail = await getcontracts._fetch_contract_pages_detailed(session, 10000002)
     assert contracts_fail == []
     assert complete_fail is False
+
+
+@pytest.mark.asyncio
+async def test_fetch_order_pages_fails_fast_on_page_error():
+    from services.importers import getprices_orders
+
+    requested_pages: list[int] = []
+
+    class _FailFastClient:
+        async def fetch_state(self, url: str):
+            requested_pages.append(1)
+            return 200, [{"type_id": 34, "price": 1.0, "volume_remain": 1}], {"X-Pages": "40"}
+
+        async def fetch_raw(self, url: str):
+            page = int(url.rsplit("page=", 1)[1])
+            requested_pages.append(page)
+            if page == 2:
+                return None
+            await asyncio.sleep(0.05)
+            return [{"type_id": 34, "price": 1.0, "volume_remain": 1}]
+
+    rows, complete = await getprices_orders._fetch_order_pages_detailed(_FailFastClient(), 10000002, "sell", 40)
+    assert complete is False
+    assert len(requested_pages) < 15
+    assert len(rows) >= 1
+
+
+@pytest.mark.asyncio
+async def test_fetch_order_pages_cancels_in_flight_request_on_should_stop():
+    import time
+
+    from services.importers import getprices_orders
+
+    stopped = False
+
+    class _HangingClient:
+        async def fetch_state(self, url: str):
+            return 200, [{"type_id": 34, "price": 1.0, "volume_remain": 1}], {"X-Pages": "10"}
+
+        async def fetch_raw(self, url: str):
+            await asyncio.sleep(30.0)
+            return []
+
+    async def _trigger_stop():
+        nonlocal stopped
+        await asyncio.sleep(0.15)
+        stopped = True
+
+    t0 = time.monotonic()
+    stopper = asyncio.create_task(_trigger_stop())
+    try:
+        _rows, complete = await getprices_orders._fetch_order_pages_detailed(
+            _HangingClient(),
+            10000002,
+            "sell",
+            10,
+            should_stop=lambda: stopped,
+        )
+    finally:
+        await stopper
+    elapsed = time.monotonic() - t0
+    assert complete is False
+    assert elapsed < 1.5
+
+
+@pytest.mark.asyncio
+async def test_fetch_order_pages_aborts_on_stream_timeout():
+    import time
+
+    from services.importers import getprices_orders
+
+    class _SlowClient:
+        async def fetch_state(self, url: str):
+            return 200, [{"type_id": 34, "price": 1.0, "volume_remain": 1}], {"X-Pages": "5"}
+
+        async def fetch_raw(self, url: str):
+            await asyncio.sleep(10.0)
+            return []
+
+    t0 = time.monotonic()
+    _rows, complete = await getprices_orders._fetch_order_pages_detailed(
+        _SlowClient(),
+        10000002,
+        "sell",
+        5,
+        stream_timeout=0.3,
+    )
+    assert complete is False
+    assert time.monotonic() - t0 < 1.5
+
+
+@pytest.mark.asyncio
+async def test_getprices_main_returns_cancelled_and_reports_page_progress(market_db_path):
+    stopped = False
+    progress_messages: list[str] = []
+
+    async def _fake_orders(regions, *, progress_cb=None, should_stop=None):
+        nonlocal stopped
+        if progress_cb:
+            progress_cb(42, "拉取实时订单簿 (Jita 卖单 5/20)...")
+        stopped = True
+        assert should_stop is not None and should_stop() is True
+        return {}, set()
+
+    with (
+        patch("services.importers.getprices.fetch_baseline_prices", AsyncMock(return_value={})),
+        patch("services.importers.getprices.fetch_plex_global_book", AsyncMock(return_value={})),
+        patch("services.importers.getprices.save_global_price_snapshot", AsyncMock(return_value=0)),
+        patch("services.importers.getprices.fetch_orders_detailed", side_effect=_fake_orders),
+    ):
+        res = await getprices.main(
+            [("Jita", 10000002)],
+            progress_cb=lambda _pct, msg: progress_messages.append(msg),
+            should_stop=lambda: stopped,
+        )
+
+    assert res["cancelled"] is True
+    assert res["ok"] is False
+    assert any("Jita 卖单 5/20" in m for m in progress_messages)
+
+
+def test_sync_everef_history_respects_should_stop_and_circuit_breaker(market_db_path):
+    from contextlib import contextmanager
+
+    from services.importers import everef_history
+
+    class _LocalMktDb:
+        @contextmanager
+        def connect(self, _name: str):
+            conn = sqlite3.connect(market_db_path)
+            try:
+                yield conn
+            finally:
+                conn.close()
+
+    mgr = _LocalMktDb()
+    calls: list[str] = []
+
+    def _always_fail(url: str):
+        calls.append(url)
+        raise TimeoutError("network timeout")
+
+    with patch.object(everef_history, "_download_archive", side_effect=_always_fail):
+        res = everef_history.sync_everef_history(
+            region_ids=[10000002],
+            days=15,
+            _db=mgr,
+            max_consecutive_errors=3,
+        )
+    assert len(calls) == 3
+    assert res["cancelled"] is False
+    assert any("熔断" in e for e in res["errors"])
+
+    calls.clear()
+    with patch.object(everef_history, "_download_archive", side_effect=_always_fail):
+        res_cancel = everef_history.sync_everef_history(
+            region_ids=[10000002],
+            days=15,
+            _db=mgr,
+            should_stop=lambda: True,
+        )
+    assert calls == []
+    assert res_cancel["cancelled"] is True

@@ -217,11 +217,11 @@ async def _sync_wallet_archive_async(*, include_corp: bool = True) -> dict[str, 
     journal_rows: list[tuple[Any, ...]] = []
     lot_rows: list[tuple[Any, ...]] = []
     corp_seen: set[int] = set()
-    corp_warnings: list[str] = []
+    corp_pending_warnings: dict[int, list[str]] = {}
+    corp_missing_scope_ids: set[int] = set()
     char_errors: list[str] = []
-    missing_corp_scope = False
 
-    async with aiohttp.ClientSession(timeout=_sc._TIMEOUT) as session:
+    async with aiohttp.ClientSession(trust_env=True, timeout=_sc._TIMEOUT) as session:
         for trow in rows:
             cid = int(trow.get("character_id") or 0)
             if cid <= 0:
@@ -310,8 +310,10 @@ async def _sync_wallet_archive_async(*, include_corp: bool = True) -> dict[str, 
                 continue
             owned_ids.add(corp_id)
             if _sc.CORP_WALLET_SCOPE not in granted:
-                missing_corp_scope = True
-                corp_warnings.append(f"{name} 缺少 {_sc.CORP_WALLET_SCOPE}，已跳过军团 {corp_id} 钱包归档")
+                corp_missing_scope_ids.add(corp_id)
+                corp_pending_warnings.setdefault(corp_id, []).append(
+                    f"{name} 缺少 {_sc.CORP_WALLET_SCOPE}，已跳过军团 {corp_id} 钱包归档"
+                )
                 continue
 
             corp_ok_any = False
@@ -327,7 +329,7 @@ async def _sync_wallet_archive_async(*, include_corp: bool = True) -> dict[str, 
                 )
                 if d_tx_err:
                     if d_tx_err.get("status") == 403 and div == 1:
-                        corp_warnings.append(str(d_tx_err.get("error") or ""))
+                        corp_pending_warnings.setdefault(corp_id, []).append(str(d_tx_err.get("error") or ""))
                         break
                     continue
                 corp_ok_any = True
@@ -391,6 +393,11 @@ async def _sync_wallet_archive_async(*, include_corp: bool = True) -> dict[str, 
             if corp_ok_any:
                 corp_seen.add(corp_id)
 
+    corp_warnings = [
+        w for cid_corp, msgs in corp_pending_warnings.items() if cid_corp not in corp_seen for w in msgs if w
+    ]
+    missing_corp_scope = any(cid_corp not in corp_seen for cid_corp in corp_missing_scope_ids)
+
     counts = _persist_archive_rows(
         tx_rows=tx_rows,
         journal_rows=journal_rows,
@@ -402,7 +409,7 @@ async def _sync_wallet_archive_async(*, include_corp: bool = True) -> dict[str, 
         **counts,
         "owned_entity_ids": sorted(owned_ids),
         "char_errors": [e for e in char_errors if e],
-        "corp_warnings": [w for w in corp_warnings if w],
+        "corp_warnings": corp_warnings,
         "missing_corp_wallet_scope": missing_corp_scope,
     }
 

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
+from typing import Any
 
 import aiosqlite
 
@@ -15,6 +17,57 @@ from services.importers import getprices_constants as _gp_const
 
 _PAGE_CACHE: dict[str, int] = {}
 _PAGE_CACHE_TIME: dict[str, float] = {}
+
+#: 单页订单簿请求超时（秒）：避免国内弱网/丢包下单页重试挂死数分钟
+_ORDER_CLIENT_TIMEOUT_SECONDS = 45
+#: 单区域单方向订单流总超时上限（秒）：兜底防止弱网/持续 429 无限卡死
+_ORDER_STREAM_TIMEOUT_SECONDS = 300.0
+#: 取消令牌轮询步长（秒）
+_STOP_POLL_INTERVAL_SECONDS = 0.2
+
+
+async def _await_cancellable[T](
+    coro: Coroutine[Any, Any, T],
+    *,
+    should_stop: Callable[[], bool] | None = None,
+    deadline: float | None = None,
+) -> tuple[str | None, T | None]:
+    """在支持 `should_stop` 实时取消与 `deadline` 超时中断的前提下等待协程。
+
+    Returns:
+        `(abort_reason, result)`；`abort_reason` 为 `None` 表示正常完成，
+        为 `"cancelled"` 或 `"timeout"` 表示已主动中止并取消内部任务。
+    """
+    if should_stop and should_stop():
+        coro.close()
+        return "cancelled", None
+    if deadline is not None and time.monotonic() >= deadline:
+        coro.close()
+        return "timeout", None
+
+    task = asyncio.create_task(coro)
+    try:
+        while not task.done():
+            wait_step = _STOP_POLL_INTERVAL_SECONDS
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    return "timeout", None
+                wait_step = min(wait_step, remaining)
+            done, _ = await asyncio.wait({task}, timeout=wait_step)
+            if done:
+                break
+            if should_stop and should_stop():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                return "cancelled", None
+        return None, task.result()
+    except asyncio.CancelledError:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise
 
 
 async def fetch_baseline_prices() -> dict[int, dict]:
@@ -96,41 +149,50 @@ async def fetch_plex_global_book() -> dict[int, dict]:
 
 
 async def _fetch_order_pages_detailed(
-    client: APIClient, region_id: int, order_type: str, total_pages: int
+    client: APIClient,
+    region_id: int,
+    order_type: str,
+    total_pages: int,
+    *,
+    should_stop: Callable[[], bool] | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
+    stream_timeout: float | None = _ORDER_STREAM_TIMEOUT_SECONDS,
 ) -> tuple[list, bool]:
-    """并发拉取一个区域指定方向的所有订单页（全局限流 ≤20 req/s）。
+    """滑动窗口并发拉取一个区域指定方向的所有订单页（全局限流 ≤6.67 req/s）。
+
+    支持三项防卡死保护：
+    1. 滑动窗口 worker 池（8 并发），避免 8 页锁步批处理被单慢页拖死；
+    2. 失败即早退（fail-fast）：任一页失败该区域即不可替换旧价，立即取消剩余页避免空转；
+    3. 实时取消与流级超时：响应 `should_stop` 并在超时时主动中断在途请求。
 
     Returns:
-        (all_data, complete)：complete=False 表示存在页面失败，调用方不应替换旧数据。
+        (all_data, complete)：complete=False 表示存在页面失败、超时或被取消，调用方不应替换旧数据。
     """
 
-    all_data = []
-    failed = False
-    sem = asyncio.Semaphore(8)
+    def _stopped() -> bool:
+        return bool(should_stop and should_stop())
 
-    async def get_page(p: int):
-        nonlocal failed
-        url = f"{_gp_const.ESI_BASE_URL}/markets/{region_id}/orders/?order_type={order_type}&page={p}"
-        async with sem:
-            try:
-                data = await client.fetch_raw(url)
-            except Exception:
-                log.exception("订单页拉取异常: %s", url)
-                failed = True
-                return []
-            if data is None:
-                log.warning("订单页拉取失败（非 200/限流/超时）: %s", url)
-                failed = True
-                return []
-            return data
+    if _stopped():
+        return [], False
+
+    deadline = (time.monotonic() + float(stream_timeout)) if stream_timeout and stream_timeout > 0 else None
+    all_data: list = []
 
     # 先拉取第 1 页并以实际返回的 X-Pages 为准，避免 discover_pages 缓存过期漏页或空页报错
     first_url = f"{_gp_const.ESI_BASE_URL}/markets/{region_id}/orders/?order_type={order_type}&page=1"
     try:
-        status, first_data, headers = await client.fetch_state(first_url)
+        abort_reason, first_res = await _await_cancellable(
+            client.fetch_state(first_url),
+            should_stop=should_stop,
+            deadline=deadline,
+        )
     except Exception:
         log.exception("订单首页拉取异常: %s", first_url)
         return [], False
+    if abort_reason is not None or first_res is None:
+        log.info("订单首页拉取中止（%s）: region=%s side=%s", abort_reason or "empty", region_id, order_type)
+        return [], False
+    status, first_data, headers = first_res
     if status != 200 or first_data is None:
         log.warning("订单首页拉取失败（status=%s）: %s", status, first_url)
         return [], False
@@ -147,13 +209,89 @@ async def _fetch_order_pages_detailed(
     _PAGE_CACHE[f"{region_id}_{order_type}"] = actual_pages
     _PAGE_CACHE_TIME[f"{region_id}_{order_type}"] = time.time()
 
-    # 拉取第 2..actual_pages 页
-    pages = list(range(2, actual_pages + 1))
-    for i in range(0, len(pages), 8):
-        batch = pages[i : i + 8]
-        results = await asyncio.gather(*[get_page(p) for p in batch])
-        for r in results:
-            all_data.extend(r)
+    if on_progress:
+        on_progress(1, actual_pages)
+
+    if actual_pages <= 1:
+        return all_data, True
+
+    failed = False
+    abort_reason_box = ""
+    done_pages = 1
+    page_iter = iter(range(2, actual_pages + 1))
+    workers: list[asyncio.Task] = []
+
+    def _cancel_workers(reason: str) -> None:
+        nonlocal failed, abort_reason_box
+        failed = True
+        if not abort_reason_box:
+            abort_reason_box = reason
+        for w in workers:
+            if not w.done():
+                w.cancel()
+
+    async def _worker() -> None:
+        nonlocal done_pages
+        while True:
+            if failed or _stopped():
+                return
+            if deadline is not None and time.monotonic() >= deadline:
+                _cancel_workers("timeout")
+                return
+            try:
+                p = next(page_iter)
+            except StopIteration:
+                return
+            url = f"{_gp_const.ESI_BASE_URL}/markets/{region_id}/orders/?order_type={order_type}&page={p}"
+            try:
+                data = await client.fetch_raw(url)
+            except asyncio.CancelledError:
+                return
+            except Exception:
+                log.exception("订单页拉取异常（早退中止该区域剩余页）: %s", url)
+                _cancel_workers("error")
+                return
+            if data is None:
+                log.warning("订单页拉取失败（非 200/限流/超时，早退中止该区域剩余页）: %s", url)
+                _cancel_workers("error")
+                return
+            all_data.extend(data)
+            done_pages += 1
+            if on_progress and (done_pages == actual_pages or done_pages % 5 == 0):
+                on_progress(done_pages, actual_pages)
+
+    async def _watcher() -> None:
+        while True:
+            await asyncio.sleep(_STOP_POLL_INTERVAL_SECONDS)
+            if _stopped():
+                _cancel_workers("cancelled")
+                return
+            if deadline is not None and time.monotonic() >= deadline:
+                log.warning(
+                    "订单簿拉取超过流级超时 %.0fs，主动中止: region=%s side=%s (%s/%s)",
+                    float(stream_timeout or 0.0),
+                    region_id,
+                    order_type,
+                    done_pages,
+                    actual_pages,
+                )
+                _cancel_workers("timeout")
+                return
+
+    worker_count = min(8, actual_pages - 1)
+    workers = [asyncio.create_task(_worker()) for _ in range(worker_count)]
+    watcher = asyncio.create_task(_watcher()) if (should_stop is not None or deadline is not None) else None
+    try:
+        await asyncio.gather(*workers, return_exceptions=True)
+    finally:
+        if watcher is not None and not watcher.done():
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+        for w in workers:
+            if not w.done():
+                w.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
+
     return all_data, not failed
 
 
@@ -163,14 +301,24 @@ async def fetch_order_pages(client: APIClient, region_id: int, order_type: str, 
     return data
 
 
-async def discover_pages(client: APIClient, targets: list[tuple[str, int]] | None = None) -> dict:
-    """并发获取所有流的总页数（8次请求）"""
+async def discover_pages(
+    client: APIClient,
+    targets: list[tuple[str, int]] | None = None,
+    *,
+    should_stop: Callable[[], bool] | None = None,
+) -> dict:
+    """并发获取所有流的总页数（8次请求），支持取消中断。"""
 
     targets = targets or _gp_const.TRADE_REGIONS
-    keys = {}
-    tasks = []
+    keys: dict[str, int] = {}
+    tasks: list[asyncio.Task] = []
+
+    if should_stop and should_stop():
+        return keys
 
     async def discover(rid: int, ot: str):
+        if should_stop and should_stop():
+            return
         cache_key = f"{rid}_{ot}"
         cached_ts = _PAGE_CACHE_TIME.get(cache_key)
         if cache_key in _PAGE_CACHE and (
@@ -179,9 +327,14 @@ async def discover_pages(client: APIClient, targets: list[tuple[str, int]] | Non
             keys[cache_key] = _PAGE_CACHE[cache_key]
             return
         url = f"{_gp_const.ESI_BASE_URL}/markets/{rid}/orders/?order_type={ot}&page=1"
-        headers = await client.get_headers(url)
-        if headers is None:
-            log.warning("页数发现失败（非 200/限流）: %s", url)
+        abort_reason, headers = await _await_cancellable(
+            client.get_headers(url),
+            should_stop=should_stop,
+            deadline=time.monotonic() + _ORDER_CLIENT_TIMEOUT_SECONDS,
+        )
+        if abort_reason is not None or headers is None:
+            if abort_reason is None:
+                log.warning("页数发现失败（非 200/限流）: %s", url)
             return
         try:
             pages = max(1, int(headers.get("X-Pages", 1)))
@@ -193,7 +346,7 @@ async def discover_pages(client: APIClient, targets: list[tuple[str, int]] | Non
 
     for _, rid in targets:
         for ot in ("sell", "buy"):
-            tasks.append(discover(rid, ot))
+            tasks.append(asyncio.create_task(discover(rid, ot)))
 
     await asyncio.gather(*tasks, return_exceptions=True)
     return keys
@@ -201,6 +354,9 @@ async def discover_pages(client: APIClient, targets: list[tuple[str, int]] | Non
 
 async def fetch_orders_detailed(
     regions: list[tuple[str, int]] | None = None,
+    *,
+    progress_cb: Callable[[int, str], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> tuple[dict[int, dict[int, dict]], set[int]]:
     """4 区域实时订单，按 region_id → type_id 组织，并返回完整拉取成功的区域。
 
@@ -209,22 +365,41 @@ async def fetch_orders_detailed(
         complete_regions 仅包含买卖两个方向所有页面都成功的区域。
     """
 
+    def _stopped() -> bool:
+        return bool(should_stop and should_stop())
+
     targets = regions or _gp_const.TRADE_REGIONS
     log.info("发现订单页数...")
-    async with APIClient(timeout=120) as client:
+    async with APIClient(timeout=_ORDER_CLIENT_TIMEOUT_SECONDS) as client:
+        if _stopped():
+            return {}, set()
         # 必须把 targets 传下去：不传会退回 _gp_const.TRADE_REGIONS，自定义区域（如 02-04 的 PLEX 全域
         # 19000001）拿不到 X-Pages → page_map 全空 → 该区域被当成「完整但零数据」。
-        page_map = await discover_pages(client, targets)
+        if should_stop is not None:
+            page_map = await discover_pages(client, targets, should_stop=should_stop)
+        else:
+            page_map = await discover_pages(client, targets)
+
+        if _stopped():
+            return {}, set()
 
         total_reqs = sum(p for p in page_map.values() if p > 0)
         log.info("  共 %s 页，开始拉取...", total_reqs)
 
-        result = {}
+        result: dict[int, dict[int, dict]] = {}
         complete_regions: set[int] = set()
-        for _name, rid in targets:
+        total_streams = max(1, len(targets) * 2)
+        stream_idx = 0
+        for region_name, rid in targets:
+            if _stopped():
+                break
             levels: dict[int, dict[str, list[tuple[float, int]]]] = {}
             region_complete = True
             for ot in ("sell", "buy"):
+                if _stopped():
+                    region_complete = False
+                    break
+                stream_idx += 1
                 key = f"{rid}_{ot}"
                 pages = page_map.get(key, -1)
                 if pages < 0:
@@ -232,9 +407,39 @@ async def fetch_orders_detailed(
                     continue
                 if not pages:
                     continue
-                data, ok = await _fetch_order_pages_detailed(client, rid, ot, pages)
+
+                side_label = "卖单" if ot == "sell" else "买单"
+
+                def _emit_page(
+                    done: int,
+                    total: int,
+                    *,
+                    _rname: str = region_name,
+                    _side: str = side_label,
+                    _sidx: int = stream_idx,
+                ) -> None:
+                    if progress_cb is None:
+                        return
+                    frac = ((_sidx - 1) + (done / max(1, total))) / total_streams
+                    pct = 30 + int(min(1.0, max(0.0, frac)) * 38)
+                    progress_cb(pct, f"拉取实时订单簿 ({_rname} {_side} {done}/{total})...")
+
+                if progress_cb is not None or should_stop is not None:
+                    data, ok = await _fetch_order_pages_detailed(
+                        client,
+                        rid,
+                        ot,
+                        pages,
+                        should_stop=should_stop,
+                        on_progress=_emit_page if progress_cb is not None else None,
+                    )
+                else:
+                    data, ok = await _fetch_order_pages_detailed(client, rid, ot, pages)
+
                 if not ok:
                     region_complete = False
+                    # 卖单已失败则该区域注定不会覆盖旧价，跳过买单避免无效等待
+                    break
 
                 for o in data:
                     is_buy = bool(o.get("is_buy_order", False))
@@ -256,7 +461,7 @@ async def fetch_orders_detailed(
                 }
 
             result[rid] = region_data
-            if region_complete:
+            if region_complete and not _stopped():
                 complete_regions.add(rid)
 
     total_items = sum(len(d) for d in result.values())

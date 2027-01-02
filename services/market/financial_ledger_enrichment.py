@@ -124,7 +124,8 @@ def sync_private_single_item_contracts(
     fetched_count = 0
     lots_to_write: list[tuple[Any, ...]] = []
     txs_to_write: list[tuple[Any, ...]] = []
-    missing_corp_scope = False
+    missing_corp_scope_corps: set[int] = set()
+    missing_corp_scope_unknown = False
     corp_seen: set[int] = set()
 
     db = get_container().db
@@ -251,7 +252,15 @@ def sync_private_single_item_contracts(
                         char_id=char_id,
                     )
             elif c_res.get("error_code") == "missing_scope":
-                missing_corp_scope = True
+                miss_cid = int(c_res.get("corporation_id") or 0)
+                if miss_cid > 0:
+                    missing_corp_scope_corps.add(miss_cid)
+                else:
+                    missing_corp_scope_unknown = True
+
+    missing_corp_scope = any(c not in corp_seen for c in missing_corp_scope_corps) or (
+        missing_corp_scope_unknown and not corp_seen
+    )
 
     added = 0
     with db.connect("user") as conn:
@@ -518,7 +527,8 @@ def backfill_industrial_cost_lots(*, include_corp: bool = True) -> dict[str, Any
         ).fetchall():
             job_tax_map[int(r[0])] = float(r[1] or 0.0)
 
-    all_jobs: list[dict[str, Any]] = []
+    jobs_by_id: dict[int, dict[str, Any]] = {}
+    corp_jobs_seen: set[int] = set()
     for trow in _tk.list_token_rows():
         cid = int(trow.get("character_id") or 0)
         if cid <= 0:
@@ -526,13 +536,21 @@ def backfill_industrial_cost_lots(*, include_corp: bool = True) -> dict[str, Any
         p_res = _rs.fetch_personal_industry_jobs(cid, include_completed=True)
         if p_res.get("ok"):
             for j in p_res.get("items") or []:
-                all_jobs.append({**j, "owner_type": "character", "owner_id": cid, "source": "personal"})
+                jid = int(j.get("job_id") or 0)
+                if jid > 0 and jid not in jobs_by_id:
+                    jobs_by_id[jid] = {**j, "owner_type": "character", "owner_id": cid, "source": "personal"}
         if include_corp:
             c_res = _rs.fetch_corp_industry_jobs(cid, include_completed=True)
             if c_res.get("ok"):
                 corp_id = int(c_res.get("corporation_id") or 0)
-                for j in c_res.get("items") or []:
-                    all_jobs.append({**j, "owner_type": "corporation", "owner_id": corp_id, "source": "corp"})
+                if corp_id > 0 and corp_id not in corp_jobs_seen:
+                    corp_jobs_seen.add(corp_id)
+                    for j in c_res.get("items") or []:
+                        jid = int(j.get("job_id") or 0)
+                        if jid > 0:
+                            jobs_by_id[jid] = {**j, "owner_type": "corporation", "owner_id": corp_id, "source": "corp"}
+
+    all_jobs: list[dict[str, Any]] = list(jobs_by_id.values())
 
     if not all_jobs:
         return {"ok": True, "jobs_backfilled": 0}

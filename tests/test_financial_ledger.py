@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -340,3 +341,114 @@ def test_financial_api_routes_end_to_end(monkeypatch):
         DB_PATH_MAP.update(saved)
         get_db().close_all()
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def test_merged_scope_deduplicates_corp_and_char_same_transaction_id():
+    """全部合并视角下，同一笔军团成交在角色/军团两表重复出现时只记一次营收与成本出库。"""
+    from domain.financial_ledger import compute_financial_ledger
+
+    txs = [
+        {
+            "owner_type": "character",
+            "owner_id": 1001,
+            "transaction_id": 9001,
+            "date_iso": "2026-12-30T10:00:00Z",
+            "type_id": 587,
+            "quantity": 10,
+            "unit_price": 200.0,
+            "is_buy": 0,
+            "client_id": 99999,
+        },
+        {
+            "owner_type": "corporation",
+            "owner_id": 98795184,
+            "transaction_id": 9001,
+            "date_iso": "2026-12-30T10:00:00Z",
+            "type_id": 587,
+            "quantity": 10,
+            "unit_price": 200.0,
+            "is_buy": 0,
+            "client_id": 99999,
+        },
+    ]
+    lots = [
+        {
+            "owner_type": "character",
+            "owner_id": 1001,
+            "type_id": 587,
+            "quantity": 10.0,
+            "unit_cost": 100.0,
+            "source_kind": "market_buy",
+            "source_ref_id": 8001,
+            "occurred_at": "2026-12-29T10:00:00Z",
+        },
+        {
+            "owner_type": "corporation",
+            "owner_id": 98795184,
+            "type_id": 587,
+            "quantity": 10.0,
+            "unit_cost": 100.0,
+            "source_kind": "market_buy",
+            "source_ref_id": 8001,
+            "occurred_at": "2026-12-29T10:00:00Z",
+        },
+    ]
+
+    merged = compute_financial_ledger(
+        transactions=txs,
+        journals=[],
+        cost_lots=lots,
+        owned_entity_ids={1001, 98795184},
+        scope_owner=None,
+    )
+    assert merged["kpi"]["total_revenue"] == 2000.0
+    assert merged["kpi"]["gross_profit"] == 1000.0
+    assert merged["kpi"]["unmatched_sales_qty"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_wallet_archive_suppresses_corp_warning_when_same_corp_synced_by_another_char():
+    """同军团小号排在前面且缺军团钱包权限，但主号成功归档该军团钱包时，不返回缺权限告警。"""
+    from unittest.mock import AsyncMock, patch
+
+    from services.esi import esi_wallet_archive as wa
+
+    token_rows = [
+        {"character_id": 2117046954, "character_name": "AltNoScope"},
+        {"character_id": 2115252966, "character_name": "MainWithScope"},
+    ]
+
+    async def _fake_get_token(cid: int):
+        if cid == 2117046954:
+            return "tok_alt", cid, "AltNoScope"
+        return "tok_main", cid, "MainWithScope"
+
+    def _fake_scopes(tok: str) -> set[str]:
+        if tok == "tok_main":
+            return {"esi-wallet.read_character_wallet.v1", "esi-wallet.read_corporation_wallets.v1"}
+        return {"esi-wallet.read_character_wallet.v1"}
+
+    async def _fake_tx(session, url, token, **kwargs):
+        return [], None
+
+    async def _fake_paged(session, url, token, **kwargs):
+        return [], None
+
+    with (
+        patch.object(wa._tk, "list_token_rows", return_value=token_rows),
+        patch.object(wa._tk, "get_valid_access_token", side_effect=_fake_get_token),
+        patch.object(wa._tk, "_extract_granted_scopes", side_effect=_fake_scopes),
+        patch.object(wa._rs, "_fetch_character_corp_id_async", AsyncMock(return_value=98795184)),
+        patch.object(wa, "_fetch_transactions_cursor_async", side_effect=_fake_tx),
+        patch.object(wa._rs, "_get_paged_json_async", side_effect=_fake_paged),
+        patch.object(
+            wa,
+            "_persist_archive_rows",
+            return_value={"transactions_added": 0, "journals_added": 0, "lots_added": 0},
+        ),
+    ):
+        res = await wa._sync_wallet_archive_async(include_corp=True)
+
+    assert res["ok"] is True
+    assert res["corp_warnings"] == []
+    assert res["missing_corp_wallet_scope"] is False

@@ -297,10 +297,11 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
                 </div>
                 <button
                   type="button"
+                  disabled={Boolean(activeSyncJob?.cancelled)}
                   onClick={() => void onCancelSync()}
-                  className="shrink-0 px-2 py-0.5 rounded-[2px] text-[11px] bg-[var(--accent-red)]/15 text-[var(--accent-red)] border border-[var(--accent-red)]/50 hover:bg-[var(--accent-red)]/25 cursor-pointer"
+                  className="shrink-0 px-2 py-0.5 rounded-[2px] text-[11px] bg-[var(--accent-red)]/15 text-[var(--accent-red)] border border-[var(--accent-red)]/50 hover:bg-[var(--accent-red)]/25 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {t("shell.stop")}
+                  {activeSyncJob?.cancelled ? t("shell.stopping") : t("shell.stop")}
                 </button>
               </div>
             ) : (

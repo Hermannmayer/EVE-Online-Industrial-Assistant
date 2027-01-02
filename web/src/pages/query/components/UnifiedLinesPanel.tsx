@@ -151,10 +151,18 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
           "success"
         );
       } else if (action === "claim" && diff.job_ids && diff.job_ids.length > 0) {
-        await apiSend("POST", "/api/industry/esi-jobs/claim-plan", {
-          job_ids: diff.job_ids,
-        });
-        pushToast(t("query.occupancy.diffActionDone"), t("query.occupancy.claimSuccess"), "success");
+        const res = await apiSend<{ ok?: boolean; plan_id?: number }>(
+          "POST",
+          "/api/industry/esi-jobs/claim-plan",
+          {
+            job_ids: diff.job_ids,
+          }
+        );
+        pushToast(
+          t("query.occupancy.diffActionDone"),
+          t("query.occupancy.claimSuccess", { id: res?.plan_id ?? "" }),
+          "success"
+        );
       } else if (action === "ignore") {
         await apiSend("POST", "/api/industry/esi-jobs/ignore-diff", {
           diff_key: diff.diff_key || "",

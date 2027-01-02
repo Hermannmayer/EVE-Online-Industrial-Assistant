@@ -245,3 +245,75 @@ def test_market_sources_api_crud_and_search(ms_db: _MemTestDb) -> None:
     r_del = client.delete("/api/market-sources/station:60011866")
     assert r_del.status_code == 200
     assert r_del.json()["deleted"] == "station:60011866"
+
+
+def test_sync_structure_uses_jwt_scopes_and_publishes_price_updated(
+    ms_db: _MemTestDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+    import json
+
+    from services.esi import esi_oauth_tokens
+    from services.infra.event_bus import EVENT_PRICES_UPDATED, get_event_bus
+    from services.market import scoring_service
+
+    def _make_jwt(scopes: list[str]) -> str:
+        header = base64.urlsafe_b64encode(b'{"alg":"none"}').rstrip(b"=").decode("ascii")
+        payload = base64.urlsafe_b64encode(json.dumps({"scp": scopes}).encode("utf-8")).rstrip(b"=").decode("ascii")
+        return f"{header}.{payload}.sig"
+
+    registry.create_source(
+        {
+            "kind": "structure",
+            "location_id": 1035466617999,
+            "region_id": 10000028,
+            "short_label": "00 Keepstar",
+            "full_name": "Nullsec Keepstar",
+            "character_id": 1001,
+            "auto_sync": True,
+        }
+    )
+
+    token_missing = _make_jwt(["esi-markets.read_character_orders.v1"])
+
+    async def _fake_tok_missing(_cid: int) -> tuple[str, int, str]:
+        return token_missing, 1001, "Pilot Alpha"
+
+    monkeypatch.setattr(esi_oauth_tokens, "get_valid_access_token", _fake_tok_missing)
+    res_denied = asyncio.run(sync_mod.sync_market_source_async("structure:1035466617999", force=True))
+    assert res_denied["ok"] is False
+    assert res_denied["status"] == "auth_error"
+
+    token_ok = _make_jwt([registry.STRUCTURE_MARKET_SCOPE])
+
+    async def _fake_tok_ok(_cid: int) -> tuple[str, int, str]:
+        return token_ok, 1001, "Pilot Alpha"
+
+    async def _fake_200(*_a: Any, **_kw: Any):
+        orders = [
+            {
+                "order_id": 101,
+                "type_id": 34,
+                "location_id": 1035466617999,
+                "price": 7.5,
+                "volume_remain": 200,
+                "is_buy_order": False,
+            }
+        ]
+        return 200, orders, {"X-ESI-Error-Limit-Remain": "100", "X-Pages": "1", "ETag": '"e1"'}
+
+    published: list[dict[str, Any]] = []
+    unsub = get_event_bus().subscribe(EVENT_PRICES_UPDATED, lambda payload: published.append(dict(payload or {})))
+    invalidated: list[int] = []
+    monkeypatch.setattr(esi_oauth_tokens, "get_valid_access_token", _fake_tok_ok)
+    monkeypatch.setattr(sync_mod, "_fetch_esi_page", _fake_200)
+    monkeypatch.setattr(scoring_service, "invalidate_cache", lambda: invalidated.append(1))
+    try:
+        res_ok = asyncio.run(sync_mod.sync_market_source_async("structure:1035466617999", force=True))
+    finally:
+        unsub()
+
+    assert res_ok["ok"] is True
+    assert res_ok["rows"] == 1
+    assert len(invalidated) == 1
+    assert any(p.get("source_id") == "structure:1035466617999" and p.get("rows") == 1 for p in published)

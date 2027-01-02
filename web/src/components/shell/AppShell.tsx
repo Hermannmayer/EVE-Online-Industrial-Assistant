@@ -5,7 +5,7 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import pkg from "../../../package.json";
-import { useShellStore } from "../../stores/useShellStore";
+import { type JobSnapshot, useShellStore } from "../../stores/useShellStore";
 import { getDesktopApi } from "../../lib/desktop";
 import { resolveDisplayVersion } from "../../lib/projectMeta";
 import { apiGet, apiSend } from "../../lib/api";
@@ -66,6 +66,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
   const setAiWidth = useShellStore((s) => s.setAiWidth);
   const setPinnedOnTop = useShellStore((s) => s.setPinnedOnTop);
   const setSyncDomains = useShellStore((s) => s.setSyncDomains);
+  const upsertActiveJob = useShellStore((s) => s.upsertActiveJob);
+  const reconcileActiveJobs = useShellStore((s) => s.reconcileActiveJobs);
   const hydrate = useShellStore((s) => s.hydrate);
   const openDialog = useShellStore((s) => s.openDialog);
   const pushToast = useShellStore((s) => s.pushToast);
@@ -110,11 +112,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
   const activeSyncJob = Object.values(activeJobs).find((j) => j.status === "running" && j.kind === "data_sync") ?? null;
   const isSyncBusy = activeSyncJob !== null;
   const cancelActiveSync = async () => {
-    if (!activeSyncJob?.id) return;
+    if (!activeSyncJob?.id || activeSyncJob.cancelled) return;
+    upsertActiveJob({ ...activeSyncJob, cancelled: true });
     try {
       await apiSend("POST", `/api/system/jobs/${activeSyncJob.id}/cancel`);
       pushToast(t("common.shell.dataSync"), t("common.shell.stopRequested"), "info");
     } catch (err) {
+      upsertActiveJob({ ...activeSyncJob, cancelled: false });
       pushToast(t("common.shell.stopFailed"), String(err), "error");
     }
   };
@@ -135,6 +139,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
     void apiGet<typeof syncDomains>("/api/system/data-sync/status")
       .then((list) => {
         if (Array.isArray(list)) setSyncDomains(list);
+      })
+      .catch(() => {});
+    void apiGet<{ jobs?: JobSnapshot[] } | JobSnapshot[]>("/api/system/jobs?limit=15")
+      .then((res) => {
+        const list = Array.isArray(res) ? res : Array.isArray(res?.jobs) ? res.jobs : [];
+        reconcileActiveJobs(list);
       })
       .catch(() => {});
   };

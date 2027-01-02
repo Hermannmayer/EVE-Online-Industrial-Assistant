@@ -496,11 +496,12 @@ async def _fetch_and_save_list(region_ids: list[int], progress_cb=None) -> dict[
     )
 
 
-def run_contract_update(region_ids: list[int] | None = None, progress_cb=None) -> dict[int, int]:
+def run_contract_update(region_ids: list[int] | None = None, progress_cb=None, *, should_stop=None) -> dict[int, int]:
     """拉取公开合同列表（不含物品）。"""
     return _gcf.run_contract_update(
         region_ids,
         progress_cb,
+        should_stop=should_stop,
         init_db_fn=init_db,
         save_contract_list_fn=save_contract_list,
     )

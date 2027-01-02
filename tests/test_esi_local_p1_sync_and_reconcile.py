@@ -251,3 +251,99 @@ def test_character_alignment_auto_and_manual(monkeypatch: pytest.MonkeyPatch) ->
     assert store["characters"]["工业1号"]["esi_character_id"] == 1002
     assert ownership["installer_bindings"] == {"1001": "Meyer", "1002": "工业1号"}
     assert len(events) == 1
+
+
+def test_unified_esi_sync_orders_ledger_before_wallet_and_propagates_industry_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    call_order: list[str] = []
+
+    def _fake_ledger(**_kw: Any) -> dict[str, Any]:
+        call_order.append("financial_ledger")
+        return {"ok": True, "transactions_added": 2, "journals_added": 3}
+
+    def _fake_wallet(**_kw: Any) -> dict[str, Any]:
+        call_order.append("wallet_orders")
+        return {"ok": True, "chars": 1, "orders_count": 1, "errors": []}
+
+    monkeypatch.setattr("services.market.financial_ledger_service.sync_financial_ledger", _fake_ledger)
+    monkeypatch.setattr("services.esi.esi_oauth_service.sync_all_characters_wallet_and_orders", _fake_wallet)
+    monkeypatch.setattr(
+        "services.storage.esi_hangar_sync_service.sync_all_bound_hangars",
+        lambda **_kw: {"ok": True, "synced": 0, "skipped": 0, "errors": []},
+    )
+    monkeypatch.setattr(
+        "services.industry.esi_job_sync_service.fetch_sync_and_reconcile",
+        lambda scope="all": {"ok": True, "jobs": [{"job_id": 1}], "reconcile_diffs": [], "errors": ["军团403"]},
+    )
+    monkeypatch.setattr("services.storage.asset_snapshot_service.record_snapshot", lambda: None)
+
+    res_partial = unified_esi_sync.run_unified_esi_sync(force=False)
+    assert call_order == ["financial_ledger", "wallet_orders"]
+    assert res_partial["steps"]["industry_jobs"]["status"] == "partial"
+    assert "军团403" in res_partial["errors"]
+
+    monkeypatch.setattr(
+        "services.industry.esi_job_sync_service.fetch_sync_and_reconcile",
+        lambda scope="all": {"ok": False, "jobs": [], "reconcile_diffs": [], "errors": ["尚未绑定任何 ESI 角色"]},
+    )
+    res_err = unified_esi_sync.run_unified_esi_sync(steps=["industry_jobs"], force=False)
+    assert res_err["status"] == "error"
+    assert res_err["ok"] is False
+    assert res_err["steps"]["industry_jobs"]["status"] == "error"
+    assert "尚未绑定任何 ESI 角色" in res_err["errors"]
+
+
+def test_corp_force_refresh_invalidates_corp_cache_and_passes_force(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from services.esi import asset_tree_resolver
+
+    cfg_path = tmp_path / "hangar_config.json"
+    monkeypatch.setattr(hangar_service, "HANGAR_CONFIG_PATH", str(cfg_path))
+    hangar_service.save_hangar_esi_binding(
+        7,
+        {
+            "mode": "corp",
+            "char_id": 1001,
+            "corporation_id": 980001,
+            "location_id": 60003760,
+            "location_flag": "CorpSAG1",
+        },
+    )
+
+    asset_tree_resolver.put_cached_tree(
+        "corp", 980001, {"parent_map": {999: (60003760, "CorpSAG1", 0)}, "divisions": {}}
+    )
+    invalidated_calls: list[tuple[str | None, int | None]] = []
+    orig_invalidate = asset_tree_resolver.invalidate_asset_tree_cache
+
+    def _spy_invalidate(scope: str | None = None, owner_id: int | None = None) -> None:
+        invalidated_calls.append((scope, owner_id))
+        orig_invalidate(scope, owner_id)
+
+    monkeypatch.setattr(esi_hangar_sync_service, "invalidate_asset_tree_cache", _spy_invalidate)
+    monkeypatch.setattr(
+        esi_hangar_sync_service.esi_oauth_service,
+        "fetch_corp_assets",
+        lambda _cid: {"ok": True, "character_id": 1001, "corporation_id": 980001, "items": [], "divisions": {}},
+    )
+    monkeypatch.setattr(
+        esi_hangar_sync_service.esi_oauth_service,
+        "fetch_corp_blueprints",
+        lambda _cid: {"ok": True, "character_id": 1001, "corporation_id": 980001, "items": [], "divisions": {}},
+    )
+
+    fetched_flags: list[bool] = []
+    orig_fetch = esi_hangar_sync_service.fetch_and_group_esi_inventory
+
+    def _spy_fetch(**kwargs: Any) -> dict[str, Any]:
+        fetched_flags.append(bool(kwargs.get("force_refresh")))
+        return orig_fetch(**kwargs)
+
+    monkeypatch.setattr(esi_hangar_sync_service, "fetch_and_group_esi_inventory", _spy_fetch)
+    res = esi_hangar_sync_service.sync_single_bound_hangar(7, kind="blueprints", force=True, refresh_snapshot=False)
+    assert res["ok"] is True
+    assert fetched_flags == [True]
+    assert ("corp", 980001) in invalidated_calls
+    assert ("corp", 1001) not in invalidated_calls

@@ -152,8 +152,10 @@ begin
   PsCmd := '-NoProfile -NonInteractive -Command "' +
     'if (Get-CimInstance Win32_Process -Filter \"Name=''python.exe''\" -ErrorAction SilentlyContinue | ' +
     'Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' + SafeDir + ''', [System.StringComparison]::OrdinalIgnoreCase) }) { exit 0 } else { exit 1 }"';
-  if Exec(PsExe, PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    Result := (ResultCode = 0);
+  if Exec(PsExe, PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and ((ResultCode = 0) or (ResultCode = 1)) then
+    Result := (ResultCode = 0)
+  else
+    Result := IsProcessRunning('python.exe');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -161,11 +163,24 @@ var
   ResultCode: Integer;
   AppDir: String;
   Attempt: Integer;
+  GraceStep: Integer;
 begin
   Result := '';
   AppDir := ExpandConstant('{app}');
 
-  Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM "EVE Industrial Assistant.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if IsProcessRunning('EVE Industrial Assistant.exe') then
+  begin
+    Exec(ExpandConstant('{cmd}'), '/C taskkill /IM "EVE Industrial Assistant.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    for GraceStep := 1 to 5 do
+    begin
+      if not IsProcessRunning('EVE Industrial Assistant.exe') then
+        Break;
+      Sleep(300);
+    end;
+  end;
+
+  if IsProcessRunning('EVE Industrial Assistant.exe') then
+    Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM "EVE Industrial Assistant.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   KillEmbeddedPython(AppDir);
 
   for Attempt := 1 to 10 do
@@ -176,6 +191,9 @@ begin
     Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM "EVE Industrial Assistant.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     KillEmbeddedPython(AppDir);
   end;
+
+  if IsProcessRunning('EVE Industrial Assistant.exe') or IsEmbeddedPythonRunning(AppDir) then
+    Result := '无法自动关闭正在运行的 EVE Industrial Assistant 或内置 Python 后台进程，请先手动退出程序后再重新运行安装程序。';
 end;
 
 procedure CleanupLegacyNsisUninstall();

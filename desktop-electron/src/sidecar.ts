@@ -24,6 +24,18 @@ function terminateTree(child: ChildProcessWithoutNullStreams): void {
   t.unref();
 }
 
+const SQLITE_MAGIC = Buffer.from("SQLite format 3\0", "ascii");
+async function hasSqliteMagicHeader(filePath: string): Promise<boolean> {
+  const fh = await fs.promises.open(filePath, "r");
+  try {
+    const buf = Buffer.alloc(SQLITE_MAGIC.length);
+    const { bytesRead } = await fh.read(buf, 0, SQLITE_MAGIC.length, 0);
+    return bytesRead === SQLITE_MAGIC.length && buf.equals(SQLITE_MAGIC);
+  } finally {
+    await fh.close();
+  }
+}
+
 export class Sidecar {
   private child: ChildProcessWithoutNullStreams | null = null;
   private info: SidecarInfo | null = null;
@@ -184,6 +196,7 @@ export class Sidecar {
     onStage?.("正在迁移旧版数据，请稍候…");
     const tmpDir = path.join(userDataDir, ".migrate-tmp");
     const copyOpts = { recursive: true, force: false, errorOnExist: false, filter: (s: string) => !fs.lstatSync(s).isSymbolicLink() };
+    const committed: Array<{ dst: string; backup?: string }> = [];
     try {
       await fs.promises.rm(tmpDir, { recursive: true, force: true });
       await fs.promises.mkdir(tmpDir, { recursive: true });
@@ -192,18 +205,41 @@ export class Sidecar {
         const src = path.join(legacyAppDir, d);
         if (fs.existsSync(src)) { await fs.promises.cp(src, path.join(tmpDir, d), copyOpts); copied.push(d); }
       }
+      for (const side of ["user.db-wal", "user.db-shm"]) {
+        const srcSide = path.join(legacyAppDir, "database", side);
+        const dstSide = path.join(tmpDir, "database", side);
+        if (fs.existsSync(srcSide) && !fs.lstatSync(srcSide).isSymbolicLink() && !fs.existsSync(dstSide)) {
+          await fs.promises.copyFile(srcSide, dstSide);
+        }
+      }
       const tmpDb = path.join(tmpDir, "database", "user.db");
-      if (!fs.existsSync(tmpDb) || (await fs.promises.stat(tmpDb)).size <= 0) throw new Error("迁移临时库校验失败");
+      if (!fs.existsSync(tmpDb) || (await fs.promises.stat(tmpDb)).size < SQLITE_MAGIC.length || !(await hasSqliteMagicHeader(tmpDb))) {
+        throw new Error("迁移临时库校验失败（非有效 SQLite 数据库）");
+      }
       for (const d of copied) {
         const dst = path.join(userDataDir, d);
         const stage = path.join(tmpDir, d);
-        if (fs.existsSync(dst)) await fs.promises.cp(stage, dst, copyOpts);
-        else await fs.promises.rename(stage, dst);
+        if (fs.existsSync(dst)) {
+          const backup = path.join(tmpDir, `${d}.bak`);
+          await fs.promises.cp(dst, backup, copyOpts);
+          committed.push({ dst, backup });
+          await fs.promises.cp(stage, dst, copyOpts);
+        } else {
+          await fs.promises.rename(stage, dst);
+          committed.push({ dst });
+        }
       }
       await fs.promises.writeFile(marker, new Date().toISOString(), "utf8");
       console.log(`[sidecar] 已自动迁移旧安装目录数据到 ${userDataDir}`);
     } catch (error) {
+      for (const entry of committed.reverse()) {
+        await fs.promises.rm(entry.dst, { recursive: true, force: true }).catch(() => {});
+        if (entry.backup && fs.existsSync(entry.backup)) {
+          await fs.promises.rename(entry.backup, entry.dst).catch(() => {});
+        }
+      }
       console.error("[sidecar] 迁移旧目录数据失败", error);
+      throw error instanceof Error ? error : new Error(`迁移旧目录数据失败: ${String(error)}`);
     } finally {
       await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }

@@ -195,19 +195,42 @@ def compute_financial_ledger(
         return b
 
     # 1. 按时间正序重放所有事实事件（入库批次、工业扣料、市场卖出）
+    # 在「全部合并」视角下，EVE ESI 会将同一笔军团市场成交同时写入角色与军团交易表
+    # （相同正数 transaction_id），需按 transaction_id 去重（优先保留 corporation 侧）避免双倍入库/双倍营收。
     events: list[tuple[str, int, str, Mapping[str, Any]]] = []
-    for lot in cost_lots:
+    seen_merged_buy_lot: set[tuple[str, int, int]] = set()
+    ordered_lots = (
+        sorted(cost_lots, key=lambda r: 0 if str(r.get("owner_type") or "") == "corporation" else 1)
+        if scope_owner is None
+        else cost_lots
+    )
+    for lot in ordered_lots:
         if not _matches_scope(lot, scope_owner):
             continue
         if int(lot.get("is_ignored") or 0) == 1:
             continue
+        src_kind_l = str(lot.get("source_kind") or "")
+        if scope_owner is None and src_kind_l in ("market_buy", "single_item_contract"):
+            ref_id = int(lot.get("source_ref_id") or 0)
+            tid_l = int(lot.get("type_id") or 0)
+            if ref_id > 0 and tid_l > 0:
+                dedup_key = (src_kind_l, ref_id, tid_l)
+                if dedup_key in seen_merged_buy_lot:
+                    continue
+                seen_merged_buy_lot.add(dedup_key)
         ts = str(lot.get("occurred_at") or "")
         qty = float(lot.get("quantity") or 0.0)
         # 同一时刻优先入库（0）→ 耗料/卖出（1）
         order_key = 0 if qty > 0 else 1
         events.append((ts, order_key, "lot", lot))
 
-    for tx in transactions:
+    seen_merged_sell_tx: set[tuple[int, int]] = set()
+    ordered_txs = (
+        sorted(transactions, key=lambda r: 0 if str(r.get("owner_type") or "") == "corporation" else 1)
+        if scope_owner is None
+        else transactions
+    )
+    for tx in ordered_txs:
         if not _matches_scope(tx, scope_owner):
             continue
         if int(tx.get("is_ignored") or 0) == 1:
@@ -216,6 +239,14 @@ def compute_financial_ledger(
             continue
         if int(tx.get("is_buy") or 0) == 1:
             continue
+        if scope_owner is None:
+            tx_id = int(tx.get("transaction_id") or 0)
+            tid_s = int(tx.get("type_id") or 0)
+            owner_t = str(tx.get("owner_type") or "")
+            if tx_id != 0 and tid_s > 0 and not (tx_id < 0 and owner_t == "manual"):
+                if (tx_id, tid_s) in seen_merged_sell_tx:
+                    continue
+                seen_merged_sell_tx.add((tx_id, tid_s))
         ts = str(tx.get("date_iso") or "")
         events.append((ts, 2, "sell", tx))
 
@@ -245,7 +276,7 @@ def compute_financial_ledger(
                 ib = _item_bucket(tid)
                 if in_window:
                     ib["bought_qty"] += qty
-                if src_kind in ("plan_completed", "esi_job_bom_backfill"):
+                if src_kind in ("plan_completed", "local_plan_output", "esi_job_bom_backfill"):
                     ib["is_industrial"] = True
                 if basis in ("bom_estimated", "estimated_market"):
                     ib["cost_basis"] = basis
