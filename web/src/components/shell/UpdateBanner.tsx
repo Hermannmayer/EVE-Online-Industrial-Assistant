@@ -26,6 +26,7 @@ export interface UpdateCheckResponse {
   download_url?: string;
   published_at?: string;
   already_downloaded?: boolean;
+  silent_install_allowed?: boolean;
   error?: string;
 }
 
@@ -49,6 +50,8 @@ interface UpdateDownloadResponse {
   attempt?: number;
   total_attempts?: number;
   sha256_verified?: boolean | null;
+  silent_install_allowed?: boolean;
+  silent_blocked?: boolean;
   message?: string;
   error?: string;
   unverified?: boolean;
@@ -151,7 +154,7 @@ export const UpdateBanner: React.FC = () => {
       const res = await apiSend<UpdateDownloadResponse>("POST", "/api/system/update/open-installer", {
         silent: true,
       });
-      if (res?.unverified && res.message) {
+      if ((res?.unverified || res?.silent_blocked) && res.message) {
         pushToast(i18n.t("common.shell.update.securityTipTitle"), res.message, "warning");
         return;
       }
@@ -160,7 +163,7 @@ export const UpdateBanner: React.FC = () => {
         if (bridge?.window_close) {
           pushToast(
             i18n.t("common.shell.installerLaunchingTitle"),
-            i18n.t("common.shell.installerLaunchingMessage"),
+            res.message || i18n.t("common.shell.installerLaunchingMessage"),
             "info"
           );
           window.setTimeout(() => {
@@ -232,8 +235,15 @@ export const UpdateBanner: React.FC = () => {
               `${st.mirror_label || i18n.t("common.shell.update.defaultMirror")} · ${verifiedHint}`,
               "success"
             );
-            if (autoInstallRef.current && st.sha256_verified === true) {
+            const allowSilent = st.silent_install_allowed !== false && info?.silent_install_allowed !== false;
+            if (autoInstallRef.current && st.sha256_verified === true && allowSilent) {
               startAutoInstallCountdown();
+            } else if (autoInstallRef.current && !allowSilent) {
+              pushToast(
+                i18n.t("common.shell.update.securityTipTitle"),
+                i18n.t("common.shell.update.silentBlockedManualHint"),
+                "warning"
+              );
             }
           } else if (st?.status === "cancelled") {
             stopPolling();
@@ -263,7 +273,7 @@ export const UpdateBanner: React.FC = () => {
       if (document.hidden) return;
       pollOnce();
     }, 600);
-  }, [pushToast, startAutoInstallCountdown, stopCountdown, stopPolling]);
+  }, [info?.silent_install_allowed, pushToast, startAutoInstallCountdown, stopCountdown, stopPolling]);
 
   useEffect(() => {
     if (autoUpdateCheck === false) return;
@@ -275,12 +285,12 @@ export const UpdateBanner: React.FC = () => {
 
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      writeStorage(LAST_CHECK_KEY, String(Date.now()));
       const params = updateMirror.trim()
         ? `?mirror=${encodeURIComponent(updateMirror.trim())}`
         : "";
       void apiGet<UpdateCheckResponse>(`/api/system/update/check${params}`)
         .then((res) => {
+          writeStorage(LAST_CHECK_KEY, String(Date.now()));
           if (cancelled || !res?.has_update || !res.latest_version) return;
           const dismissed = readStorage(DISMISSED_VERSION_KEY);
           if (dismissed && dismissed === res.latest_version) return;
@@ -345,8 +355,15 @@ export const UpdateBanner: React.FC = () => {
         setDownloading(false);
         setDownloaded(true);
         setProgress(100);
-        if (autoInstallRef.current && res.sha256_verified === true) {
+        const allowSilent = res.silent_install_allowed !== false && info.silent_install_allowed !== false;
+        if (autoInstallRef.current && res.sha256_verified === true && allowSilent) {
           startAutoInstallCountdown();
+        } else if (autoInstallRef.current && !allowSilent) {
+          pushToast(
+            i18n.t("common.shell.update.securityTipTitle"),
+            i18n.t("common.shell.update.silentBlockedManualHint"),
+            "warning"
+          );
         }
         return;
       }
@@ -399,7 +416,7 @@ export const UpdateBanner: React.FC = () => {
 
   return (
     <div className="shrink-0 z-20 flex flex-col bg-[var(--bg-surface-light)] border-b border-[var(--primary)]/50 text-[12px]">
-      <div className="flex items-center gap-2.5 px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3 py-1.5">
         <RhineIcon name="arrows-clockwise" size={14} color="var(--primary)" />
         <span className="shrink-0 font-semibold text-[var(--text-bright)] tabular-nums">
           {i18n.t("common.shell.update.newVersionAvailable", { version: latestVersion })}
@@ -431,7 +448,7 @@ export const UpdateBanner: React.FC = () => {
               .join(" · ")}
           </span>
         )}
-        <div className="shrink-0 flex items-center gap-1.5">
+        <div className="shrink-0 flex flex-wrap items-center gap-1.5">
           {info.release_notes && (
             <RhineButton size="compact" variant="ghost" onClick={() => setNotesExpanded((v) => !v)}>
               {notesExpanded ? i18n.t("common.shell.updateHideNotes") : i18n.t("common.shell.updateShowNotes")}

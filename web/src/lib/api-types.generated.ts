@@ -1195,7 +1195,7 @@ export interface paths {
         put?: never;
         /**
          * Open Installer
-         * @description 打开已通过 SHA256 校验的安装包（默认静默升级并自动重启）；否则仅打开 ``downloads/`` 目录。
+         * @description 打开已通过 SHA256 校验的安装包；单源第三方镜像禁止静默执行并降级打开下载目录。
          */
         post: operations["open_installer_api_system_update_open_installer_post"];
         delete?: never;
@@ -4151,7 +4151,7 @@ export interface paths {
         };
         /**
          * Get Contract Categories
-         * @description 返回合同筛选所需的物品大类/二级分类树与科技等级定义。
+         * @description 返回合同筛选所需的物品大类/二级分类树与科技等级定义（按当前语言本地化）。
          */
         get: operations["get_contract_categories_api_commerce_contracts_categories_get"];
         put?: never;
@@ -4909,7 +4909,7 @@ export interface paths {
         put?: never;
         /**
          * Compact Chat Session
-         * @description 对指定会话执行双模式（提取式 / 快模型）历史压缩并归档原文。
+         * @description 对指定会话执行双模式（提取式 / 快模型）历史压缩并归档原文，不切换全局活跃会话。
          */
         post: operations["compact_chat_session_api_ai_sessions__session_id__compact_post"];
         delete?: never;
@@ -4949,7 +4949,7 @@ export interface paths {
         put?: never;
         /**
          * Clear Chat Session
-         * @description 清空指定会话的消息历史。
+         * @description 清空指定会话的消息历史，不切换或污染全局活跃会话。
          */
         post: operations["clear_chat_session_api_ai_sessions__session_id__clear_post"];
         delete?: never;

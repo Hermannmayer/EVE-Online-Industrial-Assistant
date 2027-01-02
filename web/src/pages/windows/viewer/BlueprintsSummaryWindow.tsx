@@ -36,6 +36,17 @@ export const BlueprintsSummaryWindow: React.FC = () => {
   const { copyNotice, copyText } = useCopyFeedback();
   const [items, setItems] = useState<BlueprintSummaryRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const reqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqIdRef.current += 1;
+    };
+  }, []);
+
   const [search, setSearch] = useState("");
   const [onlyShort, setOnlyShort] = useState(false);
   const { sortKey, sortDir, toggleSort, indicator } = useTableSort<
@@ -43,14 +54,17 @@ export const BlueprintsSummaryWindow: React.FC = () => {
   >("status_rank", "desc");
 
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     try {
       const res = await apiGet<{ items?: BlueprintSummaryRow[] }>("/api/industry/summary/blueprints");
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setItems(Array.isArray(res.items) ? res.items : []);
     } catch {
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setItems([]);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqIdRef.current) setLoading(false);
     }
   }, []);
 
@@ -204,25 +218,25 @@ export const BlueprintsSummaryWindow: React.FC = () => {
             <table className="w-full text-[12px] border-collapse">
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
+                  <th className="px-2.5 py-1.5 text-left whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
                     {t("windows.common.column.blueprint")}{indicator("name")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("needed_runs")}>
+                  <th className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("needed_runs")}>
                     {t("windows.common.column.neededRuns")}{indicator("needed_runs")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("total_runs")}>
+                  <th className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("total_runs")}>
                     BPO / BPC{indicator("total_runs")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("available_runs")}>
+                  <th className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("available_runs")}>
                     {t("windows.common.column.availableRuns")}{indicator("available_runs")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("best_me")}>
+                  <th className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("best_me")}>
                     {t("windows.common.column.bestMeTe")}{indicator("best_me")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-center w-20 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("status_rank")}>
+                  <th className="px-2.5 py-1.5 text-center whitespace-nowrap w-20 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("status_rank")}>
                     {t("windows.common.column.status")}{indicator("status_rank")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("source", "asc")}>
+                  <th className="px-2.5 py-1.5 text-left whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("source", "asc")}>
                     {t("windows.common.column.source")}{indicator("source")}
                   </th>
                 </tr>
@@ -252,27 +266,27 @@ export const BlueprintsSummaryWindow: React.FC = () => {
                         </div>
                       </td>
                       <td
-                        className="px-2.5 py-1.5 text-right font-mono cursor-pointer"
+                        className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap cursor-pointer"
                         onDoubleClick={() => void copyText(String(r.needed_runs))}
                       >
                         {fmtNum(r.needed_runs)}
                       </td>
                       <td
-                        className="px-2.5 py-1.5 text-right font-mono cursor-pointer"
+                        className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap cursor-pointer"
                         onDoubleClick={() => void copyText(`${r.bpo_count}/${r.bpc_count}`)}
                       >
                         {fmtNum(r.bpo_count)} / {fmtNum(r.bpc_count)}
                       </td>
                       <td
-                        className="px-2.5 py-1.5 text-right font-mono cursor-pointer"
+                        className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap cursor-pointer"
                         onDoubleClick={() => void copyText(r.available_runs_text)}
                       >
                         {r.available_runs_text}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right font-mono text-[var(--text-secondary)]">
+                      <td className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap text-[var(--text-secondary)]">
                         {r.best_me} / {r.best_te}
                       </td>
-                      <td className={`px-2.5 py-1.5 text-center ${statusCls}`}>{statusLabel}</td>
+                      <td className={`px-2.5 py-1.5 text-center whitespace-nowrap ${statusCls}`}>{statusLabel}</td>
                       <td
                         className="px-2.5 py-1.5 text-[var(--text-secondary)] truncate max-w-[160px] cursor-pointer"
                         onDoubleClick={() => void copyText(r.source || "")}

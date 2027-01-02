@@ -138,7 +138,7 @@ export function MfgToolbar({
           onChange={onSearchChange}
           onSubmit={() => onSearchSubmit(search)}
           placeholder={t("windows.commerce.mfg.toolbar.searchPlaceholder")}
-          className="w-[240px]"
+          className="w-[180px]"
         />
 
         <label className="inline-flex items-center gap-1 text-[var(--text-secondary)] whitespace-nowrap">

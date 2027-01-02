@@ -34,7 +34,7 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
 }) => {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center gap-2 px-1 h-8 border-b border-[var(--border)] shrink-0">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 py-1 min-h-8 h-auto border-b border-[var(--border)] shrink-0">
       <img src="/assets/app.png" alt="" className="w-4 h-4 object-contain shrink-0" draggable={false} />
       <RhineSelect
         size="compact"
@@ -53,7 +53,7 @@ export const LauncherToolbar: React.FC<LauncherToolbarProps> = ({
         ]}
         className="w-36"
       />
-      <span className="text-[12px] text-[var(--text-secondary)] truncate flex-1">{filterSummary}</span>
+      <span className="text-[12px] text-[var(--text-secondary)] truncate flex-1 min-w-[100px]">{filterSummary}</span>
       <RhineButton
         size="compact"
         icon="star"

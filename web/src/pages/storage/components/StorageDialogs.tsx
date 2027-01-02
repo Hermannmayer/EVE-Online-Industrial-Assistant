@@ -2,7 +2,7 @@
  * 仓库管理页弹窗触发区：导入审阅、批量成本、蓝图规划、清空确认、库存数量与蓝图参数编辑、研究分析。
  */
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { RhineButton, RhineInput, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
@@ -98,6 +98,25 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
     topPad: coverageTopPad,
     bottomPad: coverageBottomPad,
   } = useTableVirtualizer(shortageItems.length, { estimateSize: 30 });
+
+  const [qtyDraft, setQtyDraft] = useState("");
+  const [meDraft, setMeDraft] = useState("");
+  const [teDraft, setTeDraft] = useState("");
+  const [runsDraft, setRunsDraft] = useState("");
+  const [costDraft, setCostDraft] = useState("");
+
+  useEffect(() => {
+    if (editQtyRow) setQtyDraft(String(editQtyVal));
+  }, [editQtyRow]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (editBpMode && editBpTargets.length > 0) {
+      setMeDraft(String(bpMe));
+      setTeDraft(String(bpTe));
+      setRunsDraft(String(bpRuns));
+      setCostDraft(String(bpCostRun));
+    }
+  }, [editBpMode, editBpTargets]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -342,8 +361,12 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
           label={t("storage.dialogs.editQty.label")}
           type="number"
           min={0}
-          value={editQtyVal}
-          onChange={(e) => setEditQtyVal(Number(e.target.value))}
+          value={qtyDraft}
+          onChange={(e) => {
+            const raw = e.target.value;
+            setQtyDraft(raw);
+            setEditQtyVal(raw.trim() === "" ? Number.NaN : Number(raw));
+          }}
         />
       </RhineDialog>
 
@@ -398,16 +421,24 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
                 type="number"
                 min={0}
                 max={10}
-                value={bpMe}
-                onChange={(e) => setBpMe(Number(e.target.value))}
+                value={meDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setMeDraft(raw);
+                  setBpMe(raw.trim() === "" ? Number.NaN : Number(raw));
+                }}
               />
               <RhineInput
                 label="TE (0-20)"
                 type="number"
                 min={0}
                 max={20}
-                value={bpTe}
-                onChange={(e) => setBpTe(Number(e.target.value))}
+                value={teDraft}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setTeDraft(raw);
+                  setBpTe(raw.trim() === "" ? Number.NaN : Number(raw));
+                }}
               />
             </div>
           )}
@@ -422,8 +453,12 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
               type="number"
               min={editBpTargets.some((r) => !r.is_bpo) ? 1 : 0}
               disabled={editBpTargets.length === 1 && editBpTargets[0].is_bpo}
-              value={bpRuns}
-              onChange={(e) => setBpRuns(Number(e.target.value))}
+              value={runsDraft}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setRunsDraft(raw);
+                setBpRuns(raw.trim() === "" ? Number.NaN : Number(raw));
+              }}
             />
           )}
 
@@ -432,8 +467,12 @@ export const StorageDialogs: React.FC<StorageDialogsProps> = ({ data, actions, a
               label={t("storage.dialogs.editBp.cost")}
               type="number"
               min={0}
-              value={bpCostRun}
-              onChange={(e) => setBpCostRun(Number(e.target.value))}
+              value={costDraft}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setCostDraft(raw);
+                setBpCostRun(raw.trim() === "" ? Number.NaN : Number(raw));
+              }}
             />
           )}
 

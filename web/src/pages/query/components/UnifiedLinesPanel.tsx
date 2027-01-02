@@ -288,13 +288,25 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
     }
   };
 
+  const [unbindBusyJobId, setUnbindBusyJobId] = useState<number | null>(null);
+
   const handleUnbind = async (jobId: number) => {
+    if (unbindBusyJobId !== null) return;
+    const ok = await useShellStore.getState().openConfirm({
+      title: t("query.occupancy.unbindConfirmTitle"),
+      message: t("query.occupancy.unbindConfirmMsg"),
+      danger: true,
+    });
+    if (!ok) return;
+    setUnbindBusyJobId(jobId);
     try {
       await apiSend("DELETE", `/api/industry/esi-jobs/bind/${jobId}`);
       pushToast(t("query.occupancy.title"), t("query.occupancy.unbindSuccess"), "info");
       onRefresh();
     } catch (err) {
       pushToast(t("query.occupancy.unbindFailed"), String(err), "error");
+    } finally {
+      setUnbindBusyJobId(null);
     }
   };
 
@@ -652,8 +664,9 @@ export const UnifiedLinesPanel: React.FC<UnifiedLinesPanelProps> = ({
                           {it.kind === "esi_job" && it.job_id && it.plan_id && (
                             <button
                               type="button"
+                              disabled={unbindBusyJobId === Number(it.job_id)}
                               onClick={() => void handleUnbind(Number(it.job_id))}
-                              className="text-[var(--accent-red)] hover:underline cursor-pointer"
+                              className="text-[var(--accent-red)] hover:underline cursor-pointer disabled:opacity-40"
                             >
                               {t("query.occupancy.unbind")}
                             </button>

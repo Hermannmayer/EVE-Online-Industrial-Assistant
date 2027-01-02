@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { fetchCached, STALE_TIME } from "../../../lib/queryClient";
-import { dispatchAskAiFromToolWindow, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
+import { closeToolWindow, dispatchAskAiFromToolWindow, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../lib/desktop";
 import { useInventoryAwareness } from "../../../hooks/useInventoryAwareness";
 import { ManufacturableDialogsHost, ManufacturableWorkspace } from "./ManufacturableTable";
 import { copyMfgRowTsv, submitMfgBatchPlans, submitMfgResearchPlan, submitMfgSinglePlan } from "./manufacturableUtils";
@@ -92,6 +92,22 @@ export const ManufacturableWindow: React.FC<ManufacturableWindowProps> = ({
   const [batchAddTarget, setBatchAddTarget] = useState<MfgBatchAddPlanTarget | null>(null);
   const [batchSubmitting, setBatchSubmitting] = useState(false);
   const [bpNameCache, setBpNameCache] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    if (embedded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (scoreParamsOpen || compareOpen || adviceTarget || breakdownTarget || materialsTarget || addPlanTarget || batchAddTarget) return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName?.toUpperCase() ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"], [role="menu"]')) return;
+      e.preventDefault();
+      void closeToolWindow("manufacturable");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [embedded, scoreParamsOpen, compareOpen, adviceTarget, breakdownTarget, materialsTarget, addPlanTarget, batchAddTarget]);
 
   const toggleTop = async (next: boolean) => {
     setOnTop(next);

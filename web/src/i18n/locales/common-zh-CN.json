@@ -50,6 +50,7 @@
       "resetWidthsMessage": "已恢复默认栏目宽度",
       "resetColumnsTitle": "已重置列配置",
       "resetColumnsMessage": "已恢复全部列显示与默认宽度",
+      "copyFailed": "复制失败，请手动选中文本复制",
       "copyName": "复制名称「{{name}}」",
       "nameCopiedTitle": "已复制名称",
       "copyMultibuy": "复制批量购买 ({{count}} 项)",
@@ -130,6 +131,7 @@
       },
       "update": {
         "securityTipTitle": "安全提示",
+        "silentBlockedManualHint": "更新清单仅来自单一第三方镜像，已禁用自动静默安装，请点击「打开安装包目录」手动确认安装",
         "openInstallerFailedTitle": "打开安装包失败",
         "shaVerified": "SHA-256 校验通过",
         "shaFailed": "SHA-256 校验失败，请谨慎安装",
@@ -172,6 +174,7 @@
         "dockBack": "回归侧栏",
         "clearSession": "清空当前会话",
         "settings": "AI 设置",
+        "moreActions": "更多操作",
         "closeEsc": "关闭（Esc）"
       },
       "empty": {
@@ -242,6 +245,7 @@
         "watchlistUpdate": "更新关注阈值",
         "tradeCartApply": "应用贸易购物车",
         "composite": "复合提案",
+        "appControl": "应用操作",
         "fallback": "AI 提案"
       },
       "quickPrompts": {
@@ -304,6 +308,7 @@
         "selectOne": "请至少勾选一条项目",
         "noItems": "该提案暂无可执行项目",
         "failedTitle": "应用提案失败",
+        "invalidThreshold": "阈值必须是大于 0 的有效数字",
         "rejected": "后端拒绝执行",
         "appliedItems": "已应用 {{count}} 条提案",
         "appliedComposite": "已应用复合提案",

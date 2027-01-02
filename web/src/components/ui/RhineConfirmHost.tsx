@@ -21,13 +21,16 @@ export const RhineConfirmHost: React.FC = () => {
       }}
       title={dlg.title || t("common.dialog.confirmTitle")}
       width={440}
+      defaultReject={Boolean(dlg.danger)}
       footer={
         <>
-          <RhineButton onClick={() => resolveConfirm(false)}>{dlg.cancelText || t("common.actions.cancel")}</RhineButton>
+          <RhineButton data-rhine-cancel="" onClick={() => resolveConfirm(false)}>
+            {dlg.cancelText || t("common.actions.cancel")}
+          </RhineButton>
           <RhineButton
             variant={dlg.danger ? "danger" : "primary"}
             onClick={() => resolveConfirm(true)}
-            autoFocus
+            autoFocus={!dlg.danger}
           >
             {dlg.confirmText || t("common.actions.confirm")}
           </RhineButton>

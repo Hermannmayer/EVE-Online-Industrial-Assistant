@@ -477,11 +477,12 @@ export const useShellStore = create<ShellState>((set, get) => ({
     const { themeId: prevId, rhine, fontSize } = get();
     applyDomTheme(id, rhine.accent, fontSize);
     set({ themeId: id });
-    void apiSend("PATCH", "/api/system/settings", { theme: id }).catch(() => {
+    void apiSend("PATCH", "/api/system/settings", { theme: id }).catch((err) => {
       if (get().themeId === id) {
         applyDomTheme(prevId, get().rhine.accent, get().fontSize);
         set({ themeId: prevId });
       }
+      get().pushToast(i18n.t("store.settingsSaveFailed", { error: String(err) }), "", "error");
     });
   },
 
@@ -490,12 +491,13 @@ export const useShellStore = create<ShellState>((set, get) => ({
     const nextRhine = { ...prevRhine, [key]: value };
     applyDomTheme(themeId, nextRhine.accent, fontSize);
     set({ rhine: nextRhine });
-    void apiSend("PATCH", "/api/system/settings", { rhine: { [key]: value } }).catch(() => {
+    void apiSend("PATCH", "/api/system/settings", { rhine: { [key]: value } }).catch((err) => {
       if (get().rhine[key] === value) {
         const reverted = { ...get().rhine, [key]: prevRhine[key] };
         applyDomTheme(get().themeId, reverted.accent, get().fontSize);
         set({ rhine: reverted });
       }
+      get().pushToast(i18n.t("store.settingsSaveFailed", { error: String(err) }), "", "error");
     });
   },
 
@@ -504,11 +506,12 @@ export const useShellStore = create<ShellState>((set, get) => ({
     const { themeId, rhine, fontSize: prevSize } = get();
     applyDomTheme(themeId, rhine.accent, clamped);
     set({ fontSize: clamped });
-    void apiSend("PATCH", "/api/system/settings", { font_size: clamped }).catch(() => {
+    void apiSend("PATCH", "/api/system/settings", { font_size: clamped }).catch((err) => {
       if (get().fontSize === clamped) {
         applyDomTheme(get().themeId, get().rhine.accent, prevSize);
         set({ fontSize: prevSize });
       }
+      get().pushToast(i18n.t("store.settingsSaveFailed", { error: String(err) }), "", "error");
     });
   },
 
@@ -519,16 +522,20 @@ export const useShellStore = create<ShellState>((set, get) => ({
     const next = !prev;
     const interval = get().autoUpdateInterval;
     set({ autoUpdateEnabled: next });
-    void apiSend("PATCH", "/api/system/settings", { auto_update_enabled: next }).catch(() => {
-      if (get().autoUpdateEnabled === next) {
-        set({ autoUpdateEnabled: prev });
-      }
-    });
-    get().pushToast(
-      i18n.t("store.autoUpdateTitle"),
-      next && interval > 0 ? i18n.t("store.autoUpdateOn", { minutes: interval }) : i18n.t("store.autoUpdateOff"),
-      "info"
-    );
+    void apiSend("PATCH", "/api/system/settings", { auto_update_enabled: next })
+      .then(() => {
+        get().pushToast(
+          i18n.t("store.autoUpdateTitle"),
+          next && interval > 0 ? i18n.t("store.autoUpdateOn", { minutes: interval }) : i18n.t("store.autoUpdateOff"),
+          "info"
+        );
+      })
+      .catch((err) => {
+        if (get().autoUpdateEnabled === next) {
+          set({ autoUpdateEnabled: prev });
+        }
+        get().pushToast(i18n.t("store.settingsSaveFailed", { error: String(err) }), "", "error");
+      });
   },
 
   /** 切换指定行情更新区域，允许取消全部区域形成空数组。 */
@@ -536,10 +543,11 @@ export const useShellStore = create<ShellState>((set, get) => ({
     const current = get().updateRegions;
     const next = current.includes(region) ? current.filter((r) => r !== region) : [...current, region];
     set({ updateRegions: next });
-    void apiSend("PATCH", "/api/system/settings", { update_regions: next }).catch(() => {
+    void apiSend("PATCH", "/api/system/settings", { update_regions: next }).catch((err) => {
       if (get().updateRegions === next) {
         set({ updateRegions: current });
       }
+      get().pushToast(i18n.t("store.settingsSaveFailed", { error: String(err) }), "", "error");
     });
   },
 

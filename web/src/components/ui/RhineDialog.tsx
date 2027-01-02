@@ -103,10 +103,20 @@ export const RhineDialog: React.FC<RhineDialogProps> = ({
     }
   }, [open, resizable, resolvedSizeKey, minWidth, minHeight]);
 
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    };
+  }, []);
+
   const startResize = (dir: "e" | "s" | "se", e: React.PointerEvent) => {
     if (!resizable || !contentRef.current) return;
     e.preventDefault();
     e.stopPropagation();
+    resizeCleanupRef.current?.();
     const rect = contentRef.current.getBoundingClientRect();
     const startX = e.clientX;
     const startY = e.clientY;
@@ -126,12 +136,18 @@ export const RhineDialog: React.FC<RhineDialogProps> = ({
       setCustomSize({ width: latestW, height: latestH });
     };
 
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      resizeCleanupRef.current = null;
+    };
+
+    const onUp = () => {
+      cleanup();
       writeSavedDialogSize(resolvedSizeKey, latestW, latestH);
     };
 
+    resizeCleanupRef.current = cleanup;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
   };

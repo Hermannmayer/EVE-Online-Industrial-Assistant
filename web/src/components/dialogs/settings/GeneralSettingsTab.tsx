@@ -2,7 +2,7 @@
  * 系统设置对话框「常规」分组面板。
  */
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { detectSystemLanguage, type LanguagePreference } from "../../../i18n";
 import { RhineButton, RhineInput, RhineSelect } from "../../ui/RhineControls";
@@ -48,6 +48,11 @@ export const GeneralSettingsTab: React.FC<{
     setAboutVisible,
   } = general;
   const systemLangLabel = detectSystemLanguage() === "en-US" ? "English" : t("dialogs.settings.generalSettings.langZhCN");
+  const [fontInputDraft, setFontInputDraft] = useState(String(fontDraft));
+
+  useEffect(() => {
+    setFontInputDraft(String(fontDraft));
+  }, [fontDraft]);
 
   return (
 
@@ -70,8 +75,25 @@ export const GeneralSettingsTab: React.FC<{
                       type="number"
                       min={10}
                       max={20}
-                      value={fontDraft}
-                      onChange={(e) => setFontDraft(Number(e.target.value))}
+                      value={fontInputDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setFontInputDraft(raw);
+                        const num = Number(raw);
+                        if (raw.trim() !== "" && Number.isFinite(num)) {
+                          setFontDraft(num);
+                        }
+                      }}
+                      onBlur={() => {
+                        const num = Number(fontInputDraft.trim());
+                        if (!fontInputDraft.trim() || !Number.isFinite(num)) {
+                          setFontInputDraft(String(fontDraft));
+                          return;
+                        }
+                        const clamped = Math.min(20, Math.max(10, Math.round(num)));
+                        setFontDraft(clamped);
+                        setFontInputDraft(String(clamped));
+                      }}
                       className="w-24"
                     />
                     <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-sm)" }}>

@@ -9,7 +9,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiSend, fmtEvePrice, fmtNum } from "../../../lib/api";
-import { copyToClipboard } from "../../../lib/desktop";
+import { closeToolWindow, copyToClipboard } from "../../../lib/desktop";
 import { safeStorageGet, safeStorageSet } from "../../../lib/safeStorage";
 import { RhineBadge, RhineButton } from "../../../components/ui/RhineControls";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
@@ -39,6 +39,32 @@ export const TradeCartWindow: React.FC = () => {
   const pushToast = useShellStore((s) => s.pushToast);
   const cartEventTick = useShellStore((s) => s.eventVersion.trade_cart_changed || 0);
   const prevCartTick = useRef(cartEventTick);
+  const cartReqIdRef = useRef(0);
+  const liqReqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cartReqIdRef.current += 1;
+      liqReqIdRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName?.toUpperCase() ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"], [role="menu"]')) return;
+      e.preventDefault();
+      void closeToolWindow("trade-cart");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const [tab, setTab] = useState<CartTab>("hauling_buy");
   const [copyLang, setCopyLang] = useState<CopyLang>(() => {
@@ -55,27 +81,33 @@ export const TradeCartWindow: React.FC = () => {
   const [liqLoading, setLiqLoading] = useState(false);
 
   const loadCart = useCallback(async () => {
+    const reqId = ++cartReqIdRef.current;
     setLoading(true);
     try {
       const res = await apiGet<{ groups: CartGroup[]; summary: CartSummary }>("/api/commerce/trade/cart");
+      if (!mountedRef.current || reqId !== cartReqIdRef.current) return;
       setGroups(res.groups || []);
       setSummary(res.summary || { count: 0, amount: 0, volume: 0, profit: 0 });
     } catch (err) {
+      if (!mountedRef.current || reqId !== cartReqIdRef.current) return;
       pushToast(i18n.t("windows.commerce.tradeCart.loadFailed"), String(err), "error");
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === cartReqIdRef.current) setLoading(false);
     }
   }, [pushToast]);
 
   const loadLiquidation = useCallback(async () => {
+    const reqId = ++liqReqIdRef.current;
     setLiqLoading(true);
     try {
       const res = await apiGet<LiquidationResp>("/api/commerce/trade/liquidation?stale_days=7&period_days=30");
+      if (!mountedRef.current || reqId !== liqReqIdRef.current) return;
       setLiqData(res);
     } catch {
+      if (!mountedRef.current || reqId !== liqReqIdRef.current) return;
       setLiqData(null);
     } finally {
-      setLiqLoading(false);
+      if (mountedRef.current && reqId === liqReqIdRef.current) setLiqLoading(false);
     }
   }, []);
 

@@ -100,6 +100,10 @@ export function useStorageActions(data: StorageData) {
 
   const handleSaveQty = async () => {
     if (!editQtyRow) return;
+    if (!Number.isFinite(editQtyVal) || editQtyVal < 0) {
+      pushToast(t("storage.toasts.invalidParams"), t("storage.toasts.invalidNumberInput"), "warning");
+      return;
+    }
     const qty = Math.max(0, Math.round(editQtyVal));
     try {
       await apiSend("PATCH", `/api/inventory/items/${editQtyRow.id}`, { quantity: qty });
@@ -121,6 +125,15 @@ export function useStorageActions(data: StorageData) {
   const handleDeleteItems = async (rows: InventoryItemRow[]) => {
     const ids = rows.map((r) => r.id).filter((id) => id > 0);
     if (!ids.length) return;
+    const ok = await useShellStore.getState().openConfirm({
+      title: t("storage.toasts.confirmDeleteItemsTitle"),
+      message:
+        ids.length === 1
+          ? t("storage.toasts.confirmDeleteItemMsg", { name: itemDisplayName(rows[0]) })
+          : t("storage.toasts.confirmDeleteItemsMsg", { count: ids.length }),
+      danger: true,
+    });
+    if (!ok) return;
     try {
       if (ids.length === 1) {
         await apiSend("DELETE", `/api/inventory/items/${ids[0]}`);
@@ -227,6 +240,15 @@ export function useStorageActions(data: StorageData) {
   const handleDeleteBlueprints = async (rows: BlueprintRow[]) => {
     const ids = rows.map((r) => r.id).filter((id) => id > 0);
     if (!ids.length) return;
+    const ok = await useShellStore.getState().openConfirm({
+      title: t("storage.toasts.confirmDeleteBlueprintsTitle"),
+      message:
+        ids.length === 1
+          ? t("storage.toasts.confirmDeleteBlueprintMsg", { name: bpDisplayName(rows[0]) })
+          : t("storage.toasts.confirmDeleteBlueprintsMsg", { count: ids.length }),
+      danger: true,
+    });
+    if (!ok) return;
     try {
       if (ids.length === 1) {
         await apiSend("DELETE", `/api/inventory/blueprints/${ids[0]}`);
@@ -361,10 +383,23 @@ export function useStorageActions(data: StorageData) {
   const handleSaveBpEdit = async () => {
     if (!editBpMode || !editBpTargets.length) return;
     const ids = editBpTargets.map((r) => r.id);
+    const bpcTargets = editBpTargets.filter((r) => !r.is_bpo);
     const hasBpo = editBpTargets.some((r) => r.is_bpo);
-    const hasBpc = editBpTargets.some((r) => !r.is_bpo);
+    const hasBpc = bpcTargets.length > 0;
 
+    if ((editBpMode === "full" || editBpMode === "levels") && (!Number.isFinite(bpMe) || !Number.isFinite(bpTe))) {
+      pushToast(t("storage.toasts.invalidParams"), t("storage.toasts.invalidNumberInput"), "warning");
+      return;
+    }
+    if ((editBpMode === "full" || editBpMode === "cost") && (!Number.isFinite(bpCostRun) || bpCostRun < 0)) {
+      pushToast(t("storage.toasts.invalidParams"), t("storage.toasts.invalidNumberInput"), "warning");
+      return;
+    }
     if ((editBpMode === "full" || editBpMode === "runs") && editBpTargets.length === 1) {
+      if (!Number.isFinite(bpRuns)) {
+        pushToast(t("storage.toasts.invalidParams"), t("storage.toasts.invalidNumberInput"), "warning");
+        return;
+      }
       if (hasBpo && bpRuns < 0) {
         pushToast(
           t("storage.toasts.invalidParams"),
@@ -382,7 +417,18 @@ export function useStorageActions(data: StorageData) {
         return;
       }
     }
+    if (editBpMode === "runs" && editBpTargets.length > 1) {
+      if (bpcTargets.length === 0) {
+        pushToast(t("storage.toasts.invalidParams"), t("storage.toasts.bpRunsNoBpc"), "warning");
+        return;
+      }
+      if (!Number.isFinite(bpRuns) || bpRuns < 1) {
+        pushToast(t("storage.toasts.invalidParams"), t("storage.toasts.bpcRunsMinimum"), "warning");
+        return;
+      }
+    }
 
+    let partialMutated = false;
     try {
       if (editBpMode === "hangar") {
         if (!bpTargetHangar) return;
@@ -407,18 +453,20 @@ export function useStorageActions(data: StorageData) {
         }
         await apiSend("PATCH", `/api/inventory/blueprints/${ids[0]}`, body);
       } else {
-        const body: Record<string, unknown> = { blueprint_ids: ids };
+        const targetIds = editBpMode === "runs" ? bpcTargets.map((r) => r.id) : ids;
+        const body: Record<string, unknown> = { blueprint_ids: targetIds };
         if (editBpMode === "full" || editBpMode === "levels") {
           body.me_level = Math.max(0, Math.min(10, Math.round(bpMe)));
           body.te_level = Math.max(0, Math.min(20, Math.round(bpTe)));
         }
         if (editBpMode === "runs") {
-          body.runs = Math.max(hasBpc ? 1 : 0, Math.round(bpRuns));
+          body.runs = Math.max(1, Math.round(bpRuns));
         }
         if (editBpMode === "full" || editBpMode === "cost") {
           body.cost_per_run = Math.max(0, Number(bpCostRun) || 0);
         }
         await apiSend("POST", "/api/inventory/blueprints/batch-update", body);
+        partialMutated = true;
         if (editBpMode === "full" && bpTargetHangar) {
           await apiSend("POST", "/api/inventory/blueprints/batch-move", {
             blueprint_ids: ids,
@@ -426,10 +474,13 @@ export function useStorageActions(data: StorageData) {
           });
         }
       }
+      const skippedBpo = editBpMode === "runs" && editBpTargets.length > 1 ? editBpTargets.length - bpcTargets.length : 0;
       pushToast(
         t("storage.toasts.blueprintUpdated"),
         ids.length === 1
           ? bpDisplayName(editBpTargets[0])
+          : skippedBpo > 0
+          ? t("storage.toasts.bpRunsPartialUpdated", { updated: bpcTargets.length, skipped: skippedBpo })
           : t("storage.toasts.blueprintsUpdatedMsg", { count: ids.length }),
         "success"
       );
@@ -438,6 +489,9 @@ export function useStorageActions(data: StorageData) {
       await loadBlueprints(hangarId);
     } catch (err) {
       pushToast(t("storage.toasts.blueprintUpdateFailed"), String(err), "error");
+      if (partialMutated) {
+        await loadBlueprints(hangarId);
+      }
     }
   };
 

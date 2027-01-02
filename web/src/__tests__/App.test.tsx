@@ -110,15 +110,19 @@ describe("App", () => {
     render(<App />);
 
     const queryEl = await screen.findByTestId("page-query");
-    expect(queryEl.parentElement?.className).not.toContain("hidden");
+    expect(queryEl).toBeVisible();
+    expect(queryEl.parentElement).not.toHaveAttribute("aria-hidden", "true");
 
     act(() => {
       useShellStore.getState().setNav("industry");
     });
 
     const industryEl = await screen.findByTestId("page-industry");
-    expect(industryEl.parentElement?.className).not.toContain("hidden");
-    expect(queryEl.parentElement?.className).toContain("hidden");
+    expect(industryEl).toBeVisible();
+    expect(industryEl.parentElement).not.toHaveAttribute("aria-hidden", "true");
+    expect(queryEl.parentElement?.hidden).toBe(false);
+    expect(queryEl.parentElement).toHaveClass("hidden");
+    expect(queryEl).toBeInTheDocument();
   });
 
   it("EventSource 建连后接收消息更新状态，出错时降级为 5s 轮询任务列表", async () => {

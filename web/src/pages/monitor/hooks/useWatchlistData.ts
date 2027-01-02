@@ -38,9 +38,28 @@ export function useWatchlistData({ pushToast, sseVersion, active = true }: UseWa
   const [showMaterials, setShowMaterials] = useState<boolean>(true);
 
   const prevSseRef = useRef(sseVersion);
+  const pushToastRef = useRef(pushToast);
+  pushToastRef.current = pushToast;
+  const i18nRef = useRef(i18n);
+  i18nRef.current = i18n;
+  const listReqIdRef = useRef(0);
+  const detailReqIdRef = useRef(0);
+  const alertReqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      listReqIdRef.current += 1;
+      detailReqIdRef.current += 1;
+      alertReqIdRef.current += 1;
+    };
+  }, []);
 
   const loadList = useCallback(
     async (keepSelection = true, forceFresh = false) => {
+      const reqId = ++listReqIdRef.current;
       setLoading(true);
       try {
         const params = new URLSearchParams({ sort: sortKey });
@@ -54,6 +73,7 @@ export function useWatchlistData({ pushToast, sseVersion, active = true }: UseWa
           STALE_TIME.MARKET,
           forceFresh
         );
+        if (!mountedRef.current || reqId !== listReqIdRef.current) return;
         const nextItems = res.items || [];
         setItems(nextItems);
         if (res.hubs && res.hubs.length > 0) setHubs(res.hubs);
@@ -62,20 +82,22 @@ export function useWatchlistData({ pushToast, sseVersion, active = true }: UseWa
           return nextItems.length > 0 ? nextItems[0].id : null;
         });
       } catch (err) {
-        pushToast(
-          i18n.t("monitor.common.watchlist"),
-          i18n.t("monitor.common.loadFailed", { error: String(err) }),
+        if (!mountedRef.current || reqId !== listReqIdRef.current) return;
+        pushToastRef.current(
+          i18nRef.current.t("monitor.common.watchlist"),
+          i18nRef.current.t("monitor.common.loadFailed", { error: String(err) }),
           "error"
         );
       } finally {
-        setLoading(false);
+        if (mountedRef.current && reqId === listReqIdRef.current) setLoading(false);
       }
     },
-    [filterRegion, sortKey, pushToast]
+    [filterRegion, sortKey]
   );
 
   const checkAlerts = useCallback(
     async (manual = false) => {
+      const reqId = ++alertReqIdRef.current;
       if (manual) setCheckingAlerts(true);
       try {
         const res = await fetchCached(
@@ -84,39 +106,42 @@ export function useWatchlistData({ pushToast, sseVersion, active = true }: UseWa
           STALE_TIME.PLANS,
           manual
         );
+        if (!mountedRef.current || reqId !== alertReqIdRef.current) return;
         setAlertState(res);
         if (manual) {
           const hit = res.threshold_count > 0;
-          pushToast(
-            i18n.t("monitor.watchlist.alerts.done"),
+          pushToastRef.current(
+            i18nRef.current.t("monitor.watchlist.alerts.done"),
             hit
               ? res.summary ||
-                  i18n.t("monitor.watchlist.alerts.triggered", {
+                  i18nRef.current.t("monitor.watchlist.alerts.triggered", {
                     count: res.threshold_count,
                   })
-              : i18n.t("monitor.watchlist.alerts.none"),
+              : i18nRef.current.t("monitor.watchlist.alerts.none"),
             hit ? "warning" : "info"
           );
         }
       } catch {
-        if (manual) {
-          pushToast(
-            i18n.t("monitor.watchlist.alerts.title"),
-            i18n.t("monitor.watchlist.alerts.requestFailed"),
+        if (manual && mountedRef.current && reqId === alertReqIdRef.current) {
+          pushToastRef.current(
+            i18nRef.current.t("monitor.watchlist.alerts.title"),
+            i18nRef.current.t("monitor.watchlist.alerts.requestFailed"),
             "error"
           );
         }
       } finally {
-        if (manual) setCheckingAlerts(false);
+        if (manual && mountedRef.current && reqId === alertReqIdRef.current) setCheckingAlerts(false);
       }
     },
-    [pushToast]
+    []
   );
 
   const loadDetail = useCallback(
     async (itemId: number | null, days: number, includeMaterials: boolean, forceFresh = false) => {
+      const reqId = ++detailReqIdRef.current;
       if (itemId === null) {
         setDetail(null);
+        setDetailLoading(false);
         return;
       }
       setDetailLoading(true);
@@ -130,19 +155,21 @@ export function useWatchlistData({ pushToast, sseVersion, active = true }: UseWa
           STALE_TIME.MARKET,
           forceFresh
         );
+        if (!mountedRef.current || reqId !== detailReqIdRef.current) return;
         setDetail(res);
       } catch (err) {
+        if (!mountedRef.current || reqId !== detailReqIdRef.current) return;
         setDetail(null);
-        pushToast(
-          i18n.t("monitor.watchlist.detail.title"),
-          i18n.t("monitor.watchlist.detail.loadFailed", { error: String(err) }),
+        pushToastRef.current(
+          i18nRef.current.t("monitor.watchlist.detail.title"),
+          i18nRef.current.t("monitor.watchlist.detail.loadFailed", { error: String(err) }),
           "error"
         );
       } finally {
-        setDetailLoading(false);
+        if (mountedRef.current && reqId === detailReqIdRef.current) setDetailLoading(false);
       }
     },
-    [pushToast]
+    []
   );
 
   useEffect(() => {

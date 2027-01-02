@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { closeToolWindow } from "../../../lib/desktop";
 import { RhineButton, RhineCard, RhineSearchField, RhineSelect, WindowPinButton } from "../../../components/ui/RhineControls";
 import { RhineDataTable } from "../../../components/table/RhineDataTable";
 import { MarketSourceSelect } from "../../../components/commerce/MarketSourceSelect";
@@ -97,6 +98,22 @@ export const AllItemsBrowser: React.FC<AllItemsBrowserProps> = (props) => {
     });
   };
   const standalone = props.standalone ?? false;
+
+  useEffect(() => {
+    if (!standalone) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName?.toUpperCase() ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"], [role="menu"]')) return;
+      e.preventDefault();
+      void closeToolWindow("all-items");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [standalone]);
+
   const { awarenessMap } = useInventoryAwareness();
   const itemColumns = useMemo(() => allItemCols(t, awarenessMap), [t, awarenessMap]);
   const defaultColumnVisibility = useMemo(() => ({ en_name: false }), []);
@@ -110,7 +127,7 @@ export const AllItemsBrowser: React.FC<AllItemsBrowserProps> = (props) => {
             <h1 className="text-[14px] font-semibold">{t("query.allItems.title")}</h1>
             {onTop && (
               <span className="px-1 rounded-[2px] font-mono font-bold text-[10px] bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/50">
-                PIN
+                {t("controls.pinShort")}
               </span>
             )}
           </div>

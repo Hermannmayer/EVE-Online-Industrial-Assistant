@@ -97,6 +97,17 @@ export const CostBreakdownWindow: React.FC = () => {
   const [data, setData] = useState<CostBreakdownDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const reqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqIdRef.current += 1;
+    };
+  }, []);
+
   const [matPriceOverride, setMatPriceOverride] = useState<"" | "tiered" | "buy" | "sell">("");
   const [viewTab, setViewTab] = useState<"direct" | "raw">("direct");
   const { sortKey: rawSortKey, sortDir: rawSortDir, toggleSort: toggleRawSort, indicator: rawIndicator } =
@@ -107,17 +118,20 @@ export const CostBreakdownWindow: React.FC = () => {
 
   const load = useCallback(async () => {
     if (!planId) return;
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError("");
     try {
       const qs = matPriceOverride ? `?price_type_mat=${matPriceOverride}` : "";
       const res = await apiGet<CostBreakdownDto>(`/api/industry/plans/${planId}/cost-breakdown${qs}`);
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setData(res);
     } catch (err) {
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setError(String(err));
       setData(null);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqIdRef.current) setLoading(false);
     }
   }, [planId, matPriceOverride]);
 
@@ -314,7 +328,7 @@ export const CostBreakdownWindow: React.FC = () => {
               </div>
               <div ref={tableScrollRef} className="flex-1 min-h-0 overflow-auto">
                 {viewTab === "raw" && rawPen ? (
-                  <table className="w-full text-left border-collapse">
+                  <table className="w-full min-w-[640px] text-left border-collapse">
                     <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                       <tr>
                         <th className="px-2 py-1.5 cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleRawSort("name", "asc")}>
@@ -371,7 +385,7 @@ export const CostBreakdownWindow: React.FC = () => {
                     </tbody>
                   </table>
                 ) : (
-                  <table className="w-full text-left border-collapse">
+                  <table className="w-full min-w-[640px] text-left border-collapse">
                     <thead className="sticky top-0 bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)]">
                       <tr>
                         <th className="px-2 py-1.5">{t("windows.common.column.material")}</th>

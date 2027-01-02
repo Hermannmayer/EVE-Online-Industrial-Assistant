@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiGet, apiSend } from "../../lib/api";
+import { apiFetch, apiGet, apiSend } from "../../lib/api";
+import type { paths } from "../../lib/api-types.generated";
 import { HelpPopover } from "../../components/ui/HelpPopover";
 import { RhineBadge, RhineButton, RhineSelect, RhineTabs } from "../../components/ui/RhineControls";
 import { OnboardingChecklistCard } from "../../components/onboarding/OnboardingChecklistCard";
@@ -169,13 +170,28 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
     }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     const qs = new URLSearchParams({
       owner,
       range_key: rangeKey,
       exclude_internal: String(excludeInternal),
     });
-    window.open(`/api/financial/export.csv?${qs.toString()}`, "_blank", "noopener,noreferrer");
+    const exportPath: keyof paths = "/api/financial/export.csv";
+    try {
+      const resp = await apiFetch(`${exportPath}?${qs.toString()}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `financial-${owner}-${rangeKey}.csv`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      pushToast(t("dashboard.exportCsvFailed"), String(err), "error");
+    }
   };
 
   const kpi = overview?.kpi;
@@ -251,7 +267,7 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
           </label>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {overview?.settings.last_synced_at && (
             <span className="text-[10px] text-[var(--text-secondary)] tabular-nums">
               {t("dashboard.lastSync", { time: overview.settings.last_synced_at })}
@@ -278,7 +294,7 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
           >
             {syncing ? t("dashboard.syncing") : t("dashboard.syncLedger")}
           </RhineButton>
-          <RhineButton size="compact" onClick={handleExportCsv}>
+          <RhineButton size="compact" onClick={() => void handleExportCsv()}>
             {t("dashboard.exportCsv")}
           </RhineButton>
         </div>
@@ -344,7 +360,8 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
         </div>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 shrink-0">
+      <div className="@container shrink-0">
+      <div className="grid grid-cols-2 @min-[680px]:grid-cols-3 @min-[960px]:grid-cols-5 gap-2">
         <button
           type="button"
           onClick={() => {
@@ -368,9 +385,16 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
           </div>
         </button>
 
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           onClick={() => switchTab("items")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              switchTab("items");
+            }
+          }}
           className="text-left px-3 py-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--primary)] transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
@@ -406,7 +430,7 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
                 })
               : "—"}
           </div>
-        </button>
+        </div>
 
         <button
           type="button"
@@ -458,9 +482,16 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
           </div>
         </button>
 
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           onClick={focusOpsSection}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              focusOpsSection();
+            }
+          }}
           className="text-left px-3 py-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--bg-surface)] hover:border-[var(--primary)] transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
@@ -478,7 +509,8 @@ export const FinancialDashboardPage: React.FC<{ active?: boolean }> = ({ active 
           <div className="text-[10px] text-[var(--text-secondary)] truncate">
             {query.dashboard?.occupancy?.summary || t("dashboard.kpi.opsSub")}
           </div>
-        </button>
+        </div>
+      </div>
       </div>
 
       <div className="shrink-0">

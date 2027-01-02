@@ -203,17 +203,17 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
         <span>{navCollapsed ? t("shell.expandSidebar") : t("shell.collapseSidebar")}</span>
       </button>
       {!navCollapsed && (
-        <div className="flex items-center justify-center gap-0.5 h-[50px]">
+        <div className="grid grid-cols-3 gap-0.5 h-[50px] px-0.5">
           <button
             type="button"
             data-testid="sidebar-btn-hangar"
             title={t("shell.hangarSettings")}
             onClick={onOpenHangar}
             style={{ fontSize: "var(--fs-xs)" }}
-            className="w-[46px] h-[46px] overflow-hidden flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
+            className="min-w-0 h-[46px] px-0.5 overflow-hidden flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
           >
             <RhineIcon name="warehouse" size={18} />
-            <span className="max-w-full truncate">{t("shell.hangarShort")}</span>
+            <span className="max-w-full truncate leading-tight">{t("shell.hangarShort")}</span>
           </button>
           <button
             type="button"
@@ -221,10 +221,10 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
             title={t("shell.charSettings")}
             onClick={onOpenChar}
             style={{ fontSize: "var(--fs-xs)" }}
-            className="w-[46px] h-[46px] overflow-hidden flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
+            className="min-w-0 h-[46px] px-0.5 overflow-hidden flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
           >
             <RhineIcon name="user" size={18} />
-            <span className="max-w-full truncate">{t("shell.charShort")}</span>
+            <span className="max-w-full truncate leading-tight">{t("shell.charShort")}</span>
           </button>
           <button
             type="button"
@@ -232,10 +232,10 @@ export const AppShellSidebar: React.FC<AppShellSidebarProps> = ({
             title={t("shell.systemSettings")}
             onClick={onOpenSystem}
             style={{ fontSize: "var(--fs-xs)" }}
-            className="w-[46px] h-[46px] overflow-hidden flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
+            className="min-w-0 h-[46px] px-0.5 overflow-hidden flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] rounded-[2px] cursor-pointer transition-colors"
           >
             <RhineIcon name="gear-six" size={18} />
-            <span className="max-w-full truncate">{t("shell.systemShort")}</span>
+            <span className="max-w-full truncate leading-tight">{t("shell.systemShort")}</span>
           </button>
         </div>
       )}

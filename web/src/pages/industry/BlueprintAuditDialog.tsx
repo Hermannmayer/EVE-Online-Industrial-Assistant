@@ -6,6 +6,7 @@ import { RhineBadge, RhineButton } from "../../components/ui/RhineControls";
 import { RhineDialog } from "../../components/ui/RhineDialog";
 import { apiGet, apiSend } from "../../lib/api";
 import { copyToClipboard } from "../../lib/desktop";
+import { useShellStore } from "../../stores/useShellStore";
 
 export interface BlueprintAuditItem {
   plan_id: number;
@@ -120,6 +121,12 @@ export const BlueprintAuditDialog: React.FC<{
   };
 
   const handleOutsourceChild = async (item: BlueprintAuditItem) => {
+    const ok = await useShellStore.getState().openConfirm({
+      title: t("industry.audit.outsourceConfirmTitle"),
+      message: t("industry.audit.outsourceConfirmMsg", { name: item.product_name }),
+      danger: true,
+    });
+    if (!ok) return;
     setBusyId(item.plan_id);
     try {
       await apiSend("DELETE", `/api/industry/plans/${item.plan_id}`);

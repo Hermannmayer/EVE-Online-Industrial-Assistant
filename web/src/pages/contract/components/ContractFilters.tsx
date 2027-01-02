@@ -132,7 +132,8 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
     issuer,
     setIssuer,
   } = thresholds;
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isEn = (i18n.language || "").toLowerCase().startsWith("en");
   const [moreOpen, setMoreOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -281,7 +282,9 @@ export const ContractFilters: React.FC<ContractFiltersProps> = ({
                     : "bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {t(opt.label, { defaultValue: opt.label })}
+                {isEn
+                  ? (opt as TechLevelOption & { en_label?: string }).en_label || t(opt.label, { defaultValue: opt.label })
+                  : t(opt.label, { defaultValue: opt.label })}
               </button>
             );
           })}

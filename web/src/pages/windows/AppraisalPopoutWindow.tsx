@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { apiSend } from "../../lib/api";
 import { readFromClipboard, subscribeWindowEvent } from "../../lib/desktop";
 import { RhineButton, RhineSelect } from "../../components/ui/RhineControls";
+import { useTableVirtualizer } from "../../components/table/useTableVirtualizer";
 import { StandaloneToolWindowShell, useCopyFeedback } from "./StandaloneToolWindowShell";
 import {
   DISCOUNT_PRESETS,
@@ -169,6 +170,10 @@ export const AppraisalPopoutWindow: React.FC = () => {
         matched: totals.matched_count,
         unmatched: totals.unmatched_count,
       });
+  const { scrollRef, indices, topPad, bottomPad } = useTableVirtualizer(rows.length, {
+    estimateSize: 40,
+    overscan: 10,
+  });
 
   return (
     <StandaloneToolWindowShell
@@ -294,14 +299,17 @@ export const AppraisalPopoutWindow: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)]">
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto rounded-[2px] border border-[var(--border)] bg-[var(--bg-surface)]">
           {rows.length === 0 ? (
             <div className="h-full flex items-center justify-center text-[var(--text-secondary)] px-4 text-center">
               {t("windows.appraisal.emptyHint")}
             </div>
           ) : (
             <div className="divide-y divide-[var(--border)]/50">
-              {rows.map((row, idx) => (
+              {topPad > 0 && <div aria-hidden="true" style={{ height: topPad }} />}
+              {indices.map((idx) => {
+                const row = rows[idx]!;
+                return (
                 <div
                   key={`${row.type_id ?? row.raw_name}-${idx}`}
                   className={`flex items-center justify-between gap-2 px-2.5 py-1.5 ${
@@ -327,7 +335,9 @@ export const AppraisalPopoutWindow: React.FC = () => {
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
+              {bottomPad > 0 && <div aria-hidden="true" style={{ height: bottomPad }} />}
             </div>
           )}
         </div>

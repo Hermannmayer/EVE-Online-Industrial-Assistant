@@ -7,10 +7,15 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, fmtNum } from "../../../lib/api";
 import { ItemIcon } from "../../../components/ui/RhineIcon";
-import { RhineButton } from "../../../components/ui/RhineControls";
+import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { useTableVirtualizer } from "../../../components/table/useTableVirtualizer";
 import { StandaloneToolWindowShell, useCopyFeedback } from "../StandaloneToolWindowShell";
 import { parseIntParam } from "./helpers";
+
+interface HangarOption {
+  id: number;
+  name: string;
+}
 
 /* ============================================================================
  * 10. MaterialCoverageWindow (/window/material-coverage?hangarId=&hangarName=)
@@ -35,28 +40,64 @@ interface MaterialCoverageResp {
 
 export const MaterialCoverageWindow: React.FC = () => {
   const { t } = useTranslation();
-  const [sp] = useSearchParams();
+  const [sp, setSearchParams] = useSearchParams();
   const hangarId = parseIntParam(sp.get("hangarId"), 0);
   const hangarName = sp.get("hangarName") || "";
   const toolKey = `material-coverage:${hangarId}`;
   const { copyNotice, copyText } = useCopyFeedback();
 
+  const [hangars, setHangars] = useState<HangarOption[]>([]);
   const [data, setData] = useState<MaterialCoverageResp | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const reqIdRef = React.useRef(0);
+  const mountedRef = React.useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqIdRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void apiGet<{ items?: HangarOption[] }>("/api/inventory/hangars")
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.items) ? res.items : [];
+        setHangars(list);
+        if (!hangarId && list.length > 0) {
+          setSearchParams(
+            { hangarId: String(list[0].id), hangarName: list[0].name || "" },
+            { replace: true }
+          );
+        }
+      })
+      .catch(() => {
+        if (active) setHangars([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hangarId, setSearchParams]);
 
   const load = useCallback(async () => {
     if (!hangarId) return;
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError("");
     try {
       const res = await apiGet<MaterialCoverageResp>(`/api/industry/hangars/${hangarId}/material-coverage`);
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setData(res);
     } catch (err) {
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setData(null);
       setError(String(err));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqIdRef.current) setLoading(false);
     }
   }, [hangarId]);
 
@@ -76,6 +117,23 @@ export const MaterialCoverageWindow: React.FC = () => {
         name: data?.hangar_name || hangarName || `#${hangarId}`,
       })}
       subtitle={t("windows.viewer.materialCoverage.subtitle", { pct: pct.toFixed(1) })}
+      headerActions={
+        hangars.length > 0 ? (
+          <RhineSelect
+            size="compact"
+            value={hangarId ? String(hangarId) : ""}
+            onChange={(val) => {
+              const target = hangars.find((h) => String(h.id) === val);
+              setSearchParams(
+                { hangarId: val, hangarName: target?.name || "" },
+                { replace: true }
+              );
+            }}
+            options={hangars.map((h) => ({ value: String(h.id), label: h.name || `#${h.id}` }))}
+            className="min-w-[140px]"
+          />
+        ) : undefined
+      }
       onRefresh={() => void load()}
       copyNotice={copyNotice}
       statusText={t("windows.viewer.materialCoverage.status", {

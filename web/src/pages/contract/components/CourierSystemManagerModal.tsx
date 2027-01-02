@@ -2,7 +2,7 @@
  * 跑快递规避黑名单与信任近道白名单二级管理弹窗。
  */
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
 import { RhineBadge, RhineButton, RhineSearchField } from "../../../components/ui/RhineControls";
@@ -66,9 +66,11 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
   const [presets, setPresets] = useState<RiskPresetItem[]>([]);
   const [presetsOpen, setPresetsOpen] = useState(true);
   const [presetsLoading, setPresetsLoading] = useState(false);
+  const searchReqIdRef = useRef(0);
 
   useEffect(() => {
     if (open) setTab(initialTab);
+    else searchReqIdRef.current += 1;
   }, [open, initialTab]);
 
   useEffect(() => {
@@ -88,12 +90,14 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
     return () => {
       active = false;
     };
-  }, [open, tab, presets.length, pushToast]);
+  }, [open, tab, presets.length, pushToast, t]);
 
   const runSearch = useCallback(async (q: string) => {
+    const reqId = ++searchReqIdRef.current;
     const trimmed = q.trim();
     if (!trimmed) {
       setSearchResults([]);
+      setSearching(false);
       return;
     }
     setSearching(true);
@@ -101,11 +105,14 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
       const res = await apiGet<{ items: SystemSearchItem[] }>(
         `/api/commerce/contracts/courier/systems/search?q=${encodeURIComponent(trimmed)}&limit=30`
       );
+      if (reqId !== searchReqIdRef.current) return;
       setSearchResults(res.items || []);
     } catch (err) {
-      pushToast(t("contract.sysMgr.searchFailed"), String(err), "error");
+      if (reqId === searchReqIdRef.current) {
+        pushToast(t("contract.sysMgr.searchFailed"), String(err), "error");
+      }
     } finally {
-      setSearching(false);
+      if (reqId === searchReqIdRef.current) setSearching(false);
     }
   }, [pushToast, t]);
 
@@ -164,7 +171,18 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
 
   const currentList = tab === "avoid" ? avoidSystems : whitelistSystems;
   const handleRemove = tab === "avoid" ? removeFromAvoid : removeFromWhitelist;
-  const handleClear = () => {
+  const handleClear = async () => {
+    const count = currentList.length;
+    if (count === 0) return;
+    const ok = await useShellStore.getState().openConfirm({
+      title: t("contract.sysMgr.clearConfirmTitle"),
+      message:
+        tab === "avoid"
+          ? t("contract.sysMgr.clearConfirmAvoid", { count })
+          : t("contract.sysMgr.clearConfirmWhitelist", { count }),
+      danger: true,
+    });
+    if (!ok) return;
     if (tab === "avoid") onChangeAvoid([]);
     else onChangeWhitelist([]);
   };
@@ -176,13 +194,18 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[760px] max-h-[84vh] flex flex-col border border-[var(--border)] bg-[var(--bg-surface)] rounded-[2px] shadow-2xl overflow-hidden text-[var(--text-primary)]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("contract.sysMgr.title")}
+        className="w-full max-w-[760px] max-h-[84vh] flex flex-col border border-[var(--border)] bg-[var(--bg-surface)] rounded-[2px] shadow-2xl overflow-hidden text-[var(--text-primary)]"
+      >
         {/* 标题栏 */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--border)] bg-[var(--bg-surface-light)] shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="text-[13px] font-semibold">{t("contract.sysMgr.title")}</span>
-            <RhineBadge tone="red">{t("contract.sysMgr.blacklistBadge", { count: avoidSystems.length })}</RhineBadge>
-            <RhineBadge tone="green">{t("contract.sysMgr.whitelistBadge", { count: whitelistSystems.length })}</RhineBadge>
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[var(--border)] bg-[var(--bg-surface-light)] shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[13px] font-semibold truncate">{t("contract.sysMgr.title")}</span>
+            <RhineBadge tone="red" className="shrink-0">{t("contract.sysMgr.blacklistBadge", { count: avoidSystems.length })}</RhineBadge>
+            <RhineBadge tone="green" className="shrink-0">{t("contract.sysMgr.whitelistBadge", { count: whitelistSystems.length })}</RhineBadge>
           </div>
           <RhineButton size="compact" onClick={onClose}>
             {t("contract.sysMgr.close")}
@@ -377,7 +400,7 @@ export const CourierSystemManagerModal: React.FC<CourierSystemManagerModalProps>
               {currentList.length > 0 && (
                 <button
                   type="button"
-                  onClick={handleClear}
+                  onClick={() => void handleClear()}
                   className="text-[10px] text-[var(--accent-red)] hover:underline cursor-pointer"
                 >
                   {t("contract.sysMgr.clear")}

@@ -1,6 +1,7 @@
 /** AI 助手顶栏：历史抽屉开关、可双击重命名标题、确认/自动模式胶囊、宽屏档位与独立窗口切换及常用动作。 */
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isImeEnter } from "../../../lib/ime";
 import { RhineIcon } from "../../ui/RhineIcon";
 import type { ExecutionMode } from "./types";
 
@@ -42,7 +43,27 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(sessionTitle);
+  const [moreOpen, setMoreOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
 
   useEffect(() => {
     if (!editing) setDraft(sessionTitle);
@@ -64,7 +85,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   };
 
   return (
-    <div className="h-10 shrink-0 px-2 flex items-center justify-between gap-1.5 border-b border-[var(--border)] bg-[var(--bg-surface)]">
+    <div className="@container h-10 shrink-0 px-2 flex items-center justify-between gap-1.5 border-b border-[var(--border)] bg-[var(--bg-surface)]">
       <div
         className="flex items-center gap-1.5 font-semibold text-[var(--text-bright)] min-w-0 flex-1"
         style={{ fontSize: "var(--fs-base)" }}
@@ -97,6 +118,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             onChange={(e) => setDraft(e.target.value)}
             onBlur={commitRename}
             onKeyDown={(e) => {
+              if (isImeEnter(e)) return;
               if (e.key === "Enter") commitRename();
               else if (e.key === "Escape") {
                 setDraft(sessionTitle);
@@ -156,7 +178,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             type="button"
             title={t("common.ai.header.toggleWidth")}
             onClick={onToggleWidthPreset}
-            className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
+            className="hidden @min-[420px]:inline-flex p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
           >
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
               <path d="M5.5 4L2 8l3.5 4M10.5 4L14 8l-3.5 4" />
@@ -169,7 +191,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             type="button"
             title={t("common.ai.header.popout")}
             onClick={onPopout}
-            className="p-1 text-[var(--text-secondary)] hover:text-[var(--accent-cyan)] cursor-pointer"
+            className="hidden @min-[420px]:inline-flex p-1 text-[var(--text-secondary)] hover:text-[var(--accent-cyan)] cursor-pointer"
           >
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
               <path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />
@@ -202,7 +224,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           type="button"
           title={t("common.ai.header.exportMarkdown")}
           onClick={onExportMarkdown}
-          className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
+          className="hidden @min-[420px]:inline-flex p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
         >
           <RhineIcon name="clipboard-text" size={13} />
         </button>
@@ -210,7 +232,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           type="button"
           title={t("common.ai.header.clearSession")}
           onClick={onClearSession}
-          className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
+          className="hidden @min-[420px]:inline-flex p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer"
         >
           <RhineIcon name="trash" size={13} />
         </button>
@@ -218,10 +240,45 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           type="button"
           title={t("common.ai.header.settings")}
           onClick={onOpenSettings}
-          className="p-1 text-[var(--text-secondary)] hover:text-[var(--primary)] cursor-pointer"
+          className="hidden @min-[420px]:inline-flex p-1 text-[var(--text-secondary)] hover:text-[var(--primary)] cursor-pointer"
         >
           <RhineIcon name="gear-six" size={13} />
         </button>
+        <div ref={moreRef} className="relative @min-[420px]:hidden">
+          <button
+            type="button"
+            title={t("common.ai.header.moreActions")}
+            aria-label={t("common.ai.header.moreActions")}
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((v) => !v)}
+            className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-bright)] cursor-pointer leading-none"
+          >
+            ⋯
+          </button>
+          {moreOpen && (
+            <div className="absolute right-0 top-full mt-1 z-50 min-w-[148px] py-1 rounded-[2px] border border-[var(--border)] bg-[var(--bg-elevated)] shadow-xl flex flex-col text-[12px]">
+              {!standalone && onToggleWidthPreset && (
+                <button type="button" onClick={() => { setMoreOpen(false); onToggleWidthPreset(); }} className="px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer">
+                  {t("common.ai.header.toggleWidth")}
+                </button>
+              )}
+              {!standalone && onPopout && (
+                <button type="button" onClick={() => { setMoreOpen(false); onPopout(); }} className="px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer">
+                  {t("common.ai.header.popout")}
+                </button>
+              )}
+              <button type="button" onClick={() => { setMoreOpen(false); onExportMarkdown(); }} className="px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer">
+                {t("common.ai.header.exportMarkdown")}
+              </button>
+              <button type="button" onClick={() => { setMoreOpen(false); onClearSession(); }} className="px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer">
+                {t("common.ai.header.clearSession")}
+              </button>
+              <button type="button" onClick={() => { setMoreOpen(false); onOpenSettings(); }} className="px-3 py-1.5 text-left hover:bg-[var(--bg-hover)] cursor-pointer">
+                {t("common.ai.header.settings")}
+              </button>
+            </div>
+          )}
+        </div>
         <button
           type="button"
           title={t("common.ai.header.closeEsc")}

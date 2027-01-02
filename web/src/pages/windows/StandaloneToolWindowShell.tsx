@@ -143,15 +143,15 @@ export const StandaloneToolWindowShell: React.FC<StandaloneToolWindowShellProps>
       {/* 内容区 */}
       <main className="flex-1 min-h-0 overflow-hidden flex flex-col">{children}</main>
 
-      {/* 底栏 36px */}
-      <footer className="h-9 shrink-0 flex items-center justify-between gap-2 px-3 bg-[var(--bg-surface)] border-t border-[var(--border)]">
-        <div className="flex items-center gap-3 min-w-0 text-[11px]">
+      {/* 底栏（允许在窄宽下换行防止操作按钮挤占状态文案） */}
+      <footer className="min-h-9 h-auto shrink-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-1 bg-[var(--bg-surface)] border-t border-[var(--border)]">
+        <div className="flex items-center gap-3 min-w-0 flex-1 text-[11px]">
           {statusText && <span className="text-[var(--text-secondary)] truncate">{statusText}</span>}
           {copyNotice && (
             <span className="text-[var(--accent-yellow)] font-medium truncate">{copyNotice}</span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 max-w-full">
           {footerActions}
           <RhineButton size="compact" onClick={() => void closeToolWindow(toolKey)}>
             {t("windows.shell.close")}

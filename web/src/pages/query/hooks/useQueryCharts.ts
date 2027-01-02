@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { EChartsOption } from "echarts";
+import { readThemeCssVar } from "../../../lib/themeColor";
 import { formatAxisMoney, tokenToHex } from "../format";
 import type { DashboardResp, ItemDetailResp } from "../types";
 
@@ -70,7 +71,7 @@ export function useQueryCharts(
           data: rows.map((r) => r.average),
           smooth: true,
           showSymbol: false,
-          lineStyle: { color: "#ff6b2b", width: 2 },
+          lineStyle: { color: readThemeCssVar("--primary", "#ff6b2b"), width: 2 },
           xAxisIndex: 0,
           yAxisIndex: 0,
         },
@@ -78,7 +79,7 @@ export function useQueryCharts(
           name: t("query.charts.volume"),
           type: "bar" as const,
           data: rows.map((r) => r.volume),
-          itemStyle: { color: "rgba(34, 211, 238, 0.45)" },
+          itemStyle: { color: readThemeCssVar("--accent-cyan", "#22d3ee"), opacity: 0.45 },
           xAxisIndex: 1,
           yAxisIndex: 1,
         },

@@ -6,6 +6,7 @@ import { TRADE_HUBS } from "../../../theme/tokens";
 import { RhineBadge, RhineButton, RhineInput, RhineSelect } from "../../../components/ui/RhineControls";
 import { HelpPopover } from "../../../components/ui/HelpPopover";
 import { MarketSourceSelect } from "../../../components/commerce/MarketSourceSelect";
+import { isImeEnter } from "../../../lib/ime";
 import { DISCOUNT_PRESETS, fmtHistoryTime, fmtShortIsk, formatSourceLabel, REFINE_MODES } from "../format";
 import type { EstimateHistoryEntry } from "../types";
 
@@ -185,7 +186,7 @@ export function EstimateToolbar({
       <div className="shrink-0 flex flex-col gap-1.5">
         {/* 行 1：数据进出 + 取价口径 */}
         <div className="flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <RhineButton
               size="large"
               variant="primary"
@@ -216,7 +217,7 @@ export function EstimateToolbar({
                 {t("estimate.toolbar.history")}{history.length > 0 ? ` (${history.length})` : ""}
               </RhineButton>
               {historyOpen && (
-                <div className="absolute left-0 top-full mt-1 z-50 w-[340px] max-h-[300px] overflow-y-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1 flex flex-col gap-0.5">
+                <div className="absolute left-0 top-full mt-1 z-50 w-[340px] max-w-[calc(100vw-24px)] max-h-[300px] overflow-y-auto bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-1 flex flex-col gap-0.5">
                   <div className="flex items-center justify-between px-2 py-1 border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)]">
                     <span>{t("estimate.toolbar.recentHistoryTitle")}</span>
                     {history.length > 0 && (
@@ -296,7 +297,7 @@ export function EstimateToolbar({
               onChange={(e) => onDiscountChange(e.target.value)}
               onBlur={() => onDiscountCommit()}
               onKeyDown={(e) => {
-                if (e.key === "Enter") onDiscountCommit();
+                if (!isImeEnter(e) && e.key === "Enter") onDiscountCommit();
               }}
               className="w-[78px] tabular-nums"
             />
@@ -454,9 +455,12 @@ export function EstimateToolbar({
             value={rawText}
             onChange={(e) => onRawTextChange(e.target.value)}
             onKeyDown={(e) => {
+              if (isImeEnter(e)) return;
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                 e.preventDefault();
-                void onRunParse(rawText);
+                if (!loading && rawText.trim()) {
+                  void onRunParse(rawText);
+                }
               }
             }}
             placeholder={t("estimate.toolbar.pastePlaceholder")}

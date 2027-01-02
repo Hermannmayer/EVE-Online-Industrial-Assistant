@@ -49,6 +49,28 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
   const [esiJobsData, setEsiJobsData] = useState<EsiJobsResp | null>(null);
   const [esiJobsLoading, setEsiJobsLoading] = useState(false);
   const [esiJobsError, setEsiJobsError] = useState<string | null>(null);
+  const [workspaceWidth, setWorkspaceWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1280
+  );
+  const workspaceRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = workspaceRef.current;
+    if (!el) return;
+    const sync = () => {
+      if (el.clientWidth > 0) setWorkspaceWidth(el.clientWidth);
+    };
+    sync();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(sync);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+
+  const isNarrowWorkspace = workspaceWidth > 0 && workspaceWidth < 900;
 
   const loadEsiJobs = useCallback(async (silent = false) => {
     if (!silent) {
@@ -245,9 +267,12 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
       />
 
       {/* 3. 主工作区（Keep-Alive：切回已访问视图瞬切无重挂载） */}
-      <div className="flex-1 min-h-0 mx-2 mb-1.5 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] flex flex-col overflow-hidden">
+      <div
+        ref={workspaceRef}
+        className="relative flex-1 min-h-0 mx-2 mb-1.5 border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] flex flex-col overflow-hidden"
+      >
         {mountedViews.has("data") && (
-          <div className={view === "data" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+          <div className={view === "data" ? "relative flex-1 min-h-0 flex flex-col" : "hidden"}>
             {(() => {
               const tablePane = (
                 <PlanTable
@@ -291,82 +316,99 @@ export const IndustryPage: React.FC<{ active?: boolean }> = ({ active = true }) 
                   }}
                 />
               );
+              const workbenchNode = (
+                <PlanWorkbenchDrawer
+                  plan={plansState.plans.find((x) => !x._synthetic && x.id === workbench.workbenchPlanId) ?? null}
+                  matPriceType={price.priceSettings.mat_price_type}
+                  onChangeMatPriceType={(mode) => void price.updatePriceSetting({ mat_price_type: mode })}
+                  onClose={() => workbench.setWorkbenchOpen(false)}
+                  onRefreshPlans={() => plansState.loadPlans(true)}
+                  onPatchPlan={async (planId, patch) => {
+                    await actions.handlePatchPlan(planId, patch);
+                  }}
+                  onStartPlan={async (pid) => {
+                    const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
+                    if (target) {
+                      await actions.handleStatusAction([target], "start");
+                    } else {
+                      await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "start" });
+                      plansState.loadPlans(true);
+                    }
+                  }}
+                  onRevertPlan={async (pid) => {
+                    const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
+                    if (target) {
+                      await actions.handleStatusAction([target], "revert");
+                    } else {
+                      await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "revert" });
+                      plansState.loadPlans(true);
+                    }
+                  }}
+                  onCompletePlan={(pid) => {
+                    const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
+                    if (target) dialogs.setCompleteTargets([target]);
+                  }}
+                  autoExpandBpSeq={workbench.autoExpandBpSeq}
+                  onCreatePrereq={(req) => {
+                    dialogs.setResearchPrefill(req);
+                    dialogs.setResearchOpen(true);
+                  }}
+                  onOpenCostWindow={(pid, name) => {
+                    if (isDesktopEnv()) {
+                      void openToolWindow(
+                        `cost-breakdown:${pid}`,
+                        `/window/cost-breakdown?planId=${pid}&name=${encodeURIComponent(name)}`,
+                        t("industry.page.costWindowTitle", { name }),
+                        1120,
+                        720,
+                        false
+                      );
+                    } else {
+                      dialogs.setCostPlanId(pid);
+                    }
+                  }}
+                  onOpenResearchWindow={(bpId, bpName) => {
+                    if (isDesktopEnv()) {
+                      void openToolWindow(
+                        `research-cost:${bpId}`,
+                        `/window/research-cost?blueprintTypeId=${bpId}&blueprintName=${encodeURIComponent(bpName)}`,
+                        t("industry.page.researchWindowTitle", { name: bpName }),
+                        680,
+                        560,
+                        false
+                      );
+                    } else {
+                      const target = plansState.plans.find((x) => !x._synthetic && x.id === workbench.workbenchPlanId);
+                      if (target) dialogs.setResearchCostTarget(target);
+                    }
+                  }}
+                />
+              );
               if (!workbench.workbenchOpen) return tablePane;
+              if (isNarrowWorkspace) {
+                return (
+                  <>
+                    {tablePane}
+                    <div
+                      data-testid="workbench-overlay-drawer"
+                      className="absolute inset-y-0 right-0 z-30 w-[min(420px,92%)] border-l border-[var(--border)] bg-[var(--bg-surface)] shadow-2xl flex flex-col min-h-0"
+                    >
+                      {workbenchNode}
+                    </div>
+                  </>
+                );
+              }
               return (
                 <RhineSplitView
                   direction="horizontal"
                   initialRatio={0.60}
                   minRatio={0.38}
-                  maxRatio={0.78}
+                  maxRatio={0.68}
+                  minFirstPx={380}
                   persistKey="industry_workbench_split_v1"
                   className="flex-1 min-h-0"
                   first={tablePane}
-                  second={
-                    <PlanWorkbenchDrawer
-                      plan={plansState.plans.find((x) => !x._synthetic && x.id === workbench.workbenchPlanId) ?? null}
-                      matPriceType={price.priceSettings.mat_price_type}
-                      onChangeMatPriceType={(mode) => void price.updatePriceSetting({ mat_price_type: mode })}
-                      onClose={() => workbench.setWorkbenchOpen(false)}
-                      onRefreshPlans={() => plansState.loadPlans(true)}
-                      onPatchPlan={actions.handlePatchPlan}
-                      onStartPlan={async (pid) => {
-                        const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
-                        if (target) {
-                          await actions.handleStatusAction([target], "start");
-                        } else {
-                          await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "start" });
-                          plansState.loadPlans(true);
-                        }
-                      }}
-                      onRevertPlan={async (pid) => {
-                        const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
-                        if (target) {
-                          await actions.handleStatusAction([target], "revert");
-                        } else {
-                          await apiSend("POST", `/api/industry/plans/${pid}/status`, { action: "revert" });
-                          plansState.loadPlans(true);
-                        }
-                      }}
-                      onCompletePlan={(pid) => {
-                        const target = plansState.plans.find((x) => !x._synthetic && x.id === pid);
-                        if (target) dialogs.setCompleteTargets([target]);
-                      }}
-                      autoExpandBpSeq={workbench.autoExpandBpSeq}
-                      onCreatePrereq={(req) => {
-                        dialogs.setResearchPrefill(req);
-                        dialogs.setResearchOpen(true);
-                      }}
-                      onOpenCostWindow={(pid, name) => {
-                        if (isDesktopEnv()) {
-                          void openToolWindow(
-                            `cost-breakdown:${pid}`,
-                            `/window/cost-breakdown?planId=${pid}&name=${encodeURIComponent(name)}`,
-                            t("industry.page.costWindowTitle", { name }),
-                            1120,
-                            720,
-                            false
-                          );
-                        } else {
-                          dialogs.setCostPlanId(pid);
-                        }
-                      }}
-                      onOpenResearchWindow={(bpId, bpName) => {
-                        if (isDesktopEnv()) {
-                          void openToolWindow(
-                            `research-cost:${bpId}`,
-                            `/window/research-cost?blueprintTypeId=${bpId}&blueprintName=${encodeURIComponent(bpName)}`,
-                            t("industry.page.researchWindowTitle", { name: bpName }),
-                            680,
-                            560,
-                            false
-                          );
-                        } else {
-                          const target = plansState.plans.find((x) => !x._synthetic && x.id === workbench.workbenchPlanId);
-                          if (target) dialogs.setResearchCostTarget(target);
-                        }
-                      }}
-                    />
-                  }
+                  second={<div className="w-full h-full min-w-[320px] min-h-0 overflow-hidden">{workbenchNode}</div>}
                 />
               );
             })()}

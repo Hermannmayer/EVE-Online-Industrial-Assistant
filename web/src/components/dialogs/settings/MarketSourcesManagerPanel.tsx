@@ -2,7 +2,7 @@
  * 市场源零门槛管理面板：支持 SDE 搜索星域/低安 NPC 站、角色挂单一键发现堡垒、手动添加 13 位堡垒 ID 与自定义中介费。
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
 import { useShellStore } from "../../../stores/useShellStore";
@@ -57,6 +57,8 @@ export const MarketSourcesManagerPanel: React.FC = () => {
   const [charOptions, setCharOptions] = useState<Array<{ id: number; name: string }>>([]);
   const [busyId, setBusyId] = useState<string>("");
   const [missingStructureScope, setMissingStructureScope] = useState(false);
+  const sdeReqIdRef = useRef(0);
+  const discoverReqIdRef = useRef(0);
 
   useEffect(() => {
     void apiGet<{
@@ -123,32 +125,44 @@ export const MarketSourcesManagerPanel: React.FC = () => {
   useEffect(() => {
     const kw = sdeQuery.trim();
     if (!kw) {
+      sdeReqIdRef.current += 1;
       setSdeResults([]);
+      setSearching(false);
       return;
     }
     const timer = window.setTimeout(() => {
+      const reqId = ++sdeReqIdRef.current;
       setSearching(true);
       void apiGet<{ items?: SdeLocationHit[] }>(`/api/market-sources/search-sde?q=${encodeURIComponent(kw)}&limit=12`)
-        .then((res) => setSdeResults(Array.isArray(res.items) ? res.items : []))
-        .catch(() => setSdeResults([]))
-        .finally(() => setSearching(false));
+        .then((res) => {
+          if (reqId === sdeReqIdRef.current) setSdeResults(Array.isArray(res.items) ? res.items : []);
+        })
+        .catch(() => {
+          if (reqId === sdeReqIdRef.current) setSdeResults([]);
+        })
+        .finally(() => {
+          if (reqId === sdeReqIdRef.current) setSearching(false);
+        });
     }, 250);
     return () => window.clearTimeout(timer);
   }, [sdeQuery]);
 
   const handleDiscover = async () => {
+    if (discovering) return;
+    const reqId = ++discoverReqIdRef.current;
     setDiscovering(true);
     try {
       const res = await apiGet<{ items?: DiscoveredStructure[] }>("/api/market-sources/discover-structures");
-      setDiscovered(Array.isArray(res.items) ? res.items : []);
+      if (reqId === discoverReqIdRef.current) setDiscovered(Array.isArray(res.items) ? res.items : []);
     } catch (err) {
-      pushToast(t("dialogs.marketSources.discoverFail"), String(err), "error");
+      if (reqId === discoverReqIdRef.current) pushToast(t("dialogs.marketSources.discoverFail"), String(err), "error");
     } finally {
-      setDiscovering(false);
+      if (reqId === discoverReqIdRef.current) setDiscovering(false);
     }
   };
 
   const handleAddSde = async (hit: SdeLocationHit) => {
+    if (busyId) return;
     setBusyId(hit.source_id);
     try {
       await createSource({
@@ -169,21 +183,27 @@ export const MarketSourcesManagerPanel: React.FC = () => {
   };
 
   const handleAddManual = async () => {
+    if (busyId) return;
     const idNum = Number(manualId.trim());
-    if (!Number.isFinite(idNum) || idNum < 1_000_000_000_000) {
+    if (!Number.isInteger(idNum) || idNum < 1_000_000_000_000 || idNum > 9_999_999_999_999_999) {
       pushToast(t("dialogs.marketSources.invalidStructureId"), "", "warning");
+      return;
+    }
+    const feeRaw = manualFee.trim();
+    const feeNum = feeRaw === "" ? null : Number(feeRaw);
+    if (feeNum !== null && (!Number.isFinite(feeNum) || feeNum < 0 || feeNum > 100)) {
+      pushToast(t("dialogs.marketSources.invalidFee"), "", "warning");
       return;
     }
     setBusyId("manual");
     try {
-      const feeNum = manualFee.trim() === "" ? null : Number(manualFee);
       await createSource({
         kind: "structure",
         location_id: idNum,
         short_label: manualAlias.trim() || `Str ${String(idNum).slice(-4)}`,
         full_name: manualAlias.trim() || `Structure ${idNum}`,
         character_id: manualCharId ? Number(manualCharId) : null,
-        custom_broker_fee_pct: feeNum !== null && Number.isFinite(feeNum) ? feeNum : null,
+        custom_broker_fee_pct: feeNum,
       });
       setManualId("");
       setManualAlias("");
@@ -197,6 +217,7 @@ export const MarketSourcesManagerPanel: React.FC = () => {
   };
 
   const handleSync = async (sourceId: string) => {
+    if (busyId) return;
     setBusyId(sourceId);
     try {
       const res = await syncSource(sourceId);
@@ -209,13 +230,50 @@ export const MarketSourcesManagerPanel: React.FC = () => {
     }
   };
 
-  const handleDelete = async (sourceId: string) => {
+  const handleDelete = async (sourceId: string, label: string) => {
+    if (busyId) return;
+    const ok = await useShellStore.getState().openConfirm({
+      title: t("dialogs.marketSources.removeConfirmTitle"),
+      message: t("dialogs.marketSources.removeConfirmMsg", { name: label || sourceId }),
+      danger: true,
+    });
+    if (!ok) return;
     setBusyId(sourceId);
     try {
       await deleteSource(sourceId);
-      pushToast(t("dialogs.marketSources.deletedOk"), sourceId, "info");
+      pushToast(t("dialogs.marketSources.deletedOk"), label || sourceId, "info");
     } catch (err) {
       pushToast(t("dialogs.marketSources.deleteFail"), String(err), "error");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const handleToggleEnabled = async (sourceId: string, enabled: boolean) => {
+    if (busyId) return;
+    setBusyId(sourceId);
+    try {
+      await updateSource(sourceId, { enabled });
+    } catch (err) {
+      pushToast(t("dialogs.marketSources.addFail"), String(err), "error");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const handleAddDiscovered = async (d: DiscoveredStructure) => {
+    if (busyId) return;
+    setBusyId(d.source_id);
+    try {
+      await createSource({
+        kind: "structure",
+        location_id: d.location_id,
+        character_id: d.character_id,
+        full_name: d.full_name,
+      });
+      pushToast(t("dialogs.marketSources.addedOk"), d.full_name, "success");
+    } catch (err) {
+      pushToast(t("dialogs.marketSources.addFail"), String(err), "error");
     } finally {
       setBusyId("");
     }
@@ -286,8 +344,8 @@ export const MarketSourcesManagerPanel: React.FC = () => {
                     <input
                       type="checkbox"
                       checked={s.enabled}
-                      disabled={s.is_benchmark}
-                      onChange={(e) => void updateSource(s.source_id, { enabled: e.target.checked })}
+                      disabled={s.is_benchmark || busyId === s.source_id}
+                      onChange={(e) => void handleToggleEnabled(s.source_id, e.target.checked)}
                     />
                     <span>{t("dialogs.marketSources.enabled")}</span>
                   </label>
@@ -296,7 +354,7 @@ export const MarketSourcesManagerPanel: React.FC = () => {
                       <RhineButton size="compact" disabled={busyId === s.source_id} onClick={() => void handleSync(s.source_id)}>
                         {busyId === s.source_id ? t("common.marketSource.syncing") : t("common.marketSource.syncNow")}
                       </RhineButton>
-                      <RhineButton size="compact" variant="ghost" disabled={busyId === s.source_id} onClick={() => void handleDelete(s.source_id)}>
+                      <RhineButton size="compact" variant="ghost" disabled={busyId === s.source_id} onClick={() => void handleDelete(s.source_id, s.short_label)}>
                         {t("dialogs.marketSources.remove")}
                       </RhineButton>
                     </>
@@ -369,7 +427,8 @@ export const MarketSourcesManagerPanel: React.FC = () => {
                     <span>{d.full_name} ({d.location_id})</span>
                     <RhineButton
                       size="compact"
-                      onClick={() => void createSource({ kind: "structure", location_id: d.location_id, character_id: d.character_id, full_name: d.full_name })}
+                      disabled={busyId === d.source_id}
+                      onClick={() => void handleAddDiscovered(d)}
                     >
                       {t("dialogs.marketSources.add")}
                     </RhineButton>

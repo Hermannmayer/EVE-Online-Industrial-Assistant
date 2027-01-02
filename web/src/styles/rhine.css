@@ -199,7 +199,8 @@ option {
 input,
 textarea,
 [contenteditable="true"],
-.selectable {
+.selectable,
+[data-col-id] {
   user-select: text;
 }
 

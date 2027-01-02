@@ -321,19 +321,29 @@ export function useStorageData(active = true): StorageData {
     [items]
   );
 
+  const priceSettingsReqRef = useRef(0);
+  const priceSettingsRef = useRef(priceSettings);
+  priceSettingsRef.current = priceSettings;
+
   const handlePriceSettingsChange = useCallback(
     async (patch: Partial<PriceSettings>) => {
-      const next = normalizePriceSettings({ ...priceSettings, ...patch });
+      const reqId = ++priceSettingsReqRef.current;
+      const prevSnapshot = priceSettingsRef.current;
+      const next = normalizePriceSettings({ ...prevSnapshot, ...patch });
       setPriceSettings(next);
       try {
         await apiSend("PATCH", "/api/system/settings", { price_settings: next });
-        await loadBlueprints(hangarId);
+        if (reqId === priceSettingsReqRef.current) {
+          await loadBlueprints(hangarId);
+        }
       } catch (err) {
+        if (reqId === priceSettingsReqRef.current) {
+          setPriceSettings(prevSnapshot);
+        }
         pushToast(t("storage.toasts.priceSettingsFailed"), String(err), "error");
-        setPriceSettings(priceSettings);
       }
     },
-    [priceSettings, hangarId, loadBlueprints, pushToast, t]
+    [hangarId, loadBlueprints, pushToast, t]
   );
 
   const drawerMetrics = useMemo<FAiDrawerMetric[]>(() => {

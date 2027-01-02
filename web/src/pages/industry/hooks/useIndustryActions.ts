@@ -50,6 +50,10 @@ export function useIndustryActions({
   const [quickHits, setQuickHits] = useState<SuggestHit[]>([]);
   const [optimizingAll, setOptimizingAll] = useState(false);
   const quickAddingRef = useRef(false);
+  const pasteAddingRef = useRef(false);
+  const autoBindingRef = useRef(false);
+  const autoAssigningRef = useRef(false);
+  const inlineCommittingRef = useRef(false);
 
   const handleQuickAdd = async (nameOrHit: string | SuggestHit) => {
     if (quickAddingRef.current) return;
@@ -103,59 +107,67 @@ export function useIndustryActions({
   };
 
   const handlePasteAdd = async (raw: string) => {
+    if (pasteAddingRef.current) return;
     const lines = raw
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
     if (lines.length === 0) return;
-    let added = 0;
-    let skipped = 0;
-    for (const line of lines) {
-      const parts = line.split(/\t|\s{2,}/).map((p) => p.trim()).filter(Boolean);
-      const name = parts[0] || "";
-      const runsParsed = parts.length > 1 ? Number(parts[1].replace(/,/g, "")) : 1;
-      const runs = Number.isFinite(runsParsed) && runsParsed > 0 ? Math.round(runsParsed) : 1;
-      if (!name) continue;
-      try {
-        const hits = await apiGet<SuggestHit[]>(
-          `/api/industry/blueprints/suggest?q=${encodeURIComponent(name)}&limit=3`
-        );
-        const best =
-          hits.find((h) => h.zh_name === name || h.en_name === name) || hits[0];
-        if (!best) {
+    pasteAddingRef.current = true;
+    try {
+      let added = 0;
+      let skipped = 0;
+      for (const line of lines) {
+        const parts = line.split(/\t|\s{2,}/).map((p) => p.trim()).filter(Boolean);
+        const name = parts[0] || "";
+        const runsParsed = parts.length > 1 ? Number(parts[1].replace(/,/g, "")) : 1;
+        const runs = Number.isFinite(runsParsed) && runsParsed > 0 ? Math.round(runsParsed) : 1;
+        if (!name) continue;
+        try {
+          const hits = await apiGet<SuggestHit[]>(
+            `/api/industry/blueprints/suggest?q=${encodeURIComponent(name)}&limit=3`
+          );
+          const best =
+            hits.find((h) => h.zh_name === name || h.en_name === name) || hits[0];
+          if (!best) {
+            skipped += 1;
+            continue;
+          }
+          await apiSend("POST", "/api/industry/plans", {
+            product_type_id: best.type_id,
+            product_name: best.zh_name || best.en_name,
+            runs,
+            parallels: 1,
+          });
+          added += 1;
+        } catch {
           skipped += 1;
-          continue;
         }
-        await apiSend("POST", "/api/industry/plans", {
-          product_type_id: best.type_id,
-          product_name: best.zh_name || best.en_name,
-          runs,
-          parallels: 1,
-        });
-        added += 1;
-      } catch {
-        skipped += 1;
       }
+      setQuickQuery("");
+      setQuickHits([]);
+      pushToast(
+        t("industry.actions.pasteDone"),
+        `${t("industry.actions.pasteDoneMsg", { count: added })}${
+          skipped > 0 ? t("industry.actions.pasteSkipped", { count: skipped }) : ""
+        }`,
+        added > 0 ? "success" : "warning"
+      );
+      if (added > 0) loadPlans();
+    } finally {
+      pasteAddingRef.current = false;
     }
-    setQuickQuery("");
-    setQuickHits([]);
-    pushToast(
-      t("industry.actions.pasteDone"),
-      `${t("industry.actions.pasteDoneMsg", { count: added })}${
-        skipped > 0 ? t("industry.actions.pasteSkipped", { count: skipped }) : ""
-      }`,
-      added > 0 ? "success" : "warning"
-    );
-    if (added > 0) loadPlans();
   };
 
-  const handlePatchPlan = async (planId: number, patch: Record<string, unknown>, toastTitle?: string) => {
+  const handlePatchPlan = async (planId: number, patch: Record<string, unknown>, toastTitle?: string): Promise<boolean> => {
     try {
       await apiSend("PATCH", `/api/industry/plans/${planId}`, patch);
       if (toastTitle) pushToast(toastTitle, `#${planId}`, "success");
       loadPlans(true);
+      return true;
     } catch (err) {
       pushToast(t("industry.actions.updateFailed"), String(err), "error");
+      return false;
     }
   };
 
@@ -256,12 +268,26 @@ export function useIndustryActions({
   };
 
   const commitInlineEdit = async () => {
-    if (!editingCell) return;
+    if (!editingCell || inlineCommittingRef.current) return;
     const { planId, col, value } = editingCell;
-    setEditingCell(null);
     const field = col === 4 ? "notes" : col === 8 ? "char_name" : col === 13 ? "facility" : null;
-    if (!field) return;
-    await handlePatchPlan(planId, { [field]: value });
+    if (!field) {
+      setEditingCell(null);
+      return;
+    }
+    const target = plans.find((r) => !r._synthetic && r.id === planId);
+    const prevValue = String((target as Record<string, unknown> | undefined)?.[field] ?? "");
+    if (prevValue === value) {
+      setEditingCell(null);
+      return;
+    }
+    inlineCommittingRef.current = true;
+    try {
+      const ok = await handlePatchPlan(planId, { [field]: value });
+      if (ok) setEditingCell(null);
+    } finally {
+      inlineCommittingRef.current = false;
+    }
   };
 
   const handleToggleMaterialsReady = (p: ExtendedPlanRow) => {
@@ -331,6 +357,8 @@ export function useIndustryActions({
   );
 
   const handleAutoBindAll = () => {
+    if (autoBindingRef.current) return;
+    autoBindingRef.current = true;
     void apiSend<{ ok: boolean; bound_plans: number; total_checked: number }>(
       "POST",
       "/api/industry/plans/auto-bind-all"
@@ -343,10 +371,15 @@ export function useIndustryActions({
         );
         loadPlans(true);
       })
-      .catch((err) => pushToast(t("industry.actions.autoBindFailed"), String(err), "error"));
+      .catch((err) => pushToast(t("industry.actions.autoBindFailed"), String(err), "error"))
+      .finally(() => {
+        autoBindingRef.current = false;
+      });
   };
 
   const handleAutoAssignChars = () => {
+    if (autoAssigningRef.current) return;
+    autoAssigningRef.current = true;
     void apiSend<{ ok: boolean; assigned: number; overflow: number }>(
       "POST",
       "/api/industry/plans/auto-assign-chars",
@@ -363,7 +396,10 @@ export function useIndustryActions({
         loadPlans(true);
         loadBlueprintAuditSummary();
       })
-      .catch((err) => pushToast(t("industry.actions.autoAssignFailed"), String(err), "error"));
+      .catch((err) => pushToast(t("industry.actions.autoAssignFailed"), String(err), "error"))
+      .finally(() => {
+        autoAssigningRef.current = false;
+      });
   };
 
   const handleBatchDecomposeMothers = () => {

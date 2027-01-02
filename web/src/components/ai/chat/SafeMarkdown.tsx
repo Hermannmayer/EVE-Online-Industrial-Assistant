@@ -1,5 +1,5 @@
 /** 基于 react-markdown + remark-gfm 的安全 Markdown 渲染（零 dangerouslySetInnerHTML），支持粘性表格导出与实体胶囊回调。 */
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -145,11 +145,23 @@ function matrixToMarkdown(headers: string[], rows: string[][]): string {
 const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, code }) => {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const handleCopy = async () => {
-    await copyToClipboard(code);
+    const ok = await copyToClipboard(code);
+    if (!ok) return;
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setCopied(false);
+    }, 1500);
   };
 
   return (
@@ -180,15 +192,27 @@ const CodeBlock: React.FC<{ language?: string; code: string }> = ({ language, co
 const MarkdownTable: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { t } = useTranslation();
   const tableRef = useRef<HTMLTableElement | null>(null);
+  const timerRef = useRef<number | null>(null);
   const [copiedType, setCopiedType] = useState<"csv" | "md" | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const handleExport = async (kind: "csv" | "md") => {
     const { headers, rows } = extractTableMatrix(tableRef.current);
     const out = kind === "csv" ? matrixToCsv(headers, rows) : matrixToMarkdown(headers, rows);
     if (!out) return;
-    await copyToClipboard(out);
+    const ok = await copyToClipboard(out);
+    if (!ok) return;
     setCopiedType(kind);
-    window.setTimeout(() => setCopiedType((cur) => (cur === kind ? null : cur)), 1500);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setCopiedType((cur) => (cur === kind ? null : cur));
+    }, 1500);
   };
 
   return (

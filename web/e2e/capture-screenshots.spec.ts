@@ -35,7 +35,7 @@ async function dismissOnboardingCard(page: Page): Promise<void> {
   const hideBtn = page.getByRole("button", { name: /Don't show again|不再显示/ }).first();
   if (await hideBtn.isVisible().catch(() => false)) {
     await hideBtn.click();
-    await page.waitForTimeout(200);
+    await expect(hideBtn).toBeHidden().catch(() => {});
   }
 }
 
@@ -97,17 +97,25 @@ test.describe("Demo screenshots capture", () => {
     }
     await shot(page, "industry-gantt.png");
 
-    // 3. 可制造筛选视图
+    // 3. 可制造筛选视图（按日利润降序，优先展示满数据与图标的高利润物品）
     const mfgBtn = page
       .locator("main")
       .getByRole("tab", { name: /可制造|Manufacturable|All items/i })
       .first();
     if (await mfgBtn.isVisible().catch(() => false)) {
       await mfgBtn.click();
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(1600);
     } else {
       await page.goto("/window/manufacturable", { waitUntil: "networkidle" });
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(1600);
+    }
+    const dailyProfitHeader = page
+      .locator("main, table, [role='columnheader'], th")
+      .getByText(/^(日利润\/天|Daily profit)$/i)
+      .first();
+    if (await dailyProfitHeader.isVisible().catch(() => false)) {
+      await dailyProfitHeader.click();
+      await page.waitForTimeout(700);
     }
     await shot(page, "manufacturable.png");
 
@@ -117,26 +125,42 @@ test.describe("Demo screenshots capture", () => {
       await dismissInitDialog(page);
     }
 
-    // 4. 跨区贸易 / 市场与贸易
+    // 4. 跨区贸易 / 市场与贸易（等待跑商扫描结果渲染，限定 main 内贸易刷新按钮避免误点顶栏）
     await sidebar.locator('button[data-nav-key="trade"]').click();
-    await page.waitForTimeout(900);
+    await page.waitForLoadState("networkidle").catch(() => {});
+    const refreshTrade = page
+      .locator("main")
+      .locator('button[title*="Refresh"], button[title*="刷新"]')
+      .first();
+    if (
+      (await page.locator("main .tabular-nums").count().catch(() => 0)) === 0 &&
+      (await refreshTrade.isVisible().catch(() => false))
+    ) {
+      await refreshTrade.click().catch(() => {});
+      await page.waitForLoadState("networkidle").catch(() => {});
+    }
     await shot(page, "trade.png");
 
-    // 5. 合同页面
+    // 5. 合同页面（点击第一条合同展开下方明细）
     await sidebar.locator('button[data-nav-key="contract"]').click();
-    await page.waitForTimeout(900);
+    await page.waitForLoadState("networkidle").catch(() => {});
+    const firstContractRow = page.locator("main tbody tr").first();
+    if (await firstContractRow.isVisible().catch(() => false)) {
+      await firstContractRow.click();
+      await page.waitForTimeout(400);
+    }
     await shot(page, "contract.png");
 
     // 6. 仓库页面
     await sidebar.locator('button[data-nav-key="storage"]').click();
-    await page.waitForTimeout(900);
+    await page.waitForLoadState("networkidle").catch(() => {});
     await shot(page, "storage.png");
 
     // 7. 仓库 + AI 助手停靠栏
     const aiBtn = page.getByRole("button", { name: /AI\s*(助手|Assistant)/i }).first();
     if (await aiBtn.isVisible().catch(() => false)) {
       await aiBtn.click();
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(300);
     }
     await shot(page, "storage-ai.png");
   });

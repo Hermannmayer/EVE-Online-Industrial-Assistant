@@ -79,5 +79,6 @@ export const PROPOSAL_KIND_KEYS: Record<string, string> = {
   plan_update: "common.ai.proposalKind.planUpdate",
   watchlist_update: "common.ai.proposalKind.watchlistUpdate",
   trade_cart_apply: "common.ai.proposalKind.tradeCartApply",
+  app_control: "common.ai.proposalKind.appControl",
   composite: "common.ai.proposalKind.composite",
 };

@@ -5,6 +5,7 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../../i18n";
+import { openExternalUrl } from "../../../lib/desktop";
 import { RhineBadge, RhineButton, RhineSelect } from "../../ui/RhineControls";
 import {
   AiAdvancedParamsCard,
@@ -255,11 +256,15 @@ export const AiSettingsTab: React.FC<{ ai: AiSettingsController }> = ({ ai }) =>
               ariaLabel={t("dialogs.settings.aiSettings.selectProviderAria")}
               className="flex-1 min-w-[160px]"
             />
-            {activePreset?.key_url && (
+            {activePreset?.key_url && /^https?:\/\//i.test(activePreset.key_url) && (
               <a
                 href={activePreset.key_url}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  e.preventDefault();
+                  void openExternalUrl(activePreset.key_url!);
+                }}
                 className="shrink-0 text-[var(--primary)] hover:underline whitespace-nowrap"
                 style={{ fontSize: "var(--fs-sm)" }}
               >

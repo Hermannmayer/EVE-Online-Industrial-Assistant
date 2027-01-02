@@ -64,7 +64,6 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
   const fontSize = useShellStore((s) => s.fontSize);
   const autoUpdateEnabled = useShellStore((s) => s.autoUpdateEnabled);
   const updateInterval = useShellStore((s) => s.updateInterval);
-  const setFontSize = useShellStore((s) => s.setFontSize);
   const pushToast = useShellStore((s) => s.pushToast);
   const settingsRaw = useShellStore((s) => s.settingsRaw);
 
@@ -151,8 +150,6 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
   const applyGeneral = async () => {
     const mirror = updateMirrorDraft.trim();
     const hotkey = appraisalHotkeyDraft.trim();
-    setFontSize(fontDraft);
-    applyAppLanguage(languagePref);
     await apiSend("PATCH", "/api/system/settings", {
       auto_update_enabled: autoDraft,
       update_interval: intervalDraft,
@@ -163,9 +160,14 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
       appraisal_hotkey: hotkey,
       close_action: closeActionDraft,
     });
+    const root = document.documentElement;
+    root.style.setProperty("--base-font-px", `${fontDraft}px`);
+    root.style.setProperty("--font-scale", String((fontDraft / 13).toFixed(3)));
+    applyAppLanguage(languagePref);
     const nextHotkeyStatus = await setAppraisalHotkey(hotkey);
     if (nextHotkeyStatus) setHotkeyStatus(nextHotkeyStatus);
     useShellStore.setState((st) => ({
+      fontSize: fontDraft,
       autoUpdateEnabled: autoDraft,
       updateInterval: intervalDraft,
       settingsRaw: {
@@ -193,6 +195,10 @@ export function useGeneralSettings(open: boolean, initialTab: number) {
       const res = await apiGet<UpdateCheckResult>(`/api/system/update/check?${qs.toString()}`);
       setUpdateInfo(res);
       if (res?.current_version) setCurrentVersion(res.current_version);
+      if (res?.error) {
+        pushToast(i18n.t("dialogs.settings.generalSettings.checkUpdateFailed"), res.error, "error");
+        return;
+      }
       if (res?.already_downloaded) {
         setDownloadCompleted(true);
         setDownloadProgress(100);

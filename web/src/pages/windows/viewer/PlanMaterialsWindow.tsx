@@ -39,6 +39,17 @@ export const PlanMaterialsWindow: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [items, setItems] = useState<PlanMatItem[]>([]);
+  const reqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqIdRef.current += 1;
+    };
+  }, []);
+
   const { sortKey, sortDir, toggleSort, indicator } = useTableSort<
     "name" | "required" | "stock" | "missing" | "unit_price"
   >("missing", "desc");
@@ -48,6 +59,7 @@ export const PlanMaterialsWindow: React.FC = () => {
       setItems([]);
       return;
     }
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError("");
     try {
@@ -67,6 +79,7 @@ export const PlanMaterialsWindow: React.FC = () => {
           () => ({ items: [] })
         ),
       ]);
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       const stockMap = new Map<number, number>();
       for (const it of invRes.items ?? []) {
         stockMap.set(it.type_id, (stockMap.get(it.type_id) ?? 0) + Number(it.quantity ?? 0));
@@ -87,10 +100,11 @@ export const PlanMaterialsWindow: React.FC = () => {
       });
       setItems(list);
     } catch (err) {
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setError(t("windows.viewer.planMaterials.error", { error: String(err) }));
       setItems([]);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqIdRef.current) setLoading(false);
     }
   }, [typeId, runs, me, t]);
 

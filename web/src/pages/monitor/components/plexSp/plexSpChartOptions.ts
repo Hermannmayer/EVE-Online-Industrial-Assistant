@@ -3,6 +3,7 @@
 import type * as echarts from "echarts";
 import type { TFunction } from "i18next";
 import { fmtIsk } from "../../../../lib/api";
+import { readThemeCssVar } from "../../../../lib/themeColor";
 import type { PlexCandle, PlexResponse, PlexSpBrainMode, PricePercentiles } from "../../types/plexSp";
 import { fmtSignedIsk } from "./plexSpFormat";
 
@@ -47,6 +48,13 @@ function buildItemKlineChartOption({
   const ma20 = candles.length && candles[0]?.ma20 !== undefined ? candles.map((c) => c.ma20 ?? null) : computeMa(closes, 20);
   const volumes = candles.map((c) => Number(c.volume || 0));
 
+  const cPrimary = readThemeCssVar("--primary", "#ff6b2b");
+  const cCyan = readThemeCssVar("--accent-cyan", "#22d3ee");
+  const cGreen = readThemeCssVar("--accent-green", "#34d399");
+  const cRed = readThemeCssVar("--accent-red", "#ff4d5a");
+  const cYellow = readThemeCssVar("--accent-yellow", "#f5b82e");
+  const cPurple = readThemeCssVar("--accent-purple", "#a78bfa");
+
   const refPrices: Array<{ name: string; yAxis: number; lineStyle: { color: string; type: "dashed" | "dotted"; width: number } }> = [];
   const low365 = percentiles?.low_365d;
   const high365 = percentiles?.high_365d;
@@ -54,14 +62,14 @@ function buildItemKlineChartOption({
     refPrices.push({
       name: t("monitor.plex.chartYearLow", { price: fmtIsk(low365, 2) }),
       yAxis: low365,
-      lineStyle: { color: "#34d399", type: "dashed", width: 1 },
+      lineStyle: { color: cGreen, type: "dashed", width: 1 },
     });
   }
   if (high365 && high365 > 0) {
     refPrices.push({
       name: t("monitor.plex.chartYearHigh", { price: fmtIsk(high365, 2) }),
       yAxis: high365,
-      lineStyle: { color: "#ff4d5a", type: "dashed", width: 1 },
+      lineStyle: { color: cRed, type: "dashed", width: 1 },
     });
   }
   if (currentPrice && currentPrice > 0) {
@@ -73,7 +81,7 @@ function buildItemKlineChartOption({
     refPrices.push({
       name: labelParts.join(" · "),
       yAxis: currentPrice,
-      lineStyle: { color: "#ff6b2b", type: "dotted", width: 1.5 },
+      lineStyle: { color: cPrimary, type: "dotted", width: 1.5 },
     });
   }
 
@@ -100,7 +108,7 @@ function buildItemKlineChartOption({
           data: fallbackSeries,
           smooth: true,
           showSymbol: false,
-          lineStyle: { color: "#ff6b2b", width: 2 },
+          lineStyle: { color: cPrimary, width: 2 },
           markLine: markLineOpt,
         },
       ],
@@ -145,10 +153,10 @@ function buildItemKlineChartOption({
         type: "candlestick",
         data: candles.map((c) => [c.open, c.close, c.low, c.high]),
         itemStyle: {
-          color: "#34d399",
-          color0: "#ff4d5a",
-          borderColor: "#34d399",
-          borderColor0: "#ff4d5a",
+          color: cGreen,
+          color0: cRed,
+          borderColor: cGreen,
+          borderColor0: cRed,
         },
         markLine: markLineOpt,
         xAxisIndex: 0,
@@ -160,7 +168,7 @@ function buildItemKlineChartOption({
         data: ma5,
         smooth: true,
         showSymbol: false,
-        lineStyle: { width: 1.2, color: "#f5b82e" },
+        lineStyle: { width: 1.2, color: cYellow },
         xAxisIndex: 0,
         yAxisIndex: 0,
       },
@@ -170,7 +178,7 @@ function buildItemKlineChartOption({
         data: ma10,
         smooth: true,
         showSymbol: false,
-        lineStyle: { width: 1.2, color: "#22d3ee" },
+        lineStyle: { width: 1.2, color: cCyan },
         xAxisIndex: 0,
         yAxisIndex: 0,
       },
@@ -180,7 +188,7 @@ function buildItemKlineChartOption({
         data: ma20,
         smooth: true,
         showSymbol: false,
-        lineStyle: { width: 1.2, color: "#a78bfa" },
+        lineStyle: { width: 1.2, color: cPurple },
         xAxisIndex: 0,
         yAxisIndex: 0,
       },
@@ -188,7 +196,7 @@ function buildItemKlineChartOption({
         name: t("monitor.common.volume"),
         type: "bar",
         data: volumes,
-        itemStyle: { color: "rgba(255,107,43,0.42)" },
+        itemStyle: { color: cPrimary, opacity: 0.42 },
         xAxisIndex: 1,
         yAxisIndex: 1,
       },
@@ -240,11 +248,16 @@ export function buildBrainChartOption(
   t: TFunction
 ): echarts.EChartsOption {
   const dates = data?.dates ?? [];
+  const cPrimary = readThemeCssVar("--primary", "#ff6b2b");
+  const cCyan = readThemeCssVar("--accent-cyan", "#22d3ee");
+  const cGreen = readThemeCssVar("--accent-green", "#34d399");
+  const cYellow = readThemeCssVar("--accent-yellow", "#f5b82e");
+  const cSecondary = readThemeCssVar("--text-secondary", "#8b95a7");
   const palette: Record<number, string> = {
-    1: "#22d3ee",
-    3: "#34d399",
-    5: "#f5b82e",
-    10: "#ff6b2b",
+    1: cCyan,
+    3: cGreen,
+    5: cYellow,
+    10: cPrimary,
   };
 
   const series: echarts.SeriesOption[] = [];
@@ -255,12 +268,12 @@ export function buildBrainChartOption(
       data: data?.brain_tube_series ?? [],
       smooth: true,
       showSymbol: false,
-      lineStyle: { color: "#34d399", width: 2 },
-      areaStyle: { color: "rgba(52,211,153,0.12)" },
+      lineStyle: { color: cGreen, width: 2 },
+      areaStyle: { color: cGreen, opacity: 0.12 },
       markLine: {
         symbol: "none",
         silent: true,
-        data: [{ yAxis: 0, lineStyle: { color: "#8b95a7", type: "dashed", width: 1 } }],
+        data: [{ yAxis: 0, lineStyle: { color: cSecondary, type: "dashed", width: 1 } }],
       },
     });
   } else {
@@ -278,13 +291,13 @@ export function buildBrainChartOption(
         data: arr,
         smooth: true,
         showSymbol: false,
-        lineStyle: { color: palette[n] ?? "#ff6b2b", width: n === 1 ? 1.8 : 2 },
+        lineStyle: { color: palette[n] ?? cPrimary, width: n === 1 ? 1.8 : 2 },
         markLine:
           n === selectedAccounts[0]
             ? {
                 symbol: "none",
                 silent: true,
-                data: [{ yAxis: 0, lineStyle: { color: "#8b95a7", type: "dashed", width: 1 } }],
+                data: [{ yAxis: 0, lineStyle: { color: cSecondary, type: "dashed", width: 1 } }],
               }
             : undefined,
       });

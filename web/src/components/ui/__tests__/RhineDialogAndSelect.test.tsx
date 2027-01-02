@@ -150,7 +150,8 @@ describe("RhineTabs interaction", () => {
       <RhineTabs variant="page" ariaLabel="Main Tabs" value="one" onChange={onChange} items={items} />
     );
     const tablist = screen.getByRole("tablist", { name: "Main Tabs" });
-    expect(tablist.className).toContain("w-full");
+    expect(tablist).toHaveAttribute("aria-orientation", "horizontal");
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
     expect(screen.getByRole("tab", { name: "One" })).toHaveAttribute("aria-selected", "true");
 
     fireEvent.keyDown(screen.getByRole("tab", { name: "One" }), { key: "ArrowRight" });
@@ -159,7 +160,8 @@ describe("RhineTabs interaction", () => {
     rerender(
       <RhineTabs variant="segmented" ariaLabel="Sub Tabs" value="one" onChange={onChange} items={items} />
     );
-    expect(screen.getByRole("tablist", { name: "Sub Tabs" }).className).toContain("w-full");
+    expect(screen.getByRole("tablist", { name: "Sub Tabs" })).toHaveAttribute("aria-orientation", "horizontal");
+    expect(screen.getByRole("tab", { name: "Two" })).toBeDisabled();
     fireEvent.click(screen.getByRole("tab", { name: "One" }));
     expect(onChange).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("tab", { name: "Two" }));

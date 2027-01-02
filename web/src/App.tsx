@@ -60,6 +60,8 @@ const MarketTradeHubPage = lazy(() => import("./pages/trade/MarketTradeHubPage")
 const ContractPage = lazy(() => import("./pages/contract/ContractPage").then((m) => ({ default: m.ContractPage })));
 const MarketMonitorPage = lazy(() => import("./pages/monitor/MarketMonitorPage").then((m) => ({ default: m.MarketMonitorPage })));
 const StoragePage = lazy(() => import("./pages/storage/StoragePage").then((m) => ({ default: m.StoragePage })));
+const CharSettingsDialog = lazy(() => import("./components/dialogs/ConfigDialogs").then((m) => ({ default: m.CharSettingsDialog })));
+const HangarSettingsDialog = lazy(() => import("./components/dialogs/ConfigDialogs").then((m) => ({ default: m.HangarSettingsDialog })));
 const LauncherWindow = lazy(() => import("./pages/windows/LauncherAndProcurement").then((m) => ({ default: m.LauncherWindow })));
 const ProcurementWindow = lazy(() => import("./pages/windows/LauncherAndProcurement").then((m) => ({ default: m.ProcurementWindow })));
 const ManufacturableWindow = lazy(() => import("./pages/windows/CommerceWindows").then((m) => ({ default: m.ManufacturableWindow })));
@@ -227,19 +229,39 @@ const MainWorkspace: React.FC = () => {
   );
 };
 
-const ChildWindowFrame: React.FC<{ title?: string; children: React.ReactNode }> = ({ title, children }) => {
+export const ChildWindowFrame: React.FC<{ title?: string; titleKey?: string; children: React.ReactNode }> = ({
+  title,
+  titleKey,
+  children,
+}) => {
+  const activeDialog = useShellStore((s) => s.activeDialog);
   const [maximized, setMaximized] = useState(false);
+  const [, setLangVersion] = useState(0);
+
+  useEffect(() => {
+    const onLangChanged = () => setLangVersion((v) => v + 1);
+    i18n.on("languageChanged", onLangChanged);
+    return () => {
+      i18n.off("languageChanged", onLangChanged);
+    };
+  }, []);
+
+  const resolvedTitle = titleKey ? i18n.t(titleKey) : title;
   return (
     <div
       className={`relative flex flex-col w-screen h-screen overflow-hidden bg-[var(--bg-dark)] text-[var(--text-primary)] ${
         maximized ? "" : "border border-[var(--border)]"
       }`}
     >
-      <ChildWindowTitleBar title={title} onMaximizedChange={setMaximized} />
+      <ChildWindowTitleBar title={resolvedTitle} onMaximizedChange={setMaximized} />
       <div className="relative flex-1 min-h-0 overflow-hidden">
         <ErrorBoundary>
           <Suspense fallback={<RouteFallback />}>{children}</Suspense>
         </ErrorBoundary>
+        <Suspense fallback={null}>
+          {activeDialog === "char-settings" && <CharSettingsDialog />}
+          {activeDialog === "hangar-settings" && <HangarSettingsDialog />}
+        </Suspense>
         <RhineToastOverlay offsetTop={12} avoidAiDock={false} />
         <RhineConfirmHost />
       </div>
@@ -443,7 +465,7 @@ export default function App() {
         <Route
           path="/window/launcher"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.launcher")}>
+            <ChildWindowFrame titleKey="windows.titles.launcher">
               <LauncherWindow />
             </ChildWindowFrame>
           }
@@ -451,7 +473,7 @@ export default function App() {
         <Route
           path="/window/procurement"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.procurement")}>
+            <ChildWindowFrame titleKey="windows.titles.procurement">
               <ProcurementWindow />
             </ChildWindowFrame>
           }
@@ -459,7 +481,7 @@ export default function App() {
         <Route
           path="/window/trade-cart"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.tradeCart")}>
+            <ChildWindowFrame titleKey="windows.titles.tradeCart">
               <TradeCartWindow />
             </ChildWindowFrame>
           }
@@ -467,7 +489,7 @@ export default function App() {
         <Route
           path="/window/manufacturable"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.manufacturable")}>
+            <ChildWindowFrame titleKey="windows.titles.manufacturable">
               <ManufacturableWindow />
             </ChildWindowFrame>
           }
@@ -475,7 +497,7 @@ export default function App() {
         <Route
           path="/window/all-items"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.allItems")}>
+            <ChildWindowFrame titleKey="windows.titles.allItems">
               <AllItemsBrowser standalone />
             </ChildWindowFrame>
           }
@@ -483,7 +505,7 @@ export default function App() {
         <Route
           path="/window/plan-materials"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.planMaterials")}>
+            <ChildWindowFrame titleKey="windows.titles.planMaterials">
               <PlanMaterialsWindow />
             </ChildWindowFrame>
           }
@@ -491,7 +513,7 @@ export default function App() {
         <Route
           path="/window/market-advice"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.marketAdvice")}>
+            <ChildWindowFrame titleKey="windows.titles.marketAdvice">
               <MarketAdviceWindow />
             </ChildWindowFrame>
           }
@@ -499,7 +521,7 @@ export default function App() {
         <Route
           path="/window/compare"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.compare")}>
+            <ChildWindowFrame titleKey="windows.titles.compare">
               <CompareItemsWindow />
             </ChildWindowFrame>
           }
@@ -507,7 +529,7 @@ export default function App() {
         <Route
           path="/window/cost-breakdown"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.costBreakdown")}>
+            <ChildWindowFrame titleKey="windows.titles.costBreakdown">
               <CostBreakdownWindow />
             </ChildWindowFrame>
           }
@@ -515,7 +537,7 @@ export default function App() {
         <Route
           path="/window/research-cost"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.researchCost")}>
+            <ChildWindowFrame titleKey="windows.titles.researchCost">
               <ResearchCostWindow />
             </ChildWindowFrame>
           }
@@ -523,7 +545,7 @@ export default function App() {
         <Route
           path="/window/summary/materials"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.materialsSummary")}>
+            <ChildWindowFrame titleKey="windows.titles.materialsSummary">
               <MaterialsSummaryWindow />
             </ChildWindowFrame>
           }
@@ -531,7 +553,7 @@ export default function App() {
         <Route
           path="/window/summary/outputs"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.outputsSummary")}>
+            <ChildWindowFrame titleKey="windows.titles.outputsSummary">
               <OutputsSummaryWindow />
             </ChildWindowFrame>
           }
@@ -539,7 +561,7 @@ export default function App() {
         <Route
           path="/window/summary/blueprints"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.blueprintsSummary")}>
+            <ChildWindowFrame titleKey="windows.titles.blueprintsSummary">
               <BlueprintsSummaryWindow />
             </ChildWindowFrame>
           }
@@ -547,7 +569,7 @@ export default function App() {
         <Route
           path="/window/char-usage"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.charUsage")}>
+            <ChildWindowFrame titleKey="windows.titles.charUsage">
               <CharUsageWindow />
             </ChildWindowFrame>
           }
@@ -555,7 +577,7 @@ export default function App() {
         <Route
           path="/window/material-coverage"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.materialCoverage")}>
+            <ChildWindowFrame titleKey="windows.titles.materialCoverage">
               <MaterialCoverageWindow />
             </ChildWindowFrame>
           }
@@ -563,7 +585,7 @@ export default function App() {
         <Route
           path="/window/ai"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.aiAssistant")}>
+            <ChildWindowFrame titleKey="windows.titles.aiAssistant">
               <AiAssistantWindow />
             </ChildWindowFrame>
           }
@@ -571,7 +593,7 @@ export default function App() {
         <Route
           path="/window/appraisal"
           element={
-            <ChildWindowFrame title={i18n.t("windows.appraisal.title")}>
+            <ChildWindowFrame titleKey="windows.appraisal.title">
               <AppraisalPopoutWindow />
             </ChildWindowFrame>
           }
@@ -579,7 +601,7 @@ export default function App() {
         <Route
           path="/window/init-wizard"
           element={
-            <ChildWindowFrame title={i18n.t("windows.titles.initWizard")}>
+            <ChildWindowFrame titleKey="windows.titles.initWizard">
               <InitWizardWindow />
             </ChildWindowFrame>
           }

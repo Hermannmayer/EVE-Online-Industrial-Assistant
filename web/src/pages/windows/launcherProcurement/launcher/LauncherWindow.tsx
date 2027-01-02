@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../../lib/api";
-import { getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../../lib/desktop";
+import { closeToolWindow, getToolOnTop, setToolOnTop, subscribeDesktopReady } from "../../../../lib/desktop";
 import { useShellStore } from "../../../../stores/useShellStore";
 import type { IndustryPlanRow } from "../../../../components/dialogs/IndustryDialogs";
 import type { LauncherContextMenu, LauncherPayload, LauncherPlanRow } from "../types";
@@ -127,16 +127,30 @@ export const LauncherWindow: React.FC = () => {
   // 倒计时由 LiveRemainingText 基于结束时间戳自行更新，避免整窗每秒重绘
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (ctxMenu) {
+        setCtxMenu(null);
+        return;
+      }
+      if (e.defaultPrevented || noteTarget || partialTarget || completeTargets.length > 0) return;
+      const active = document.activeElement as HTMLElement | null;
+      const tag = active?.tagName?.toUpperCase() ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"], [role="menu"]')) return;
+      e.preventDefault();
+      void closeToolWindow("launcher");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ctxMenu, noteTarget, partialTarget, completeTargets.length]);
+
+  useEffect(() => {
     if (!ctxMenu) return;
     const onDown = () => setCtxMenu(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setCtxMenu(null);
-    };
     window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
     };
   }, [ctxMenu]);
 

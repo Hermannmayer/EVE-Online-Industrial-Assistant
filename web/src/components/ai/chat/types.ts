@@ -57,6 +57,7 @@ export type ProposalKind =
   | "plan_update"
   | "watchlist_update"
   | "trade_cart_apply"
+  | "app_control"
   | "composite";
 
 export interface ProposalItem {

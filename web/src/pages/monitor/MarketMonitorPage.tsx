@@ -344,7 +344,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
       )}
 
       {/* 主体内容（Keep-Alive：切回已访问子页签瞬切无重挂载） */}
-      <div style={{ flex: 1, minHeight: 0, overflow: activeTab === "watchlist" ? "hidden" : "auto" }}>
+      <div className="flex-1 min-h-0 overflow-hidden" style={{ overflowY: activeTab === "watchlist" ? "hidden" : "auto" }}>
         {mountedTabs.has("watchlist") && (
           <div className={activeTab === "watchlist" ? "w-full h-full min-h-0" : "hidden"}>
             <WatchlistPane
@@ -357,8 +357,7 @@ export const MarketMonitorPage: React.FC<{ active?: boolean }> = ({ active = tru
         )}
         {mountedTabs.has("chains") && (
           <div
-            className={activeTab === "chains" ? "" : "hidden"}
-            style={{ display: activeTab === "chains" ? "flex" : "none", flexDirection: "column", gap: 12, padding: 12, minHeight: "100%" }}
+            className={activeTab === "chains" ? "flex flex-col gap-3 p-3 min-w-0 overflow-x-hidden" : "hidden"}
           >
             {guideVisible ? (
               <div

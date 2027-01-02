@@ -66,7 +66,7 @@ export const WatchlistPane: React.FC<WatchlistPaneProps> = ({
           direction="horizontal"
           persistKey="watchlist_split"
           initialRatio={0.26}
-          minFirstPx={260}
+          minFirstPx={220}
           maxFirstPx={440}
           first={
             <WatchlistLeftPane

@@ -74,7 +74,7 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
   return (
     <>
       {/* L1 标题与核心动作栏 */}
-      <div className="flex items-center justify-between px-3 h-11 shrink-0 gap-3 border-b border-[var(--border)]/60">
+      <div className="flex flex-wrap items-center justify-between px-3 py-1.5 min-h-11 h-auto shrink-0 gap-x-3 gap-y-1.5 border-b border-[var(--border)]/60">
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-[16px] font-bold text-[var(--text-bright)] shrink-0">{t("industry.header.title")}</h1>
           <span className="text-[11px] text-[var(--text-secondary)] shrink-0 tabular-nums">
@@ -83,7 +83,7 @@ export const IndustryPageHeader: React.FC<IndustryPageHeaderProps> = ({
               : `${plansLength}/${totalPlans}`}
           </span>
         </div>
-        <div className="flex items-center gap-2 shrink-0 pl-3 border-l border-[var(--border)]/60">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 pl-3 border-l border-[var(--border)]/60">
           <RhineButton size="compact" variant="ghost" onClick={openStrategyDialog} title={t("industry.header.strategyTip")}>
             {t("industry.header.strategy")}
           </RhineButton>

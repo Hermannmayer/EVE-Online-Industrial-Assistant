@@ -340,6 +340,7 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
     const overrides: Record<string, { runs?: number; buy_threshold?: number; sell_threshold?: number }> = {};
 
     if (items.length > 0) {
+      let invalidThreshold = false;
       items.forEach((_, idx) => {
         if (draft?.checked[idx] ?? true) {
           indices.push(idx);
@@ -350,23 +351,29 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
           const rawBuy = draft?.buyThresholds[idx];
           if (rawBuy !== undefined && rawBuy.trim() !== "") {
             const num = Number(rawBuy);
-            if (!Number.isNaN(num)) ov.buy_threshold = num;
+            if (!Number.isFinite(num) || num <= 0) invalidThreshold = true;
+            else ov.buy_threshold = num;
           }
           const rawSell = draft?.sellThresholds[idx];
           if (rawSell !== undefined && rawSell.trim() !== "") {
             const num = Number(rawSell);
-            if (!Number.isNaN(num)) ov.sell_threshold = num;
+            if (!Number.isFinite(num) || num <= 0) invalidThreshold = true;
+            else ov.sell_threshold = num;
           }
           if (Object.keys(ov).length > 0) {
             overrides[String(idx)] = ov;
           }
         }
       });
+      if (invalidThreshold) {
+        pushToast(t("common.ai.apply.title"), t("common.ai.apply.invalidThreshold"), "warning");
+        return;
+      }
       if (indices.length === 0) {
         pushToast(t("common.ai.apply.title"), t("common.ai.apply.selectOne"), "warning");
         return;
       }
-    } else if (proposal.kind !== "composite") {
+    } else if (proposal.kind !== "composite" && proposal.kind !== "app_control") {
       pushToast(t("common.ai.apply.title"), t("common.ai.apply.noItems"), "warning");
       return;
     }
@@ -405,7 +412,7 @@ export function useAiChatActions({ state, stopStream, pushToast }: UseAiChatActi
           ? t("common.ai.apply.appliedItems", { count: indices.length })
           : t("common.ai.apply.appliedComposite"));
       const targetNav = res.target_nav || proposal.target_nav || proposalDefaultNav(res.kind || proposal.kind);
-      const undoToken = res.undo_token || (res.can_undo ? res.pid || pid : undefined);
+      const undoToken = res.can_undo === false ? undefined : res.undo_token || (res.can_undo ? res.pid || pid : undefined);
       setAppliedUndoMap((prev) => ({
         ...prev,
         [pid]: { undoToken, targetNav, note },

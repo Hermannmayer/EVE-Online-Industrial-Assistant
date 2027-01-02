@@ -2,6 +2,7 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { isImeEnter } from "../../../lib/ime";
 import { RhineButton, RhineInput } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
 import type { ExtendedPlanRow } from "../types";
@@ -53,6 +54,7 @@ export const PlanNoteDialog: React.FC<PlanNoteDialogProps> = ({
           onChange={(e) => onNoteDraftChange(e.target.value)}
           placeholder={t("industry.note.placeholder")}
           onKeyDown={(e) => {
+            if (isImeEnter(e)) return;
             if (e.key === "Enter" && noteTarget) {
               const list = noteTargets.length > 1 ? noteTargets : [noteTarget];
               onSave(list);

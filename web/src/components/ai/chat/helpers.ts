@@ -112,13 +112,22 @@ export function normalizeMsg(raw: Record<string, unknown>): ChatMsg {
 
 export function formatUsageText(u: UsageResp | null, t: TFunction): string {
   if (!u) return "";
+  const hasNumericFields =
+    u.today_calls !== undefined ||
+    u.today_tokens !== undefined ||
+    u.today_cost !== undefined ||
+    u.input_tokens !== undefined ||
+    u.output_tokens !== undefined;
+  if (hasNumericFields) {
+    const calls = Number(u.today_calls ?? 0);
+    const tokens = Number(u.today_tokens ?? (Number(u.input_tokens ?? 0) + Number(u.output_tokens ?? 0)));
+    const cost = Number(u.today_cost ?? 0);
+    if (!calls && !tokens && !cost) return t("common.ai.usage.empty");
+    const tokStr = tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}K` : String(tokens);
+    return t("common.ai.usage.line", { calls, tokens: tokStr, cost: cost.toFixed(3) });
+  }
   if (u.usage_text) return u.usage_text;
-  const calls = Number(u.today_calls ?? 0);
-  const tokens = Number(u.today_tokens ?? (Number(u.input_tokens ?? 0) + Number(u.output_tokens ?? 0)));
-  const cost = Number(u.today_cost ?? 0);
-  if (!calls && !tokens && !cost) return t("common.ai.usage.empty");
-  const tokStr = tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}K` : String(tokens);
-  return t("common.ai.usage.line", { calls, tokens: tokStr, cost: cost.toFixed(3) });
+  return t("common.ai.usage.empty");
 }
 
 export function downloadTextFile(filename: string, content: string): void {

@@ -92,7 +92,7 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
               p.duration_text || ""
             );
 
-          const slotWidth = actionKind === "start" && execOptions.length > 1 ? 196 : 96;
+          const slotMinWidth = actionKind === "start" && execOptions.length > 1 ? 196 : 112;
 
           return (
             <div
@@ -179,14 +179,14 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                 </div>
               </div>
 
-              {/* 右侧固定宽度动作槽（时长 + 5 态互斥操作） */}
+              {/* 右侧自适应动作槽（时长 + 5 态互斥操作，防长英文文案溢出） */}
               <div
                 className="flex flex-col items-end gap-1 shrink-0"
-                style={{ width: slotWidth }}
+                style={{ minWidth: slotMinWidth }}
                 onClick={(e) => e.stopPropagation()}
               >
                 <span
-                  className={`text-[11px] tabular-nums truncate w-full text-right ${
+                  className={`text-[11px] tabular-nums truncate max-w-full text-right ${
                     isRunning && p.remaining_sec !== null && p.remaining_sec !== undefined && Number(p.remaining_sec) <= 0
                       ? "text-[var(--accent-red)] font-medium"
                       : "text-[var(--text-primary)]"
@@ -195,9 +195,9 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                 >
                   {durationDisplay}
                 </span>
-                <div className="flex items-center justify-end gap-1 w-full h-[26px]">
+                <div className="flex items-center justify-end gap-1 w-full min-h-[26px]">
                   {actionKind === "toggle" && (
-                    <RhineButton size="compact" className="w-full" onClick={() => onToggleGroup(gid)}>
+                    <RhineButton size="compact" className="min-w-fit w-full whitespace-nowrap" onClick={() => onToggleGroup(gid)}>
                       {collapsedGroups.has(gid)
                         ? t("windows.launcher.planList.expand", { count: p._pending_children ?? 0 })
                         : p.action_text || t("windows.launcher.planList.collapse")}
@@ -207,7 +207,7 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                     <RhineButton
                       size="compact"
                       variant="primary"
-                      className="w-full"
+                      className="min-w-fit w-full whitespace-nowrap"
                       title={p.action_tip || t("windows.launcher.planList.completeTip")}
                       onClick={() => onComplete(p)}
                     >
@@ -230,7 +230,7 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                       <RhineButton
                         size="compact"
                         variant="primary"
-                        className="flex-1 min-w-[60px]"
+                        className="flex-1 min-w-fit whitespace-nowrap"
                         title={p.action_tip || t("windows.launcher.planList.startLineTip")}
                         onClick={() => onStart(p)}
                       >
@@ -241,7 +241,7 @@ export const LauncherPlanList: React.FC<LauncherPlanListProps> = ({
                   {actionKind === "blocked" && (
                     <RhineButton
                       size="compact"
-                      className="w-full text-[var(--accent-yellow)]"
+                      className="min-w-fit w-full whitespace-nowrap text-[var(--accent-yellow)]"
                       title={p.action_tip || p.block_reason || t("windows.launcher.blockedDefault")}
                       onClick={() => onBlockedClick(p)}
                     >

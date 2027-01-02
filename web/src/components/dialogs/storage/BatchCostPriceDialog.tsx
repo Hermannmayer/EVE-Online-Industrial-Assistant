@@ -36,7 +36,7 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
   const [mode, setMode] = useState<"market" | "manual">("market");
   const [hub, setHub] = useState<string>("Jita");
   const [priceType, setPriceType] = useState<"sell" | "buy" | "avg">("sell");
-  const [multiplier, setMultiplier] = useState<number>(1.0);
+  const [multiplierDraft, setMultiplierDraft] = useState<string>("1.0");
   const [costValue, setCostValue] = useState("0");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -50,7 +50,7 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
       .then((res) => {
         const ps = res.price_settings;
         if (ps?.mat_hub) setHub(ps.mat_hub);
-        if (typeof ps?.mat_mult === "number" && ps.mat_mult > 0) setMultiplier(ps.mat_mult);
+        if (typeof ps?.mat_mult === "number" && ps.mat_mult > 0) setMultiplierDraft(String(ps.mat_mult));
       })
       .catch(() => {});
   }, [open, items]);
@@ -67,7 +67,13 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
         setError(t("dialogs.storage.batchCostPrice.errorInvalidCost"));
         return;
       }
-      setSaving(true);
+      const parsedMult = Number(multiplierDraft.trim());
+    if (!multiplierDraft.trim() || !Number.isFinite(parsedMult) || parsedMult < 0.1 || parsedMult > 10) {
+      setError(t("dialogs.storage.batchCostPrice.errorInvalidCost"));
+      return;
+    }
+    const multiplier = parsedMult;
+    setSaving(true);
       try {
         const res = await apiSend<{ updated?: number }>("POST", "/api/inventory/items/batch-cost", {
           mode: "manual",
@@ -92,6 +98,12 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
       return;
     }
 
+    const parsedMult = Number(multiplierDraft.trim());
+    if (!multiplierDraft.trim() || !Number.isFinite(parsedMult) || parsedMult < 0.1 || parsedMult > 10) {
+      setError(t("dialogs.storage.batchCostPrice.errorInvalidCost"));
+      return;
+    }
+    const multiplier = parsedMult;
     setSaving(true);
     try {
       const res = await apiSend<{ updated?: number; skipped?: number | string[]; skipped_names?: string[] }>(
@@ -246,8 +258,8 @@ export const BatchCostPriceDialog: React.FC<BatchCostPriceDialogProps> = ({
                 min={0.1}
                 max={10}
                 step={0.05}
-                value={multiplier}
-                onChange={(e) => setMultiplier(Math.min(10, Math.max(0.1, Number(e.target.value) || 1.0)))}
+                value={multiplierDraft}
+                onChange={(e) => setMultiplierDraft(e.target.value)}
                 className="w-32 text-right tabular-nums"
               />
               <span className="text-[var(--text-secondary)]" style={{ fontSize: "var(--fs-xs)" }}>

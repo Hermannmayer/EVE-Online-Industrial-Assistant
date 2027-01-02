@@ -20,6 +20,17 @@ export const OutputsSummaryWindow: React.FC = () => {
   const { copyNotice, copyText } = useCopyFeedback();
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(false);
+  const reqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqIdRef.current += 1;
+    };
+  }, []);
+
   const [search, setSearch] = useState("");
   const [includeSubAndScience, setIncludeSubAndScience] = useState(false);
   const { sortKey, sortDir, toggleSort, indicator } = useTableSort<
@@ -27,14 +38,17 @@ export const OutputsSummaryWindow: React.FC = () => {
   >("profit", "desc");
 
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     try {
       const res = await apiGet<{ items?: Record<string, unknown>[] }>("/api/industry/summary/outputs");
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setItems(Array.isArray(res.items) ? res.items : []);
     } catch {
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setItems([]);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqIdRef.current) setLoading(false);
     }
   }, []);
 
@@ -191,22 +205,22 @@ export const OutputsSummaryWindow: React.FC = () => {
             <table className="w-full text-[12px] border-collapse">
               <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[11px] text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                 <tr>
-                  <th className="px-2.5 py-1.5 text-left cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
+                  <th className="px-2.5 py-1.5 text-left whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("name", "asc")}>
                     {t("windows.common.column.product")}{indicator("name")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("qty")}>
+                  <th className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("qty")}>
                     {t("windows.common.column.totalOutput")}{indicator("qty")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("val")}>
+                  <th className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("val")}>
                     {t("windows.common.column.outputValue")}{indicator("val")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("profit")}>
+                  <th className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("profit")}>
                     {t("windows.common.column.estProfit")}{indicator("profit")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("margin")}>
+                  <th className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("margin")}>
                     {t("windows.common.column.margin")}{indicator("margin")}
                   </th>
-                  <th className="px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("status", "asc")}>
+                  <th className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-bright)]" onClick={() => toggleSort("status", "asc")}>
                     {t("windows.common.column.overflowStatus")}{indicator("status")}
                   </th>
                 </tr>
@@ -235,19 +249,19 @@ export const OutputsSummaryWindow: React.FC = () => {
                         </div>
                       </td>
                       <td
-                        className="px-2.5 py-1.5 text-right font-mono cursor-pointer"
+                        className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap cursor-pointer"
                         onDoubleClick={() => void copyText(String(qty))}
                       >
                         {fmtNum(qty)}
                       </td>
                       <td
-                        className="px-2.5 py-1.5 text-right font-mono cursor-pointer"
+                        className="px-2.5 py-1.5 text-right font-mono whitespace-nowrap cursor-pointer"
                         onDoubleClick={() => void copyText(String(val))}
                       >
                         {fmtIsk(val, 2)}
                       </td>
                       <td
-                        className={`px-2.5 py-1.5 text-right font-mono cursor-pointer ${
+                        className={`px-2.5 py-1.5 text-right font-mono whitespace-nowrap cursor-pointer ${
                           profit >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
                         }`}
                         onDoubleClick={() => void copyText(String(profit))}
@@ -255,7 +269,7 @@ export const OutputsSummaryWindow: React.FC = () => {
                         {fmtIsk(profit, 2)}
                       </td>
                       <td
-                        className={`px-2.5 py-1.5 text-right font-mono cursor-pointer ${
+                        className={`px-2.5 py-1.5 text-right font-mono whitespace-nowrap cursor-pointer ${
                           margin >= 0 ? "text-[var(--accent-green)]" : "text-[var(--accent-red)]"
                         }`}
                         onDoubleClick={() => void copyText(`${margin.toFixed(1)}%`)}
@@ -263,7 +277,7 @@ export const OutputsSummaryWindow: React.FC = () => {
                         {margin.toFixed(1)}%
                       </td>
                       <td
-                        className="px-2.5 py-1.5 text-right cursor-pointer"
+                        className="px-2.5 py-1.5 text-right whitespace-nowrap cursor-pointer"
                         onDoubleClick={() => void copyText(status)}
                       >
                         {status}

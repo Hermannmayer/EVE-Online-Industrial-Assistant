@@ -1,6 +1,9 @@
 /** AI 助手停靠栏的底部输入区：支持全局 Ctrl+V 粘贴截图、拖拽图片、大图自动压缩、视觉能力提醒与发送/停止。 */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useShellStore } from "../../../stores/useShellStore";
+import { isImeEnter } from "../../../lib/ime";
+import { MAX_IMAGE_BYTES } from "./constants";
 import { RhineButton } from "../../ui/RhineControls";
 import type { AiChatController } from "./useAiChat";
 
@@ -118,20 +121,25 @@ export const Composer: React.FC<ComposerProps> = ({
   active = true,
 }) => {
   const { t } = useTranslation();
+  const pushToast = useShellStore((s) => s.pushToast);
   const [draggingImage, setDraggingImage] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const attachImageFile = useCallback(
     async (file: File) => {
+      if (file.size > MAX_IMAGE_BYTES) {
+        pushToast(t("common.ai.image.tooLargeTitle"), t("common.ai.image.tooLargeMessage"), "warning");
+        return;
+      }
       try {
         const dataUrl = await compressImageIfNeeded(file);
         setPastedImage(dataUrl);
         onAttachImage?.(dataUrl);
-      } catch {
-        return;
+      } catch (err) {
+        pushToast(t("common.ai.image.unsupportedTitle"), String(err), "error");
       }
     },
-    [setPastedImage, onAttachImage]
+    [setPastedImage, onAttachImage, pushToast, t]
   );
 
   useEffect(() => {
@@ -279,6 +287,7 @@ export const Composer: React.FC<ComposerProps> = ({
           onChange={(e) => setInput(e.target.value)}
           onPaste={handleTextareaPaste}
           onKeyDown={(e) => {
+            if (isImeEnter(e)) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               if (!running && (input.trim() || pastedImage)) {

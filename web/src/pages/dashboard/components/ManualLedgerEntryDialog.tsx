@@ -1,8 +1,9 @@
 /** 离线手动记账弹窗：支持物品搜索或输入 type_id 录入买入/卖出交易到财务账本。 */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
+import { isImeEnter } from "../../../lib/ime";
 import { useShellStore } from "../../../stores/useShellStore";
 import { RhineButton, RhineSelect } from "../../../components/ui/RhineControls";
 import { RhineDialog } from "../../../components/ui/RhineDialog";
@@ -36,15 +37,23 @@ export const ManualLedgerEntryDialog: React.FC<ManualLedgerEntryDialogProps> = (
   const [unitPrice, setUnitPrice] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const selectedLabelRef = useRef("");
 
   useEffect(() => {
     if (!open) return;
+    selectedLabelRef.current = "";
+    setQuery("");
+    setHits([]);
+    setTypeId("");
+    setSide("sell");
+    setQuantity("1");
+    setUnitPrice("");
     setError("");
   }, [open]);
 
   useEffect(() => {
     const kw = query.trim();
-    if (!open || !kw || kw.length < 2) {
+    if (!open || !kw || kw.length < 2 || kw === selectedLabelRef.current) {
       setHits([]);
       return;
     }
@@ -65,10 +74,21 @@ export const ManualLedgerEntryDialog: React.FC<ManualLedgerEntryDialogProps> = (
   }, [open, query]);
 
   const handleSubmit = async () => {
+    if (saving) return;
     const tid = Number(typeId);
     const qty = Number(quantity);
     const price = Number(unitPrice);
-    if (!Number.isFinite(tid) || tid <= 0 || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) {
+    if (
+      !Number.isInteger(tid) ||
+      tid <= 0 ||
+      tid > 2_147_483_647 ||
+      !Number.isInteger(qty) ||
+      qty <= 0 ||
+      qty > 1_000_000_000 ||
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      price > 1e15
+    ) {
       setError(t("dashboard.manual.invalidInput"));
       return;
     }
@@ -76,9 +96,9 @@ export const ManualLedgerEntryDialog: React.FC<ManualLedgerEntryDialogProps> = (
     setError("");
     try {
       await apiSend("POST", "/api/financial/manual-entry", {
-        type_id: Math.round(tid),
+        type_id: tid,
         side,
-        quantity: Math.round(qty),
+        quantity: qty,
         unit_price: price,
       });
       pushToast(t("dashboard.manual.savedTitle"), t("dashboard.manual.savedBody"), "success");
@@ -112,13 +132,25 @@ export const ManualLedgerEntryDialog: React.FC<ManualLedgerEntryDialogProps> = (
         </>
       }
     >
-      <div className="space-y-3 text-[12px]">
+      <div
+        className="space-y-3 text-[12px]"
+        onKeyDown={(e) => {
+          if (isImeEnter(e)) return;
+          if (e.key === "Enter" && (e.target as HTMLElement)?.tagName === "INPUT") {
+            e.preventDefault();
+            void handleSubmit();
+          }
+        }}
+      >
         <div className="relative space-y-1">
           <label className="text-[11px] text-[var(--text-secondary)]">{t("dashboard.manual.itemSearch")}</label>
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              selectedLabelRef.current = "";
+              setQuery(e.target.value);
+            }}
             placeholder={t("dashboard.manual.itemPlaceholder")}
             className="w-full h-7 px-2 bg-[var(--bg-surface-light)] border border-[var(--border)] rounded-[2px] outline-none focus:border-[var(--primary)]"
           />
@@ -131,6 +163,7 @@ export const ManualLedgerEntryDialog: React.FC<ManualLedgerEntryDialogProps> = (
                     key={h.type_id}
                     type="button"
                     onClick={() => {
+                      selectedLabelRef.current = label;
                       setTypeId(String(h.type_id));
                       setQuery(label);
                       setHits([]);

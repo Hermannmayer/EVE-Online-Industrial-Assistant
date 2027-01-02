@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiGet } from "../../../lib/api";
+import { isImeEnter } from "../../../lib/ime";
 import { RhineDialog } from "../../ui/RhineDialog";
 import { RhineButton, RhineInput, RhineSelect, RhineTabs } from "../../ui/RhineControls";
 import { RhineIcon } from "../../ui/RhineIcon";
@@ -222,7 +223,9 @@ export const CharSettingsDialog: React.FC = () => {
                 label={t("dialogs.config.charSettings.newDisplayNameLabel")}
                 value={renameDraft}
                 onChange={(e) => setRenameDraft(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && void confirmRename()}
+                onKeyDown={(e) => {
+                  if (!isImeEnter(e) && e.key === "Enter") void confirmRename();
+                }}
                 placeholder={t("dialogs.config.charSettings.newDisplayNamePlaceholder")}
                 className="w-52"
               />
@@ -281,7 +284,9 @@ export const CharSettingsDialog: React.FC = () => {
                 label={t("dialogs.config.charSettings.newCharacterNameLabel")}
                 value={newCharName}
                 onChange={(e) => setNewCharName(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && confirmAddCharacter()}
+                onKeyDown={(e) => {
+                  if (!isImeEnter(e) && e.key === "Enter") confirmAddCharacter();
+                }}
                 placeholder={t("dialogs.config.charSettings.newCharacterNamePlaceholder")}
                 className="w-48"
               />

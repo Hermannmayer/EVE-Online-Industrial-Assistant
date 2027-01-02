@@ -123,8 +123,16 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
   const [pinnedX, setPinnedX] = useState<number | null>(null);
   const [dragBox, setDragBox] = useState<{ left: number; width: number } | null>(null);
   const dragStartRef = useRef<{ x: number; idx: number } | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
   const pinnedIdxRef = useRef<number | null>(null);
   pinnedIdxRef.current = pinnedIdx;
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   const resolveIndexAtPx = useCallback((px: number, py: number): number | null => {
     const chart = chartRef.current;
@@ -320,6 +328,7 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
     const idx = resolveIndexAtPx(x, y);
     if (idx === null) return;
     e.preventDefault();
+    dragCleanupRef.current?.();
     dragStartRef.current = { x, idx };
     setDragBox({ left: x, width: 0 });
 
@@ -332,9 +341,14 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
       });
     };
 
-    const onUp = (ev: MouseEvent) => {
+    const cleanup = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      dragCleanupRef.current = null;
+    };
+
+    const onUp = (ev: MouseEvent) => {
+      cleanup();
       const start = dragStartRef.current;
       dragStartRef.current = null;
       setDragBox(null);
@@ -355,6 +369,7 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
       });
     };
 
+    dragCleanupRef.current = cleanup;
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   };
@@ -398,7 +413,7 @@ export const RhineEChart: React.FC<RhineEChartProps> = ({
           <div
             className="pointer-events-none absolute top-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--primary)] bg-[var(--bg-elevated)]/95 text-[var(--primary)] whitespace-nowrap"
             style={{
-              left: Math.max(4, pinnedX + 6),
+              left: Math.max(4, Math.min(pinnedX + 6, Math.max(4, (hostRef.current?.clientWidth || 320) - 140))),
               fontSize: "var(--fs-xs)",
             }}
           >
@@ -472,6 +487,14 @@ export const RhineChartStage: React.FC<RhineChartStageProps> = ({
     persistKey ? s.uiLayout[`chart.${persistKey}.height`] : undefined
   );
   const draggingRef = useRef(false);
+  const stageDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      stageDragCleanupRef.current?.();
+      stageDragCleanupRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!persistKey || draggingRef.current) return;
@@ -495,6 +518,7 @@ export const RhineChartStage: React.FC<RhineChartStageProps> = ({
   const onDragStart = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !resizable) return;
     e.preventDefault();
+    stageDragCleanupRef.current?.();
     draggingRef.current = true;
     const baseHeight = height;
     const startY = e.clientY;
@@ -505,10 +529,15 @@ export const RhineChartStage: React.FC<RhineChartStageProps> = ({
       setHeight(latest);
     };
 
-    const onUp = () => {
+    const cleanup = () => {
       draggingRef.current = false;
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      stageDragCleanupRef.current = null;
+    };
+
+    const onUp = () => {
+      cleanup();
       if (persistKey) {
         try {
           localStorage.setItem(`rhine_chart_h_${persistKey}`, String(latest));
@@ -520,6 +549,7 @@ export const RhineChartStage: React.FC<RhineChartStageProps> = ({
       onHeightChange?.(latest);
     };
 
+    stageDragCleanupRef.current = cleanup;
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   };
@@ -530,7 +560,7 @@ export const RhineChartStage: React.FC<RhineChartStageProps> = ({
   return (
     <div
       className={`flex flex-col bg-[var(--bg-surface)] border border-[var(--border)] rounded-[2px] min-w-0 ${className}`}
-      style={{ height: expanded ? "100%" : contentHeight }}
+      style={{ height: expanded ? "100%" : contentHeight, minHeight: expanded ? Math.max(minHeight, 480) : undefined }}
     >
       {hasHeader && (
         <div

@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { EChartsOption } from "echarts";
 import { RhineEChart } from "../../../components/chart/RhineEChart";
+import { readThemeCssVar } from "../../../lib/themeColor";
+import { useShellStore } from "../../../stores/useShellStore";
 import { HelpPopover } from "../../../components/ui/HelpPopover";
 import { RhineButton, RhineCard } from "../../../components/ui/RhineControls";
 import type { NavKey } from "../../../theme/tokens";
@@ -55,6 +57,8 @@ export const FinancialOverviewTab: React.FC<FinancialOverviewTabProps> = ({
   openOrders,
 }) => {
   const { t } = useTranslation();
+  const themeId = useShellStore((s) => s.themeId);
+  const accentId = useShellStore((s) => s.rhine.accent);
   const [innerChartModeOverride, setInnerChartModeOverride] = useState<"pnl" | "asset" | null>(null);
   const chartModeOverride = controlledChartMode !== undefined ? controlledChartMode : innerChartModeOverride;
   const hasPnlSeries = (overview?.daily_series?.length ?? 0) > 0;
@@ -69,26 +73,30 @@ export const FinancialOverviewTab: React.FC<FinancialOverviewTabProps> = ({
 
   const pnlOption: EChartsOption = useMemo(() => {
     const series = overview?.daily_series ?? [];
+    const textSecondary = readThemeCssVar("--text-secondary", "#8b95a7");
+    const splitLineColor = readThemeCssVar("--border-subtle", "rgba(148,163,184,0.12)");
+    const cashflowColor = readThemeCssVar("--accent-cyan", "#22d3ee");
+    const profitColor = readThemeCssVar("--accent-green", "#34d399");
     return {
       tooltip: { trigger: "axis" },
       legend: {
         top: 2,
-        textStyle: { color: "#9aa5b1", fontSize: 11 },
+        textStyle: { color: textSecondary, fontSize: 11 },
       },
       grid: { top: 30, right: 16, bottom: 26, left: 56 },
       xAxis: {
         type: "category",
         data: series.map((d) => d.date),
-        axisLabel: { color: "#9aa5b1", fontSize: 10 },
+        axisLabel: { color: textSecondary, fontSize: 10 },
       },
       yAxis: {
         type: "value",
         axisLabel: {
-          color: "#9aa5b1",
+          color: textSecondary,
           fontSize: 10,
           formatter: (v: number) => fmtCompact(v),
         },
-        splitLine: { lineStyle: { color: "rgba(148,163,184,0.12)" } },
+        splitLine: { lineStyle: { color: splitLineColor } },
       },
       series: [
         {
@@ -96,20 +104,20 @@ export const FinancialOverviewTab: React.FC<FinancialOverviewTabProps> = ({
           type: "line",
           smooth: true,
           data: series.map((d) => d.operating_cashflow),
-          lineStyle: { color: "#38bdf8", width: 2 },
-          itemStyle: { color: "#38bdf8" },
+          lineStyle: { color: cashflowColor, width: 2 },
+          itemStyle: { color: cashflowColor },
         },
         {
           name: t("dashboard.overview.seriesProfit"),
           type: "line",
           smooth: true,
           data: series.map((d) => d.realized_profit),
-          lineStyle: { color: "#2ee59d", width: 2 },
-          itemStyle: { color: "#2ee59d" },
+          lineStyle: { color: profitColor, width: 2 },
+          itemStyle: { color: profitColor },
         },
       ],
     };
-  }, [overview, t]);
+  }, [overview, t, themeId, accentId]);
 
   const expenseRows = useMemo(() => {
     const exp = overview?.expense_breakdown;
@@ -118,13 +126,17 @@ export const FinancialOverviewTab: React.FC<FinancialOverviewTabProps> = ({
     const ind = exp?.industry_tax ?? 0;
     const ops = exp?.facility_ops ?? 0;
     const total = broker + sales + ind + ops;
+    const colorBroker = readThemeCssVar("--accent-yellow", "#f5b82e");
+    const colorSales = readThemeCssVar("--accent-red", "#ff4d5a");
+    const colorInd = readThemeCssVar("--accent-cyan", "#22d3ee");
+    const colorOps = readThemeCssVar("--accent-purple", "#a78bfa");
     return [
-      { key: "broker_fee", label: t("dashboard.expenses.brokerFee"), value: broker, color: "#f59e0b" },
-      { key: "sales_tax", label: t("dashboard.expenses.salesTax"), value: sales, color: "#ff4d6d" },
-      { key: "industry_tax", label: t("dashboard.expenses.industryTax"), value: ind, color: "#38bdf8" },
-      { key: "facility_ops", label: t("dashboard.expenses.facilityOps"), value: ops, color: "#a78bfa" },
+      { key: "broker_fee", label: t("dashboard.expenses.brokerFee"), value: broker, color: colorBroker },
+      { key: "sales_tax", label: t("dashboard.expenses.salesTax"), value: sales, color: colorSales },
+      { key: "industry_tax", label: t("dashboard.expenses.industryTax"), value: ind, color: colorInd },
+      { key: "facility_ops", label: t("dashboard.expenses.facilityOps"), value: ops, color: colorOps },
     ].map((r) => ({ ...r, pct: total > 0 ? (r.value / total) * 100 : 0 }));
-  }, [overview, t]);
+  }, [overview, t, themeId, accentId]);
 
   const pieOption: EChartsOption = useMemo(
     () => ({
@@ -250,15 +262,15 @@ export const FinancialOverviewTab: React.FC<FinancialOverviewTabProps> = ({
   };
 
   return (
-    <div className={`flex flex-col gap-1 h-full min-h-0 overflow-auto pr-0.5 ${dragging ? "select-none" : ""}`}>
+    <div className={`@container flex flex-col gap-1 h-full min-h-0 overflow-auto pr-0.5 ${dragging ? "select-none" : ""}`}>
       <div
         ref={topRowRef}
         style={{ height: `${layout.topHeight}px` }}
-        className="flex flex-col lg:flex-row shrink-0 min-h-[220px]"
+        className="flex flex-col @min-[860px]:flex-row shrink-0 min-h-[220px] @max-[859px]:!h-auto @max-[859px]:gap-2"
       >
         <div
           style={{ flexBasis: `${layout.topSplitPct}%` }}
-          className="min-w-0 min-h-0 h-full flex flex-col"
+          className="min-w-0 min-h-[240px] @min-[860px]:min-h-0 h-full flex flex-col @max-[859px]:!basis-auto @max-[859px]:h-[280px]"
         >
           {effectiveChartMode === "asset" ? (
             <div className="relative h-full min-h-0">
@@ -307,13 +319,13 @@ export const FinancialOverviewTab: React.FC<FinancialOverviewTabProps> = ({
           aria-orientation="vertical"
           title={t("dashboard.overview.resizePane")}
           onMouseDown={(e) => startDrag("topSplit", e)}
-          className="hidden lg:block w-2 shrink-0 cursor-col-resize hover:bg-[var(--primary)]/35 active:bg-[var(--primary)]/55 transition-colors rounded-[1px]"
+          className="hidden @min-[860px]:block w-2 shrink-0 cursor-col-resize hover:bg-[var(--primary)]/35 active:bg-[var(--primary)]/55 transition-colors rounded-[1px]"
         />
 
         <div
           ref={expenseSectionRef}
           style={{ flexBasis: `${100 - layout.topSplitPct}%` }}
-          className="min-w-0 min-h-0 h-full"
+          className="min-w-0 min-h-[220px] @min-[860px]:min-h-0 h-full @max-[859px]:!basis-auto"
         >
           <RhineCard title={t("dashboard.expenses.title")} className="h-full min-h-0">
             <div className="flex flex-col h-full p-2 gap-2 min-h-0 overflow-y-auto">
@@ -428,11 +440,11 @@ export const FinancialOverviewTab: React.FC<FinancialOverviewTabProps> = ({
           <div
             ref={opsSectionRef}
             style={{ height: `${layout.opsHeight}px` }}
-            className="flex flex-col lg:flex-row shrink-0 min-h-[260px]"
+            className="flex flex-col @min-[860px]:flex-row shrink-0 min-h-[260px] @max-[859px]:!h-auto @max-[859px]:gap-2"
           >
             <div
               style={{ flexBasis: `${layout.opsSplitPct}%` }}
-              className="min-w-0 min-h-0 h-full"
+              className="min-w-0 min-h-[280px] @min-[860px]:min-h-0 h-full @max-[859px]:!basis-auto @max-[859px]:h-[340px]"
             >
               <OccupancyPanel dashboard={dashboard} setNav={setNav} />
             </div>
@@ -441,11 +453,11 @@ export const FinancialOverviewTab: React.FC<FinancialOverviewTabProps> = ({
               aria-orientation="vertical"
               title={t("dashboard.overview.resizePane")}
               onMouseDown={(e) => startDrag("opsSplit", e)}
-              className="hidden lg:block w-2 shrink-0 cursor-col-resize hover:bg-[var(--primary)]/35 active:bg-[var(--primary)]/55 transition-colors rounded-[1px]"
+              className="hidden @min-[860px]:block w-2 shrink-0 cursor-col-resize hover:bg-[var(--primary)]/35 active:bg-[var(--primary)]/55 transition-colors rounded-[1px]"
             />
             <div
               style={{ flexBasis: `${100 - layout.opsSplitPct}%` }}
-              className="min-w-0 min-h-0 h-full"
+              className="min-w-0 min-h-[280px] @min-[860px]:min-h-0 h-full @max-[859px]:!basis-auto @max-[859px]:h-[340px]"
             >
               <OpenOrdersPanel {...openOrders} />
             </div>

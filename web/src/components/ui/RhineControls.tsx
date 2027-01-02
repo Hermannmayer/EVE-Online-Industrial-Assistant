@@ -226,13 +226,15 @@ export const RhineCard: React.FC<RhineCardProps> = ({ title, extra, children, cl
     {(title || extra) && (
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-light)]/50 shrink-0">
         <div
-          className="flex items-center gap-1.5 font-semibold tracking-wide text-[var(--text-secondary)]"
+          className="flex items-center gap-1.5 min-w-0 flex-1 font-semibold tracking-wide text-[var(--text-secondary)]"
           style={{ fontSize: "var(--fs-sm)" }}
         >
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--primary)]" />
-          {title}
+          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[var(--primary)] shrink-0" />
+          <span className="min-w-0 truncate" title={title}>
+            {title}
+          </span>
         </div>
-        {extra && <div className="flex items-center gap-1.5">{extra}</div>}
+        {extra && <div className="flex items-center gap-1.5 shrink-0">{extra}</div>}
       </div>
     )}
     <div className="flex-1 min-h-0">{children}</div>
@@ -336,18 +338,18 @@ export const RhineSplitView: React.FC<RhineSplitViewProps> = ({
   );
 
   const [ratio, setRatio] = useState(() => {
-    if (!persistKey) return initialRatio;
+    if (!persistKey) return clampRatio(initialRatio);
     try {
       const local = Number(localStorage.getItem(`rhine_split_${persistKey}`));
-      if (!Number.isNaN(local) && local >= 0.05 && local <= 0.95) return local;
+      if (!Number.isNaN(local) && local >= 0.05 && local <= 0.95) return clampRatio(local);
     } catch {
       // ignore storage errors
     }
     const remote = getUiLayout<number | null>(layoutKey, null);
     if (typeof remote === "number" && Number.isFinite(remote) && remote >= 0.05 && remote <= 0.95) {
-      return remote;
+      return clampRatio(remote);
     }
-    return initialRatio;
+    return clampRatio(initialRatio);
   });
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -369,14 +371,15 @@ export const RhineSplitView: React.FC<RhineSplitViewProps> = ({
   useEffect(() => {
     if (!persistKey || dragging.current) return;
     if (typeof persistedVal === "number" && Number.isFinite(persistedVal) && persistedVal >= 0.05 && persistedVal <= 0.95) {
-      setRatio(persistedVal);
+      const clamped = clampRatio(persistedVal);
+      setRatio(clamped);
       try {
-        localStorage.setItem(`rhine_split_${persistKey}`, String(persistedVal));
+        localStorage.setItem(`rhine_split_${persistKey}`, String(clamped));
       } catch {
         // ignore storage errors
       }
     }
-  }, [persistKey, persistedVal]);
+  }, [persistKey, persistedVal, clampRatio]);
 
   const isRow = direction === "horizontal";
 

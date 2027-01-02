@@ -469,6 +469,9 @@
       "currentAvoid": "Avoided systems",
       "currentWhitelist": "Whitelisted systems",
       "clear": "Clear",
+      "clearConfirmTitle": "Confirm clear list",
+      "clearConfirmAvoid": "Clear all {{count}} avoided system(s)?",
+      "clearConfirmWhitelist": "Clear all {{count}} whitelisted shortcut system(s)?",
       "emptyAvoid": "No avoided systems. Search above or add from presets.",
       "emptyWhitelist": "No whitelisted systems. Safe Shortcut mode can route through them.",
       "remove": "Remove"

@@ -40,6 +40,7 @@ function formatUpdatedAt(iso: string): string {
 }
 import { useTranslation } from "react-i18next";
 import { apiGet, apiSend } from "../../../lib/api";
+import { openExternalUrl } from "../../../lib/desktop";
 import { useShellStore } from "../../../stores/useShellStore";
 import { RhineBadge, RhineButton } from "../../ui/RhineControls";
 import { RhineIcon } from "../../ui/RhineIcon";
@@ -312,14 +313,14 @@ export const EsiAuthTab: React.FC<EsiAuthTabProps> = ({
             </RhineButton>
             <RhineButton
               size="compact"
-              onClick={() => window.open("https://developers.eveonline.com", "_blank", "noopener,noreferrer")}
+              onClick={() => void openExternalUrl("https://developers.eveonline.com")}
               title="https://developers.eveonline.com"
             >
               {t("dialogs.config.esiAuth.ccpDeveloperPortal")}
             </RhineButton>
             <RhineButton
               size="compact"
-              onClick={() => window.open(ccpManageUrl, "_blank", "noopener,noreferrer")}
+              onClick={() => void openExternalUrl(ccpManageUrl)}
               title={ccpManageUrl}
             >
               {t("dialogs.config.esiAuth.ccpAuthManage")}

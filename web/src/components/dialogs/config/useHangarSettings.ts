@@ -2,7 +2,7 @@
  * 机库设置对话框的状态、数据加载、草稿编辑、删除与保存逻辑。
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShellStore } from "../../../stores/useShellStore";
 import { apiGet, apiSend } from "../../../lib/api";
@@ -71,6 +71,9 @@ export function useHangarSettings() {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const inlineBusyRef = useRef(false);
+  const deletingRef = useRef(false);
+  const refCheckingRef = useRef(false);
 
   // ESI 绑定预览与角色列表
   const [esiChars, setEsiChars] = useState<EsiCharOption[]>([]);
@@ -279,8 +282,10 @@ export function useHangarSettings() {
   }, [currentDraft, rigCatalogs, i18n.language]);
 
   const handleInlineSubmit = async () => {
+    if (inlineBusyRef.current) return;
     const name = inlineName.trim();
     if (!name) return;
+    inlineBusyRef.current = true;
     setError("");
     try {
       if (inlineMode === "new") {
@@ -306,13 +311,16 @@ export function useHangarSettings() {
       }
     } catch (err) {
       setError(t("dialogs.config.useHangarSettings.operationFailed", { error: String(err) }));
+    } finally {
+      inlineBusyRef.current = false;
     }
   };
 
   const requestDelete = async () => {
-    if (selectedId === null) return;
+    if (selectedId === null || refCheckingRef.current || deletingRef.current) return;
     const draft = drafts[selectedId];
     if (!draft) return;
+    refCheckingRef.current = true;
     setError("");
     let refs: string[] = [];
     try {
@@ -320,8 +328,11 @@ export function useHangarSettings() {
         `/api/system/hangars/${selectedId}/references`
       );
       refs = Array.isArray(res) ? res : res.references || res.items || [];
-    } catch {
-      refs = [];
+    } catch (err) {
+      setError(t("dialogs.config.useHangarSettings.refCheckFailed", { error: String(err) }));
+      return;
+    } finally {
+      refCheckingRef.current = false;
     }
     setDeleteTarget({
       id: selectedId,
@@ -332,7 +343,8 @@ export function useHangarSettings() {
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deletingRef.current) return;
+    deletingRef.current = true;
     setError("");
     try {
       const query =
@@ -349,16 +361,23 @@ export function useHangarSettings() {
       await loadHangars();
     } catch (err) {
       setError(t("dialogs.config.useHangarSettings.deleteError", { error: String(err) }));
+    } finally {
+      deletingRef.current = false;
     }
   };
 
   const saveAll = async () => {
+    if (saving) return;
     setSaving(true);
     setError("");
+    const savedIds: number[] = [];
     try {
-      for (const hid of dirtyIds) {
+      for (const hid of Array.from(dirtyIds)) {
         const d = drafts[hid];
-        if (!d) continue;
+        if (!d) {
+          savedIds.push(hid);
+          continue;
+        }
         await apiSend("PATCH", `/api/system/hangars/${hid}`, {
           name: d.name,
           system_id: d.system_id,
@@ -367,6 +386,7 @@ export function useHangarSettings() {
           rigs: d.facility_type === "npc" ? [] : d.rigs,
           esi_binding: d.esi_binding.mode === "manual" ? { mode: "manual" } : d.esi_binding,
         });
+        savedIds.push(hid);
       }
       if (defaultsDirty) {
         await apiSend("PUT", "/api/system/hangars/defaults", {
@@ -374,6 +394,14 @@ export function useHangarSettings() {
           mat: defaults.mat === "" ? null : Number(defaults.mat),
           output: defaults.output === "" ? null : Number(defaults.output),
           trade: defaults.trade === "" ? null : Number(defaults.trade),
+        });
+        setDefaultsDirty(false);
+      }
+      if (savedIds.length > 0) {
+        setDirtyIds((prev) => {
+          const next = new Set(prev);
+          for (const sid of savedIds) next.delete(sid);
+          return next;
         });
       }
       pushToast(
@@ -383,17 +411,37 @@ export function useHangarSettings() {
       );
       closeDialog();
     } catch (err) {
+      if (savedIds.length > 0) {
+        setDirtyIds((prev) => {
+          const next = new Set(prev);
+          for (const sid of savedIds) next.delete(sid);
+          return next;
+        });
+      }
       setError(t("dialogs.config.useHangarSettings.saveError", { error: String(err) }));
     } finally {
       setSaving(false);
     }
   };
 
+  const requestClose = useCallback(async () => {
+    if (dirtyIds.size > 0 || defaultsDirty) {
+      const ok = await useShellStore.getState().openConfirm({
+        title: t("dialogs.config.useHangarSettings.unsavedCloseTitle"),
+        message: t("dialogs.config.useHangarSettings.unsavedCloseMsg"),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    closeDialog();
+  }, [dirtyIds.size, defaultsDirty, closeDialog, t]);
+
   const otherHangars = deleteTarget ? hangars.filter((h) => h.id !== deleteTarget.id) : [];
 
   return {
     open,
     closeDialog,
+    requestClose,
     tab,
     setTab,
     hangars,

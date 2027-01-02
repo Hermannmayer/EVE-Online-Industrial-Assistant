@@ -103,7 +103,7 @@ export const OrderbookDrawer: React.FC<OrderbookDrawerProps> = ({ regionId, hubN
       : { tone: "green" as const, text: t("trade.station.orderbook.compMild", { count: data?.competition_1h ?? 0 }) };
 
   return (
-    <div className="w-[380px] shrink-0 h-full flex flex-col border border-[var(--border)] bg-[var(--bg-surface)] rounded-[2px] overflow-hidden">
+    <div className="w-[340px] max-w-full shrink-0 h-full flex flex-col border border-[var(--border)] bg-[var(--bg-surface)] rounded-[2px] overflow-hidden">
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border)]">
         <div className="flex items-center gap-2 min-w-0">
           <ItemIcon typeId={row.type_id} url={row.icon_url} size={24} />

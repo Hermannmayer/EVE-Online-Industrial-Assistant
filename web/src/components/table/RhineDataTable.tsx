@@ -155,6 +155,41 @@ export function RhineDataTable<T>({
     else setInternalFilter(val);
   };
 
+  const colSizingPersistTimerRef = useRef<number | null>(null);
+  const pendingColSizingRef = useRef<ColumnSizingState | null>(null);
+  const persistSortingNow = useCallback(
+    (next: SortingState) => {
+      if (!persistKey) return;
+      writePersistedSorting(persistKey, next);
+      setUiLayout(`${persistKey}.sort`, next);
+    },
+    [persistKey, setUiLayout]
+  );
+  const schedulePersistColSizing = useCallback(
+    (next: ColumnSizingState) => {
+      if (!persistKey) return;
+      pendingColSizingRef.current = next;
+      if (colSizingPersistTimerRef.current !== null) {
+        window.clearTimeout(colSizingPersistTimerRef.current);
+      }
+      colSizingPersistTimerRef.current = window.setTimeout(() => {
+        colSizingPersistTimerRef.current = null;
+        const latest = pendingColSizingRef.current;
+        pendingColSizingRef.current = null;
+        if (latest) setUiLayout(`${persistKey}.cols`, latest);
+      }, 250);
+    },
+    [persistKey, setUiLayout]
+  );
+  useEffect(() => {
+    return () => {
+      if (colSizingPersistTimerRef.current !== null) {
+        window.clearTimeout(colSizingPersistTimerRef.current);
+        colSizingPersistTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const table = useReactTable({
     data,
     columns: enhancedColumns,
@@ -167,30 +202,21 @@ export function RhineDataTable<T>({
       columnFilters,
     },
     onSortingChange: (updater) => {
-      setSorting((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
-        if (persistKey) {
-          writePersistedSorting(persistKey, next);
-          setUiLayout(`${persistKey}.sort`, next);
-        }
-        return next;
-      });
+      const next = typeof updater === "function" ? updater(sorting) : updater;
+      setSorting(next);
+      persistSortingNow(next);
     },
     onGlobalFilterChange: setActiveGlobalFilter,
     onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: (updater) => {
-      setColumnVisibility((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
-        if (persistKey) setUiLayout(`${persistKey}.vis`, next);
-        return next;
-      });
+      const next = typeof updater === "function" ? updater(columnVisibility) : updater;
+      setColumnVisibility(next);
+      if (persistKey) setUiLayout(`${persistKey}.vis`, next);
     },
     onColumnSizingChange: (updater) => {
-      setColumnSizing((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
-        if (persistKey) setUiLayout(`${persistKey}.cols`, next);
-        return next;
-      });
+      const next = typeof updater === "function" ? updater(columnSizing) : updater;
+      setColumnSizing(next);
+      schedulePersistColSizing(next);
     },
     columnResizeMode: "onEnd",
     getCoreRowModel: getCoreRowModel(),
@@ -203,6 +229,17 @@ export function RhineDataTable<T>({
   }, [sorting, activeGlobalFilter]);
 
   const rows = table.getRowModel().rows;
+  useEffect(() => {
+    if (selectedIds.size === 0) return;
+    const validIds = new Set(rows.map((r) => r.id));
+    let changed = false;
+    const next = new Set<string>();
+    for (const id of selectedIds) {
+      if (validIds.has(id)) next.add(id);
+      else changed = true;
+    }
+    if (changed) setSelectedIds(next);
+  }, [rows, selectedIds]);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -225,7 +262,7 @@ export function RhineDataTable<T>({
   const selectedRows = useMemo(() => selectedRowModels.map((r) => r.original), [selectedRowModels]);
 
   const copyRowsAsTsv = useCallback(
-    (targetRowModels: Row<T>[]) => {
+    async (targetRowModels: Row<T>[]) => {
       if (targetRowModels.length === 0) return;
       const visibleCols = table.getVisibleLeafColumns();
       const headerLine = visibleCols
@@ -238,26 +275,34 @@ export function RhineDataTable<T>({
           .join("\t")
       );
       const tsv = [headerLine, ...bodyLines].join("\n");
-      void copyToClipboard(tsv);
-      pushToast(
-        t("common.table.copiedTitle"),
-        t("common.table.copiedMessage", { count: targetRowModels.length }),
-        "success"
-      );
+      const ok = await copyToClipboard(tsv);
+      if (ok) {
+        pushToast(
+          t("common.table.copiedTitle"),
+          t("common.table.copiedMessage", { count: targetRowModels.length }),
+          "success"
+        );
+      } else {
+        pushToast(t("common.table.copyFailed"), "", "error");
+      }
     },
     [table, pushToast, t]
   );
 
   const copyRowsAsMultibuy = useCallback(
-    (targetItems: T[]) => {
+    async (targetItems: T[]) => {
       const lines = targetItems.map(formatMultibuyLine).filter(Boolean);
       if (lines.length === 0) return;
-      void copyToClipboard(lines.join("\n"));
-      pushToast(
-        t("common.table.copiedMultibuyTitle"),
-        t("common.table.copiedMultibuyMessage", { count: lines.length }),
-        "success"
-      );
+      const ok = await copyToClipboard(lines.join("\n"));
+      if (ok) {
+        pushToast(
+          t("common.table.copiedMultibuyTitle"),
+          t("common.table.copiedMultibuyMessage", { count: lines.length }),
+          "success"
+        );
+      } else {
+        pushToast(t("common.table.copyFailed"), "", "error");
+      }
     },
     [pushToast, t]
   );
@@ -303,6 +348,7 @@ export function RhineDataTable<T>({
       setSelectedIds(new Set([nextRow.id]));
       lastClickedIdxRef.current = nextIdx;
       virtualizer.scrollToIndex(nextIdx, { align: "auto" });
+      onRowClick?.(nextRow.original, nextIdx, e as unknown as React.MouseEvent);
       return;
     }
 
@@ -343,11 +389,13 @@ export function RhineDataTable<T>({
         resetAllWidths: t("common.table.resetAllWidths"),
       },
       onCopyName: (name) => {
-        void copyToClipboard(name);
-        pushToast(t("common.table.nameCopiedTitle"), name, "success");
+        void copyToClipboard(name).then((ok) => {
+          if (ok) pushToast(t("common.table.nameCopiedTitle"), name, "success");
+          else pushToast(t("common.table.copyFailed"), "", "error");
+        });
       },
-      onCopyMultibuy: (items) => copyRowsAsMultibuy(items),
-      onCopyTsv: () => copyRowsAsTsv(activeModels),
+      onCopyMultibuy: (items) => void copyRowsAsMultibuy(items),
+      onCopyTsv: () => void copyRowsAsTsv(activeModels),
       onResetWidths: resetAllColumnWidths,
     });
 
@@ -512,12 +560,10 @@ export function RhineDataTable<T>({
                         onDoubleClick={(e) => {
                           e.stopPropagation();
                           header.column.resetSize();
-                          setColumnSizing((prev) => {
-                            const next = { ...prev };
-                            delete next[header.column.id];
-                            if (persistKey) setUiLayout(`${persistKey}.cols`, next);
-                            return next;
-                          });
+                          const next = { ...columnSizing };
+                          delete next[header.column.id];
+                          setColumnSizing(next);
+                          if (persistKey) setUiLayout(`${persistKey}.cols`, next);
                         }}
                         onMouseDown={(e) => {
                           e.stopPropagation();
@@ -599,8 +645,10 @@ export function RhineDataTable<T>({
                       } else {
                         const primary = extractPrimaryName(row.original);
                         if (primary) {
-                          void copyToClipboard(primary);
-                          pushToast(t("common.table.nameCopiedTitle"), primary, "success");
+                          void copyToClipboard(primary).then((ok) => {
+                            if (ok) pushToast(t("common.table.nameCopiedTitle"), primary, "success");
+                            else pushToast(t("common.table.copyFailed"), "", "error");
+                          });
                         }
                       }
                     }}
@@ -658,7 +706,7 @@ export function RhineDataTable<T>({
                               }}
                             />
                           )}
-                          <span className="relative z-[1] truncate min-w-0 max-w-full">
+                          <span className="relative z-[1] truncate min-w-0 max-w-full selectable">
                             {flexRender(cell.column.columnDef.cell, cell.getContext())}
                           </span>
                         </div>

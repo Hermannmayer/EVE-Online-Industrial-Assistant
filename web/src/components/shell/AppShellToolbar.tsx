@@ -147,7 +147,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
           <span className="text-[13px] font-semibold leading-none">?</span>
         </button>
         {helpMenuOpen && (
-          <div className="absolute right-0 top-full mt-1 z-50 w-52 rounded-[2px] border border-[var(--border)] bg-[var(--bg-elevated)] shadow-2xl p-1 text-[12px]">
+          <div className="absolute right-0 top-full mt-1 z-50 w-52 max-w-[calc(100vw-16px)] rounded-[2px] border border-[var(--border)] bg-[var(--bg-elevated)] shadow-2xl p-1 text-[12px]">
             <button
               type="button"
               onClick={() => {
@@ -257,10 +257,17 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
             />
           )}
           <span
-            className={`tabular-nums whitespace-nowrap ${
+            className={`tabular-nums whitespace-nowrap max-w-[220px] truncate ${
               !isSyncBusy && hasDomains && !allFresh ? "text-[var(--accent-yellow)]" : ""
             }`}
             style={{ fontSize: "var(--fs-sm)" }}
+            title={
+              isSyncBusy
+                ? t("common.shell.toolbar.syncingPrefix", {
+                    msg: activeSyncJob?.message || activeSyncJob?.title || t("shell.processing"),
+                  })
+                : idleSummaryText
+            }
           >
             {isSyncBusy
               ? t("common.shell.toolbar.syncingPrefix", {
@@ -274,7 +281,7 @@ export const AppShellToolbar: React.FC<AppShellToolbarProps> = ({
         {syncMenuOpen && (
           <div
             style={{ fontSize: "var(--fs-base)" }}
-            className="absolute right-0 top-full mt-1 z-50 w-[390px] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-2 space-y-2"
+            className="absolute right-0 top-full mt-1 z-50 w-[390px] max-w-[calc(100vw-16px)] bg-[var(--bg-elevated)] border border-[var(--border)] rounded-[2px] shadow-2xl p-2 space-y-2"
           >
             {/* 顶部操作栏 */}
             {isSyncBusy ? (

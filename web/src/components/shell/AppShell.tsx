@@ -120,8 +120,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
   };
   const isDesktop = useIsDesktop();
   const navWidth = navCollapsed ? 56 : 160;
-  const maxAiWidth = Math.max(340, Math.min(Math.round(bodyWidth * 0.7), bodyWidth - navWidth - 360));
-  const effectiveAiWidth = Math.round(Math.min(Math.max(340, aiWidth), maxAiWidth));
+  const maxAiWidth = Math.max(
+    320,
+    Math.min(Math.round(bodyWidth * 0.7), bodyWidth - navWidth - 360)
+  );
+  const aiOverlayMode = aiOpen && bodyWidth - navWidth < 700;
+  const effectiveAiWidth = Math.round(
+    aiOverlayMode
+      ? Math.min(Math.max(300, bodyWidth - navWidth - 16), 440)
+      : Math.min(Math.max(340, aiWidth), maxAiWidth)
+  );
 
   const refreshSyncStatus = () => {
     void apiGet<typeof syncDomains>("/api/system/data-sync/status")
@@ -453,8 +461,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
           <RhineToastOverlay />
         </main>
 
-        {/* 右侧停靠 AI 助手边栏（可见拖拽条，宽度 340px~70%，双击重置为 420px） */}
-        {aiOpen && (
+        {/* 右侧停靠 AI 助手边栏（可见拖拽条，宽度 340px~70%，双击重置为 420px；极窄视口自动改为覆盖抽屉） */}
+        {aiOpen && !aiOverlayMode && (
           <>
             <div
               onMouseDown={startAiResize}
@@ -471,6 +479,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, aiOverlay, onPrefe
               {aiOverlay}
             </aside>
           </>
+        )}
+        {aiOpen && aiOverlayMode && (
+          <div className="fixed inset-y-0 right-0 z-40 flex flex-col bg-[var(--bg-surface)] border-l border-[var(--border)] shadow-2xl" style={{ width: effectiveAiWidth, maxWidth: "calc(100vw - 56px)" }}>
+            {aiOverlay}
+          </div>
         )}
       </div>
 

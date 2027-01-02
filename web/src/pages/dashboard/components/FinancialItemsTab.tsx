@@ -154,7 +154,7 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
   });
 
   return (
-    <div className="flex gap-2 h-full min-h-0">
+    <div className="@container relative flex gap-2 h-full min-h-0">
       <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--bg-surface)] overflow-hidden">
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-[var(--border)] flex-wrap shrink-0">
           <div className="flex items-center gap-1">
@@ -201,7 +201,8 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-[minmax(160px,2fr)_0.9fr_1fr_1fr_1fr_0.8fr_0.9fr] px-3 py-1 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)] font-semibold shrink-0">
+        <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden flex flex-col">
+        <div className="grid grid-cols-[minmax(160px,2fr)_0.9fr_1fr_1fr_1fr_0.8fr_0.9fr] min-w-[680px] px-3 py-1 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)] font-semibold shrink-0">
           <div>{t("dashboard.items.colItem")}</div>
           <div className="text-right">{t("dashboard.items.colSoldQty")}</div>
           <div className="text-right">{t("dashboard.items.colRevenue")}</div>
@@ -216,7 +217,7 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
           <div className="text-right">{t("dashboard.items.colPool")}</div>
         </div>
 
-        <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto min-w-[680px]">
           {items.length === 0 ? (
             <div className="py-10 text-center text-[12px] text-[var(--text-secondary)]">
               {loading ? t("dashboard.items.loading") : t("dashboard.items.empty")}
@@ -269,10 +270,11 @@ export const FinancialItemsTab: React.FC<FinancialItemsTabProps> = ({
             </div>
           )}
         </div>
+        </div>
       </div>
 
       {selected && (
-        <div className="w-[340px] shrink-0 flex flex-col border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="w-[340px] max-w-full @max-[980px]:absolute @max-[980px]:inset-y-0 @max-[980px]:right-0 @max-[980px]:z-20 @max-[980px]:shadow-2xl shrink-0 flex flex-col border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--bg-surface)] overflow-hidden">
           <div className="flex items-center justify-between gap-2 px-2.5 py-2 border-b border-[var(--border)] shrink-0">
             <span className="font-semibold text-[12px] truncate">{selected.name}</span>
             <RhineButton size="compact" variant="ghost" onClick={() => setSelected(null)}>

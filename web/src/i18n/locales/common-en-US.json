@@ -50,6 +50,7 @@
       "resetWidthsMessage": "Default column widths restored",
       "resetColumnsTitle": "Column layout reset",
       "resetColumnsMessage": "All columns restored with default widths",
+      "copyFailed": "Copy failed, please copy manually",
       "copyName": "Copy name “{{name}}”",
       "nameCopiedTitle": "Name copied",
       "copyMultibuy": "Copy names / Multibuy ({{count}} item(s))",
@@ -130,6 +131,7 @@
       },
       "update": {
         "securityTipTitle": "Security Notice",
+        "silentBlockedManualHint": "Update manifest came from a single third-party mirror; silent install is disabled. Please open the installer folder and confirm manually.",
         "openInstallerFailedTitle": "Failed to open installer",
         "shaVerified": "SHA-256 verified",
         "shaFailed": "SHA-256 verification failed, install with caution",
@@ -172,6 +174,7 @@
         "dockBack": "Dock back to sidebar",
         "clearSession": "Clear current chat",
         "settings": "AI settings",
+        "moreActions": "More actions",
         "closeEsc": "Close (Esc)"
       },
       "empty": {
@@ -242,6 +245,7 @@
         "watchlistUpdate": "Update watchlist thresholds",
         "tradeCartApply": "Apply trade cart",
         "composite": "Composite proposal",
+        "appControl": "App control",
         "fallback": "AI proposal"
       },
       "quickPrompts": {
@@ -304,6 +308,7 @@
         "selectOne": "Select at least one item",
         "noItems": "This proposal has no executable items",
         "failedTitle": "Failed to apply proposal",
+        "invalidThreshold": "Thresholds must be valid positive numbers",
         "rejected": "Rejected by the backend",
         "appliedItems": "Applied {{count}} proposal items",
         "appliedComposite": "Composite proposal applied",

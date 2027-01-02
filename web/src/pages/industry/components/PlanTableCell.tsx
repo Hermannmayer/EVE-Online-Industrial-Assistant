@@ -1,8 +1,9 @@
 /** 工业计划表单个单元格的展示逻辑：按 20 列元数据渲染勾选、状态、编辑态与利润徽章。 */
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { fmtNum } from "../../../lib/api";
+import { isImeEnter } from "../../../lib/ime";
 import { ItemIcon, RhineIcon } from "../../../components/ui/RhineIcon";
 import { RhineSelect } from "../../../components/ui/RhineControls";
 import type { CategoryIconMeta } from "../constants";
@@ -76,6 +77,26 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
   onPatchPlan,
 }) => {
   const { t } = useTranslation();
+  const committingRef = useRef(false);
+  const cancelRef = useRef(false);
+
+  useEffect(() => {
+    if (isEditing) {
+      committingRef.current = false;
+      cancelRef.current = false;
+    }
+  }, [isEditing]);
+
+  const safeCommit = () => {
+    if (cancelRef.current || committingRef.current) return;
+    committingRef.current = true;
+    void onEditCommit();
+  };
+
+  const safeCancel = () => {
+    cancelRef.current = true;
+    onEditCancel();
+  };
   const { isSyn, isSelected, st, catKey, catMeta, gid, indent, canFold, isCollapsed, bpInfo, stInfo } = rowMeta;
   const alignCls =
     col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left";
@@ -204,10 +225,17 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
           autoFocus
           value={editValue}
           onChange={(e) => onEditChange(e.target.value)}
-          onBlur={() => void onEditCommit()}
+          onBlur={safeCommit}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void onEditCommit();
-            if (e.key === "Escape") onEditCancel();
+            if (isImeEnter(e)) return;
+            if (e.key === "Enter") {
+              e.preventDefault();
+              safeCommit();
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              safeCancel();
+            }
           }}
           onClick={(e) => e.stopPropagation()}
           className="w-full px-1 py-0.5 bg-[var(--bg-dark)] border border-[var(--primary)] rounded-[2px] text-[12px] outline-none"
@@ -510,10 +538,17 @@ const PlanTableCellInner: React.FC<PlanTableCellProps> = ({
           autoFocus
           value={editValue}
           onChange={(e) => onEditChange(e.target.value)}
-          onBlur={() => void onEditCommit()}
+          onBlur={safeCommit}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void onEditCommit();
-            if (e.key === "Escape") onEditCancel();
+            if (isImeEnter(e)) return;
+            if (e.key === "Enter") {
+              e.preventDefault();
+              safeCommit();
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              safeCancel();
+            }
           }}
           onClick={(e) => e.stopPropagation()}
           className="w-full px-1 py-0.5 bg-[var(--bg-dark)] border border-[var(--primary)] rounded-[2px] text-[12px] outline-none text-right"

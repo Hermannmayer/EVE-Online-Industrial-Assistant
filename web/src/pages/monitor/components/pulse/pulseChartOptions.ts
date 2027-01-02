@@ -3,6 +3,7 @@
 import type * as echarts from "echarts";
 import type { TFunction } from "i18next";
 import { fmtIsk } from "../../../../lib/api";
+import { escapeHtml, readThemeCssVar } from "../../../../lib/themeColor";
 import type { AnchorLine, ItemDetailPayload } from "../../types/pulse";
 
 /** 构建板块走势/剪刀差与成交额图表的 option。 */
@@ -25,6 +26,12 @@ export function buildPulseTrendOption(
     ? (activeChain.turnover_series as Array<number | null>)
     : [];
 
+  const cPrimary = readThemeCssVar("--primary", "#ff6b2b");
+  const cCyan = readThemeCssVar("--accent-cyan", "#22d3ee");
+  const cGreen = readThemeCssVar("--accent-green", "#34d399");
+  const cRed = readThemeCssVar("--accent-red", "#ff4d5a");
+  const cSecondary = readThemeCssVar("--text-secondary", "#8b95a7");
+
   const isPriceOnly = Boolean(activeChain?.price_only) || (cost.length > 0 && cost.every((v) => v === null || v === undefined));
   const series: echarts.SeriesOption[] = [];
   if (showScissors && !isPriceOnly && (prod.length > 0 || cost.length > 0)) {
@@ -35,8 +42,8 @@ export function buildPulseTrendOption(
         showSymbol: false,
         smooth: true,
         data: prod,
-        lineStyle: { width: 2, color: "#ff6b2b" },
-        itemStyle: { color: "#ff6b2b" },
+        lineStyle: { width: 2, color: cPrimary },
+        itemStyle: { color: cPrimary },
       },
       {
         name: t("monitor.pulse.seriesMaterialCostIndex"),
@@ -44,8 +51,8 @@ export function buildPulseTrendOption(
         showSymbol: false,
         smooth: true,
         data: cost,
-        lineStyle: { width: 2, color: "#22d3ee" },
-        itemStyle: { color: "#22d3ee" },
+        lineStyle: { width: 2, color: cCyan },
+        itemStyle: { color: cCyan },
       }
     );
   } else if (showScissors && isPriceOnly && prod.length > 0) {
@@ -55,8 +62,8 @@ export function buildPulseTrendOption(
       showSymbol: false,
       smooth: true,
       data: prod,
-      lineStyle: { width: 2, color: "#ff6b2b" },
-      itemStyle: { color: "#ff6b2b" },
+      lineStyle: { width: 2, color: cPrimary },
+      itemStyle: { color: cPrimary },
     });
   } else {
     series.push({
@@ -64,7 +71,7 @@ export function buildPulseTrendOption(
       type: "bar",
       data: dailyChg.map((v) => ({
         value: v ?? 0,
-        itemStyle: { color: (v ?? 0) >= 0 ? "#34d399" : "#ff4d5a" },
+        itemStyle: { color: (v ?? 0) >= 0 ? cGreen : cRed },
       })),
     });
   }
@@ -76,26 +83,26 @@ export function buildPulseTrendOption(
       xAxisIndex: 1,
       yAxisIndex: 1,
       data: turnover,
-      itemStyle: { color: "rgba(139,149,167,0.38)" },
+      itemStyle: { color: cSecondary, opacity: 0.38 },
     });
   }
 
   const scissorsTooltipFormatter = (params: unknown): string => {
     const items = Array.isArray(params) ? (params as Array<Record<string, unknown>>) : [];
     if (!items.length) return "";
-    const dateLabel = String(items[0]?.axisValue ?? "");
+    const dateLabel = escapeHtml(items[0]?.axisValue ?? "");
     const idx = typeof items[0]?.dataIndex === "number" ? items[0].dataIndex : -1;
     const pVal = idx >= 0 && idx < prod.length ? prod[idx] : null;
     const cVal = idx >= 0 && idx < cost.length ? cost[idx] : null;
     const tVal = idx >= 0 && idx < turnover.length ? turnover[idx] : null;
     const lines: string[] = [`<div style="font-weight:600;margin-bottom:4px">${dateLabel}</div>`];
     const row = (color: string, label: string, val: string) =>
-      `<div style="display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px"></span>${label}</span><span style="font-weight:600">${val}</span></div>`;
+      `<div style="display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(color)};margin-right:6px"></span>${escapeHtml(label)}</span><span style="font-weight:600">${escapeHtml(val)}</span></div>`;
     if (pVal !== null && pVal !== undefined && Number.isFinite(pVal)) {
-      lines.push(row("#ff6b2b", t("monitor.pulse.seriesProductIndex"), `${fmtIsk(pVal, 2)} ISK`));
+      lines.push(row(cPrimary, t("monitor.pulse.seriesProductIndex"), `${fmtIsk(pVal, 2)} ISK`));
     }
     if (cVal !== null && cVal !== undefined && Number.isFinite(cVal)) {
-      lines.push(row("#22d3ee", t("monitor.pulse.seriesMaterialCostIndex"), `${fmtIsk(cVal, 2)} ISK`));
+      lines.push(row(cCyan, t("monitor.pulse.seriesMaterialCostIndex"), `${fmtIsk(cVal, 2)} ISK`));
     }
     if (
       pVal !== null &&
@@ -107,7 +114,7 @@ export function buildPulseTrendOption(
     ) {
       const margin = pVal - cVal;
       const marginPct = pVal > 0 ? (margin / pVal) * 100 : null;
-      const marginColor = margin >= 0 ? "#34d399" : "#ff4d5a";
+      const marginColor = margin >= 0 ? cGreen : cRed;
       const marginSign = margin >= 0 ? "+" : "";
       lines.push(
         row(
@@ -128,7 +135,7 @@ export function buildPulseTrendOption(
       }
     }
     if (tVal !== null && tVal !== undefined && Number.isFinite(tVal)) {
-      lines.push(row("rgba(139,149,167,0.75)", t("monitor.pulse.turnover"), `${fmtIsk(tVal, 2)} ISK`));
+      lines.push(row(cSecondary, t("monitor.pulse.turnover"), `${fmtIsk(tVal, 2)} ISK`));
     }
     return lines.join("");
   };
@@ -170,6 +177,11 @@ export function buildPulseKlineOption(
   showMa20: boolean,
   t: TFunction
 ): echarts.EChartsOption {
+  const cGreen = readThemeCssVar("--accent-green", "#34d399");
+  const cRed = readThemeCssVar("--accent-red", "#ff4d5a");
+  const cCyan = readThemeCssVar("--accent-cyan", "#22d3ee");
+  const cYellow = readThemeCssVar("--accent-yellow", "#f5b82e");
+  const cPurple = readThemeCssVar("--accent-purple", "#a78bfa");
   const klineLabel = t("monitor.common.kline");
   const volumeLabel = t("monitor.common.volume");
   const candles = klinePayload?.candles || [];
@@ -178,18 +190,19 @@ export function buildPulseKlineOption(
   const vols = candles.map((c) => ({
     value: c.volume,
     itemStyle: {
-      color: c.close >= c.open ? "rgba(52,211,153,0.45)" : "rgba(255,77,90,0.45)",
+      color: c.close >= c.open ? cGreen : cRed,
+      opacity: 0.45,
     },
   }));
   const refLines = klinePayload?.ref_lines || klinePayload?.anchors || [];
   const markLineData = refLines.map((r) => ({
     yAxis: r.value,
     name: r.label,
-    lineStyle: { color: r.color || "#22d3ee", type: "dashed" as const, width: 1.5 },
+    lineStyle: { color: r.color || cCyan, type: "dashed" as const, width: 1.5 },
     label: {
       show: true,
       formatter: `${r.label}: ${fmtIsk(r.value, 2)}`,
-      color: r.color || "#22d3ee",
+      color: r.color || cCyan,
       position: "insideEndTop" as const,
     },
   }));
@@ -200,22 +213,22 @@ export function buildPulseKlineOption(
       type: "candlestick",
       data: ohlc,
       itemStyle: {
-        color: "#34d399",
-        color0: "#ff4d5a",
-        borderColor: "#34d399",
-        borderColor0: "#ff4d5a",
+        color: cGreen,
+        color0: cRed,
+        borderColor: cGreen,
+        borderColor0: cRed,
       },
       markLine: markLineData.length > 0 ? { symbol: "none", silent: true, data: markLineData } : undefined,
     },
   ];
   if (showMa5) {
-    series.push({ name: "MA5", type: "line", data: candles.map((c) => c.ma5), showSymbol: false, smooth: true, lineStyle: { width: 1.2, color: "#f5b82e" } });
+    series.push({ name: "MA5", type: "line", data: candles.map((c) => c.ma5), showSymbol: false, smooth: true, lineStyle: { width: 1.2, color: cYellow } });
   }
   if (showMa10) {
-    series.push({ name: "MA10", type: "line", data: candles.map((c) => c.ma10), showSymbol: false, smooth: true, lineStyle: { width: 1.2, color: "#22d3ee" } });
+    series.push({ name: "MA10", type: "line", data: candles.map((c) => c.ma10), showSymbol: false, smooth: true, lineStyle: { width: 1.2, color: cCyan } });
   }
   if (showMa20) {
-    series.push({ name: "MA20", type: "line", data: candles.map((c) => c.ma20), showSymbol: false, smooth: true, lineStyle: { width: 1.2, color: "#a78bfa" } });
+    series.push({ name: "MA20", type: "line", data: candles.map((c) => c.ma20), showSymbol: false, smooth: true, lineStyle: { width: 1.2, color: cPurple } });
   }
   series.push({ name: volumeLabel, type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols });
 
@@ -248,6 +261,13 @@ export function buildPulseDetailOption(
   effectiveRefs: AnchorLine[],
   t: TFunction
 ): echarts.EChartsOption {
+  const cPrimary = readThemeCssVar("--primary", "#ff6b2b");
+  const cCyan = readThemeCssVar("--accent-cyan", "#22d3ee");
+  const cGreen = readThemeCssVar("--accent-green", "#34d399");
+  const cRed = readThemeCssVar("--accent-red", "#ff4d5a");
+  const cYellow = readThemeCssVar("--accent-yellow", "#f5b82e");
+  const cPurple = readThemeCssVar("--accent-purple", "#a78bfa");
+  const cSecondary = readThemeCssVar("--text-secondary", "#8b95a7");
   const klineLabel = t("monitor.common.kline");
   const volumeLabel = t("monitor.common.volume");
   const candles = data?.candles || [];
@@ -257,11 +277,11 @@ export function buildPulseDetailOption(
   const markLines = effectiveRefs.map((r) => ({
     yAxis: r.value,
     name: r.label,
-    lineStyle: { color: r.color || "#22d3ee", type: "dashed" as const, width: 1.4 },
+    lineStyle: { color: r.color || cCyan, type: "dashed" as const, width: 1.4 },
     label: {
       show: true,
       formatter: `${r.label}: ${fmtIsk(r.value, 2)}`,
-      color: r.color || "#22d3ee",
+      color: r.color || cCyan,
       position: "insideEndTop" as const,
     },
   }));
@@ -274,10 +294,10 @@ export function buildPulseDetailOption(
             type: "candlestick",
             data: candles.map((c) => [c.open, c.close, c.low, c.high]),
             itemStyle: {
-              color: "#34d399",
-              color0: "#ff4d5a",
-              borderColor: "#34d399",
-              borderColor0: "#ff4d5a",
+              color: cGreen,
+              color0: cRed,
+              borderColor: cGreen,
+              borderColor0: cRed,
             },
             markLine: markLines.length ? { symbol: "none", silent: true, data: markLines } : undefined,
           },
@@ -287,7 +307,7 @@ export function buildPulseDetailOption(
             data: candles.map((c) => c.ma5),
             showSymbol: false,
             smooth: true,
-            lineStyle: { width: 1.2, color: "#f5b82e" },
+            lineStyle: { width: 1.2, color: cYellow },
           },
           {
             name: "MA20",
@@ -295,7 +315,7 @@ export function buildPulseDetailOption(
             data: candles.map((c) => c.ma20),
             showSymbol: false,
             smooth: true,
-            lineStyle: { width: 1.2, color: "#a78bfa" },
+            lineStyle: { width: 1.2, color: cPurple },
           },
         ]
       : [
@@ -315,7 +335,7 @@ export function buildPulseDetailOption(
             data: band.map((b) => Math.max(0, b.high - b.low)),
             showSymbol: false,
             lineStyle: { opacity: 0 },
-            areaStyle: { color: "rgba(34, 211, 238, 0.16)" },
+            areaStyle: { color: cCyan, opacity: 0.16 },
           },
           {
             name: t("monitor.pulse.seriesAveragePrice"),
@@ -323,8 +343,8 @@ export function buildPulseDetailOption(
             data: band.map((b) => b.average),
             showSymbol: false,
             smooth: true,
-            lineStyle: { width: 2, color: "#ff6b2b" },
-            itemStyle: { color: "#ff6b2b" },
+            lineStyle: { width: 2, color: cPrimary },
+            itemStyle: { color: cPrimary },
             markLine: markLines.length ? { symbol: "none", silent: true, data: markLines } : undefined,
           },
         ];
@@ -335,27 +355,27 @@ export function buildPulseDetailOption(
     xAxisIndex: 1,
     yAxisIndex: 1,
     data: vols,
-    itemStyle: { color: "rgba(139,149,167,0.42)" },
+    itemStyle: { color: cSecondary, opacity: 0.42 },
   });
 
   const bandTooltipFormatter = (params: unknown): string => {
     const items = Array.isArray(params) ? (params as Array<Record<string, unknown>>) : [];
     if (!items.length) return "";
-    const dateLabel = String(items[0]?.axisValue ?? "");
+    const dateLabel = escapeHtml(items[0]?.axisValue ?? "");
     const idx = typeof items[0]?.dataIndex === "number" ? items[0].dataIndex : -1;
     const b = idx >= 0 && idx < band.length ? band[idx] : null;
     const v = idx >= 0 && idx < vols.length ? vols[idx] : null;
     const lines = [`<div style="font-weight:600;margin-bottom:4px">${dateLabel}</div>`];
     const row = (color: string, label: string, val: string) =>
-      `<div style="display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px"></span>${label}</span><span style="font-weight:600">${val}</span></div>`;
+      `<div style="display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(color)};margin-right:6px"></span>${escapeHtml(label)}</span><span style="font-weight:600">${escapeHtml(val)}</span></div>`;
     if (b) {
-      lines.push(row("#22d3ee", t("monitor.pulse.tooltipHigh"), `${fmtIsk(b.high, 2)} ISK`));
-      lines.push(row("#ff6b2b", t("monitor.pulse.seriesAveragePrice"), `${fmtIsk(b.average, 2)} ISK`));
-      lines.push(row("#34d399", t("monitor.pulse.seriesLowestPrice"), `${fmtIsk(b.low, 2)} ISK`));
-      lines.push(row("rgba(139,149,167,0.75)", t("monitor.pulse.tooltipRange"), `${fmtIsk(Math.max(0, b.high - b.low), 2)} ISK`));
+      lines.push(row(cCyan, t("monitor.pulse.tooltipHigh"), `${fmtIsk(b.high, 2)} ISK`));
+      lines.push(row(cPrimary, t("monitor.pulse.seriesAveragePrice"), `${fmtIsk(b.average, 2)} ISK`));
+      lines.push(row(cGreen, t("monitor.pulse.seriesLowestPrice"), `${fmtIsk(b.low, 2)} ISK`));
+      lines.push(row(cSecondary, t("monitor.pulse.tooltipRange"), `${fmtIsk(Math.max(0, b.high - b.low), 2)} ISK`));
     }
     if (v !== null && v !== undefined && Number.isFinite(v)) {
-      lines.push(row("rgba(139,149,167,0.5)", volumeLabel, String(Math.round(v).toLocaleString())));
+      lines.push(row(cSecondary, volumeLabel, String(Math.round(v).toLocaleString())));
     }
     return lines.join("");
   };

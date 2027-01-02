@@ -469,6 +469,9 @@
       "currentAvoid": "当前已规避星系",
       "currentWhitelist": "当前信任近道星系",
       "clear": "清空",
+      "clearConfirmTitle": "确认清空列表",
+      "clearConfirmAvoid": "确定要清空当前已规避的 {{count}} 个星系吗？",
+      "clearConfirmWhitelist": "确定要清空当前信任近道的 {{count}} 个星系吗？",
       "emptyAvoid": "暂无规避星系，可在上方搜索或从高危瓶颈预设添加",
       "emptyWhitelist": "暂无信任近道白名单星系，加入后「安全近道」模式将允许穿过",
       "remove": "移除"

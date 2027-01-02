@@ -56,9 +56,20 @@ export const ResearchCostWindow: React.FC = () => {
   const [data, setData] = useState<ResearchCostResp | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const reqIdRef = React.useRef(0);
+  const mountedRef = React.useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqIdRef.current += 1;
+    };
+  }, []);
 
   const loadCost = useCallback(async (cName: string, cur: string, tgt: string) => {
     if (!bpId) return;
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError("");
     try {
@@ -67,12 +78,14 @@ export const ResearchCostWindow: React.FC = () => {
       qs.set("current_level", String(Math.max(0, Math.min(19, Number(cur) || 0))));
       qs.set("target_level", String(Math.max(1, Math.min(20, Number(tgt) || 10))));
       const res = await apiGet<ResearchCostResp>(`/api/industry/blueprints/${bpId}/research-cost?${qs.toString()}`);
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setData(res);
     } catch (err) {
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setData(null);
       setError(String(err));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqIdRef.current) setLoading(false);
     }
   }, [bpId]);
 

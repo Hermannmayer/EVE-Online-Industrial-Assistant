@@ -44,6 +44,8 @@ const DOMAIN_PREFIX_MAP: readonly (readonly [string, readonly string[]])[] = [
   ["/api/estimate/", ["estimate", "inventory", "industry"]],
   ["/api/market/", ["market", "query"]],
   ["/api/query/", ["query"]],
+  ["/api/financial/", ["financial", "query"]],
+  ["/api/ai/", ["ai"]],
   ["/api/system/", ["system"]],
 ];
 

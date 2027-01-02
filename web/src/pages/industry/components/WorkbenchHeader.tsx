@@ -36,8 +36,8 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
   const planTitle =
     plan.product_name || plan.bp_name || t("industry.workbench.planLabel", { id: plan.id });
   return (
-    <div className="px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-dark)] flex items-center justify-between gap-2">
-      <div className="flex items-center gap-2 min-w-0">
+    <div className="px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-dark)] flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2 min-w-0 flex-1 basis-[180px]">
         <ItemIcon typeId={plan.product_type_id ?? 0} size={22} />
         <div className="min-w-0">
           <div className="text-[12px] font-medium truncate text-[var(--text-primary)]" title={planTitle}>
@@ -89,7 +89,7 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
           </div>
         </div>
       </div>
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex flex-wrap items-center justify-end gap-1 shrink-0 ml-auto">
         {(() => {
           const st = (plan.status || "pending").toLowerCase();
           if (st === "pending") {

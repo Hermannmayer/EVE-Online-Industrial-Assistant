@@ -142,7 +142,7 @@ export const InitWizardWindow: React.FC = () => {
       onRefresh={() => void ctrl.runAction({ action: "recheck" })}
       statusText={ctrl.error || ctrl.etaText}
       footerActions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
           {!ctrl.allDone && (
             <RhineButton
               size="compact"

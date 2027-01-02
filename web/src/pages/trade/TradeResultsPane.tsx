@@ -2,7 +2,7 @@
  * TradeResultsPane — 跨区跑商工作台的分类树抽屉、虚拟化结果表格与实盘深度校验抽屉。
  */
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { fmtEvePrice, fmtNum } from "../../lib/api";
@@ -117,6 +117,28 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
 }) => {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [paneWidth, setPaneWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1280
+  );
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const sync = () => {
+      if (el.clientWidth > 0) setPaneWidth(el.clientWidth);
+    };
+    sync();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(sync);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+
+  const isNarrowPane = paneWidth > 0 && paneWidth < 1100;
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -145,15 +167,26 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
   );
 
   return (
-    <div className="flex-1 min-h-0 flex gap-2 p-2">
-      <MarketTreeDrawer
-        open={treeOpen}
-        selectedGroupId={selectedGroupId}
-        onSelect={onSelectGroup}
-        onClose={onCloseTree}
-      />
+    <div ref={rootRef} className="relative flex-1 min-h-0 flex gap-2 p-2">
+      {treeOpen && (
+        <div
+          className={
+            isNarrowPane
+              ? "absolute inset-y-2 left-2 z-30 flex shadow-2xl"
+              : "shrink-0 h-full flex"
+          }
+        >
+          <MarketTreeDrawer
+            open={treeOpen}
+            selectedGroupId={selectedGroupId}
+            onSelect={onSelectGroup}
+            onClose={onCloseTree}
+          />
+        </div>
+      )}
 
-      <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[2px] bg-[var(--bg-surface)] overflow-x-auto overflow-y-hidden">
+        <div className="min-w-[860px] flex-1 min-h-0 flex flex-col">
         <div className="grid grid-cols-[minmax(170px,1.9fr)_1.1fr_0.85fr_1fr_1.15fr_1.35fr_0.85fr_0.9fr] items-center px-3 py-1.5 bg-[var(--bg-surface-light)] border-b border-[var(--border)] text-[11px] text-[var(--text-secondary)] font-semibold shrink-0">
           <div>{headerBtn("turnover_score", t("trade.haulingResults.colItem"), "left")}</div>
           <div>{headerBtn("dst_price", t("trade.haulingResults.colPrices"))}</div>
@@ -295,10 +328,17 @@ export const TradeResultsPane: React.FC<TradeResultsPaneProps> = ({
             </div>
           )}
         </div>
+        </div>
       </div>
 
       {selectedRow && (
-        <div className="w-[310px] shrink-0 h-full flex flex-col border border-[var(--border)] bg-[var(--bg-surface)] rounded-[2px] overflow-hidden">
+        <div
+          className={
+            isNarrowPane
+              ? "absolute inset-y-2 right-2 z-30 w-[min(310px,90%)] flex flex-col border border-[var(--border)] bg-[var(--bg-surface)] rounded-[2px] overflow-hidden shadow-2xl"
+              : "w-[310px] shrink-0 h-full flex flex-col border border-[var(--border)] bg-[var(--bg-surface)] rounded-[2px] overflow-hidden"
+          }
+        >
           <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border)]">
             <div className="min-w-0">
               <div className="text-[12px] font-semibold truncate">{selectedRow.name}</div>

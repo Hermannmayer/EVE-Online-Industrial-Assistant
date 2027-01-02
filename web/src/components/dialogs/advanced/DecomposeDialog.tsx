@@ -239,7 +239,7 @@ export const DecomposeDialog: React.FC<{
       }
       width={1060}
       height="78vh"
-      minWidth={680}
+      minWidth={420}
       minHeight={360}
       bodyClassName="flex-1 min-h-0 flex flex-col p-4 overflow-hidden"
       footer={

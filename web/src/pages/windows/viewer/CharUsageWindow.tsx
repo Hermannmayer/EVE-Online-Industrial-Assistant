@@ -41,17 +41,30 @@ export const CharUsageWindow: React.FC = () => {
   const [rows, setRows] = useState<OccupancyRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [syncingChars, setSyncingChars] = useState(false);
+  const reqIdRef = React.useRef(0);
+  const mountedRef = React.useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqIdRef.current += 1;
+    };
+  }, []);
 
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     try {
       const res = await apiGet<{ summary?: string; rows?: OccupancyRow[] }>("/api/industry/summary/char_usage");
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setSummary(res.summary ?? "");
       setRows(Array.isArray(res.rows) ? res.rows : []);
     } catch {
+      if (!mountedRef.current || reqId !== reqIdRef.current) return;
       setRows([]);
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqIdRef.current) setLoading(false);
     }
   }, []);
 
@@ -159,7 +172,12 @@ export const CharUsageWindow: React.FC = () => {
                           : "")
                       }
                     >
-                      <span className="w-10 shrink-0 text-[var(--text-secondary)]">{ln.label}</span>
+                      <span
+                        className="w-24 max-w-28 truncate shrink-0 text-[var(--text-secondary)]"
+                        title={ln.label}
+                      >
+                        {ln.label}
+                      </span>
                       <div className="flex-1 flex items-center gap-1 min-w-0 flex-wrap">
                         {Array.from({ length: totalSlots }).map((_, idx) => {
                           const isFilled = idx < ln.active;

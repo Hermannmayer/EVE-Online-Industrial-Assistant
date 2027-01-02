@@ -29,7 +29,7 @@ export const ProposalPanel: React.FC<ProposalPanelProps> = ({
   handleUndoProposal,
   handleCopyMultibuy,
 }) => (
-  <div className="shrink-0 mx-3 mb-2 space-y-2 max-h-[320px] overflow-auto pr-0.5">
+  <div className="shrink-0 mx-3 mb-2 space-y-2 max-h-[min(320px,40vh)] overflow-auto pr-0.5">
     {proposalEntries.map(([pid, proposal]) => {
       const draft = proposalDrafts[pid] || {
         checked: {},

@@ -5,6 +5,8 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RhineDialog } from "../../ui/RhineDialog";
+import { isImeEnter } from "../../../lib/ime";
+import { useShellStore } from "../../../stores/useShellStore";
 import { RhineBadge, RhineButton, RhineSelect, RhineTabs } from "../../ui/RhineControls";
 import { EsiDiscoverHangarsDialog } from "./EsiDiscoverHangarsDialog";
 import { buildHangarSettingsTree, countHangarsByLocation } from "./hangarTree";
@@ -24,7 +26,7 @@ export const HangarSettingsDialog: React.FC = () => {
   const { t } = useTranslation();
   const {
     open,
-    closeDialog,
+    requestClose,
     tab,
     setTab,
     hangars,
@@ -89,7 +91,7 @@ export const HangarSettingsDialog: React.FC = () => {
     <>
       <RhineDialog
         open={open}
-        onOpenChange={(v) => !v && closeDialog()}
+        onOpenChange={(v) => { if (!v) void requestClose(); }}
         title={t("dialogs.config.hangarSettings.title")}
         subtitle="HANGAR & FACILITY CONFIG"
         width={860}
@@ -97,7 +99,7 @@ export const HangarSettingsDialog: React.FC = () => {
         error={error}
         footer={
           <>
-            <RhineButton onClick={closeDialog}>{t("dialogs.config.hangarSettings.cancel")}</RhineButton>
+            <RhineButton onClick={() => void requestClose()}>{t("dialogs.config.hangarSettings.cancel")}</RhineButton>
             <RhineButton variant="primary" disabled={saving} onClick={() => void saveAll()}>
               {saving ? t("dialogs.config.hangarSettings.saving") : t("dialogs.config.hangarSettings.save")}
             </RhineButton>
@@ -165,7 +167,9 @@ export const HangarSettingsDialog: React.FC = () => {
                       <input
                         value={inlineName}
                         onChange={(e) => setInlineName(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && void handleInlineSubmit()}
+                        onKeyDown={(e) => {
+                          if (!isImeEnter(e) && e.key === "Enter") void handleInlineSubmit();
+                        }}
                         placeholder={
                           inlineMode === "new"
                             ? t("dialogs.config.hangarSettings.newHangarPlaceholder")
@@ -337,7 +341,16 @@ export const HangarSettingsDialog: React.FC = () => {
                           </span>
                           <RhineSelect
                             value={currentDraft.facility_type}
-                            onChange={(val) => patchDraft(selectedId, { facility_type: val, rigs: [] })}
+                            onChange={(val) => {
+                              if (currentDraft.rigs.length > 0 && val !== currentDraft.facility_type) {
+                                useShellStore.getState().pushToast(
+                                  t("dialogs.config.useHangarSettings.toastTitle"),
+                                  t("dialogs.config.useHangarSettings.rigClearedNotice"),
+                                  "info"
+                                );
+                              }
+                              patchDraft(selectedId, { facility_type: val, rigs: [] });
+                            }}
                             options={FACILITY_OPTIONS.map((f) => ({ value: f.value, label: f.label }))}
                             className="w-[240px]"
                           />

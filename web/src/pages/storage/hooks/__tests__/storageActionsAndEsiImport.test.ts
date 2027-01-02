@@ -51,6 +51,7 @@ describe("useStorageActions", () => {
 
     const data = makeStorageData();
     const { result } = renderHook(() => useStorageActions(data));
+    const confirmSpy = vi.spyOn(useShellStore.getState(), "openConfirm").mockResolvedValue(true);
 
     await act(async () => {
       await result.current.handleDeleteItems([
@@ -59,10 +60,26 @@ describe("useStorageActions", () => {
       ]);
     });
 
+    expect(confirmSpy).toHaveBeenCalledWith(expect.objectContaining({ danger: true }));
     expect(data.loadItems).not.toHaveBeenCalled();
     expect(
       useShellStore.getState().toasts.some((t) => t.title === "storage.toasts.deleteFailed" && t.level === "error")
     ).toBe(true);
+  });
+
+  it("用户取消删除确认时不发起删除请求", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok", { status: 200 }));
+    vi.spyOn(useShellStore.getState(), "openConfirm").mockResolvedValue(false);
+
+    const data = makeStorageData();
+    const { result } = renderHook(() => useStorageActions(data));
+
+    await act(async () => {
+      await result.current.handleDeleteItems([{ id: 10, type_id: 34, name: "Tritanium" } as InventoryItemRow]);
+    });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(data.loadItems).not.toHaveBeenCalled();
   });
 
   it("保存数量成功时调用 PATCH 并刷新当前机库", async () => {

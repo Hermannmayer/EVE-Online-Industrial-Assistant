@@ -6,6 +6,7 @@ import { apiSend } from "../../../lib/api";
 import { readFromClipboard } from "../../../lib/desktop";
 import { RhineBadge, RhineButton, RhineSelect } from "../../ui/RhineControls";
 import { RhineDialog } from "../../ui/RhineDialog";
+import { useTableVirtualizer } from "../../table/useTableVirtualizer";
 import {
   BlueprintImportChangeDialog,
   getHangarDisplayLabel,
@@ -212,6 +213,12 @@ export const BlueprintImportReviewDialog: React.FC<{
   const deleteCount = useMemo(() => rows.filter((r) => r.diff_status === "delete").length, [rows]);
   const newCount = useMemo(() => rows.filter((r) => r.diff_status === "new").length, [rows]);
   const updateCount = useMemo(() => rows.filter((r) => r.diff_status === "update").length, [rows]);
+  const {
+    scrollRef: rowsScrollRef,
+    indices: rowIndices,
+    topPad: rowsTopPad,
+    bottomPad: rowsBottomPad,
+  } = useTableVirtualizer(rows.length, { estimateSize: 34 });
 
   const handleApply = async () => {
     if (selectedRows.length === 0) return;
@@ -412,7 +419,7 @@ export const BlueprintImportReviewDialog: React.FC<{
           )}
 
           {rows.length > 0 && (
-            <div className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
+            <div ref={rowsScrollRef} className="max-h-[52vh] overflow-auto border border-[var(--border)] rounded-[2px]">
               <table className="w-full text-left border-collapse text-[11px]">
                 <thead className="sticky top-0 bg-[var(--bg-surface-light)] text-[var(--text-secondary)] border-b border-[var(--border)]">
                   <tr>
@@ -446,7 +453,13 @@ export const BlueprintImportReviewDialog: React.FC<{
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]/40">
-                  {rows.map((r, i) => {
+                  {rowsTopPad > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={9} style={{ height: rowsTopPad, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
+                  {rowIndices.map((i) => {
+                    const r = rows[i]!;
                     const statusBadge =
                       r.diff_status === "new"
                         ? {
@@ -561,6 +574,11 @@ export const BlueprintImportReviewDialog: React.FC<{
                       </tr>
                     );
                   })}
+                  {rowsBottomPad > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={9} style={{ height: rowsBottomPad, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

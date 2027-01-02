@@ -42,6 +42,28 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
   const [hideExposed, setHideExposed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [bodyWidth, setBodyWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1280
+  );
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const sync = () => {
+      if (el.clientWidth > 0) setBodyWidth(el.clientWidth);
+    };
+    sync();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(sync);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+
+  const isNarrowBody = bodyWidth > 0 && bodyWidth < 1100;
   const displayRows = React.useMemo(
     () => (hideExposed ? st.rows.filter((r) => !awareness.hasExposure(r.type_id)) : st.rows),
     [hideExposed, st.rows, awareness]
@@ -437,16 +459,26 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
       )}
 
       {/* 主体：分类树抽屉 + 虚拟化可排序 7 列表 + 订单簿抽屉 */}
-      <div className="flex-1 min-h-0 flex gap-2 p-2">
-        <MarketTreeDrawer
-          open={st.treeOpen}
-          selectedGroupId={st.selectedGroupId}
-          onSelect={(id, name) => {
-            st.setSelectedGroupId(id);
-            st.setSelectedGroupName(name || "");
-          }}
-          onClose={() => st.setTreeOpen(false)}
-        />
+      <div ref={bodyRef} className="relative flex-1 min-h-0 flex gap-2 p-2">
+        {st.treeOpen && (
+          <div
+            className={
+              isNarrowBody
+                ? "absolute inset-y-2 left-2 z-30 flex shadow-2xl"
+                : "shrink-0 h-full flex"
+            }
+          >
+            <MarketTreeDrawer
+              open={st.treeOpen}
+              selectedGroupId={st.selectedGroupId}
+              onSelect={(id, name) => {
+                st.setSelectedGroupId(id);
+                st.setSelectedGroupName(name || "");
+              }}
+              onClose={() => st.setTreeOpen(false)}
+            />
+          </div>
+        )}
 
         <div className="flex-1 min-w-0 flex flex-col border border-[var(--border)] rounded-[var(--radius-panel)] bg-[var(--bg-surface)] overflow-x-auto overflow-y-hidden">
           <div className="min-w-[880px] flex-1 min-h-0 flex flex-col">
@@ -548,12 +580,22 @@ export const StationTradingPage: React.FC<StationTradingPageProps> = ({ active =
           </div>
         </div>
 
-        <OrderbookDrawer
-          regionId={st.regionId}
-          hubName={st.currentHub.name}
-          row={st.selectedRow}
-          onClose={() => st.setSelectedRow(null)}
-        />
+        {st.selectedRow && (
+          <div
+            className={
+              isNarrowBody
+                ? "absolute inset-y-2 right-2 z-30 flex shadow-2xl max-w-[92%]"
+                : "shrink-0 h-full flex"
+            }
+          >
+            <OrderbookDrawer
+              regionId={st.regionId}
+              hubName={st.currentHub.name}
+              row={st.selectedRow}
+              onClose={() => st.setSelectedRow(null)}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
