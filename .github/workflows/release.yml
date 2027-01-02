@@ -86,6 +86,8 @@ jobs:
         npm run test
 
   build-windows:
+    needs: [pre-release-gates]
+    if: ${{ !cancelled() && (needs.pre-release-gates.result == 'success' || needs.pre-release-gates.result == 'skipped') }}
     runs-on: windows-latest
     outputs:
       tag: ${{ steps.rel.outputs.tag }}
@@ -232,7 +234,6 @@ jobs:
 
     - name: Build deduplicated icons seed archive
       if: steps.rel.outputs.needed == 'true' && steps.icons-cache.outputs.cache-hit != 'true'
-      continue-on-error: true
       shell: bash
       run: |
         if [ -s icons-seed.zip ] && [ "${{ github.event_name == 'workflow_dispatch' && inputs.refresh_seeds }}" != "true" ]; then
@@ -313,31 +314,40 @@ jobs:
         }
         pwsh -NoProfile -ExecutionPolicy Bypass -File desktop-electron/scripts/build-inno.ps1 -Version $ver
 
-    - name: Generate SHA256SUMS.txt
-      if: steps.rel.outputs.needed == 'true'
-      shell: pwsh
-      working-directory: desktop-electron/release
-      run: |
-        $files = Get-ChildItem -File | Where-Object { $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" -or $_.Name -like "EVE-Industrial-Assistant-*-x64-portable.zip" } | Sort-Object Name
-        $lines = foreach ($f in $files) {
-          $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($f.Name)"
-        }
-        [System.IO.File]::WriteAllLines((Join-Path (Get-Location) "SHA256SUMS.txt"), $lines)
-        Get-Content SHA256SUMS.txt
-
     - name: Generate update.json manifest
       if: steps.rel.outputs.needed == 'true'
       shell: pwsh
       run: |
         $tag = "${{ steps.rel.outputs.tag }}"
         $ver = $tag.TrimStart("v")
-        $assets = Get-ChildItem -File "desktop-electron/release" | Where-Object { $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" } | Sort-Object Name
+        $assets = Get-ChildItem -File "desktop-electron/release" | Where-Object { $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" -or $_.Name -like "EVE-Industrial-Assistant-*-x64-portable.zip" } | Sort-Object Name
         if ($assets.Count -eq 0) { throw "未找到可用于生成 update.json 的安装包资产" }
         $argsList = @("scripts/release/update_manifest.py", "--version", $ver, "--channel", "stable", "--notes-file", "release_notes.md", "--output", "desktop-electron/release/update.json")
         foreach ($a in $assets) { $argsList += @("--asset", $a.FullName) }
         uv run python @argsList
         Get-Content "desktop-electron/release/update.json"
+
+    - name: Generate SHA256SUMS.txt
+      if: steps.rel.outputs.needed == 'true'
+      shell: pwsh
+      run: |
+        $releaseDir = Resolve-Path "desktop-electron/release"
+        $files = @(
+          Get-ChildItem -File $releaseDir | Where-Object {
+            $_.Name -like "EVE-Industrial-Assistant-*-x64.exe" -or
+            $_.Name -like "EVE-Industrial-Assistant-*-x64-portable.zip" -or
+            $_.Name -eq "update.json"
+          }
+        )
+        foreach ($seedName in @("sde-seed.zip", "icons-seed.zip")) {
+          if (Test-Path -LiteralPath $seedName) { $files += (Get-Item -LiteralPath $seedName) }
+        }
+        $lines = foreach ($f in ($files | Sort-Object Name)) {
+          $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($f.Name)"
+        }
+        [System.IO.File]::WriteAllLines((Join-Path $releaseDir "SHA256SUMS.txt"), $lines)
+        Get-Content (Join-Path $releaseDir "SHA256SUMS.txt")
 
     - name: Upload dry-run artifacts
       if: steps.rel.outputs.needed == 'true' && steps.rel.outputs.dry_run == 'true'

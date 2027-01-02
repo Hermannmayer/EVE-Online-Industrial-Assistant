@@ -244,6 +244,8 @@ def _parse_manifest_payload(
     return {
         "ok": True,
         "source": "manifest",
+        "manifest_consensus": False,
+        "silent_install_allowed": False,
         "current_version": current_version,
         "latest_version": latest_version,
         "has_update": _is_newer_version(latest_version, current_version),
@@ -304,6 +306,8 @@ def _parse_github_release_payload(
     return {
         "ok": True,
         "source": "github",
+        "manifest_consensus": True,
+        "silent_install_allowed": True,
         "current_version": current_version,
         "latest_version": latest_version,
         "has_update": _is_newer_version(latest_version, current_version),
@@ -393,8 +397,18 @@ def cancel_download() -> dict[str, Any]:
 
 
 def open_installer_or_dir(*, dir_only: bool = False, silent: bool = False) -> dict[str, Any]:
-    """打开已校验安装包或所在目录（显式注入 downloads_dir）。"""
-    return _ud.open_installer_or_dir(dir_only=dir_only, silent=silent, downloads_dir_fn=downloads_dir)
+    """打开已校验安装包或所在目录（仅 GitHub API 或多源镜像共识允许自动静默安装）。"""
+    allow_silent = True
+    with _CACHE_LOCK:
+        cached = dict(_LAST_CHECK_RESULT) if _LAST_CHECK_RESULT is not None else None
+    if cached is not None and cached.get("ok"):
+        allow_silent = _ud._uc.is_silent_install_allowed(cached)
+    return _ud.open_installer_or_dir(
+        dir_only=dir_only,
+        silent=silent,
+        allow_silent=allow_silent,
+        downloads_dir_fn=downloads_dir,
+    )
 
 
 def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[str, Any]:
@@ -492,6 +506,9 @@ def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[
             finally:
                 executor.shutdown(wait=False, cancel_futures=True)
 
+    if result is not None and result.get("ok"):
+        result.setdefault("manifest_consensus", result.get("source") in ("github", "github_api"))
+        result["silent_install_allowed"] = _ud._uc.is_silent_install_allowed(result)
     if result is not None and result.get("ok") and result.get("has_update") and isinstance(result.get("asset"), dict):
         matched, _local_path, _local_sha = _ud.check_local_verified_installer_for_asset(
             result["asset"],
@@ -505,6 +522,8 @@ def check_for_update(*, force: bool = False, mirror: str | None = None) -> dict[
         result = {
             "ok": False,
             "source": "none",
+            "manifest_consensus": False,
+            "silent_install_allowed": False,
             "current_version": current_version,
             "latest_version": "",
             "has_update": False,

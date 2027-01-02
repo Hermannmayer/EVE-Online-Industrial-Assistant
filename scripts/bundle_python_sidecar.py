@@ -211,7 +211,7 @@ def _ignore_for(source_root: Path, *, is_database: bool, is_data: bool) -> Any:
                 ignored.add(name)
             elif is_database and (
                 lower.startswith(("user.db", "market.db", "items.db", "reference.db", "blueprint.db"))
-                or lower == "backups"
+                or lower in {"backups", "archive", "price_history_parquet", "table-layouts.json"}
             ):
                 ignored.add(name)
             elif is_data and (

@@ -35,7 +35,7 @@ export class Sidecar {
   constructor(private readonly options: SidecarOptions = {}) {}
 
   get running(): boolean {
-    return Boolean(this.child && !this.child.killed);
+    return Boolean(this.child && this.child.exitCode === null && this.child.signalCode === null);
   }
 
   private async command(token: string, onStage?: (msg: string) => void): Promise<{
@@ -84,6 +84,7 @@ export class Sidecar {
     this.stopping = false;
     const token = randomUUID();
     const spec = await this.command(token, onStage);
+    if (this.stopping) throw new Error("Sidecar 启动已取消");
     const child = spawn(spec.command, spec.args, { cwd: spec.cwd, env: spec.env, windowsHide: true });
     this.child = child;
     child.stdout.setEncoding("utf8");
@@ -174,28 +175,37 @@ export class Sidecar {
     }, 1000);
   }
 
-  private async migrateLegacyAppData(
-    legacyAppDir: string,
-    userDataDir: string,
-    onStage?: (msg: string) => void
-  ): Promise<void> {
+  private async migrateLegacyAppData(legacyAppDir: string, userDataDir: string, onStage?: (msg: string) => void): Promise<void> {
     const marker = path.join(userDataDir, ".legacy-migrated");
     const targetUserDb = path.join(userDataDir, "database", "user.db");
     const legacyUserDb = path.join(legacyAppDir, "database", "user.db");
-    if (fs.existsSync(marker) || fs.existsSync(targetUserDb) || !fs.existsSync(legacyUserDb)) return;
+    if (fs.existsSync(marker) || !fs.existsSync(legacyUserDb)) return;
+    if (fs.existsSync(targetUserDb)) { console.warn(`[sidecar] 目标 user.db 已存在但无迁移标记，跳过覆盖: ${targetUserDb}`); return; }
     onStage?.("正在迁移旧版数据，请稍候…");
+    const tmpDir = path.join(userDataDir, ".migrate-tmp");
+    const copyOpts = { recursive: true, force: false, errorOnExist: false, filter: (s: string) => !fs.lstatSync(s).isSymbolicLink() };
     try {
-      await fs.promises.mkdir(userDataDir, { recursive: true });
+      await fs.promises.rm(tmpDir, { recursive: true, force: true });
+      await fs.promises.mkdir(tmpDir, { recursive: true });
+      const copied: string[] = [];
       for (const d of ["database", "data"]) {
         const src = path.join(legacyAppDir, d);
-        if (fs.existsSync(src)) {
-          await fs.promises.cp(src, path.join(userDataDir, d), { recursive: true, force: false, errorOnExist: false });
-        }
+        if (fs.existsSync(src)) { await fs.promises.cp(src, path.join(tmpDir, d), copyOpts); copied.push(d); }
+      }
+      const tmpDb = path.join(tmpDir, "database", "user.db");
+      if (!fs.existsSync(tmpDb) || (await fs.promises.stat(tmpDb)).size <= 0) throw new Error("迁移临时库校验失败");
+      for (const d of copied) {
+        const dst = path.join(userDataDir, d);
+        const stage = path.join(tmpDir, d);
+        if (fs.existsSync(dst)) await fs.promises.cp(stage, dst, copyOpts);
+        else await fs.promises.rename(stage, dst);
       }
       await fs.promises.writeFile(marker, new Date().toISOString(), "utf8");
       console.log(`[sidecar] 已自动迁移旧安装目录数据到 ${userDataDir}`);
     } catch (error) {
       console.error("[sidecar] 迁移旧目录数据失败", error);
+    } finally {
+      await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
   }
 

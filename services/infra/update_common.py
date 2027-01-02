@@ -149,6 +149,18 @@ def resolve_candidate_urls(
     return prioritize_candidate_urls(out)
 
 
+def mirror_hosts_from_spec(mirror_spec: str) -> tuple[str, ...]:
+    """从镜像配置串提取去重后的合法镜像模板主机名列表（供重定向白名单透传）。"""
+    hosts: list[str] = []
+    seen: set[str] = set()
+    for tpl in parse_mirror_templates(mirror_spec):
+        host = (urllib.parse.urlsplit(tpl).hostname or "").strip().lower()
+        if host and host not in seen:
+            seen.add(host)
+            hosts.append(host)
+    return tuple(hosts)
+
+
 def mirror_label(url: str) -> str:
     """返回供界面与日志展示的简洁线路名称。"""
     raw = str(url or "").strip()
@@ -158,6 +170,33 @@ def mirror_label(url: str) -> str:
         return "GitHub 直连"
     parsed = urllib.parse.urlsplit(raw)
     return (parsed.hostname or "").strip().lower() or "镜像"
+
+
+def is_silent_install_allowed(check_result: dict[str, Any] | None) -> bool:
+    """判断检测结果是否满足自动静默安装信任条件（官方 GitHub API 或多源独立镜像共识）。"""
+    if not isinstance(check_result, dict) or not check_result.get("ok"):
+        return False
+    source = str(check_result.get("source") or "").strip()
+    return source in ("github", "github_api") or bool(check_result.get("manifest_consensus"))
+
+
+def verify_bytes_sha256_from_sums(data_path: Path, filename: str, sums_text: str) -> bool:
+    """在 SHA256SUMS.txt 文本中查找对应文件名条目并核验本地文件摘要；无条目返回 True。"""
+    target_lower = filename.strip().lower()
+    expected = ""
+    for line in sums_text.splitlines():
+        parts = line.strip().split()
+        if len(parts) < 2:
+            continue
+        sha = extract_sha256(parts[0])
+        entry_name = parts[-1].lstrip("*").strip().lower()
+        if sha and entry_name == target_lower:
+            expected = sha
+            break
+    if not expected:
+        return True
+    actual = compute_file_sha256(data_path)
+    return actual == expected
 
 
 DISK_SAFETY_MARGIN_BYTES: int = 64 * 1024 * 1024

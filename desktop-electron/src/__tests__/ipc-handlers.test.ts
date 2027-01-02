@@ -64,6 +64,11 @@ function makeFakeManager() {
   } as unknown as Parameters<typeof registerIpcHandlers>[0];
 }
 
+function trustedEvent(url = "app://eve/dashboard") {
+  const frame = { url };
+  return { senderFrame: frame, sender: { mainFrame: frame } };
+}
+
 describe("ipc-handlers runtime security & channel contract", () => {
   let tmpDir: string;
 
@@ -96,15 +101,15 @@ describe("ipc-handlers runtime security & channel contract", () => {
     const openUrl = handlers.get("open_external_url")!;
 
     for (const bad of ["file:///etc/passwd", "javascript:alert(1)", "cmd:/c calc", "", "not-a-url"]) {
-      const res = (await openUrl({}, bad)) as { ok: boolean };
+      const res = (await openUrl(trustedEvent(), bad)) as { ok: boolean };
       expect(res.ok).toBe(false);
     }
     expect(openExternal).not.toHaveBeenCalled();
 
-    const okHttps = (await openUrl({}, "https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant")) as {
+    const okHttps = (await openUrl(trustedEvent(), "https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant")) as {
       ok: boolean;
     };
-    const okHttp = (await openUrl({}, "http://127.0.0.1:8000/api/health")) as { ok: boolean };
+    const okHttp = (await openUrl(trustedEvent(), "http://127.0.0.1:8000/api/health")) as { ok: boolean };
     expect(okHttps.ok).toBe(true);
     expect(okHttp.ok).toBe(true);
     expect(openExternal).toHaveBeenCalledTimes(2);
@@ -113,7 +118,7 @@ describe("ipc-handlers runtime security & channel contract", () => {
   it("open_path_in_explorer rejects non-existent/outside paths and dispatches allowed file/dir paths", async () => {
     registerIpcHandlers(makeFakeManager(), vi.fn());
     const openExplorer = handlers.get("open_path_in_explorer")!;
-    const missing = (await openExplorer({}, path.join(tmpDir, "missing.txt"))) as { ok: boolean };
+    const missing = (await openExplorer(trustedEvent(), path.join(tmpDir, "missing.txt"))) as { ok: boolean };
     expect(missing.ok).toBe(false);
     expect(showItemInFolder).not.toHaveBeenCalled();
     expect(openPath).not.toHaveBeenCalled();
@@ -122,7 +127,7 @@ describe("ipc-handlers runtime security & channel contract", () => {
     try {
       const outsideFile = path.join(outsideDir, "secret.txt");
       fs.writeFileSync(outsideFile, "secret");
-      const blocked = (await openExplorer({}, outsideFile)) as { ok: boolean };
+      const blocked = (await openExplorer(trustedEvent(), outsideFile)) as { ok: boolean };
       expect(blocked.ok).toBe(false);
       expect(showItemInFolder).not.toHaveBeenCalled();
       expect(openPath).not.toHaveBeenCalled();
@@ -134,11 +139,11 @@ describe("ipc-handlers runtime security & channel contract", () => {
     fs.writeFileSync(sampleFile, "ok");
     const realSampleFile = fs.realpathSync(sampleFile);
     const realTmpDir = fs.realpathSync(tmpDir);
-    const fileRes = (await openExplorer({}, sampleFile)) as { ok: boolean };
+    const fileRes = (await openExplorer(trustedEvent(), sampleFile)) as { ok: boolean };
     expect(fileRes.ok).toBe(true);
     expect(showItemInFolder).toHaveBeenCalledWith(realSampleFile);
 
-    const dirRes = (await openExplorer({}, tmpDir)) as { ok: boolean };
+    const dirRes = (await openExplorer(trustedEvent(), tmpDir)) as { ok: boolean };
     expect(dirRes.ok).toBe(true);
     expect(openPath).toHaveBeenCalledWith(realTmpDir);
   });
@@ -148,9 +153,44 @@ describe("ipc-handlers runtime security & channel contract", () => {
     const readCb = handlers.get("read_clipboard")!;
     const writeCb = handlers.get("write_clipboard")!;
 
-    expect(await readCb({})).toEqual({ ok: true, text: "clip-text" });
-    expect(await writeCb({}, "hello")).toEqual({ ok: true });
+    expect(await readCb(trustedEvent())).toEqual({ ok: true, text: "clip-text" });
+    expect(await writeCb(trustedEvent(), "hello")).toEqual({ ok: true });
     expect(writeText).toHaveBeenCalledWith("hello");
+  });
+
+  it("rejects untrusted sender origins and subframes on handleTrusted IPC channels", async () => {
+    const manager = makeFakeManager();
+    const quit = vi.fn();
+    registerIpcHandlers(manager, quit);
+    const evilEvent = trustedEvent("https://evil.example/");
+    const mainFrame = { url: "app://eve/" };
+    const subFrameEvent = { senderFrame: { url: "app://eve/frame" }, sender: { mainFrame } };
+
+    for (const ch of ["is_desktop", "window_close", "read_clipboard", "open_external_url", "open_path_in_explorer"]) {
+      const fn = handlers.get(ch)!;
+      expect(() => fn(evilEvent)).toThrow("不受信任的 IPC 调用来源");
+      expect(() => fn(subFrameEvent)).toThrow("不受信任的 IPC 调用来源");
+    }
+    expect(quit).not.toHaveBeenCalled();
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it("open_path_in_explorer includes EVE_ASSISTANT_APP_ROOT as an allowed root", async () => {
+    const envRoot = fs.mkdtempSync(path.join(os.tmpdir(), "eve-ipc-envroot-"));
+    const prev = process.env.EVE_ASSISTANT_APP_ROOT;
+    process.env.EVE_ASSISTANT_APP_ROOT = envRoot;
+    try {
+      const targetFile = path.join(envRoot, "export.zip");
+      fs.writeFileSync(targetFile, "zip");
+      registerIpcHandlers(makeFakeManager(), vi.fn());
+      const res = (await handlers.get("open_path_in_explorer")!(trustedEvent(), targetFile)) as { ok: boolean };
+      expect(res.ok).toBe(true);
+      expect(showItemInFolder).toHaveBeenCalledWith(fs.realpathSync(targetFile));
+    } finally {
+      if (prev === undefined) delete process.env.EVE_ASSISTANT_APP_ROOT;
+      else process.env.EVE_ASSISTANT_APP_ROOT = prev;
+      fs.rmSync(envRoot, { recursive: true, force: true });
+    }
   });
 
   it("get_api_auth returns credentials only for same-origin main frame", () => {
@@ -189,13 +229,13 @@ describe("ipc-handlers runtime security & channel contract", () => {
     registerIpcHandlers(manager, quit, undefined, onHideToTray);
     expect(handlers.size).toBe(22);
 
-    const hideRes = await handlers.get("window_hide_to_tray")!({});
+    const hideRes = await handlers.get("window_hide_to_tray")!(trustedEvent());
     expect(hideRes).toEqual({ ok: true });
     expect(manager.hideMain).toHaveBeenCalledTimes(1);
     expect(onHideToTray).toHaveBeenCalledTimes(1);
     expect(quit).not.toHaveBeenCalled();
 
-    const closeRes = await handlers.get("window_close")!({});
+    const closeRes = await handlers.get("window_close")!(trustedEvent());
     expect(closeRes).toEqual({ ok: true });
     expect(quit).toHaveBeenCalledTimes(1);
   });

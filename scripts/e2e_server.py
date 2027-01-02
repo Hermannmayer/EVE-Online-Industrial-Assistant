@@ -13,6 +13,14 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+sys.stderr.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+
+
+def _is_junction(path: Path) -> bool:
+    """判断路径是否为 Windows NTFS 目录联结（兼容 Python 3.12+）。"""
+    checker = getattr(path, "is_junction", None)
+    return bool(checker()) if callable(checker) else False
 
 
 def _bootstrap_minimal_dbs(app_root: Path) -> None:
@@ -266,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     force_synthetic = args.synthetic or os.environ.get("E2E_FORCE_SYNTHETIC") == "1"
     demo_lang = os.environ.get("EVE_DEMO_LANG", "zh-CN").strip() or "zh-CN"
     temp_root = Path(tempfile.mkdtemp(prefix="eve-e2e-")).resolve()
+    icons_linked = False
     os.environ["EVE_ASSISTANT_APP_ROOT"] = str(temp_root)
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
@@ -288,9 +297,37 @@ def main(argv: list[str] | None = None) -> int:
             )
             if proc.returncode != 0:
                 print("⚠️ build_demo_data.py 失败，回退至最小合成库", file=sys.stderr)
+                shutil.rmtree(temp_root / "database", ignore_errors=True)
                 _bootstrap_minimal_dbs(temp_root)
         else:
             _bootstrap_minimal_dbs(temp_root)
+
+        src_icons = ROOT / "data" / "caches" / "icons"
+        dst_icons = temp_root / "data" / "caches" / "icons"
+        icons_linked = False
+        if src_icons.is_dir():
+            if _is_junction(dst_icons):
+                os.rmdir(dst_icons)
+            elif dst_icons.is_symlink():
+                dst_icons.unlink()
+            elif dst_icons.is_dir():
+                shutil.rmtree(dst_icons, ignore_errors=True)
+            elif dst_icons.exists():
+                dst_icons.unlink()
+            dst_icons.parent.mkdir(parents=True, exist_ok=True)
+            if os.name == "nt":
+                link_proc = subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(dst_icons), str(src_icons)],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                if link_proc.returncode != 0:
+                    err_msg = (link_proc.stderr or link_proc.stdout or "").strip()
+                    print(f"⚠️ 创建图标目录联结失败 (rc={link_proc.returncode}): {err_msg}", file=sys.stderr)
+            else:
+                os.symlink(str(src_icons), str(dst_icons), target_is_directory=True)
+            icons_linked = dst_icons.exists()
 
         from api.routes.inventory.schemas import _ensure_tables as ensure_inventory_tables
         from core.container import get_container
@@ -311,7 +348,20 @@ def main(argv: list[str] | None = None) -> int:
 
         uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     finally:
-        shutil.rmtree(temp_root, ignore_errors=True)
+        dst_icons = temp_root / "data" / "caches" / "icons"
+        if icons_linked and (dst_icons.exists() or dst_icons.is_symlink() or _is_junction(dst_icons)):
+            try:
+                if dst_icons.is_symlink():
+                    dst_icons.unlink()
+                elif _is_junction(dst_icons):
+                    os.rmdir(dst_icons)
+                else:
+                    # 非联结且非符号链接时仅移除临时空/本地目录，严禁跨联结删除源图标库
+                    os.rmdir(dst_icons)
+            except OSError:
+                pass
+        if not dst_icons.exists() and not dst_icons.is_symlink() and not _is_junction(dst_icons):
+            shutil.rmtree(temp_root, ignore_errors=True)
     return 0
 
 

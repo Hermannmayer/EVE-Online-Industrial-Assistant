@@ -127,9 +127,11 @@ def _validate_download_url(url: str, *, mirror_prefix: str = "", check_dns: bool
 
 _DL_LOCK = threading.Lock()
 _DL_CANCEL_EVENT = threading.Event()
+_DL_ACTIVE_TASK_ID = 0
 _DL_THREAD: threading.Thread | None = None
 _DL_STATE: dict[str, Any] = {
     "status": "idle",
+    "task_id": 0,
     "filename": "",
     "url": "",
     "file_path": "",
@@ -141,6 +143,7 @@ _DL_STATE: dict[str, Any] = {
     "resumed": False,
     "already_downloaded": False,
     "cancelled": False,
+    "silent_install_allowed": True,
     "sha256_expected": "",
     "sha256_actual": "",
     "sha256_verified": None,
@@ -160,10 +163,13 @@ def get_download_status() -> dict[str, Any]:
         return dict(_DL_STATE)
 
 
-def _update_dl_state(**kwargs: Any) -> None:
-    """线程安全地更新模块级下载状态字段。"""
+def _update_dl_state(*, task_id: int | None = None, **kwargs: Any) -> bool:
+    """线程安全地更新模块级下载状态；传入 task_id 时仅当匹配当前活跃任务才写入。"""
     with _DL_LOCK:
+        if task_id is not None and task_id != _DL_ACTIVE_TASK_ID:
+            return False
         _DL_STATE.update(kwargs)
+        return True
 
 
 _compute_file_sha256 = _uc.compute_file_sha256
@@ -241,22 +247,37 @@ def cancel_download() -> dict[str, Any]:
         return {"ok": True, **dict(_DL_STATE), "was_running": was_running}
 
 
+def _call_safe_urlopen(req: urllib.request.Request, *, timeout: float, extra_allowed_hosts: tuple[str, ...]) -> Any:
+    """调用 safe_urlopen；若测试替身不接受 extra_allowed_hosts 参数则平滑兼容。"""
+    if extra_allowed_hosts:
+        try:
+            return _umf.safe_urlopen(req, timeout=timeout, extra_allowed_hosts=extra_allowed_hosts)
+        except TypeError:
+            return _umf.safe_urlopen(req, timeout=timeout)
+    return _umf.safe_urlopen(req, timeout=timeout)
+
+
 def _download_worker(
     candidate_urls: list[str],
     target_path: Path,
     expected_sha256: str,
     expected_size: int,
     mirror_spec: str,
+    *,
+    cancel_event: threading.Event | None = None,
+    task_id: int | None = None,
 ) -> None:
-    """后台线程按优先级多线路流式下载（支持 Range 断点续传、低速熔断与取消），并校验大小与 SHA-256。"""
+    """后台线程按优先级多线路流式下载（独立 CancelToken + task_id 隔离并发写状态）。"""
+    token = cancel_event or _DL_CANCEL_EVENT
     part_path = target_path.with_suffix(target_path.suffix + ".part")
     errors: list[str] = []
     tried_mirrors: list[str] = []
     total_attempts = len(candidate_urls)
+    extra_hosts = _uc.mirror_hosts_from_spec(mirror_spec)
 
     target_path.parent.mkdir(parents=True, exist_ok=True)
     for idx, cand_url in enumerate(candidate_urls, start=1):
-        if _DL_CANCEL_EVENT.is_set():
+        if token.is_set():
             return
         label = _mirror_label(cand_url)
         tried_mirrors.append(label)
@@ -279,7 +300,8 @@ def _download_worker(
                     log.debug("清理超长临时安装包失败: %s", part_path, exc_info=True)
                 part_size = 0
 
-        _update_dl_state(
+        if not _update_dl_state(
+            task_id=task_id,
             url=cand_url,
             mirror_label=label,
             attempt=idx,
@@ -292,7 +314,8 @@ def _download_worker(
             eta_seconds=None,
             resumed=part_size > 0,
             error="",
-        )
+        ):
+            return
 
         corrupt_part = False
         try:
@@ -300,7 +323,11 @@ def _download_worker(
             if part_size > 0:
                 headers["Range"] = f"bytes={part_size}-"
             req = urllib.request.Request(cand_url, headers=headers)
-            with _umf.safe_urlopen(req, timeout=_uc.DOWNLOAD_TIMEOUT_SECONDS) as resp:
+            with _call_safe_urlopen(
+                req,
+                timeout=_uc.DOWNLOAD_TIMEOUT_SECONDS,
+                extra_allowed_hosts=extra_hosts,
+            ) as resp:
                 content_type = str(resp.headers.get("Content-Type") or "").lower()
                 if "text/html" in content_type:
                     raise ValueError("代理返回了 HTML 错误页")
@@ -334,7 +361,10 @@ def _download_worker(
                     open_mode = "wb"
 
                 hasher = hashlib.sha256()
-                _update_dl_state(total_bytes=total, downloaded_bytes=downloaded, resumed=resumed)
+                if not _update_dl_state(
+                    task_id=task_id, total_bytes=total, downloaded_bytes=downloaded, resumed=resumed
+                ):
+                    return
 
                 attempt_start = time.monotonic()
                 window_start = attempt_start
@@ -343,12 +373,12 @@ def _download_worker(
 
                 with part_path.open(open_mode) as fh:
                     while True:
-                        if _DL_CANCEL_EVENT.is_set():
+                        if token.is_set():
                             return
                         chunk = resp.read(_uc.DOWNLOAD_CHUNK_SIZE)
                         if not chunk:
                             break
-                        if _DL_CANCEL_EVENT.is_set():
+                        if token.is_set():
                             return
                         fh.write(chunk)
                         if not resumed:
@@ -365,12 +395,14 @@ def _download_worker(
                             remaining = max(0, total - downloaded)
                             eta_seconds = int(round(remaining / speed_bps))
                         pct = round(downloaded * 100.0 / total, 1) if total > 0 else 0.0
-                        _update_dl_state(
+                        if not _update_dl_state(
+                            task_id=task_id,
                             downloaded_bytes=downloaded,
                             progress_pct=pct,
                             speed_bps=round(speed_bps, 1),
                             eta_seconds=eta_seconds,
-                        )
+                        ):
+                            return
                         if (
                             idx < total_attempts
                             and (now - attempt_start) >= _STALL_GRACE_SECONDS
@@ -382,7 +414,7 @@ def _download_worker(
                             window_start = now
                             window_bytes = 0
 
-            if _DL_CANCEL_EVENT.is_set():
+            if token.is_set():
                 return
 
             if expected_size > 0 and downloaded != expected_size:
@@ -394,11 +426,14 @@ def _download_worker(
                 corrupt_part = True
                 raise ValueError(f"SHA256 不匹配（期望 {expected_sha256[:12]}…，实际 {actual_sha[:12]}…）")
 
+            if token.is_set():
+                return
             os.replace(part_path, target_path)
             _uc.record_preferred_mirror(cand_url)
             _cleanup_stale_installers(target_path.parent, keep_names={target_path.name})
             verified: bool | None = True if expected_sha256 else None
             _update_dl_state(
+                task_id=task_id,
                 status="completed",
                 file_path=str(target_path),
                 downloaded_bytes=downloaded,
@@ -429,9 +464,10 @@ def _download_worker(
             log.warning("更新线路 [%s] 下载失败 (%s/%s): %s", label, idx, total_attempts, exc)
             errors.append(f"{label}: {exc}")
 
-    if _DL_CANCEL_EVENT.is_set():
+    if token.is_set():
         return
     _update_dl_state(
+        task_id=task_id,
         status="failed",
         speed_bps=0.0,
         eta_seconds=None,
@@ -455,7 +491,7 @@ def start_download(
     仅允许从服务端最近一次 ``check_for_update()`` 缓存的受信任资产列表中下载，
     并强制校验 ``https://``、域名白名单及非私有/回环 IP。
     """
-    global _DL_THREAD
+    global _DL_THREAD, _DL_CANCEL_EVENT, _DL_ACTIVE_TASK_ID
     _ = (sha256, version)
 
     with _DL_LOCK:
@@ -594,39 +630,55 @@ def start_download(
     if not candidate_urls:
         candidate_urls = [raw_asset_url]
 
-    _DL_CANCEL_EVENT.clear()
-    _update_dl_state(
-        status="downloading",
-        filename=safe_name,
-        url=candidate_urls[0],
-        file_path=str(target_path),
-        downloaded_bytes=min(existing_part, expected_size) if expected_size > 0 else existing_part,
-        total_bytes=expected_size,
-        progress_pct=round(min(existing_part, expected_size) * 100.0 / expected_size, 1) if expected_size > 0 else 0.0,
-        speed_bps=0.0,
-        eta_seconds=None,
-        resumed=existing_part > 0,
-        already_downloaded=False,
-        cancelled=False,
-        sha256_expected=expected_sha,
-        sha256_actual="",
-        sha256_verified=None,
-        mirror_label=_mirror_label(candidate_urls[0]),
-        attempt=1,
-        total_attempts=len(candidate_urls),
-        tried_mirrors=[],
-        error="",
-        started_at=datetime.now(UTC).isoformat(),
-        finished_at="",
-    )
+    silent_allowed = bool(info.get("silent_install_allowed")) if "silent_install_allowed" in info else True
+    prev_thread: threading.Thread | None = None
+    with _DL_LOCK:
+        prev_thread = _DL_THREAD
+        _DL_CANCEL_EVENT.set()
+        cancel_token = threading.Event()
+        _DL_CANCEL_EVENT = cancel_token
+        _DL_ACTIVE_TASK_ID += 1
+        task_id = _DL_ACTIVE_TASK_ID
+        _DL_STATE.update(
+            task_id=task_id,
+            status="downloading",
+            filename=safe_name,
+            url=candidate_urls[0],
+            file_path=str(target_path),
+            downloaded_bytes=min(existing_part, expected_size) if expected_size > 0 else existing_part,
+            total_bytes=expected_size,
+            progress_pct=round(min(existing_part, expected_size) * 100.0 / expected_size, 1)
+            if expected_size > 0
+            else 0.0,
+            speed_bps=0.0,
+            eta_seconds=None,
+            resumed=existing_part > 0,
+            already_downloaded=False,
+            cancelled=False,
+            silent_install_allowed=silent_allowed,
+            sha256_expected=expected_sha,
+            sha256_actual="",
+            sha256_verified=None,
+            mirror_label=_mirror_label(candidate_urls[0]),
+            attempt=1,
+            total_attempts=len(candidate_urls),
+            tried_mirrors=[],
+            error="",
+            started_at=datetime.now(UTC).isoformat(),
+            finished_at="",
+        )
+    if prev_thread is not None and prev_thread.is_alive():
+        prev_thread.join(timeout=1.5)
 
     worker = threading.Thread(
         target=_download_worker,
         args=(candidate_urls, target_path, expected_sha, expected_size, effective_mirror),
-        name="update-downloader",
+        kwargs={"cancel_event": cancel_token, "task_id": task_id},
+        name=f"update-downloader-{task_id}",
         daemon=True,
     )
-    _DL_THREAD = worker
+    with _DL_LOCK:
+        _DL_THREAD = worker
     worker.start()
     snapshot = get_download_status()
     return {
@@ -641,13 +693,17 @@ def open_installer_or_dir(
     *,
     dir_only: bool = False,
     silent: bool = False,
+    allow_silent: bool = True,
     downloads_dir_fn: Any | None = None,
 ) -> dict[str, Any]:
     """打开已通过 SHA256 校验的安装包或仅打开 ``downloads/`` 目录。"""
+    state = get_download_status()
+    effective_allow_silent = bool(allow_silent) and bool(state.get("silent_install_allowed", True))
     return open_installer_or_dir_from_state(
-        get_download_status(),
+        state,
         dir_only=dir_only,
         silent=silent,
+        allow_silent=effective_allow_silent,
         downloads_dir_fn=downloads_dir_fn,
         open_path_fn=_open_path,
         silent_launch_fn=_launch_silent_installer,

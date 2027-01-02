@@ -2,7 +2,7 @@
   "name": "eve-industrial-assistant-desktop",
   "version": "1.1.1",
   "private": true,
-  "description": "EVE Online 工业助手零业务 Electron 桌面壳",
+  "description": "EVE Online 商人助手零业务 Electron 桌面壳",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",

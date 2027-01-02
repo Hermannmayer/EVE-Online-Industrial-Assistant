@@ -67,8 +67,7 @@ if (!app.requestSingleInstanceLock()) {
       const auth = manager?.getApiAuth();
       if (!auth?.apiBaseUrl) return;
       void fetch(`${auth.apiBaseUrl}/api/system/release-memory`, {
-        method: "POST",
-        headers: auth.apiToken ? { "X-App-Token": auth.apiToken } : undefined,
+        method: "POST", headers: auth.apiToken ? { "X-App-Token": auth.apiToken } : undefined, signal: AbortSignal.timeout(3000),
       }).catch(() => {});
     },
   });
@@ -152,6 +151,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on("before-quit", (event) => lifecycle.handleBeforeQuit(event));
   app.on("will-quit", () => lifecycle.handleWillQuit());
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => lifecycle.requestShutdown("signal"));
   void boot().catch(async (error: unknown) => {
     lifecycle.markBootFailed();
     await showCrashDialogAndRecover("Electron 桌面壳启动失败", error instanceof Error ? error.message : String(error));

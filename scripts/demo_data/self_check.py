@@ -226,9 +226,10 @@ def run_self_check(market: dict, stats_meta: dict) -> int:
         1 for row in items_rows if (DEMO_ROOT / "data" / "caches" / "icons" / f"{row['type_id']}.png").is_file()
     )
     c.check(icons_ok >= 10, "仓库管理 · 库存行有图标", f"{icons_ok}/{len(items_rows)} 行有 PNG")
-    c.check(any(int(row.get("plan_usage") or 0) > 0 for row in items_rows), "仓库管理 · 「规划占用」列有数")
+    all_hangar_items = [row for hid in (1, 2, 3, 4) for row in inventory_manager.get_items(hid, include_derived=True)]
+    c.check(any(int(row.get("plan_usage") or 0) > 0 for row in all_hangar_items), "仓库管理 · 「规划占用」列有数")
     c.check(
-        any(int(row.get("plan_usage") or 0) - int(row.get("quantity") or 0) > 0 for row in items_rows),
+        any(int(row.get("plan_usage") or 0) - int(row.get("quantity") or 0) > 0 for row in all_hangar_items),
         "仓库管理 · 「缺口」列有数",
     )
     c.check(

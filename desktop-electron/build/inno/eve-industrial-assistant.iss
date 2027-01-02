@@ -17,7 +17,12 @@ AppPublisher=Hermannmayer
 AppPublisherURL=https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant
 AppSupportURL=https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/issues
 AppUpdatesURL=https://github.com/Hermannmayer/EVE-Online-Industrial-Assistant/releases
-VersionInfoVersion={#MyAppVersion}.0
+#if Pos("-", MyAppVersion) > 0
+  #define MyAppVersionCore Copy(MyAppVersion, 1, Pos("-", MyAppVersion) - 1)
+#else
+  #define MyAppVersionCore MyAppVersion
+#endif
+VersionInfoVersion={#MyAppVersionCore}.0
 VersionInfoCompany=Hermannmayer
 VersionInfoDescription=EVE Online Industrial Assistant Installer
 VersionInfoProductName=EVE Industrial Assistant
@@ -104,21 +109,23 @@ var
   ResultCode: Integer;
   PsExe: String;
   PsCmd: String;
+  DirWithSlash: String;
   SafeDir: String;
   WmiDir: String;
 begin
   if InstallDir = '' then
     Exit;
 
+  DirWithSlash := AddBackslash(InstallDir);
   PsExe := ExpandConstant('{sys}') + '\WindowsPowerShell\v1.0\powershell.exe';
-  SafeDir := EscapePsSingleQuoted(InstallDir);
+  SafeDir := EscapePsSingleQuoted(DirWithSlash);
   PsCmd := '-NoProfile -NonInteractive -Command "' +
     'Get-CimInstance Win32_Process -Filter \"Name=''python.exe''\" -ErrorAction SilentlyContinue | ' +
     'Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' + SafeDir + ''', [System.StringComparison]::OrdinalIgnoreCase) } | ' +
     'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"';
   if (not Exec(PsExe, PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
   begin
-    WmiDir := EscapeWmiLikePath(InstallDir);
+    WmiDir := EscapeWmiLikePath(DirWithSlash);
     Exec(
       ExpandConstant('{cmd}'),
       '/C wmic process where "name=''python.exe'' and ExecutablePath like ''' + WmiDir + '%''" call terminate',
@@ -128,6 +135,25 @@ begin
       ResultCode
     );
   end;
+end;
+
+function IsEmbeddedPythonRunning(const InstallDir: String): Boolean;
+var
+  ResultCode: Integer;
+  PsExe: String;
+  PsCmd: String;
+  SafeDir: String;
+begin
+  Result := False;
+  if InstallDir = '' then
+    Exit;
+  PsExe := ExpandConstant('{sys}') + '\WindowsPowerShell\v1.0\powershell.exe';
+  SafeDir := EscapePsSingleQuoted(AddBackslash(InstallDir));
+  PsCmd := '-NoProfile -NonInteractive -Command "' +
+    'if (Get-CimInstance Win32_Process -Filter \"Name=''python.exe''\" -ErrorAction SilentlyContinue | ' +
+    'Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' + SafeDir + ''', [System.StringComparison]::OrdinalIgnoreCase) }) { exit 0 } else { exit 1 }"';
+  if Exec(PsExe, PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Result := (ResultCode = 0);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -144,7 +170,7 @@ begin
 
   for Attempt := 1 to 10 do
   begin
-    if not IsProcessRunning('EVE Industrial Assistant.exe') then
+    if (not IsProcessRunning('EVE Industrial Assistant.exe')) and (not IsEmbeddedPythonRunning(AppDir)) then
       Break;
     Sleep(300);
     Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM "EVE Industrial Assistant.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);

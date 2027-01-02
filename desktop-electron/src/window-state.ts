@@ -119,6 +119,7 @@ export class WindowStateStore {
         console.error("[window-state] 保存失败", error);
       }
     }, 200);
+    this.saveTimer.unref?.();
   }
 
   getToolState(key: string): SavedToolWindowState | undefined {

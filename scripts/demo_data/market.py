@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import random
 import sqlite3
 from datetime import date, timedelta
@@ -62,10 +63,23 @@ def build_market_db(
         # ── market_prices：5 个贸易中心 × 全部演示物品 ──
         price_rows = []
         book: dict[tuple[int, int], tuple[float, float, int, int]] = {}
-        for type_id in hist_types:
+        jita_id = HUB_REGIONS["Jita"]
+        amarr_id = HUB_REGIONS["Amarr"]
+
+        def _det_unit(type_id: int, region_id: int) -> float:
+            digest = hashlib.blake2b(f"{type_id}:{region_id}".encode(), digest_size=4).digest()
+            return (int.from_bytes(digest, "big") % 1000) / 1000.0
+
+        for idx_t, type_id in enumerate(hist_types):
             base = prices.price.get(type_id) or 1000.0
             for region_id in HUB_REGIONS.values():
-                hub_factor = 1.0 + (hash((type_id, region_id)) % 1000) / 1000.0 * 0.14 - 0.07
+                if region_id == amarr_id and idx_t % 3 != 0:
+                    # 让大部分演示物品在 Amarr 相对 Jita 有清晰正向价差，保证跨区跑商示例饱满
+                    hub_factor = 1.14 + _det_unit(type_id, region_id) * 0.16
+                elif region_id == jita_id:
+                    hub_factor = 0.96 + _det_unit(type_id, region_id) * 0.05
+                else:
+                    hub_factor = 1.0 + _det_unit(type_id, region_id) * 0.14 - 0.07
                 sell = _round_price(max(base * hub_factor, 0.01))
                 buy = _round_price(max(sell * rng.uniform(0.86, 0.975), 0.01))
                 sell_volume = rng.randint(1_200, 90_000)
@@ -101,7 +115,7 @@ def build_market_db(
             [(t, r, b, s, (b + s) / 2, bv, sv, ft) for t, r, b, s, bv, sv, ft in price_rows],
         )
 
-        # ── price_history：Jita 逐日成交（每天都有，宽度均匀） ──
+        # ── price_history：Jita（200 天）+ Amarr（30 天）逐日成交，支撑跨区跑商示例 ──
         history_rows = []
         for type_id in hist_types:
             if type_id == PLEX_TYPE_ID:
@@ -116,13 +130,34 @@ def build_market_db(
                 history_rows.append(
                     (
                         type_id,
-                        HUB_REGIONS["Jita"],
+                        jita_id,
                         day,
                         _round_price(level),
                         _round_price(level * rng.uniform(1.0, 1.05)),
                         _round_price(level * rng.uniform(0.95, 1.0)),
                         volume,
                         rng.randint(20, 400),
+                        fetch_time,
+                    )
+                )
+            # Amarr 最近 30 天（锚定盘口卖价，确保满足跑商默认日成交额 >= 10M 与日单数 >= 3）
+            amarr_entry = book.get((type_id, amarr_id))
+            amarr_level = max(amarr_entry[1] if amarr_entry else base * 1.18, 0.02)
+            min_vol_for_15m = max(1, int(15_000_000.0 / amarr_level))
+            for offset in range(29, -1, -1):
+                day = (anchor - timedelta(days=offset)).isoformat()
+                amarr_level = max(amarr_level * (1.0 + rng.uniform(-0.01, 0.01)), 0.02)
+                volume = rng.randint(max(400, min_vol_for_15m), max(26_000, min_vol_for_15m * 3))
+                history_rows.append(
+                    (
+                        type_id,
+                        amarr_id,
+                        day,
+                        _round_price(amarr_level),
+                        _round_price(amarr_level * rng.uniform(1.0, 1.05)),
+                        _round_price(amarr_level * rng.uniform(0.95, 1.0)),
+                        volume,
+                        rng.randint(15, 220),
                         fetch_time,
                     )
                 )

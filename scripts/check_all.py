@@ -132,6 +132,7 @@ def build_full_tasks(
                 "e2e:synthetic-smoke",
                 [uv, "run", "--frozen", "python", "scripts/e2e_server.py", "--synthetic", "--smoke-check"],
                 cwd=root,
+                env={"PYTHONUTF8": "1"},
             ),
         ]
     )

@@ -59,19 +59,25 @@ const injectThemeHtml = (html: string, userDataDir: string): string => {
 };
 /** 读取 index.html 并注入持久化主题属性与首帧背景色，消除启动闪白。 */
 export const renderThemedIndexHtml = (indexPath: string, userDataDir: string): string => injectThemeHtml(fs.readFileSync(indexPath, "utf8"), userDataDir);
-/** 严格解析 dist 静态资源路径（防路径穿越）；非 /api/ 非 /assets/ 缺失时回退 index.html。 */
+const safeRealFile = (root: string, candidate: string): string | null => {
+  try {
+    const realRoot = fs.realpathSync(root);
+    const realTarget = fs.realpathSync(candidate);
+    return (realTarget === realRoot || realTarget.startsWith(realRoot + path.sep)) && fs.statSync(realTarget).isFile() ? realTarget : null;
+  } catch { return null; }
+};
+/** 严格解析 dist 静态资源路径（防路径穿越与符号链接逃逸）；非 /api/ 非 /assets/ 缺失时回退 index.html。 */
 export function resolveDistFile(distDir: string, pathname: string): { file: string; isIndex: boolean } | null {
   const norm = normalizeTarget(distDir, pathname);
   if (!norm) return null;
-  if (norm.rel && fs.existsSync(norm.target) && fs.statSync(norm.target).isFile()) return { file: norm.target, isIndex: norm.target === norm.indexFile };
-  return norm.rel.startsWith("assets/") || !fs.existsSync(norm.indexFile) ? null : { file: norm.indexFile, isIndex: true };
+  const hit = norm.rel ? safeRealFile(norm.distRoot, norm.target) : null;
+  if (hit) return { file: hit, isIndex: hit === path.join(fs.realpathSync(norm.distRoot), "index.html") };
+  if (norm.rel.startsWith("assets/")) return null;
+  const idx = safeRealFile(norm.distRoot, norm.indexFile);
+  return idx ? { file: idx, isIndex: true } : null;
 }
 async function resolveDistFileAsync(distDir: string, pathname: string): Promise<{ file: string; isIndex: boolean } | null> {
-  const norm = normalizeTarget(distDir, pathname);
-  if (!norm) return null;
-  if (norm.rel) try { if ((await fs.promises.stat(norm.target)).isFile()) return { file: norm.target, isIndex: norm.target === norm.indexFile }; } catch { /* fallback */ }
-  if (norm.rel.startsWith("assets/")) return null;
-  try { return (await fs.promises.stat(norm.indexFile)).isFile() ? { file: norm.indexFile, isIndex: true } : null; } catch { return null; }
+  return resolveDistFile(distDir, pathname);
 }
 /** 注册 app://eve 协议处理器，静态资源与图标异步直读本地缓存并回退 Sidecar。 */
 export function registerAppProtocol(distDir: string, userDataDir: string, getBackendUrl: () => string, appDir?: string): void {

@@ -21,7 +21,7 @@ from pathlib import Path
 from core.logger import log
 from core.paths import app_root, icon_cache_dir
 from core.version import __version__
-from services.infra import update_mirror_fallback, update_service, user_settings
+from services.infra import update_common, update_mirror_fallback, update_service, user_settings
 
 ICONS_SEED_FILENAME = "icons-seed.zip"
 BY_ICON_ID_SUBDIR = "_by_icon_id"
@@ -51,10 +51,11 @@ def invalidate_icon_map_cache() -> None:
         _CACHED_TYPE_TO_ICON = {}
 
 
-def load_type_to_icon_map() -> dict[int, int]:
+def load_type_to_icon_map(cache_dir: str | Path | None = None) -> dict[int, int]:
     """读取去重图标映射表 ``type_to_icon.json``（按文件 mtime 做内存缓存）。"""
     global _CACHED_MAP_PATH, _CACHED_MAP_MTIME, _CACHED_TYPE_TO_ICON
-    map_path = Path(icon_cache_dir()) / TYPE_TO_ICON_FILENAME
+    base_dir = Path(cache_dir) if cache_dir is not None else Path(icon_cache_dir())
+    map_path = base_dir / TYPE_TO_ICON_FILENAME
     map_key = str(map_path)
     try:
         st = map_path.stat()
@@ -104,12 +105,13 @@ def resolve_cached_icon_path(type_id: int, *, icon_root: Path | None = None) -> 
     return None
 
 
-def present_dedup_type_ids() -> set[int]:
+def present_dedup_type_ids(cache_dir: str | Path | None = None) -> set[int]:
     """返回所有已在去重目录 ``_by_icon_id/`` 中存在对应 PNG 的 ``type_id`` 集合。"""
-    mapping = load_type_to_icon_map()
+    base_dir = Path(cache_dir) if cache_dir is not None else Path(icon_cache_dir())
+    mapping = load_type_to_icon_map(base_dir)
     if not mapping:
         return set()
-    dedup_dir = Path(icon_cache_dir()) / BY_ICON_ID_SUBDIR
+    dedup_dir = base_dir / BY_ICON_ID_SUBDIR
     if not dedup_dir.is_dir():
         return set()
     existing_icon_ids: set[int] = set()
@@ -127,7 +129,7 @@ def count_dedup_cached_types(cache_dir: str | Path | None = None) -> int:
     target = Path(cache_dir) if cache_dir is not None else Path(icon_cache_dir())
     if not target.is_dir():
         return 0
-    return len(present_dedup_type_ids())
+    return len(present_dedup_type_ids(target))
 
 
 def find_local_icons_seed_zip() -> Path | None:
@@ -148,8 +150,31 @@ def find_local_icons_seed_zip() -> Path | None:
     return None
 
 
+def _fetch_sums_text_from_release(raw_asset_url: str, *, mirror_spec: str) -> str:
+    """尝试从同 Release 目录拉取 SHA256SUMS.txt 文本；失败时返回空串。"""
+    if "/" not in raw_asset_url:
+        return ""
+    sums_url = raw_asset_url.rsplit("/", 1)[0] + "/SHA256SUMS.txt"
+    cands = update_service._resolve_candidate_urls(sums_url, filename="SHA256SUMS.txt", mirror_spec=mirror_spec)
+    extra_hosts = update_common.mirror_hosts_from_spec(mirror_spec)
+    for cand in cands or [sums_url]:
+        ok, _ = update_service._validate_download_url(cand, mirror_prefix=mirror_spec)
+        if not ok:
+            continue
+        try:
+            req = urllib.request.Request(cand, headers={"User-Agent": _USER_AGENT})
+            with update_mirror_fallback.safe_urlopen(req, timeout=6.0, extra_allowed_hosts=extra_hosts) as resp:
+                content_type = str(resp.headers.get("Content-Type") or "").lower()
+                if "text/html" in content_type:
+                    continue
+                return bytes(resp.read(256 * 1024)).decode("utf-8", errors="replace")
+        except Exception as exc:
+            log.debug("拉取图标包校验清单 SHA256SUMS.txt 失败 (%s): %s", update_service._mirror_label(cand), exc)
+    return ""
+
+
 def _download_icons_seed_zip(dest: Path, progress_cb: Callable[[int, str], None] | None = None) -> bool:
-    """通过内置 6 条国内镜像 + GitHub 直连下载 ``icons-seed.zip``。"""
+    """通过内置 6 条国内镜像 + GitHub 直连下载 ``icons-seed.zip``（含 SHA256SUMS.txt 核验）。"""
     settings = user_settings.load_settings()
     mirror_spec = str(settings.get("update_mirror_prefix") or "").strip()
     ver = __version__.lstrip("vV")
@@ -157,7 +182,8 @@ def _download_icons_seed_zip(dest: Path, progress_cb: Callable[[int, str], None]
         _VERSIONED_ICONS_URL_TEMPLATE.format(version=ver),
         _LATEST_ICONS_URL,
     ]
-    candidates: list[str] = []
+    extra_hosts = update_common.mirror_hosts_from_spec(mirror_spec)
+    candidates: list[tuple[str, str]] = []
     seen: set[str] = set()
     for raw_url in raw_urls:
         resolved = update_service._resolve_candidate_urls(
@@ -169,9 +195,10 @@ def _download_icons_seed_zip(dest: Path, progress_cb: Callable[[int, str], None]
         for u in resolved or [raw_url]:
             if u not in seen:
                 seen.add(u)
-                candidates.append(u)
+                candidates.append((u, raw_url))
 
-    for idx, cand_url in enumerate(candidates, start=1):
+    sums_cache: dict[str, str] = {}
+    for idx, (cand_url, base_raw_url) in enumerate(candidates, start=1):
         label = update_service._mirror_label(cand_url)
         ok, reason = update_service._validate_download_url(cand_url, mirror_prefix=mirror_spec)
         if not ok:
@@ -181,17 +208,26 @@ def _download_icons_seed_zip(dest: Path, progress_cb: Callable[[int, str], None]
             if progress_cb:
                 progress_cb(8, f"正在通过 {label} 下载去重图标包 ({idx}/{len(candidates)})...")
             req = urllib.request.Request(cand_url, headers={"User-Agent": _USER_AGENT})
-            with update_mirror_fallback.safe_urlopen(req, timeout=_ICONS_DOWNLOAD_TIMEOUT) as resp:
+            with update_mirror_fallback.safe_urlopen(
+                req, timeout=_ICONS_DOWNLOAD_TIMEOUT, extra_allowed_hosts=extra_hosts
+            ) as resp:
                 content_type = str(resp.headers.get("Content-Type") or "").lower()
                 if "text/html" in content_type:
                     raise ValueError("代理返回 HTML 错误页")
                 with dest.open("wb") as fh:
                     while chunk := resp.read(256 * 1024):
                         fh.write(chunk)
-            if zipfile.is_zipfile(dest):
-                log.info("去重图标包下载成功: 线路=%s", label)
-                return True
-            dest.unlink(missing_ok=True)
+            if not zipfile.is_zipfile(dest):
+                dest.unlink(missing_ok=True)
+                continue
+            if base_raw_url not in sums_cache:
+                sums_cache[base_raw_url] = _fetch_sums_text_from_release(base_raw_url, mirror_spec=mirror_spec)
+            sums_text = sums_cache[base_raw_url]
+            if sums_text and not update_common.verify_bytes_sha256_from_sums(dest, ICONS_SEED_FILENAME, sums_text):
+                dest.unlink(missing_ok=True)
+                raise ValueError("icons-seed.zip SHA-256 校验不匹配")
+            log.info("去重图标包下载成功: 线路=%s", label)
+            return True
         except Exception as exc:
             dest.unlink(missing_ok=True)
             log.debug("图标包线路 [%s] 下载失败: %s", label, exc)

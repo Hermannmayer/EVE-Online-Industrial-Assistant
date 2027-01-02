@@ -20,6 +20,7 @@ CHANGELOG_FILE = ROOT / "CHANGELOG.md"
 PYPROJECT_FILE = ROOT / "pyproject.toml"
 UV_LOCK_FILE = ROOT / "uv.lock"
 DESKTOP_PACKAGE_FILE = ROOT / "desktop-electron" / "package.json"
+API_APP_FILE = ROOT / "api" / "app.py"
 
 # 兼容 Windows GBK 控制台：无法编码的字符（emoji 等）用 ? 替换
 # （TextIO.reconfigure 为 Python 3.7+ 运行时存在但 typeshed 未收录）
@@ -30,6 +31,7 @@ sys.stderr.reconfigure(errors="replace")  # type: ignore[union-attr]
 _VERSION_HEADING_RE = re.compile(r"^##\s+v?(\d+\.\d+\.\d+)\b", re.MULTILINE)
 _VERSION_FILE_RE = re.compile(r'^__version__\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 _UV_LOCK_VERSION_RE = re.compile(r'name\s*=\s*"eve-industrial-assistant"\s*\r?\nversion\s*=\s*"([^"]+)"')
+_API_HARDCODED_VERSION_RE = re.compile(r'FastAPI\([^)]*?\bversion\s*=\s*["\'](\d+\.\d+\.\d+[^"\']*)["\']', re.DOTALL)
 _TAG_RE = re.compile(r"^v?(\d+\.\d+\.\d+)$")
 
 
@@ -183,6 +185,14 @@ def main() -> int:
 
     if version != desktop_version:
         errors.append(f"core/version.py = {version!r} ≠ desktop-electron/package.json = {desktop_version!r}")
+
+    if API_APP_FILE.is_file():
+        api_match = _API_HARDCODED_VERSION_RE.search(API_APP_FILE.read_text(encoding="utf-8"))
+        if api_match and api_match.group(1) != version:
+            errors.append(
+                f"api/app.py 硬编码了旧版本 FastAPI(version={api_match.group(1)!r}) ≠ core/version.py {version!r}，"
+                "请改用 core.version.__version__"
+            )
 
     # 发版态：HEAD 指向 tag → 全源必须一致且提交不得混入业务源码重构
     if (tag := _head_exact_tag()) is not None:

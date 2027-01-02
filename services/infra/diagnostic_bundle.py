@@ -12,7 +12,7 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from core import diagnostics, paths
 
@@ -217,7 +217,7 @@ def _collect_db_metadata() -> dict[str, dict[str, Any]]:
         }
         if db_file.is_file():
             try:
-                uri = f"file:{db_file.as_posix()}?mode=ro"
+                uri = f"file:{quote(db_file.as_posix(), safe='/:')}?mode=ro"
                 conn = sqlite3.connect(uri, uri=True, timeout=5.0)
                 try:
                     conn.execute("PRAGMA busy_timeout = 5000")
@@ -346,7 +346,7 @@ def export_diagnostic_bundle(
 
 def main(argv: list[str] | None = None) -> int:
     """CLI 入口：供 Electron Sidecar 启动失败时独立调用导出脱敏诊断包。"""
-    parser = argparse.ArgumentParser(description="导出 EVE 工业助手脱敏诊断包")
+    parser = argparse.ArgumentParser(description="导出 EVE 商人助手脱敏诊断包")
     parser.add_argument("--out", required=True, help="输出 ZIP 路径")
     parser.add_argument("--mode", default="electron_fallback", help="导出模式标记")
     args = parser.parse_args(argv)

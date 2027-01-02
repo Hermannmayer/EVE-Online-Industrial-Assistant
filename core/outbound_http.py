@@ -48,6 +48,17 @@ TRUSTED_DOWNLOAD_HOSTS = frozenset(
         "release-assets.githubusercontent.com",
     }
 )
+DEFAULT_MIRROR_HOSTS = frozenset(
+    {
+        "gh-proxy.com",
+        "hk.gh-proxy.com",
+        "edgeone.gh-proxy.com",
+        "cdn.gh-proxy.com",
+        "gh-proxy.org",
+        "ghproxy.net",
+    }
+)
+TRUSTED_API_HOSTS = TRUSTED_DOWNLOAD_HOSTS | frozenset({"api.github.com"})
 _RETRYABLE_HTTP_CODES = frozenset({429, 502, 503, 504})
 _DEFAULT_MAX_JSON_BYTES = 10 * 1024 * 1024
 
@@ -326,11 +337,17 @@ def build_ssl_context() -> ssl.SSLContext | None:
 
 
 class _OfficialRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """官方资产下载重定向每跳复验 HTTPS 语法；无系统代理时复验解析非污染地址。"""
+    """官方资产下载重定向每跳复验 HTTPS 语法、主机白名单；无系统代理时复验解析非污染地址。"""
 
-    def __init__(self, *, resolver: ResolverFn | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        resolver: ResolverFn | None = None,
+        allowed_hosts: frozenset[str] | None = None,
+    ) -> None:
         super().__init__()
         self._resolver = resolver
+        self._allowed_hosts = allowed_hosts if allowed_hosts is not None else (TRUSTED_API_HOSTS | DEFAULT_MIRROR_HOSTS)
 
     def redirect_request(
         self,
@@ -345,8 +362,10 @@ class _OfficialRedirectHandler(urllib.request.HTTPRedirectHandler):
         ok, reason = validate_https_url_syntax(parsed)
         if not ok:
             raise ValueError(f"重定向目标被拒绝: {reason}")
+        host = (parsed.hostname or "").strip().lower()
+        if host not in self._allowed_hosts:
+            raise ValueError(f"重定向目标主机不在白名单内: {host}")
         if not has_system_proxy():
-            host = (parsed.hostname or "").strip().lower()
             try:
                 ipaddress.ip_address(host)
             except ValueError:
@@ -368,6 +387,7 @@ def open_url(
     timeout: float = 15.0,
     max_retries: int = 2,
     resolver: ResolverFn | None = None,
+    extra_allowed_hosts: Sequence[str] = (),
 ) -> Any:
     """按三级出站策略打开请求；`TRUSTED_API` 的幂等 GET 支持轻量退避重试。"""
     request = urllib.request.Request(req) if isinstance(req, str) else req
@@ -376,13 +396,18 @@ def open_url(
     if ssl_ctx is not None:
         handlers.append(urllib.request.HTTPSHandler(context=ssl_ctx))
 
+    extra = frozenset(str(h).strip().lower() for h in extra_allowed_hosts if str(h).strip())
+    req_host = (urllib.parse.urlsplit(request.full_url).hostname or "").strip().lower()
+    base_hosts = TRUSTED_API_HOSTS | DEFAULT_MIRROR_HOSTS | extra
+    allowed_hosts = base_hosts | ({req_host} if req_host and policy == OutboundPolicy.TRUSTED_API else frozenset())
+
     if policy == OutboundPolicy.OFFICIAL_SIGNED_ASSET:
-        handlers.insert(0, _OfficialRedirectHandler(resolver=resolver))
+        handlers.insert(0, _OfficialRedirectHandler(resolver=resolver, allowed_hosts=allowed_hosts))
         opener = urllib.request.build_opener(*handlers)
         return opener.open(request, timeout=timeout)
 
     if policy == OutboundPolicy.TRUSTED_API:
-        handlers.insert(0, _OfficialRedirectHandler(resolver=resolver))
+        handlers.insert(0, _OfficialRedirectHandler(resolver=resolver, allowed_hosts=allowed_hosts))
         opener = urllib.request.build_opener(*handlers)
         is_idempotent = (request.get_method() or "GET").upper() == "GET"
         attempts = (max_retries + 1) if is_idempotent else 1
@@ -430,10 +455,17 @@ def fetch_json(
     headers: dict[str, str] | None = None,
     max_bytes: int = _DEFAULT_MAX_JSON_BYTES,
     resolver: ResolverFn | None = None,
+    extra_allowed_hosts: Sequence[str] = (),
 ) -> dict[str, Any]:
     """发起受控 JSON GET 请求并解析返回对象。"""
     req = urllib.request.Request(url, headers=headers or {})
-    with open_url(req, policy=policy, timeout=timeout, resolver=resolver) as resp:
+    with open_url(
+        req,
+        policy=policy,
+        timeout=timeout,
+        resolver=resolver,
+        extra_allowed_hosts=extra_allowed_hosts,
+    ) as resp:
         raw = resp.read(max_bytes + 1)
         if len(raw) > max_bytes:
             raise ValueError("更新源 JSON 响应超出大小上限")

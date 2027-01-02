@@ -6,7 +6,7 @@ import { safeOrigin } from "./app-protocol";
 import type { HotkeyManager } from "./hotkeys";
 import type { WindowManager } from "./window-manager";
 
-function isTrustedSender(event: Electron.IpcMainEvent, manager: WindowManager): boolean {
+function isTrustedSender(event: { senderFrame: Electron.WebFrameMain | null; sender: Electron.WebContents }, manager: WindowManager): boolean {
   const auth = manager.getApiAuth();
   const senderUrl = event.senderFrame?.url || "";
   const isMainFrame = event.senderFrame === event.sender.mainFrame;
@@ -22,6 +22,12 @@ export function registerIpcHandlers(
   hotkeys?: HotkeyManager,
   onHideToTray?: () => void,
 ): void {
+  const handleTrusted = (ch: string, fn: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown): void => {
+    ipcMain.handle(ch, (event, ...args: unknown[]) => {
+      if (!isTrustedSender(event, manager)) throw new Error("不受信任的 IPC 调用来源");
+      return fn(event, ...args);
+    });
+  };
   ipcMain.on("get_api_auth", (event) => {
     event.returnValue = isTrustedSender(event, manager) ? manager.getApiAuth() : { apiBaseUrl: "", apiToken: "" };
   });
@@ -33,49 +39,24 @@ export function registerIpcHandlers(
       manager.broadcastEvent(channel, payload, event.sender);
     }
   });
-  ipcMain.handle("is_desktop", () => true);
-  ipcMain.handle("window_minimize", () => {
-    manager.minimizeMain();
-    return { ok: true };
-  });
-  ipcMain.handle("window_toggle_maximize", () => manager.toggleMaximize());
-  ipcMain.handle("window_get_state", () => manager.mainState());
-  ipcMain.handle("window_set_on_top", (_event, onTop: boolean) => manager.setMainOnTop(Boolean(onTop)));
-  ipcMain.handle("window_hide_to_tray", () => {
-    manager.hideMain();
-    onHideToTray?.();
-    return { ok: true };
-  });
-  ipcMain.handle("window_close", () => {
-    quit();
-    return { ok: true };
-  });
-  ipcMain.handle(
-    "open_tool_window",
-    (_event, key: string, targetPath: string, title: string, width?: number, height?: number, onTop?: boolean) =>
-      manager.openToolWindow(String(key || ""), String(targetPath || "/"), String(title || "工具窗口"), width, height, onTop)
-  );
-  ipcMain.handle("set_tool_on_top", (_event, key: string, onTop: boolean) =>
-    manager.setToolOnTop(String(key || ""), Boolean(onTop))
-  );
-  ipcMain.handle("get_tool_on_top", (_event, key: string) => manager.getToolOnTop(String(key || "")));
-  ipcMain.handle("close_tool_window", (_event, key: string) => manager.closeToolWindow(String(key || "")));
-  ipcMain.handle("current_window_minimize", (event) =>
-    manager.minimizeWindow(BrowserWindow.fromWebContents(event.sender))
-  );
-  ipcMain.handle("current_window_toggle_maximize", (event) =>
-    manager.toggleMaximizeWindow(BrowserWindow.fromWebContents(event.sender))
-  );
-  ipcMain.handle("current_window_get_state", (event) =>
-    manager.getWindowState(BrowserWindow.fromWebContents(event.sender))
-  );
-  ipcMain.handle("current_window_set_on_top", (event, onTop: boolean) =>
-    manager.setWindowOnTop(BrowserWindow.fromWebContents(event.sender), Boolean(onTop))
-  );
-  ipcMain.handle("current_window_close", (event) =>
-    manager.closeWindow(BrowserWindow.fromWebContents(event.sender), quit)
-  );
-  ipcMain.handle("open_external_url", async (_event, rawUrl: string) => {
+  handleTrusted("is_desktop", () => true);
+  handleTrusted("window_minimize", () => { manager.minimizeMain(); return { ok: true }; });
+  handleTrusted("window_toggle_maximize", () => manager.toggleMaximize());
+  handleTrusted("window_get_state", () => manager.mainState());
+  handleTrusted("window_set_on_top", (_e, onTop: boolean) => manager.setMainOnTop(Boolean(onTop)));
+  handleTrusted("window_hide_to_tray", () => { manager.hideMain(); onHideToTray?.(); return { ok: true }; });
+  handleTrusted("window_close", () => { quit(); return { ok: true }; });
+  handleTrusted("open_tool_window", (_e, key: string, targetPath: string, title: string, width?: number, height?: number, onTop?: boolean) =>
+    manager.openToolWindow(String(key || ""), String(targetPath || "/"), String(title || "工具窗口"), width, height, onTop));
+  handleTrusted("set_tool_on_top", (_e, key: string, onTop: boolean) => manager.setToolOnTop(String(key || ""), Boolean(onTop)));
+  handleTrusted("get_tool_on_top", (_e, key: string) => manager.getToolOnTop(String(key || "")));
+  handleTrusted("close_tool_window", (_e, key: string) => manager.closeToolWindow(String(key || "")));
+  handleTrusted("current_window_minimize", (e) => manager.minimizeWindow(BrowserWindow.fromWebContents(e.sender)));
+  handleTrusted("current_window_toggle_maximize", (e) => manager.toggleMaximizeWindow(BrowserWindow.fromWebContents(e.sender)));
+  handleTrusted("current_window_get_state", (e) => manager.getWindowState(BrowserWindow.fromWebContents(e.sender)));
+  handleTrusted("current_window_set_on_top", (e, onTop: boolean) => manager.setWindowOnTop(BrowserWindow.fromWebContents(e.sender), Boolean(onTop)));
+  handleTrusted("current_window_close", (e) => manager.closeWindow(BrowserWindow.fromWebContents(e.sender), quit));
+  handleTrusted("open_external_url", async (_e, rawUrl: string) => {
     try {
       const url = new URL(String(rawUrl || ""));
       if (url.protocol !== "https:" && url.protocol !== "http:") return { ok: false, error: "仅允许 https/http 外部链接" };
@@ -85,18 +66,17 @@ export function registerIpcHandlers(
       return { ok: false, error: error instanceof Error ? error.message : "无效链接" };
     }
   });
-  ipcMain.handle("open_path_in_explorer", async (_event, rawPath: string) => {
+  handleTrusted("open_path_in_explorer", async (_e, rawPath: string) => {
     try {
       const target = path.resolve(String(rawPath || ""));
       if (!fs.existsSync(target)) return { ok: false, error: "路径不存在" };
       const realTarget = fs.realpathSync(target);
-      const allowedRoots = [app.getPath("userData"), app.getAppPath(), path.join(os.homedir(), ".eve-assistant")]
-        .filter((p): p is string => Boolean(p) && fs.existsSync(p))
+      const allowedRoots = [app.getPath("userData"), app.getAppPath(), process.env.EVE_ASSISTANT_APP_ROOT, path.join(os.homedir(), ".eve-assistant")]
+        .filter((p): p is string => Boolean(p) && fs.existsSync(p!))
         .map((p) => fs.realpathSync(p));
-      const inAllowedRoot = allowedRoots.some(
-        (root) => realTarget === root || realTarget.startsWith(root + path.sep),
-      );
-      if (!inAllowedRoot) return { ok: false, error: "仅允许打开应用数据目录内路径" };
+      if (!allowedRoots.some((root) => realTarget === root || realTarget.startsWith(root + path.sep))) {
+        return { ok: false, error: "仅允许打开应用数据目录内路径" };
+      }
       if (fs.statSync(realTarget).isDirectory()) {
         const failure = await shell.openPath(realTarget);
         return failure ? { ok: false, error: failure } : { ok: true };
@@ -107,19 +87,10 @@ export function registerIpcHandlers(
       return { ok: false, error: error instanceof Error ? error.message : "无法打开路径" };
     }
   });
-  ipcMain.handle("read_clipboard", async () => ({ ok: true, text: await clipboard.readText() }));
-  ipcMain.handle("write_clipboard", async (_event, text: string) => {
-    await clipboard.writeText(String(text ?? ""));
-    return { ok: true };
-  });
-  ipcMain.handle("set_appraisal_hotkey", (_event, hotkey: string) => {
-    if (!hotkeys) return { accelerator: String(hotkey ?? ""), registered: false, conflict: false };
-    return hotkeys.rebindAppraisal(String(hotkey ?? ""));
-  });
-  ipcMain.handle("get_appraisal_hotkey_status", () => {
-    if (!hotkeys) return { accelerator: "", registered: false, conflict: false };
-    return hotkeys.getStatus();
-  });
+  handleTrusted("read_clipboard", async () => ({ ok: true, text: await clipboard.readText() }));
+  handleTrusted("write_clipboard", async (_e, text: string) => { await clipboard.writeText(String(text ?? "")); return { ok: true }; });
+  handleTrusted("set_appraisal_hotkey", (_e, hotkey: string) => hotkeys ? hotkeys.rebindAppraisal(String(hotkey ?? "")) : { accelerator: String(hotkey ?? ""), registered: false, conflict: false });
+  handleTrusted("get_appraisal_hotkey_status", () => hotkeys ? hotkeys.getStatus() : { accelerator: "", registered: false, conflict: false });
 }
 
 export function unregisterIpcHandlers(): void {

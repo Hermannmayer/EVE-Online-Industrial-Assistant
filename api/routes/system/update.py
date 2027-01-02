@@ -53,7 +53,7 @@ def open_installer(
     payload: dict[str, Any] | None = None,
     silent: bool = Query(default=True),
 ) -> dict[str, Any]:
-    """打开已通过 SHA256 校验的安装包（默认静默升级并自动重启）；否则仅打开 ``downloads/`` 目录。"""
+    """打开已通过 SHA256 校验的安装包；单源第三方镜像禁止静默执行并降级打开下载目录。"""
     body = payload or {}
     use_silent = bool(body["silent"]) if "silent" in body else bool(silent)
     return update_service.open_installer_or_dir(dir_only=False, silent=use_silent)

@@ -63,8 +63,7 @@ export class ToolWindowPool {
       if (existing.url !== url) { void existing.window.loadURL(url); existing.url = url; }
       if (existing.window.isMinimized()) existing.window.restore();
       existing.window.setTitle(title);
-      applyOnTop(existing.window, Boolean(onTop));
-      existing.onTop = Boolean(onTop);
+      applyOnTop(existing.window, existing.onTop);
       showWin(existing.window);
       return { ok: true, reused: true, key, on_top: existing.onTop };
     }
@@ -91,6 +90,7 @@ export class ToolWindowPool {
     win.on("move", saveBounds);
     win.on("close", (ev) => { saveBounds(); if (isReusable && !this.cb.isDestroying()) { ev.preventDefault(); win.hide(); } });
     win.on("closed", () => { if (this.tools.get(key)?.window === win) this.tools.delete(key); this.cb.broadcastEvent("tool_window_state", { key, open: false }); });
+    win.webContents.on("render-process-gone", (_e, details) => { console.error(`[tool:${key}] render-process-gone: ${details.reason}`); if (!win.isDestroyed()) win.destroy(); });
     this.cb.guardNavigation(win);
     win.webContents.setWindowOpenHandler(({ url: next }) => { if (/^https?:\/\//i.test(next)) void shell.openExternal(next); return { action: "deny" }; });
     void win.loadURL(url);

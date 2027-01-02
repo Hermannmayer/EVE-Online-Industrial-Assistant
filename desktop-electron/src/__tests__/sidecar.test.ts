@@ -197,4 +197,61 @@ describe("Sidecar packaged app root, legacy migration, and health polling", () =
       expect(child.kill).toHaveBeenCalledWith("SIGTERM");
     }
   });
+
+  it("skips symlink entries during atomic legacy migration and writes .legacy-migrated marker", async () => {
+    const legacyAppDir = path.join(tmpDir, "resources", "backend", "app");
+    const userDataDir = path.join(tmpDir, "userData");
+    const externalSecret = path.join(tmpDir, "secret.txt");
+    fs.writeFileSync(externalSecret, "do-not-copy");
+    fs.mkdirSync(path.join(legacyAppDir, "database"), { recursive: true });
+    fs.mkdirSync(path.join(legacyAppDir, "data"), { recursive: true });
+    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), "legacy-ok");
+    try {
+      fs.symlinkSync(externalSecret, path.join(legacyAppDir, "data", "leak.txt"));
+    } catch {
+      // 无符号链接权限时仅验证原子迁移与 marker
+    }
+
+    const child = makeFakeChild();
+    spawnMock.mockImplementation(() => {
+      setTimeout(() => child.stdout.emit("data", '{"ready":true,"port":18769}\n'), 5);
+      return child;
+    });
+    const sidecar = new Sidecar();
+    await sidecar.start();
+    expect(fs.existsSync(path.join(userDataDir, ".legacy-migrated"))).toBe(true);
+    expect(fs.existsSync(path.join(userDataDir, ".migrate-tmp"))).toBe(false);
+    expect(fs.existsSync(path.join(userDataDir, "data", "leak.txt"))).toBe(false);
+    expect(fs.readFileSync(path.join(userDataDir, "database", "user.db"), "utf-8")).toBe("legacy-ok");
+    sidecar.stop();
+  });
+
+  it("aborts spawn when stop() is called while awaiting command preparation", async () => {
+    const legacyAppDir = path.join(tmpDir, "resources", "backend", "app");
+    fs.mkdirSync(path.join(legacyAppDir, "database"), { recursive: true });
+    fs.writeFileSync(path.join(legacyAppDir, "database", "user.db"), "legacy-db");
+
+    const sidecar = new Sidecar();
+    const startPromise = sidecar.start();
+    sidecar.stop();
+    await expect(startPromise).rejects.toThrow("Sidecar 启动已取消");
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(sidecar.running).toBe(false);
+  });
+
+  it("reports running based on exitCode/signalCode rather than killed flag", async () => {
+    const child = makeFakeChild();
+    spawnMock.mockImplementation(() => {
+      setTimeout(() => child.stdout.emit("data", '{"ready":true,"port":18770}\n'), 5);
+      return child;
+    });
+    const sidecar = new Sidecar();
+    await sidecar.start();
+    expect(sidecar.running).toBe(true);
+    child.killed = true;
+    expect(sidecar.running).toBe(true);
+    child.exitCode = 0;
+    expect(sidecar.running).toBe(false);
+    sidecar.stop();
+  });
 });

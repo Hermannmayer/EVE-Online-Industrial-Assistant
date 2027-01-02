@@ -257,7 +257,7 @@ def _guard_port(port: int, *, label: str, kill_port: bool) -> bool:
 def _print_banner(mode: str, root_label: str, lines: list[str], *, allow_restart: bool = False) -> None:
     """输出统一的启动信息横幅。"""
     print("=" * 64)
-    print(f"  EVE Online 工业助手 · 一键调试启动器  [{mode}]")
+    print(f"  EVE Online 商人助手 · 一键调试启动器  [{mode}]")
     print(f"  数据根: {root_label}")
     for line in lines:
         print(f"  {line}")
@@ -436,7 +436,7 @@ def _run_api(args: argparse.Namespace, tools: EnvTools) -> int:
 def _run_check(tools: EnvTools) -> int:
     """执行环境自检与关键静态检查（不修改仓库文件）。"""
     print("=" * 64)
-    print("  EVE Online 工业助手 · 环境与静态检查")
+    print("  EVE Online 商人助手 · 环境与静态检查")
     print("=" * 64)
     print(f"Python:   {tools.python_exe}")
     print(f"uv:       {tools.uv or '缺失'}")
@@ -487,7 +487,7 @@ def _run_build(tools: EnvTools) -> int:
 def _interactive_choice() -> str | None:
     """无参数运行时展示交互菜单，返回选中的模式名；退出返回 None。"""
     print("=" * 64)
-    print("  EVE Online 工业助手 · 一键启动与调试")
+    print("  EVE Online 商人助手 · 一键启动与调试")
     print("=" * 64)
     print("  [1] Electron 桌面调试（推荐：自动增量构建，等同发版链路）")
     print("  [2] Web 浏览器热重载（Vite HMR + FastAPI，改前端即时刷新）")
@@ -515,7 +515,7 @@ def _interactive_choice() -> str | None:
 
 def _build_parser() -> argparse.ArgumentParser:
     """构建命令行参数解析器。"""
-    parser = argparse.ArgumentParser(description="EVE Online 工业助手一键启动与调试脚本")
+    parser = argparse.ArgumentParser(description="EVE Online 商人助手一键启动与调试脚本")
     parser.add_argument(
         "mode",
         nargs="?",
