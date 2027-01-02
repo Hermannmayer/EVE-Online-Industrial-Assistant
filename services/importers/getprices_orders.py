@@ -124,8 +124,31 @@ async def _fetch_order_pages_detailed(
                 return []
             return data
 
-    # 拉取全部页面
-    pages = list(range(1, total_pages + 1))
+    # 先拉取第 1 页并以实际返回的 X-Pages 为准，避免 discover_pages 缓存过期漏页或空页报错
+    first_url = f"{_gp_const.ESI_BASE_URL}/markets/{region_id}/orders/?order_type={order_type}&page=1"
+    try:
+        status, first_data, headers = await client.fetch_state(first_url)
+    except Exception:
+        log.exception("订单首页拉取异常: %s", first_url)
+        return [], False
+    if status != 200 or first_data is None:
+        log.warning("订单首页拉取失败（status=%s）: %s", status, first_url)
+        return [], False
+    all_data.extend(first_data)
+
+    actual_pages = max(1, int(total_pages))
+    if isinstance(headers, dict):
+        raw_x_pages = headers.get("X-Pages") or headers.get("x-pages")
+        if raw_x_pages is not None:
+            try:
+                actual_pages = max(1, int(raw_x_pages))
+            except (TypeError, ValueError):
+                actual_pages = max(1, int(total_pages))
+    _PAGE_CACHE[f"{region_id}_{order_type}"] = actual_pages
+    _PAGE_CACHE_TIME[f"{region_id}_{order_type}"] = time.time()
+
+    # 拉取第 2..actual_pages 页
+    pages = list(range(2, actual_pages + 1))
     for i in range(0, len(pages), 8):
         batch = pages[i : i + 8]
         results = await asyncio.gather(*[get_page(p) for p in batch])

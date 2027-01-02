@@ -175,7 +175,7 @@ def patch_settings(payload: dict[str, Any]) -> dict[str, Any]:
         for _url_key in ("update_manifest_url", "update_mirror_prefix"):
             if _url_key in patch:
                 _raw_url = str(patch.get(_url_key) or "").strip()
-                if not _raw_url or urlparse(_raw_url).scheme in ("http", "https"):
+                if not _raw_url or urlparse(_raw_url).scheme == "https":
                     patch[_url_key] = _raw_url
                 else:
                     patch.pop(_url_key, None)

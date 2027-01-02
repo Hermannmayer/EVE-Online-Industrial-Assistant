@@ -18,15 +18,21 @@ import yaml
 from core.logger import log
 from core.paths import reference_db_path
 
-CACHE_DIR = os.path.join(os.path.dirname(reference_db_path()), "..", "data")
+_DEFAULT_CACHE_DIR = os.path.join(os.path.dirname(reference_db_path()), "..", "data")
+_DEFAULT_SDE_ZIP_PATH = os.path.join(_DEFAULT_CACHE_DIR, "sde.zip")
+_DEFAULT_ZIP_PART_PATH = _DEFAULT_SDE_ZIP_PATH + ".part"
+_DEFAULT_MANIFEST_PATH = os.path.join(_DEFAULT_CACHE_DIR, "sde_cache_manifest.json")
+_DEFAULT_UNIVERSE_CACHE_PATH = os.path.join(_DEFAULT_CACHE_DIR, "universe_data.json")
+
+CACHE_DIR = _DEFAULT_CACHE_DIR
 
 SDE_ZIP_URL = "https://eve-static-data-export.s3-eu-west-1.amazonaws.com/tranquility/sde.zip"
 
-SDE_ZIP_PATH = os.path.join(CACHE_DIR, "sde.zip")
+SDE_ZIP_PATH = _DEFAULT_SDE_ZIP_PATH
 
-ZIP_PART_PATH = SDE_ZIP_PATH + ".part"  # 下载中断残留 = 断点，下次 Range 续传
+ZIP_PART_PATH = _DEFAULT_ZIP_PART_PATH  # 下载中断残留 = 断点，下次 Range 续传
 
-MANIFEST_PATH = os.path.join(CACHE_DIR, "sde_cache_manifest.json")
+MANIFEST_PATH = _DEFAULT_MANIFEST_PATH
 
 MANIFEST_VERSION = 1
 
@@ -95,7 +101,7 @@ STATIC_DATA_UNAVAILABLE: frozenset[str] = frozenset({"agents.yaml", "researchAge
 
 _LAST_RESOLVED_BUILD: int | None = None
 
-UNIVERSE_CACHE_PATH = os.path.join(CACHE_DIR, "universe_data.json")
+UNIVERSE_CACHE_PATH = _DEFAULT_UNIVERSE_CACHE_PATH
 
 _YAML_CACHE: dict[str, dict] = {}
 
@@ -106,8 +112,43 @@ _load_locks: dict[str, asyncio.Lock] = {}
 _zip_dl_lock = threading.Lock()
 
 
+def resolve_cache_dir() -> str:
+    """运行期解析 SDE 缓存目录（兼容测试 monkeypatch `CACHE_DIR` 与 `EVE_ASSISTANT_APP_ROOT`）。"""
+    if CACHE_DIR != _DEFAULT_CACHE_DIR:
+        return CACHE_DIR
+    return os.path.join(os.path.dirname(reference_db_path()), "..", "data")
+
+
+def resolve_sde_zip_path() -> str:
+    """运行期解析 `sde.zip` 路径（优先响应 monkeypatch `SDE_ZIP_PATH`）。"""
+    if SDE_ZIP_PATH != _DEFAULT_SDE_ZIP_PATH:
+        return SDE_ZIP_PATH
+    return os.path.join(resolve_cache_dir(), "sde.zip")
+
+
+def resolve_zip_part_path() -> str:
+    """运行期解析 `sde.zip.part` 断点路径（优先响应 monkeypatch `ZIP_PART_PATH`）。"""
+    if ZIP_PART_PATH != _DEFAULT_ZIP_PART_PATH:
+        return ZIP_PART_PATH
+    return resolve_sde_zip_path() + ".part"
+
+
+def resolve_manifest_path() -> str:
+    """运行期解析 SDE 完成标记路径（优先响应 monkeypatch `MANIFEST_PATH`）。"""
+    if MANIFEST_PATH != _DEFAULT_MANIFEST_PATH:
+        return MANIFEST_PATH
+    return os.path.join(resolve_cache_dir(), "sde_cache_manifest.json")
+
+
+def resolve_universe_cache_path() -> str:
+    """运行期解析星系缓存 JSON 路径（优先响应 monkeypatch `UNIVERSE_CACHE_PATH`）。"""
+    if UNIVERSE_CACHE_PATH != _DEFAULT_UNIVERSE_CACHE_PATH:
+        return UNIVERSE_CACHE_PATH
+    return os.path.join(resolve_cache_dir(), "universe_data.json")
+
+
 def cache_path(name: str) -> str:
-    return os.path.join(CACHE_DIR, name)
+    return os.path.join(resolve_cache_dir(), name)
 
 
 _MAX_ZIP_MEMBER_SIZE = 512 * 1024 * 1024

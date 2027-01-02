@@ -8,14 +8,15 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from core.container import get_container
-from core.logger import log
-from services.industry import industry_dialog_queries, plan_service
-from services.infra import name_resolver, user_settings
-from services.infra.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
+from services.infra import name_resolver
 from services.infra.ui_data_service import search_item_by_name
-from services.storage import inventory_manager
 
-from .estimate_calc import fetch_manufacturable_type_ids, load_source_prices_map
+from .estimate_calc import (
+    execute_add_to_hangar,
+    execute_estimate_to_plan,
+    fetch_manufacturable_type_ids,
+    load_source_prices_map,
+)
 from .estimate_parser import extract_eft_metadata
 
 router = APIRouter()
@@ -409,183 +410,13 @@ def recalc_estimate(payload: dict[str, Any]) -> dict[str, Any]:
 @router.post("/add-to-hangar")
 def add_estimate_to_hangar(payload: dict[str, Any]) -> dict[str, Any]:
     """将勾选且已匹配的估价行写入指定机库 `inventory_items`（对齐 QML 默认按买价入库）。"""
-    inventory_manager.init_db()
-    try:
-        hangar_id = int(payload["hangar_id"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="请指定有效的 hangar_id") from exc
-
-    price_basis = str(payload.get("price_basis") or "buy").strip().lower()
-    if price_basis not in ("buy", "sell", "avg"):
-        price_basis = "buy"
-    discount = _resolve_discount(payload)
-
-    raw_items = payload.get("items") or []
-    if not isinstance(raw_items, list) or not raw_items:
-        raise HTTPException(status_code=400, detail="items 不能为空")
-
-    added = 0
-    skipped = 0
-    for entry in raw_items:
-        if not isinstance(entry, dict):
-            skipped += 1
-            continue
-        if entry.get("selected") is False or entry.get("matched") is False:
-            skipped += 1
-            continue
-        tid = _parse_int(entry.get("type_id"), 0)
-        qty = _parse_int(entry.get("qty", entry.get("quantity", 0)), 0)
-        if tid <= 0 or qty <= 0:
-            skipped += 1
-            continue
-        cost = _resolve_entry_cost(entry, price_basis, discount)
-        item_id = inventory_manager.add_item(hangar_id, tid, qty, cost)
-        if item_id > 0:
-            added += 1
-        else:
-            skipped += 1
-
-    if added > 0:
-        get_event_bus().publish(
-            EVENT_INVENTORY_CHANGED,
-            {"source": "estimate", "hangar_id": hangar_id, "added": added},
-        )
-    return {
-        "ok": True,
-        "hangar_id": hangar_id,
-        "price_basis": price_basis,
-        "added": added,
-        "skipped": skipped,
-    }
+    return execute_add_to_hangar(payload)
 
 
 @router.post("/to-plan")
 def estimate_to_plan(payload: dict[str, Any]) -> dict[str, Any]:
     """将选中的估价蓝图/成品行一键创建为工业排产计划，复用 `plan_service.insert_plan`。"""
-    raw_items = payload.get("items") or []
-    if not isinstance(raw_items, list) or not raw_items:
-        raise HTTPException(status_code=400, detail="items 不能为空")
-
-    hub, _region_id = _resolve_hub_and_region(payload)
-    char_name = str(payload.get("char_name") or "").strip()
-    facility = str(payload.get("facility") or "玩家设施").strip() or "玩家设施"
-    mat_hangar_id = payload.get("mat_hangar_id")
-    deposit_hangar_id = payload.get("deposit_hangar_id")
-    solar_system_id = payload.get("solar_system_id")
-    ps = user_settings.get_price_settings()
-    db = get_container().db
-
-    created: list[dict[str, Any]] = []
-    skipped = 0
-    errors: list[str] = []
-
-    for entry in raw_items:
-        if not isinstance(entry, dict):
-            skipped += 1
-            continue
-        if entry.get("selected") is False or entry.get("matched") is False:
-            skipped += 1
-            continue
-        tid = _parse_int(entry.get("type_id"), 0)
-        if tid <= 0:
-            skipped += 1
-            continue
-
-        is_bp = bool(entry.get("is_blueprint")) or bool(entry.get("is_bpc"))
-        resolved_pid = tid
-        if is_bp:
-            try:
-                bp_prod = db.query_one(
-                    "bp",
-                    "SELECT product_type_id FROM blueprint_products WHERE blueprint_type_id = ? AND activity = 'manufacturing' LIMIT 1",
-                    (tid,),
-                )
-                if bp_prod and bp_prod[0]:
-                    resolved_pid = int(bp_prod[0])
-                else:
-                    skipped += 1
-                    errors.append(f"蓝图 {entry.get('name') or tid} 未找到制造产物")
-                    continue
-            except Exception as exc:
-                skipped += 1
-                errors.append(f"解析蓝图产物失败 {tid}: {exc}")
-                continue
-
-        runs = max(1, _parse_int(entry.get("runs") or entry.get("qty", 1), 1))
-        me = max(0, min(10, _parse_int(entry.get("me", entry.get("bp_me", 0)), 0)))
-        te = max(0, min(20, _parse_int(entry.get("te", entry.get("bp_te", 0)), 0)))
-        product_name = industry_dialog_queries.get_item_name(db, resolved_pid) or str(entry.get("name") or resolved_pid)
-
-        metrics: dict[str, Any] = {}
-        try:
-            metrics = plan_service.calculate_plan_metrics(
-                {
-                    "product_type_id": resolved_pid,
-                    "runs": runs,
-                    "parallels": 1,
-                    "me": me,
-                    "te": te,
-                    "mat_hub": hub or ps.get("mat_hub") or "Jita",
-                    "sell_hub": hub or ps.get("prod_hub") or "Jita",
-                    "facility": facility,
-                    "char_name": char_name,
-                    "solar_system_id": solar_system_id,
-                },
-                char_name=char_name,
-                mat_price_type=str(ps.get("mat_price_type") or "tiered"),
-                prod_price_type=str(ps.get("prod_price_type") or "sell"),
-                mat_mult=float(ps.get("mat_mult") or 1.0),
-                prod_mult=float(ps.get("prod_mult") or 1.0),
-            )
-        except Exception:
-            log.debug("估价转排产预计算失败 product_type_id=%s", resolved_pid, exc_info=True)
-
-        try:
-            plan_id = plan_service.insert_plan(
-                resolved_pid,
-                product_name,
-                {"runs": runs, "parallels": 1, "me": me, "te": te, "char": char_name},
-                mat_hub=hub,
-                sell_hub=hub,
-                facility=facility,
-                solar_system_id=solar_system_id,
-                mat_hangar_id=_parse_int(mat_hangar_id, -1)
-                if mat_hangar_id not in (None, "") and _parse_int(mat_hangar_id, -1) >= 0
-                else None,
-                deposit_hangar_id=_parse_int(deposit_hangar_id, -1)
-                if deposit_hangar_id not in (None, "") and _parse_int(deposit_hangar_id, -1) >= 0
-                else None,
-                metrics=metrics,
-            )
-            if plan_id > 0:
-                created.append(
-                    {
-                        "plan_id": plan_id,
-                        "product_type_id": resolved_pid,
-                        "product_name": product_name,
-                        "runs": runs,
-                    }
-                )
-            else:
-                skipped += 1
-                errors.append(f"创建计划失败：{product_name}")
-        except Exception as exc:
-            skipped += 1
-            errors.append(f"创建计划异常 {product_name}: {exc}")
-
-    if created:
-        get_event_bus().publish(
-            EVENT_PLANS_CHANGED,
-            {"action": "batch_create", "source": "estimate", "count": len(created)},
-        )
-
-    return {
-        "ok": True,
-        "created": len(created),
-        "plans": created,
-        "skipped": skipped,
-        "errors": errors,
-    }
+    return execute_estimate_to_plan(payload)
 
 
 # 显式 re-export 原有公开与半公开符号，保持 Facade 与 monkeypatch 兼容

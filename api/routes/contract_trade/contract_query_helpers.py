@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from core.cache_generation import register_cache_invalidator
 from core.logger import log
 from core.sql_utils import chunked, in_placeholders
 from services.infra.database_manager import get_db
@@ -20,6 +21,34 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 _TAXONOMY_LOCK = threading.RLock()
 _TAXONOMY_CACHE: dict[str, Any] | None = None
+
+
+def invalidate_item_taxonomy_cache() -> None:
+    """清空合同分类与科技等级进程内缓存。"""
+    global _TAXONOMY_CACHE
+    with _TAXONOMY_LOCK:
+        _TAXONOMY_CACHE = None
+
+
+register_cache_invalidator(invalidate_item_taxonomy_cache)
+
+
+def localized_tech_levels(meta_list: Sequence[dict[str, str]] | None = None) -> list[dict[str, str]]:
+    """按当前界面语言返回科技等级定义（en-US 时将 `label` 切换为 `en_label`）。"""
+    from services.infra.ui_text import is_english
+
+    source = meta_list if meta_list is not None else _TECH_LEVEL_META
+    use_en = is_english()
+    return [
+        {
+            **item,
+            "label": str(item.get("en_label") or item.get("label") or "")
+            if use_en
+            else str(item.get("label") or item.get("en_label") or ""),
+        }
+        for item in source
+    ]
+
 
 _TECH_LEVEL_META: tuple[dict[str, str], ...] = (
     {"id": "t1", "label": "T1", "en_label": "Tech I"},

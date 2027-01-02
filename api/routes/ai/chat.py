@@ -215,7 +215,7 @@ def chat_stream(payload: dict[str, Any]) -> StreamingResponse:
                     llm_messages: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
                     for m in history[:-1]:
                         role = str(m.get("role") or "user")
-                        if role not in ("user", "assistant", "system"):
+                        if role not in ("user", "assistant"):
                             continue
                         llm_messages.append({"role": role, "content": str(m.get("text") or m.get("content") or "")})
 

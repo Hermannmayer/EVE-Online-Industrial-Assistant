@@ -18,6 +18,8 @@ from .models import AiClientError, AiResponse, AiUsage, _decode_tool_calls, _Thi
 from .parsing import _int_or_zero, _parse_usage_openai
 from .transport import _build_opener
 
+_MAX_STREAM_BYTES = 16 * 1024 * 1024
+
 
 def _stream_error(prefix: str, detail: Any) -> AiClientError:
     clean = _sanitize_error_detail(str(detail))
@@ -73,6 +75,7 @@ class _OpenAIStreamMixin(_AiClientBase):
                 on_delta(kind, piece)
 
         try:
+            total_bytes = 0
             for raw_line in response:
                 if cancel_event is not None and cancel_event.is_set():
                     response.close()
@@ -87,6 +90,11 @@ class _OpenAIStreamMixin(_AiClientBase):
                         model=model,
                         finish_reason=finish_reason,
                     )
+                    raise err
+                total_bytes += len(raw_line)
+                if total_bytes > _MAX_STREAM_BYTES:
+                    err = _stream_error("流式响应超过大小上限", f"{total_bytes} > {_MAX_STREAM_BYTES} bytes")
+                    err.retryable = False  # type: ignore[attr-defined]
                     raise err
                 line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
                 if not line or line.startswith(":") or not line.startswith("data:"):
@@ -221,6 +229,7 @@ class _OpenAIStreamMixin(_AiClientBase):
             raise error from exc
 
         try:
+            total_bytes = 0
             for raw_line in response:
                 if cancel_event is not None and cancel_event.is_set():
                     response.close()
@@ -233,6 +242,11 @@ class _OpenAIStreamMixin(_AiClientBase):
                         model=model,
                         finish_reason=finish_reason,
                     )
+                    raise err
+                total_bytes += len(raw_line)
+                if total_bytes > _MAX_STREAM_BYTES:
+                    err = _stream_error("流式响应超过大小上限", f"{total_bytes} > {_MAX_STREAM_BYTES} bytes")
+                    err.retryable = False  # type: ignore[attr-defined]
                     raise err
                 line = raw_line.decode("utf-8", "replace").rstrip("\r\n")
                 if not line.startswith("data:"):

@@ -21,7 +21,6 @@ from services.esi.asset_tree_resolver import (
 )
 from services.infra import name_resolver
 from services.infra.event_bus import EVENT_INVENTORY_CHANGED, get_event_bus
-from services.market.financial_cost_bridge import lookup_ledger_unit_costs
 from services.storage import esi_blueprint_reconcile, esi_hangar_sync_service
 
 from .schemas import _ensure_tables, _normalize_import_mode
@@ -245,120 +244,6 @@ def preview_esi_inventory(
     )
 
 
-def _record_esi_ledger_safe(
-    conn: Any,
-    hangar_id: int,
-    type_id: int,
-    qty_delta: int,
-    unit_cost: float,
-    mode: str,
-) -> None:
-    if qty_delta == 0:
-        return
-    try:
-        from domain.inventory_ledger import LedgerEventType
-        from services.storage.inventory_ops import _record_ledger
-
-        _record_ledger(
-            conn,
-            hangar_id,
-            type_id,
-            LedgerEventType.STOCK_ADJUST,
-            int(qty_delta),
-            float(unit_cost or 0.0),
-            source="esi_sync",
-            note=f"mode={mode}",
-        )
-    except Exception:
-        log.debug("ESI 机库同步写入 inventory_ledger 跳过 hid=%s tid=%s", hangar_id, type_id, exc_info=True)
-
-
-def _apply_items_preserve_cost(hangar_id: int, aggregated_qty: dict[int, int], mode: str) -> int:
-    """将聚合后的物品数量写入机库；保留原 ``cost_price``，0 成本自动回填账本均价并记录库存账本。"""
-    now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-    applied = 0
-    with get_container().db.connect("user") as conn:
-        existing_rows = conn.execute(
-            "SELECT id, type_id, quantity, COALESCE(cost_price, 0) FROM inventory_items WHERE hangar_id = ? ORDER BY id",
-            (hangar_id,),
-        ).fetchall()
-        by_type: dict[int, list[tuple[int, int, float]]] = {}
-        for row_id, tid_raw, qty_raw, cost_raw in existing_rows:
-            tid_int = int(tid_raw or 0)
-            by_type.setdefault(tid_int, []).append((int(row_id), int(qty_raw or 0), float(cost_raw or 0.0)))
-
-        # 合并历史遗留的重复 (hangar_id, type_id) 行，保留最小 id 行的 cost_price。
-        canonical: dict[int, tuple[int, int, float]] = {}
-        for tid_int, entries in by_type.items():
-            keep_id = entries[0][0]
-            keep_cost = entries[0][2]
-            total_qty = sum(q for _, q, _ in entries)
-            canonical[tid_int] = (keep_id, total_qty, keep_cost)
-            if len(entries) > 1:
-                dup_ids = [eid for eid, _, _ in entries[1:]]
-                placeholders = ",".join("?" for _ in dup_ids)
-                conn.execute(f"DELETE FROM inventory_items WHERE id IN ({placeholders})", tuple(dup_ids))
-                conn.execute(
-                    "UPDATE inventory_items SET quantity = ?, created_at = ? WHERE id = ?",
-                    (total_qty, now, keep_id),
-                )
-
-        need_cost_tids = {
-            int(tid)
-            for tid, qty in aggregated_qty.items()
-            if tid > 0 and qty > 0 and (tid not in canonical or canonical[tid][2] <= 0)
-        }
-        ledger_costs = lookup_ledger_unit_costs(need_cost_tids) if need_cost_tids else {}
-
-        seen_tids: set[int] = set()
-        for tid, qty in aggregated_qty.items():
-            if tid <= 0 or qty <= 0:
-                continue
-            seen_tids.add(tid)
-            existing = canonical.get(tid)
-            if existing is not None:
-                item_id, old_qty, old_cost = existing
-                new_qty = qty if mode == "full" else (old_qty + qty)
-                eff_cost = old_cost if old_cost > 0 else float(ledger_costs.get(tid, 0.0))
-                if old_cost <= 0 and eff_cost > 0:
-                    conn.execute(
-                        "UPDATE inventory_items SET quantity = ?, cost_price = ?, created_at = ? WHERE id = ?",
-                        (new_qty, eff_cost, now, item_id),
-                    )
-                else:
-                    conn.execute(
-                        "UPDATE inventory_items SET quantity = ?, created_at = ? WHERE id = ?",
-                        (new_qty, now, item_id),
-                    )
-                _record_esi_ledger_safe(conn, hangar_id, tid, new_qty - old_qty, eff_cost, mode)
-            else:
-                eff_cost = float(ledger_costs.get(tid, 0.0))
-                conn.execute(
-                    "INSERT INTO inventory_items (hangar_id, type_id, quantity, cost_price, created_at) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (hangar_id, tid, qty, eff_cost, now),
-                )
-                _record_esi_ledger_safe(conn, hangar_id, tid, qty, eff_cost, mode)
-            applied += 1
-
-        if mode == "full":
-            stale_entries = [
-                (item_id, tid_int, old_qty, old_cost)
-                for tid_int, (item_id, old_qty, old_cost) in canonical.items()
-                if tid_int not in seen_tids
-            ]
-            stale_ids = [e[0] for e in stale_entries]
-            for start in range(0, len(stale_ids), 500):
-                batch = stale_ids[start : start + 500]
-                placeholders = ",".join("?" for _ in batch)
-                conn.execute(f"DELETE FROM inventory_items WHERE id IN ({placeholders})", tuple(batch))
-                applied += len(batch)
-            for _item_id, tid_int, old_qty, old_cost in stale_entries:
-                if old_qty > 0:
-                    _record_esi_ledger_safe(conn, hangar_id, tid_int, -old_qty, old_cost, mode)
-    return applied
-
-
 def _extract_esi_item_id_from_notes(notes: str) -> int:
     marker = ":id="
     if marker not in notes:
@@ -371,18 +256,6 @@ def _extract_esi_item_id_from_notes(notes: str) -> int:
         else:
             break
     return int("".join(digits)) if digits else 0
-
-
-def _ensure_bp_esi_columns(conn: Any) -> None:
-    """确保 `user_blueprints` 具有 `esi_item_id` 与 `esi_source` 列（兼容精简旧库测试桩）。"""
-    try:
-        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(user_blueprints)").fetchall()}
-        if "esi_item_id" not in cols:
-            conn.execute("ALTER TABLE user_blueprints ADD COLUMN esi_item_id INTEGER")
-        if "esi_source" not in cols:
-            conn.execute("ALTER TABLE user_blueprints ADD COLUMN esi_source TEXT")
-    except Exception:
-        log.debug("补齐 user_blueprints ESI 列跳过", exc_info=True)
 
 
 def _refresh_asset_snapshot_safe() -> None:
@@ -468,7 +341,7 @@ def _apply_groups_to_hangar(
                 continue
             aggregated_qty[tid] = aggregated_qty.get(tid, 0) + qty
 
-    applied = _apply_items_preserve_cost(hangar_id, aggregated_qty, mode)
+    applied = esi_hangar_sync_service.apply_items_preserve_cost(hangar_id, aggregated_qty, mode)
     if applied > 0:
         get_event_bus().publish(
             EVENT_INVENTORY_CHANGED,

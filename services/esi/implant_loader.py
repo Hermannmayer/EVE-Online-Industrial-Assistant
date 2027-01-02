@@ -6,9 +6,10 @@ import json
 import os
 
 from core.container import get_container
-from core.paths import REF_DB_PATH
+from core.paths import reference_db_path
 
 IMPLANT_CACHE: list[dict] = []
+_IMPLANT_CACHE_PATH: str = ""
 
 
 def _parse_implant_bonus(attrs: list) -> str:
@@ -70,12 +71,13 @@ def _implant_slot(attrs: list) -> str:
 
 
 def load_implants() -> list[dict]:
-    """从 item_dogma 表加载所有工业植入体。"""
-    global IMPLANT_CACHE
-    if IMPLANT_CACHE:
+    """从 item_dogma 表加载所有工业植入体（按运行期 reference.db 路径缓存）。"""
+    global IMPLANT_CACHE, _IMPLANT_CACHE_PATH
+    ref_path = reference_db_path()
+    if IMPLANT_CACHE and _IMPLANT_CACHE_PATH == ref_path:
         return IMPLANT_CACHE
 
-    if not os.path.exists(REF_DB_PATH):
+    if not os.path.exists(ref_path):
         return []
 
     conn = get_container().db.direct_connect("ref")
@@ -106,4 +108,5 @@ def load_implants() -> list[dict]:
     finally:
         conn.close()
     IMPLANT_CACHE = results
+    _IMPLANT_CACHE_PATH = ref_path
     return results

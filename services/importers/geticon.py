@@ -23,8 +23,6 @@ ESI_IMAGE_BASE = "https://images.evetech.net/types"
 CONCURRENCY = 100  # 并发数（EVE Image Server 可承受）
 ICON_SIZE = 64  # 图标尺寸(px): 32, 64, 128, 256
 
-ICON_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-
 
 def _load_type_ids_with_icons() -> set[int]:
     """从 SDE 缓存（typeIDs.yaml）读取有 iconID 的 type_id，避免无效请求"""

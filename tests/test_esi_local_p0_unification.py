@@ -156,7 +156,7 @@ def isolated_user_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         lambda: fake,
     )
     monkeypatch.setattr(
-        "api.routes.inventory.esi_sync.get_container",
+        "services.storage.esi_hangar_sync_service.get_container",
         lambda: fake,
     )
     _ = get_container
@@ -227,7 +227,7 @@ def test_import_and_clear_local_inventory_opening_lots(isolated_user_db: Path) -
 
 
 def test_esi_sync_backfills_zero_cost_from_ledger(isolated_user_db: Path) -> None:
-    from api.routes.inventory.esi_sync import _apply_items_preserve_cost
+    from services.storage.esi_hangar_sync_service import apply_items_preserve_cost
 
     conn = sqlite3.connect(str(isolated_user_db))
     try:
@@ -242,7 +242,7 @@ def test_esi_sync_backfills_zero_cost_from_ledger(isolated_user_db: Path) -> Non
     finally:
         conn.close()
 
-    applied = _apply_items_preserve_cost(1, {34: 250, 35: 80}, "full")
+    applied = apply_items_preserve_cost(1, {34: 250, 35: 80}, "full")
     assert applied == 2
 
     conn = sqlite3.connect(str(isolated_user_db))

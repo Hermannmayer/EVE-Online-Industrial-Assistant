@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from core.cache import TtlLRUCache
+from core.cache_generation import register_cache_invalidator
 from core.constants import (
     PLAN_RUNNING_STATUSES,
     PLAN_STATUS_PENDING,
@@ -24,7 +25,13 @@ from services.industry import (
     plan_service,
 )
 from services.infra import name_resolver, user_settings
-from services.infra.event_bus import EVENT_INVENTORY_CHANGED, EVENT_PLANS_CHANGED, get_event_bus
+from services.infra.event_bus import (
+    EVENT_CHAR_CONFIG_CHANGED,
+    EVENT_HANGAR_CONFIG_CHANGED,
+    EVENT_INVENTORY_CHANGED,
+    EVENT_PLANS_CHANGED,
+    get_event_bus,
+)
 from services.storage import inventory_manager
 
 from .._i18n_text import text as t
@@ -407,14 +414,28 @@ def _on_plan_stats_invalidation(_payload: dict[str, Any]) -> None:
     invalidate_plan_stats_cache()
 
 
-for _stats_evt in (EVENT_PLANS_CHANGED, EVENT_INVENTORY_CHANGED, "prices_updated"):
+for _stats_evt in (
+    EVENT_PLANS_CHANGED,
+    EVENT_INVENTORY_CHANGED,
+    EVENT_HANGAR_CONFIG_CHANGED,
+    EVENT_CHAR_CONFIG_CHANGED,
+    "prices_updated",
+):
     get_event_bus().subscribe(_stats_evt, _on_plan_stats_invalidation)
+
+register_cache_invalidator(invalidate_plan_stats_cache)
 
 
 def _compute_plan_stats(rows: list[dict[str, Any]], db: Any) -> dict[str, Any]:
     """计算状态栏统计及备料中待采购金额/体积（带版本化短期缓存，变更事件自动失效）。"""
-    cache_key = "stats:" + ",".join(
-        f"{p.get('id')}:{p.get('status')}:{p.get('materials_ready', 0)}:{p.get('parallels', 0)}" for p in rows
+    ps = user_settings.get_price_settings()
+    mat_hub = str(ps.get("mat_hub") or "Jita")
+    mat_price_type = str(ps.get("mat_price_type") or "sell")
+    mat_mult = float(ps.get("mat_mult") or 1.0)
+    cache_key = f"stats:{mat_hub}:{mat_price_type}:{mat_mult}:" + ",".join(
+        f"{p.get('id')}:{p.get('status')}:{p.get('materials_ready', 0)}:"
+        f"{p.get('parallels', 0)}:{p.get('runs', 0)}:{p.get('me_level', 0)}"
+        for p in rows
     )
     if (cached := _plan_stats_cache.get(cache_key)) is not None:
         return cast(dict[str, Any], cached)
@@ -432,7 +453,6 @@ def _compute_plan_stats(rows: list[dict[str, Any]], db: Any) -> dict[str, Any]:
     prep_buy_isk = prep_buy_vol = 0.0
     if procur:
         try:
-            ps = user_settings.get_price_settings()
             default_hid = inventory_manager.get_default_mat_hangar_and_system()[0]
             self_made = plan_aggregator.self_made_type_ids(rows)
             with db.connect("user", "ref", "bp", "mkt") as conn:
@@ -441,9 +461,9 @@ def _compute_plan_stats(rows: list[dict[str, Any]], db: Any) -> dict[str, Any]:
                     procur,
                     hangar_id=None,
                     default_hangar_id=default_hid,
-                    region_id=TRADE_HUB_IDS.get(str(ps.get("mat_hub") or "Jita"), 10000002),
-                    price_type=str(ps.get("mat_price_type") or "sell"),
-                    price_mult=float(ps.get("mat_mult") or 1.0),
+                    region_id=TRADE_HUB_IDS.get(mat_hub, 10000002),
+                    price_type=mat_price_type,
+                    price_mult=mat_mult,
                     self_made=self_made,
                 )
                 prep_buy_isk, prep_buy_vol = float(cost or 0.0), float(vol or 0.0)

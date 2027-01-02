@@ -188,11 +188,13 @@ def search_contract_regions(
 
 @router.get("/contracts/categories")
 def get_contract_categories() -> dict[str, Any]:
-    """返回合同筛选所需的物品大类/二级分类树与科技等级定义。"""
+    """返回合同筛选所需的物品大类/二级分类树与科技等级定义（按当前语言本地化）。"""
+    from .contract_query_helpers import localized_tech_levels
+
     taxonomy = get_item_taxonomy_cache()
     return {
         "categories": taxonomy["categories"],
-        "tech_levels": taxonomy["tech_levels"],
+        "tech_levels": localized_tech_levels(taxonomy["tech_levels"]),
     }
 
 

@@ -15,9 +15,18 @@ from core.logger import log
 from core.paths import data_dir
 from services.infra.json_store import read_json_strict, write_json
 
-SETTINGS_PATH = os.path.join(data_dir(), "settings.json")
+_INITIAL_SETTINGS_PATH = os.path.join(data_dir(), "settings.json")
+SETTINGS_PATH = _INITIAL_SETTINGS_PATH
 _SETTINGS_LOCK = threading.RLock()
 _SETTINGS_CACHE: tuple[tuple[str, int, int], dict] | None = None
+
+
+def _settings_path() -> str:
+    """运行期解析 `settings.json` 路径（兼容测试 monkeypatch `SETTINGS_PATH` 与 `EVE_ASSISTANT_APP_ROOT`）。"""
+    if SETTINGS_PATH != _INITIAL_SETTINGS_PATH:
+        return SETTINGS_PATH
+    return os.path.join(data_dir(), "settings.json")
+
 
 # settings.json 结构版本：键结构变更时 +1，并在 _SETTINGS_MIGRATIONS 注册升级函数。
 # v0→v1：无实际结构变更，仅落 settings_version 键，为后续迁移留版本基准。
@@ -107,7 +116,7 @@ def _read_raw() -> dict | None:
     区分这两种情况很重要：写入前的 read-modify-write 只有在「文件不存在」时
     才可以从空字典起步；「读失败」时若也当作空，就会把用户其余设置全部抹掉。
     """
-    data, failed = read_json_strict(SETTINGS_PATH)
+    data, failed = read_json_strict(_settings_path())
     if failed:
         return None
     if data is None:
@@ -117,10 +126,11 @@ def _read_raw() -> dict | None:
 
 def _backup_corrupt() -> None:
     """settings.json 读不出来时先另存现场，再让调用方重建。"""
+    settings_file = _settings_path()
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    backup = f"{SETTINGS_PATH}.corrupt-{stamp}"
+    backup = f"{settings_file}.corrupt-{stamp}"
     try:
-        os.replace(SETTINGS_PATH, backup)
+        os.replace(settings_file, backup)
         log.warning("settings.json 无法解析，已备份为 %s 后重建", backup)
     except OSError:
         log.exception("备份损坏的 settings.json 失败")
@@ -128,11 +138,12 @@ def _backup_corrupt() -> None:
 
 def _settings_cache_key() -> tuple[str, int, int] | None:
     """settings.json 的缓存键 `(path, mtime_ns, size)`；文件不存在或不可 stat 返回 None。"""
+    settings_file = _settings_path()
     try:
-        st = os.stat(SETTINGS_PATH)
+        st = os.stat(settings_file)
     except OSError:
         return None
-    return (str(SETTINGS_PATH), st.st_mtime_ns, st.st_size)
+    return (str(settings_file), st.st_mtime_ns, st.st_size)
 
 
 def _invalidate_settings_cache() -> None:
@@ -179,7 +190,7 @@ def load_settings() -> dict:
 def _write_all(data: dict) -> None:
     """全量写盘（含删除键），通过临时文件 + fsync + os.replace 原子替换。"""
     with _SETTINGS_LOCK:
-        write_json(SETTINGS_PATH, data, indent=2, fsync=True)
+        write_json(_settings_path(), data, indent=2, fsync=True)
         _invalidate_settings_cache()
 
 

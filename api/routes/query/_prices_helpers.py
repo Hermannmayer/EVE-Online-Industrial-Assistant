@@ -7,15 +7,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from core.cache import TtlLRUCache
+from core.cache_generation import register_cache_invalidator
 from core.constants import TRADE_HUB_IDS, TRADE_HUBS
-from core.logger import log
 from services.infra.database_manager import get_db
-from services.infra.name_resolver import resolve_stations_by_ids
 
 from .._i18n_text import text
 from ._common import _table_exists
-
-_ESI_BASE_URL = "https://esi.evetech.net/latest"
 
 _ORDER_BOOK_ROWS = 10
 
@@ -48,6 +45,16 @@ _order_cache_lock = threading.Lock()
 _order_book_cache = TtlLRUCache(max_size=256, ttl_seconds=int(_ORDER_CACHE_TTL_S))
 
 _station_name_cache = TtlLRUCache(max_size=4096, ttl_seconds=3600)
+
+
+def invalidate_price_helper_caches() -> None:
+    """清空实时订单簿与空间站名称进程内缓存。"""
+    with _order_cache_lock:
+        _order_book_cache.invalidate()
+    _station_name_cache.invalidate()
+
+
+register_cache_invalidator(invalidate_price_helper_caches)
 
 
 def _best_index(values: Sequence[float], *, highest: bool) -> int:
@@ -162,36 +169,6 @@ async def _fetch_esi_order_side(
             return None, []
         rows.extend(chunk or [])
     return status, rows
-
-
-async def _resolve_order_station_names(client: Any, location_ids: list[int]) -> None:
-    need = [int(lid) for lid in location_ids if lid and _station_name_cache.get(str(int(lid))) is None]
-    if not need:
-        return
-    try:
-        local = resolve_stations_by_ids(set(need))
-        for lid in need:
-            name = (local.get(lid) or ("", ""))[0]
-            if name:
-                _station_name_cache.set(str(lid), str(name))
-    except Exception:
-        log.warning("本地空间站名解析失败 count=%s", len(need), exc_info=True)
-
-    missing = [lid for lid in need if _station_name_cache.get(str(lid)) is None and lid < 1_000_000_000_000]
-    if not missing:
-        return
-    url = f"{_ESI_BASE_URL}/universe/names/"
-    for start in range(0, len(missing), 1000):
-        chunk = missing[start : start + 1000]
-        try:
-            data = await client.post(url, json=chunk)
-            if isinstance(data, list):
-                for entry in data:
-                    name = str(entry.get("name") or "")
-                    if name and entry.get("id"):
-                        _station_name_cache.set(str(int(entry["id"])), name)
-        except Exception:
-            log.debug("ESI /universe/names/ 批量解析空间站名失败", exc_info=True)
 
 
 async def _fetch_live_orders_async(type_id: int, region_id: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

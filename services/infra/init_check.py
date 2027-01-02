@@ -8,7 +8,33 @@ from contextlib import closing
 from urllib.parse import quote
 
 from core.logger import log
-from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
+from core.paths import blueprint_db_path, market_db_path, reference_db_path, user_db_path
+
+_DEFAULT_REF_DB_PATH = reference_db_path()
+_DEFAULT_MKT_DB_PATH = market_db_path()
+_DEFAULT_BP_DB_PATH = blueprint_db_path()
+_DEFAULT_USR_DB_PATH = user_db_path()
+REF_DB_PATH = _DEFAULT_REF_DB_PATH
+MKT_DB_PATH = _DEFAULT_MKT_DB_PATH
+BP_DB_PATH = _DEFAULT_BP_DB_PATH
+USR_DB_PATH = _DEFAULT_USR_DB_PATH
+
+
+def _ref_db_path() -> str:
+    return REF_DB_PATH if REF_DB_PATH != _DEFAULT_REF_DB_PATH else reference_db_path()
+
+
+def _mkt_db_path() -> str:
+    return MKT_DB_PATH if MKT_DB_PATH != _DEFAULT_MKT_DB_PATH else market_db_path()
+
+
+def _bp_db_path() -> str:
+    return BP_DB_PATH if BP_DB_PATH != _DEFAULT_BP_DB_PATH else blueprint_db_path()
+
+
+def _user_db_path() -> str:
+    return USR_DB_PATH if USR_DB_PATH != _DEFAULT_USR_DB_PATH else user_db_path()
+
 
 # item 表「已填名称」达到该数量即视为完整（typeIDs.yaml 全集约 4~5 万条）。
 # 初始化检测(getitems 跳过判定)共用此阈值，避免 1万~5万区间重复拉取。
@@ -26,7 +52,7 @@ def _open_readonly(db_path: str) -> sqlite3.Connection | None:
 def check_items() -> int:
     """返回 item 表中 **已填写名称** 的行数，<ITEMS_NAMED_READY 视为未初始化"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -42,7 +68,7 @@ def check_items() -> int:
 def check_item_names_ratio() -> float:
     """返回 item 表中缺名的比例（0~1），< 5% 视为可接受"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 1.0
         with closing(conn):
@@ -63,7 +89,7 @@ def check_item_names_ratio() -> float:
 def check_prices() -> int:
     """返回 market_prices 行数"""
     try:
-        conn = _open_readonly(MKT_DB_PATH)
+        conn = _open_readonly(_mkt_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -79,7 +105,7 @@ def check_prices() -> int:
 def check_blueprints() -> int:
     """返回 blueprint_activities 行数，>1000 视为已初始化"""
     try:
-        conn = _open_readonly(BP_DB_PATH)
+        conn = _open_readonly(_bp_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -97,14 +123,16 @@ def check_blueprints() -> int:
 
 def check_blueprint_names() -> int:
     """返回蓝图 type_id 在 item 表中缺名的数量"""
-    if not os.path.exists(REF_DB_PATH) or not os.path.exists(BP_DB_PATH):
+    ref_path = _ref_db_path()
+    bp_path = _bp_db_path()
+    if not os.path.exists(ref_path) or not os.path.exists(bp_path):
         return 9999
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(ref_path)
         if conn is None:
             return 9999
         with closing(conn):
-            bp_uri = quote(os.path.abspath(BP_DB_PATH).replace("\\", "/"), safe="/:")
+            bp_uri = quote(os.path.abspath(bp_path).replace("\\", "/"), safe="/:")
             conn.execute(f"ATTACH DATABASE 'file:{bp_uri}?mode=ro' AS bp")
             c = conn.cursor()
             c.execute(
@@ -123,7 +151,7 @@ def check_blueprint_names() -> int:
 def check_implants() -> int:
     """返回 item_dogma 行数，>30 视为已初始化（32 个工业/发明植入体有 dogma）。"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -142,7 +170,7 @@ def check_implants() -> int:
 def check_market_tree() -> int:
     """返回 market_tree 行数，>500 视为已初始化"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -161,7 +189,7 @@ def check_market_tree() -> int:
 def check_industry() -> int:
     """返回 industry_system_costs 行数，>100 视为已初始化"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -195,7 +223,7 @@ def check_icons() -> tuple[int, int]:
 
         cached = max(cached, count_dedup_cached_types(cache_dir))
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             total = 0
         else:
@@ -213,7 +241,7 @@ def check_icons() -> tuple[int, int]:
 def check_meta_groups() -> int:
     """返回 meta_group 表行数"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -229,7 +257,7 @@ def check_meta_groups() -> int:
 def check_type_materials() -> int:
     """返回 reprocessing_materials 表行数"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -245,7 +273,7 @@ def check_type_materials() -> int:
 def check_dogma_attrs() -> int:
     """返回 dogma_attribute 表行数"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -261,7 +289,7 @@ def check_dogma_attrs() -> int:
 def check_stations() -> int:
     """返回 station 表行数"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -282,7 +310,7 @@ def check_universe() -> int:
     判据与星系搜索一致（solar_system），避免「初始化显示完成但星系表空」的矛盾。
     """
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -301,7 +329,7 @@ def check_universe() -> int:
 def check_structure_rigs() -> int:
     """返回 structure_rigs 行数，>80 视为改件加成已初始化"""
     try:
-        conn = _open_readonly(REF_DB_PATH)
+        conn = _open_readonly(_ref_db_path())
         if conn is None:
             return 0
         with closing(conn):
@@ -326,7 +354,12 @@ def check_schema() -> bool:
     """
     from services.infra.schema_migrations import DB_SCHEMA_VERSIONS, get_db_version
 
-    path_map = {"ref": REF_DB_PATH, "mkt": MKT_DB_PATH, "user": USR_DB_PATH, "bp": BP_DB_PATH}
+    path_map = {
+        "ref": _ref_db_path(),
+        "mkt": _mkt_db_path(),
+        "user": _user_db_path(),
+        "bp": _bp_db_path(),
+    }
     try:
         for alias, expected in DB_SCHEMA_VERSIONS.items():
             db_path = path_map.get(alias)

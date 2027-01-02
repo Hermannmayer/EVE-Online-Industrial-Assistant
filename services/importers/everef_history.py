@@ -24,6 +24,10 @@ EVEREF_USER_AGENT = "EVE-Online-Industrial-Assistant/1.0 (history-archive-sync)"
 DEFAULT_REGION_ID = 10000002  # The Forge (Jita)
 DEFAULT_TRADE_HUB_REGION_IDS: tuple[int, ...] = (10000002, 10000043, 10000032, 10000030, 10000042)
 SQLITE_HISTORY_KEEP_DAYS = 35
+_MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
+_MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024
+_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
+_DECOMPRESS_CHUNK_BYTES = 256 * 1024
 
 HISTORY_ARCHIVE_META_DDL = """
     CREATE TABLE IF NOT EXISTS history_archive_meta (
@@ -43,17 +47,46 @@ def _ensure_tables(conn) -> None:
     conn.execute(HISTORY_ARCHIVE_META_DDL)
 
 
+def _decompress_bz2_bounded(bz2_bytes: bytes, *, max_bytes: int = _MAX_DECOMPRESSED_BYTES) -> bytes:
+    """使用 `bz2.BZ2Decompressor` 分块解压并强制执行输出字节上限，防止压缩炸弹。"""
+    decompressor = bz2.BZ2Decompressor()
+    chunks: list[bytes] = []
+    total = 0
+    view = memoryview(bz2_bytes)
+    offset = 0
+    while offset < len(view) and not decompressor.eof:
+        chunk = bytes(view[offset : offset + _DECOMPRESS_CHUNK_BYTES])
+        offset += len(chunk)
+        pending = chunk
+        while not decompressor.eof:
+            remaining = max_bytes - total
+            out = decompressor.decompress(pending, max_length=min(_DECOMPRESS_CHUNK_BYTES, max(1, remaining + 1)))
+            total += len(out)
+            if total > max_bytes:
+                raise ValueError(f"EVE Ref 历史归档解压超出上限: {total} > {max_bytes} bytes")
+            if out:
+                chunks.append(out)
+            if decompressor.needs_input:
+                break
+            pending = b""
+    if not decompressor.eof:
+        raise ValueError("EVE Ref 历史归档 bz2 数据不完整或已截断")
+    return b"".join(chunks)
+
+
 def parse_everef_csv_bytes(
     bz2_bytes: bytes,
     target_regions: set[int],
+    *,
+    max_decompressed_bytes: int = _MAX_DECOMPRESSED_BYTES,
 ) -> list[tuple[int, int, str, float, float, float, int, int]]:
-    """解压 EVE Ref `.csv.bz2` 并按 `target_regions` 过滤。
+    """解压 EVE Ref `.csv.bz2`（带流式字节上限保护）并按 `target_regions` 过滤。
 
     返回 `(type_id, region_id, date, average, highest, lowest, volume, order_count)` 列表。
     """
     if not bz2_bytes or not target_regions:
         return []
-    raw_text = bz2.decompress(bz2_bytes).decode("utf-8", errors="replace")
+    raw_text = _decompress_bz2_bounded(bz2_bytes, max_bytes=max_decompressed_bytes).decode("utf-8", errors="replace")
     reader = csv.DictReader(io.StringIO(raw_text))
     rows: list[tuple[int, int, str, float, float, float, int, int]] = []
     for rec in reader:
@@ -76,14 +109,30 @@ def parse_everef_csv_bytes(
     return rows
 
 
-def _download_archive(url: str, *, timeout: float = 30.0) -> bytes | None:
-    """下载单个 `.csv.bz2` 归档；404 返回 None，其他异常向上抛出。"""
+def _download_archive(
+    url: str,
+    *,
+    timeout: float = 30.0,
+    max_bytes: int = _MAX_ARCHIVE_BYTES,
+) -> bytes | None:
+    """下载单个 `.csv.bz2` 归档（强制 Content-Length 与流式字节上限）；404 返回 None。"""
     from core.outbound_http import OutboundPolicy, open_url
 
     req = urllib.request.Request(url, headers={"User-Agent": EVEREF_USER_AGENT})
     try:
         with open_url(req, policy=OutboundPolicy.TRUSTED_API, timeout=timeout, max_retries=1) as resp:
-            return bytes(resp.read())
+            content_len = str(resp.headers.get("Content-Length") or "").strip()
+            if content_len.isdigit() and int(content_len) > max_bytes:
+                raise ValueError(f"EVE Ref 历史归档超出下载大小上限: {content_len} > {max_bytes}")
+            buf = bytearray()
+            while True:
+                chunk = resp.read(_DOWNLOAD_CHUNK_BYTES)
+                if not chunk:
+                    break
+                if len(buf) + len(chunk) > max_bytes:
+                    raise ValueError(f"EVE Ref 历史归档下载超出大小上限: > {max_bytes}")
+                buf.extend(chunk)
+            return bytes(buf)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             return None

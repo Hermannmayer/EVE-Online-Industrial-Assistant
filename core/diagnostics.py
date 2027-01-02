@@ -11,9 +11,12 @@ import threading
 import traceback
 from datetime import datetime
 from pathlib import Path
+from typing import TextIO
 
 from core import paths, version
 from core.logger import log
+
+_FAULTHANDLER_FH: TextIO | None = None
 
 
 def collect_env_info() -> dict[str, str]:
@@ -27,10 +30,10 @@ def collect_env_info() -> dict[str, str]:
         "log_dir": str(paths.log_dir()),
         "crashes_dir": str(paths.crashes_dir()),
         "database_dir": paths.database_dir(),
-        "reference_db": paths.REF_DB_PATH,
-        "market_db": paths.MKT_DB_PATH,
-        "user_db": paths.USR_DB_PATH,
-        "blueprint_db": paths.BP_DB_PATH,
+        "reference_db": paths.reference_db_path(),
+        "market_db": paths.market_db_path(),
+        "user_db": paths.user_db_path(),
+        "blueprint_db": paths.blueprint_db_path(),
     }
     return info
 
@@ -92,10 +95,12 @@ def install_background_hooks() -> None:
 
     if faulthandler.is_enabled():
         return
+    global _FAULTHANDLER_FH
     crash_dir = paths.crashes_dir()
     try:
         crash_dir.mkdir(parents=True, exist_ok=True)
         faulthandler_file = crash_dir / f"crash_faulthandler_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-        faulthandler.enable(file=open(faulthandler_file, "a"))
+        _FAULTHANDLER_FH = open(faulthandler_file, "a", encoding="utf-8")  # noqa: SIM115
+        faulthandler.enable(file=_FAULTHANDLER_FH)
     except OSError:
         log.exception("无法启用 faulthandler")

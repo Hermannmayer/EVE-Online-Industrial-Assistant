@@ -120,6 +120,21 @@ def _prune_old_market_prices(conn: sqlite3.Connection) -> int:
     return max(0, cur.rowcount or 0)
 
 
+def _db_write_lock(alias: str, target_path: Path) -> Any:
+    """按库别名与物理路径比对获取 `DatabaseManager` 写锁；路径不一致或未初始化时返回空上下文。"""
+    try:
+        from services.infra.database_manager import DB_PATH_MAP, get_db
+
+        mapped = DB_PATH_MAP.get(alias)
+        if mapped is not None and Path(mapped).resolve() == target_path.resolve():
+            lock = get_db()._write_locks.get(alias)
+            if lock is not None:
+                return lock
+    except Exception:
+        log.debug("获取 DatabaseManager 写锁失败 alias=%s，降级无锁执行", alias, exc_info=True)
+    return contextlib.nullcontext()
+
+
 def prune_market_history(
     market_db_path: Path,
     *,
@@ -146,20 +161,6 @@ def prune_market_history(
     history_cutoff = (datetime.now(UTC) - timedelta(days=max(1, int(keep_days)))).strftime("%Y-%m-%d")
     snapshot_cutoff = (datetime.now(UTC) - timedelta(days=max(1, int(snapshot_keep_days)))).strftime("%Y-%m-%d")
     size_before = market_db_path.stat().st_size
-
-    def _db_write_lock(alias: str, target_path: Path):
-        try:
-            from services.infra.database_manager import get_db
-
-            db_mgr = get_db()
-            mapped = db_mgr._paths.get(alias) if hasattr(db_mgr, "_paths") else None
-            if mapped is not None and Path(mapped).resolve() == target_path.resolve():
-                lock = db_mgr._write_locks.get(alias)
-                if lock is not None:
-                    return lock
-        except Exception:
-            log.debug("获取 DatabaseManager 写锁失败，降级无锁执行", exc_info=True)
-        return contextlib.nullcontext()
 
     with _db_write_lock("mkt", market_db_path):
         conn = sqlite3.connect(str(market_db_path), timeout=10.0)
@@ -509,17 +510,7 @@ def _cleanup_legacy_files(db_dir: Path) -> dict[str, int]:
     # 4. 清理 reference.db 中遗留未用的 blueprint_* 表
     ref_db = db_dir / "reference.db"
     if ref_db.is_file():
-        ref_lock: Any = contextlib.nullcontext()
-        try:
-            from services.infra.database_manager import get_db
-
-            db_mgr = get_db()
-            mapped = db_mgr._paths.get("ref") if hasattr(db_mgr, "_paths") else None
-            if mapped is not None and Path(mapped).resolve() == ref_db.resolve():
-                ref_lock = db_mgr._write_locks.get("ref") or ref_lock
-        except Exception:
-            log.debug("获取 reference.db 写锁失败，降级无锁执行", exc_info=True)
-        with ref_lock:
+        with _db_write_lock("ref", ref_db):
             conn = sqlite3.connect(str(ref_db), timeout=5.0)
             try:
                 rows = conn.execute(

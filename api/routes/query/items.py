@@ -199,15 +199,15 @@ def _calc_spread_pct(buy_price: float, sell_price: float) -> float | None:
 
 
 def _batch_daily_isk(db: Any, type_ids: list[int], region_id: int) -> dict[int, float]:
-    """批量查询近 7 天日均成交额 `AVG(volume * average)`（不建额外索引，按 region_id + type_id 查询）。"""
+    """批量查询近 7 天日均成交额 `SUM(volume * average) / 7.0`（按固定 7 天窗口归一化，避免漏算无成交日）。"""
     if not type_ids:
         return {}
     out: dict[int, float] = {}
     try:
         rows = db.query_by_ids(
             "mkt",
-            "SELECT type_id, AVG(volume * average) AS daily_isk "
-            "FROM market_history WHERE region_id = ? AND date >= date('now', '-7 day') "
+            "SELECT type_id, SUM(volume * average) / 7.0 AS daily_isk "
+            "FROM price_history WHERE region_id = ? AND date >= date('now', '-7 day') "
             "AND type_id IN ({placeholders}) GROUP BY type_id",
             type_ids,
             prefix_params=(int(region_id),),

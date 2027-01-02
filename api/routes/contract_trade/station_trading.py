@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
-from core.cache_generation import get_cache_generation
+from core.cache_generation import get_cache_generation, register_cache_invalidator
 from core.logger import log
 from services.esi.character_trade_profile import resolve_character_trade_profile
 from services.esi.client import APIClient
@@ -75,6 +75,19 @@ def _put_scan_cache(key: tuple[Any, ...], meta: dict[str, Any], rows: list[dict[
             oldest_key = min(_SCAN_CACHE.items(), key=lambda kv: kv[1][0])[0]
             _SCAN_CACHE.pop(oldest_key, None)
         _SCAN_CACHE[key] = (time.monotonic(), meta, rows)
+
+
+def invalidate_station_trading_caches() -> None:
+    """清空蹲站做市扫描、7d 历史聚合、实时订单簿与 meta_group 探测缓存。"""
+    global _HAS_DB_META_GROUPS
+    with _ST_CACHE_LOCK:
+        _SCAN_CACHE.clear()
+        _HISTORY_7D_CACHE.clear()
+        _HAS_DB_META_GROUPS = None
+    _ORDERBOOK_CACHE.clear()
+
+
+register_cache_invalidator(invalidate_station_trading_caches)
 
 
 def get_region_7d_history_cached(region_id: int) -> dict[int, tuple[float, float, float, float, float, int]]:

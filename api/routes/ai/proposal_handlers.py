@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from typing import Any
 
@@ -11,11 +10,15 @@ from services.infra import user_settings
 from services.infra.database_manager import get_db
 from services.infra.event_bus import EVENT_PLANS_CHANGED, EVENT_WATCHLIST_CHANGED, get_event_bus
 
-from ._common import _HIGH_RISK_PROPOSAL_KINDS
+from ._common import _APPLIABLE_PROPOSAL_KINDS, _HIGH_RISK_PROPOSAL_KINDS
 from .proposals_validation import (
     _rollback_undo_record,
     _validate_plan_update_changes,
 )
+
+
+class _NoCourierChangeError(Exception):
+    """内部哨兵：快递星系黑白名单无实际变更时中止原子写盘。"""
 
 
 def _handle_watchlist(proposal: dict[str, Any], int_indices: list[int], _raw_overrides: Any) -> dict[str, Any]:
@@ -115,30 +118,37 @@ def _handle_watchlist_update(proposal: dict[str, Any], int_indices: list[int], _
 
 def _handle_plan_update(proposal: dict[str, Any], int_indices: list[int], _raw_overrides: Any) -> dict[str, Any]:
     items = proposal.get("items") or []
+    validated: list[tuple[int, dict[str, Any]]] = []
+    # 进入写事务前全量预校验所有条目，杜绝部分写入后再遇非法值
+    for idx in int_indices:
+        if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+            continue
+        it = items[idx]
+        plan_id = int(it.get("plan_id") or 0)
+        raw_changes = it.get("changes") if isinstance(it.get("changes"), dict) else {}
+        changes, err_msg = _validate_plan_update_changes(raw_changes)
+        if err_msg:
+            return {"ok": False, "note": err_msg, "kind": "plan_update", "error_code": "invalid_value"}
+        if plan_id <= 0 or not changes:
+            continue
+        validated.append((plan_id, changes))
+    if not validated:
+        return {"ok": False, "note": "没有匹配到可更新的生产计划", "kind": "plan_update", "error_code": "no_selection"}
+
     updated_ids: list[int] = []
     snapshots: list[dict[str, Any]] = []
-    with get_db().connect("user") as conn:
-        for idx in int_indices:
-            if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
-                continue
-            it = items[idx]
-            plan_id = int(it.get("plan_id") or 0)
-            raw_changes = it.get("changes") if isinstance(it.get("changes"), dict) else {}
-            changes, err_msg = _validate_plan_update_changes(raw_changes)
-            if err_msg:
-                return {"ok": False, "note": err_msg, "kind": "plan_update", "error_code": "invalid_value"}
-            if plan_id <= 0 or not changes:
-                continue
+    with get_db().write_transaction("user") as conn:
+        for plan_id, changes in validated:
             cols = list(changes.keys())
             prev = conn.execute(f"SELECT {', '.join(cols)} FROM production_plans WHERE id = ?", (plan_id,)).fetchone()
             if prev is None:
-                continue
+                raise LookupError(f"未找到生产计划 #{plan_id}")
             snapshots.append({"plan_id": plan_id, "fields": dict(zip(cols, prev, strict=False))})
             set_sql = ", ".join(f"{c} = ?" for c in cols)
-            conn.execute(f"UPDATE production_plans SET {set_sql} WHERE id = ?", [*changes.values(), plan_id])
+            cur = conn.execute(f"UPDATE production_plans SET {set_sql} WHERE id = ?", [*changes.values(), plan_id])
+            if cur.rowcount == 0:
+                raise RuntimeError(f"更新生产计划 #{plan_id} 失败")
             updated_ids.append(plan_id)
-    if not updated_ids:
-        return {"ok": False, "note": "没有匹配到可更新的生产计划", "kind": "plan_update", "error_code": "no_selection"}
     get_event_bus().publish(EVENT_PLANS_CHANGED, {"source": "ai_proposal_update", "count": len(updated_ids)})
     return {
         "ok": True,
@@ -229,36 +239,46 @@ def _handle_courier_systems_update(
     proposal: dict[str, Any], int_indices: list[int], _raw_overrides: Any
 ) -> dict[str, Any]:
     items = proposal.get("items") or []
-    settings = user_settings.load_settings()
     list_type = "whitelist" if str(proposal.get("list_type") or "").lower() == "whitelist" else "blacklist"
     key_name = "courier_safe_whitelist" if list_type == "whitelist" else "courier_avoid_systems"
-    prev_list = [int(x) for x in (settings.get(key_name) or []) if str(x).isdigit()]
-    cur_set = set(prev_list)
+    prev_list: list[int] = []
     changed_ids: list[int] = []
-    for idx in int_indices:
-        if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
-            continue
-        it = items[idx]
-        sid = int(it.get("solar_system_id") or 0)
-        if sid <= 0:
-            continue
-        action = str(it.get("action") or proposal.get("action") or "add").lower()
-        if action == "remove":
-            if sid in cur_set:
-                cur_set.discard(sid)
-                changed_ids.append(sid)
-        elif sid not in cur_set:
-            cur_set.add(sid)
-            changed_ids.append(sid)
-    if not changed_ids:
+
+    def _mutate(current: dict[str, Any]) -> dict[str, Any]:
+        nonlocal prev_list, changed_ids
+        prev_list = [int(x) for x in (current.get(key_name) or []) if str(x).isdigit()]
+        cur_set = set(prev_list)
+        local_changed: list[int] = []
+        for idx in int_indices:
+            if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
+                continue
+            it = items[idx]
+            sid = int(it.get("solar_system_id") or 0)
+            if sid <= 0:
+                continue
+            action = str(it.get("action") or proposal.get("action") or "add").lower()
+            if action == "remove":
+                if sid in cur_set:
+                    cur_set.discard(sid)
+                    local_changed.append(sid)
+            elif sid not in cur_set:
+                cur_set.add(sid)
+                local_changed.append(sid)
+        if not local_changed:
+            raise _NoCourierChangeError()
+        changed_ids = local_changed
+        current[key_name] = sorted(cur_set)
+        return current
+
+    try:
+        user_settings.update_settings(_mutate)
+    except _NoCourierChangeError:
         return {
             "ok": False,
             "note": "没有可变更的快递星系条目",
             "kind": "courier_systems_update",
             "error_code": "no_change",
         }
-    settings[key_name] = sorted(cur_set)
-    user_settings.save_settings(settings)
     list_label = "安全白名单" if list_type == "whitelist" else "避险黑名单"
     return {
         "ok": True,
@@ -276,13 +296,24 @@ def _handle_courier_systems_update(
 
 
 def _handle_trade_cart_apply(proposal: dict[str, Any], int_indices: list[int], _raw_overrides: Any) -> dict[str, Any]:
-    from services.market.trade_cart_service import TradeCartService
+    from services.market.trade_cart_service import TradeCartService, _read_list_type
 
     items = proposal.get("items") or []
     cart = TradeCartService()
     cart.load()
-    prev_items = json.loads(json.dumps(cart._items, ensure_ascii=False))
     added_ids: list[int] = []
+    delta_entries: list[dict[str, Any]] = []
+
+    def _row_key(entry: dict[str, Any]) -> tuple[int, str, str, str, str, str]:
+        return (
+            int(entry.get("type_id") or entry.get("id") or 0),
+            str(entry.get("from_hub") or ""),
+            str(entry.get("to_hub") or ""),
+            str(entry.get("from_mode") or "sell"),
+            str(entry.get("to_mode") or "buy"),
+            _read_list_type(entry.get("list_type")),
+        )
+
     for idx in int_indices:
         if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
             continue
@@ -297,15 +328,35 @@ def _handle_trade_cart_apply(proposal: dict[str, Any], int_indices: list[int], _
             "to_hub": str(it.get("to_hub") or "Amarr"),
             "from_mode": str(it.get("from_mode") or "sell"),
             "to_mode": str(it.get("to_mode") or "buy"),
+            "list_type": str(it.get("list_type") or "hauling_buy"),
             "pa": float(it.get("price_a") or it.get("pa") or 0.0),
             "pb": float(it.get("price_b") or it.get("pb") or 0.0),
             "spread": float(it.get("spread") or 0.0),
             "v": float(it.get("volume") or it.get("v") or 0.0),
         }
+        rkey = _row_key(row)
+        existing_qty: int | None = None
+        for existing in cart._items:
+            if _row_key(existing) == rkey:
+                existing_qty = int(existing.get("qty") or 0)
+                break
         ok_add, _msg = cart.add(row)
         if ok_add:
             if qty > 1:
                 cart.set_qty_for_row(row, qty)
+            new_qty = qty
+            if existing_qty is not None:
+                for existing in cart._items:
+                    if _row_key(existing) == rkey:
+                        new_qty = int(existing.get("qty") or 0)
+                        break
+            delta_entries.append(
+                {
+                    "key": list(rkey),
+                    "old_qty": existing_qty,
+                    "delta_qty": new_qty - (existing_qty or 0),
+                }
+            )
             added_ids.append(tid)
     if not added_ids:
         return {
@@ -320,7 +371,41 @@ def _handle_trade_cart_apply(proposal: dict[str, Any], int_indices: list[int], _
         "ids": added_ids,
         "note": f"已加入 {len(added_ids)} 项搬砖物品到购物车",
         "target_nav": "trade",
-        "undo_record": {"kind": "trade_cart_apply", "ids": added_ids, "prev_items": prev_items},
+        "undo_record": {"kind": "trade_cart_apply", "ids": added_ids, "delta_entries": delta_entries},
+    }
+
+
+def _handle_app_control(proposal: dict[str, Any], _int_indices: list[int], _raw_overrides: Any) -> dict[str, Any]:
+    """仅执行服务端签发并登记过令牌的 `app_control` 提案（一次性消费，防伪造）。"""
+    from services.ai.tools.app_control_tools import consume_control_proposal, execute_issued_control_action
+
+    pid = str(proposal.get("proposal_id") or "").strip()
+    record, err_code = consume_control_proposal(pid)
+    if record is None:
+        return {
+            "ok": False,
+            "kind": "app_control",
+            "error_code": err_code or "control_token_invalid",
+            "note": "控制提案未由服务端签发、已过期或已执行，已拒绝",
+        }
+    res = execute_issued_control_action(record)
+    action = str(record.get("action") or "")
+    title = str(record.get("title") or action)
+    if not res.get("ok"):
+        return {
+            "ok": False,
+            "kind": "app_control",
+            "error_code": str(res.get("code") or "control_failed"),
+            "note": str(res.get("message") or f"执行「{title}」失败"),
+        }
+    return {
+        "ok": True,
+        "kind": "app_control",
+        "ids": [],
+        "note": f"已执行：{title}",
+        "target_nav": "watchlist" if action == "sync.trigger" else "contract",
+        "can_undo": False,
+        "result": res,
     }
 
 
@@ -330,7 +415,29 @@ def _handle_composite(proposal: dict[str, Any], int_indices: list[int], _raw_ove
         if not 0 <= idx < len(items) or not isinstance(items[idx], dict):
             continue
         sub_prop = items[idx].get("proposal")
-        if isinstance(sub_prop, dict) and str(sub_prop.get("kind") or "") in _HIGH_RISK_PROPOSAL_KINDS:
+        if not isinstance(sub_prop, dict):
+            return {
+                "ok": False,
+                "note": "组合提案子项格式无效",
+                "kind": "composite",
+                "error_code": "invalid_sub_proposal",
+            }
+        sub_kind = str(sub_prop.get("kind") or "")
+        if sub_kind == "composite":
+            return {
+                "ok": False,
+                "note": "组合提案禁止嵌套组合提案",
+                "kind": "composite",
+                "error_code": "nested_composite_blocked",
+            }
+        if sub_kind not in _APPLIABLE_PROPOSAL_KINDS:
+            return {
+                "ok": False,
+                "note": f"组合提案包含不支持的子提案类型：{sub_kind}",
+                "kind": "composite",
+                "error_code": "unsupported_kind",
+            }
+        if sub_kind in _HIGH_RISK_PROPOSAL_KINDS:
             return {
                 "ok": False,
                 "note": "组合提案包含高危删除操作，请单独确认执行",
@@ -441,6 +548,8 @@ def _handle_build_or_custom(proposal: dict[str, Any], int_indices: list[int], ra
 ProposalHandler = Callable[[dict[str, Any], list[int], Any], dict[str, Any]]
 
 _PROPOSAL_HANDLERS: dict[str, ProposalHandler] = {
+    "build": _handle_build_or_custom,
+    "plan_create_custom": _handle_build_or_custom,
     "watchlist": _handle_watchlist,
     "watchlist_update": _handle_watchlist_update,
     "plan_update": _handle_plan_update,
@@ -448,12 +557,20 @@ _PROPOSAL_HANDLERS: dict[str, ProposalHandler] = {
     "watchlist_delete": _handle_watchlist_delete,
     "courier_systems_update": _handle_courier_systems_update,
     "trade_cart_apply": _handle_trade_cart_apply,
+    "app_control": _handle_app_control,
     "composite": _handle_composite,
 }
 
 
 def dispatch_proposal(proposal: dict[str, Any], int_indices: list[int], raw_overrides: Any = None) -> dict[str, Any]:
-    """按 proposal.kind 通过映射表分发执行对应处理器。"""
+    """按 proposal.kind 通过显式映射表分发执行；未知类型直接拒绝。"""
     kind = str(proposal.get("kind") or "")
-    handler = _PROPOSAL_HANDLERS.get(kind, _handle_build_or_custom)
+    handler = _PROPOSAL_HANDLERS.get(kind)
+    if handler is None:
+        return {
+            "ok": False,
+            "kind": kind,
+            "error_code": "unsupported_kind",
+            "note": f"不支持的提案类型：{kind}",
+        }
     return handler(proposal, int_indices, raw_overrides)

@@ -74,17 +74,31 @@ def _execute_and_record_proposal(
             return {**res, "pid": pid}
         if pid:
             ai_chat_store.mark_proposal_applied(pid)
-        undo_record = dict(res.pop("undo_record", None) or {"kind": kind, "ids": list(res.get("ids") or [])})
-        undo_record["pid"] = pid
-        undo_record["note"] = res.get("note") or ""
-        undo_token = _push_undo_entry(undo_record)
+        can_undo = res.get("can_undo", True) is not False
+        if can_undo:
+            undo_record = dict(res.pop("undo_record", None) or {"kind": kind, "ids": list(res.get("ids") or [])})
+            undo_record["pid"] = pid
+            undo_record["note"] = res.get("note") or ""
+            undo_token = _push_undo_entry(undo_record)
+        else:
+            res.pop("undo_record", None)
+            undo_token = ""
+            _append_audit_entry(
+                {
+                    "action": "apply",
+                    "kind": str(res.get("kind") or kind),
+                    "ids": list(res.get("ids") or []),
+                    "note": str(res.get("note") or ""),
+                    "undo_token": "",
+                }
+            )
     return {
         "ok": True,
         "kind": res["kind"],
         "ids": res["ids"],
         "pid": pid,
         "note": res["note"],
-        "can_undo": True,
+        "can_undo": can_undo,
         "undo_token": undo_token,
         "target_nav": res.get("target_nav") or "industry",
     }

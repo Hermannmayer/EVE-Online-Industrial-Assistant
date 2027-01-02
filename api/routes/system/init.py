@@ -13,7 +13,7 @@ from api.events import publish_event
 from api.jobs import get_job_manager
 from api.scheduler import get_price_freshness
 from core.logger import log
-from core.paths import BP_DB_PATH, MKT_DB_PATH, REF_DB_PATH, USR_DB_PATH
+from core.paths import blueprint_db_path, market_db_path, reference_db_path, user_db_path
 from services.infra import init_check, init_service, user_settings
 from services.infra.event_bus import EVENT_PRICES_UPDATED, get_event_bus
 from services.storage import history_parquet_store
@@ -95,10 +95,14 @@ def _cached_probe_esi(timeout_s: float = 3.0) -> tuple[bool, str]:
 @router.get("/startup-checks")
 def get_startup_checks() -> dict[str, Any]:
     """执行启动自检：四库存在性、SDE 物品表、行情缓存、Parquet 历史引擎与用户配置。"""
-    ref_ok = Path(REF_DB_PATH).exists()
-    mkt_ok = Path(MKT_DB_PATH).exists()
-    bp_ok = Path(BP_DB_PATH).exists()
-    usr_ok = Path(USR_DB_PATH).exists()
+    ref_path = reference_db_path()
+    mkt_path = market_db_path()
+    bp_path = blueprint_db_path()
+    usr_path = user_db_path()
+    ref_ok = Path(ref_path).exists()
+    mkt_ok = Path(mkt_path).exists()
+    bp_ok = Path(bp_path).exists()
+    usr_ok = Path(usr_path).exists()
     item_count = init_check.check_items() if ref_ok else 0
     price_count = init_check.check_prices() if mkt_ok else 0
     pq_ready = history_parquet_store.has_parquet_history()
@@ -119,7 +123,7 @@ def get_startup_checks() -> dict[str, Any]:
             "ok": ref_ok,
             "ready": ref_ok,
             "state": "ready" if ref_ok else "missing",
-            "detail": f"{_size_mb(REF_DB_PATH)} MB" if ref_ok else t("文件缺失", "File missing"),
+            "detail": f"{_size_mb(ref_path)} MB" if ref_ok else t("文件缺失", "File missing"),
         },
         {
             "key": "db_mkt",
@@ -128,7 +132,7 @@ def get_startup_checks() -> dict[str, Any]:
             "ok": mkt_ok,
             "ready": mkt_ok,
             "state": "ready" if mkt_ok else "missing",
-            "detail": f"{_size_mb(MKT_DB_PATH)} MB" if mkt_ok else t("文件缺失", "File missing"),
+            "detail": f"{_size_mb(mkt_path)} MB" if mkt_ok else t("文件缺失", "File missing"),
         },
         {
             "key": "db_bp",
@@ -137,7 +141,7 @@ def get_startup_checks() -> dict[str, Any]:
             "ok": bp_ok,
             "ready": bp_ok,
             "state": "ready" if bp_ok else "missing",
-            "detail": f"{_size_mb(BP_DB_PATH)} MB" if bp_ok else t("文件缺失", "File missing"),
+            "detail": f"{_size_mb(bp_path)} MB" if bp_ok else t("文件缺失", "File missing"),
         },
         {
             "key": "db_user",
@@ -146,7 +150,7 @@ def get_startup_checks() -> dict[str, Any]:
             "ok": usr_ok,
             "ready": usr_ok,
             "state": "ready" if usr_ok else "missing",
-            "detail": f"{_size_mb(USR_DB_PATH)} MB" if usr_ok else t("文件缺失", "File missing"),
+            "detail": f"{_size_mb(usr_path)} MB" if usr_ok else t("文件缺失", "File missing"),
         },
         {
             "key": "sde_items",

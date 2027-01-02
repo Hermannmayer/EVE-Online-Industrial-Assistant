@@ -20,9 +20,11 @@ from api import events
 from api.routes import pulse, system
 from api.scheduler import get_scheduler
 from core.paths import ICON_DIR
+from core.version import __version__
 from services.infra.user_settings import load_settings
 
 _VALID_ACCENTS = {"orange", "green", "blue", "crimson"}
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _EAGER_API_PREFIXES = ("/api/health", "/api/events", "/api/system", "/api/pulse", "/api/icons/")
 _DEFERRED_ROUTERS: tuple[tuple[str, str, str], ...] = (
     ("api.routes.query", "/api/query", "query"),
@@ -196,8 +198,8 @@ def create_app(
 ) -> FastAPI:
     """创建并配置应用；传入 app_token 时保护本地 API，健康检查、图标与静态前端无需令牌。"""
     app = FastAPI(
-        title="EVE Online 工业助手 API",
-        version="2.0.0",
+        title="EVE Online 商人助手 API",
+        version=__version__,
         description="面向 React 19 + Electron 桌面壳的极薄本地 Web API，直接复用纯 Python services/ 层。",
         lifespan=_lifespan,
     )
@@ -215,6 +217,20 @@ def create_app(
         if request.method == "OPTIONS":
             return await call_next(request)
         path = request.url.path
+        if app_token and path.startswith("/api/"):
+            raw_host = (request.headers.get("host") or "").strip().lower()
+            if raw_host:
+                if raw_host.startswith("["):
+                    host_name = raw_host[1:].split("]", 1)[0]
+                elif ":" in raw_host:
+                    host_name = raw_host.rsplit(":", 1)[0]
+                else:
+                    host_name = raw_host
+                is_testclient_host = (
+                    host_name == "testserver" and request.client is not None and request.client.host == "testclient"
+                )
+                if host_name not in _LOOPBACK_HOSTS and not is_testclient_host:
+                    return JSONResponse(status_code=403, content={"detail": "非法的 Host 请求头"})
         if (
             app_token
             and path.startswith("/api/")

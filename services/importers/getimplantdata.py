@@ -111,14 +111,15 @@ async def main(progress_cb=None):
 
     if progress_cb:
         progress_cb(5, "初始化数据库")
+    db_path = reference_db_path()
     async with get_db_write_lock("ref"):
-        init_db(DB_PATH)
+        init_db(db_path)
 
-    type_ids = get_industry_type_ids(DB_PATH)
+    type_ids = get_industry_type_ids(db_path)
     log.info(f"共计 {len(type_ids)} 个工业/发明植入体")
 
     # 查已缓存
-    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn = sqlite3.connect(db_path, timeout=30)
     conn.execute("PRAGMA busy_timeout = 30000")
     cur = conn.cursor()
     cur.execute("SELECT type_id FROM item_dogma")
@@ -159,7 +160,7 @@ async def main(progress_cb=None):
         return
 
     def _write_dogma_rows() -> None:
-        conn = sqlite3.connect(DB_PATH, timeout=30)
+        conn = sqlite3.connect(db_path, timeout=30)
         try:
             conn.execute("PRAGMA busy_timeout=30000")
             cur = conn.cursor()
@@ -172,7 +173,7 @@ async def main(progress_cb=None):
             conn.close()
 
     def _read_summary_rows() -> list[tuple]:
-        conn = sqlite3.connect(DB_PATH, timeout=30)
+        conn = sqlite3.connect(db_path, timeout=30)
         try:
             conn.execute("PRAGMA busy_timeout=30000")
             cur = conn.cursor()

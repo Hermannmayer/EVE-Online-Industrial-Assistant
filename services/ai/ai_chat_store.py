@@ -23,6 +23,7 @@ __all__ = [
     "append_message",
     "archive_messages",
     "clear",
+    "clear_session",
     "create_session",
     "delete_session",
     "export_session_markdown",
@@ -34,6 +35,7 @@ __all__ = [
     "pin_session",
     "record_usage",
     "rename_session",
+    "replace_session_messages",
     "search_sessions",
     "switch_session",
     "truncate_from",
@@ -450,6 +452,37 @@ def clear() -> None:
         _write(data)
 
 
+def replace_session_messages(session_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """在单一锁内原子替换指定会话的消息列表，不切换或污染全局活跃会话。"""
+    with _LOCK:
+        data = _read()
+        sess = _session_by_id(data, session_id)
+        if sess is None:
+            return []
+        cleaned = [_sanitize_for_disk(m) for m in messages if isinstance(m, dict)][-MAX_MESSAGES:]
+        sess["messages"] = cleaned
+        sess["updated_at"] = _now_iso()
+        if sess["id"] == data["active_session_id"]:
+            data["messages"] = sess["messages"]
+        _write(data)
+        return list(sess["messages"])
+
+
+def clear_session(session_id: str) -> bool:
+    """在单一锁内原子清空指定会话的消息历史，不切换或污染全局活跃会话。"""
+    with _LOCK:
+        data = _read()
+        sess = _session_by_id(data, session_id)
+        if sess is None:
+            return False
+        sess["messages"] = []
+        sess["updated_at"] = _now_iso()
+        if sess["id"] == data["active_session_id"]:
+            data["messages"] = []
+        _write(data)
+        return True
+
+
 # ── 提案幂等持久化 ──
 
 
@@ -541,15 +574,22 @@ def usage_recent_days(days: int = 7) -> list[dict[str, Any]]:
         return [dict(hist[k]) for k in keys]
 
 
-_USAGE_CACHE: tuple[str, int, int, str, str] | None = None
+_USAGE_CACHE: tuple[str, int, int, str, str, str] | None = None
 
 
 def _format_usage_text(usage: dict[str, Any]) -> str:
+    from services.infra.ui_text import is_english
+
+    count = int(usage.get("count") or 0)
     total = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
     tokens = f"{total / 1000:,.1f}k" if total >= 1000 else str(total)
     cached = int(usage.get("cached_tokens") or 0)
+    cost = float(usage.get("cost_cny") or 0.0)
+    if is_english():
+        cache_hint = f" (cached {cached / 1000:,.1f}k)" if cached >= 1000 else ""
+        return f"Today {count} calls · {tokens} tok{cache_hint} · ¥{cost:.2f}"
     cache_hint = f"（缓存 {cached / 1000:,.1f}k）" if cached >= 1000 else ""
-    return f"今日 {int(usage.get('count') or 0)} 次 · {tokens} tokens{cache_hint} · ¥{float(usage.get('cost_cny') or 0):.2f}"
+    return f"今日 {count} 次 · {tokens} tokens{cache_hint} · ¥{cost:.2f}"
 
 
 def usage_text() -> str:
@@ -558,9 +598,12 @@ def usage_text() -> str:
 
 
 def usage_text_fast() -> str:
-    """带 (path, mtime_ns, size, date) 缓存的今日用量文本，避免打开设置时重复反序列化全部会话。"""
+    """带 (path, mtime_ns, size, date, lang) 缓存的今日用量文本，避免打开设置时重复反序列化全部会话。"""
     global _USAGE_CACHE
+    from services.infra.ui_text import language
+
     today = date.today().isoformat()
+    lang = language()
     path = history_path()
     try:
         st = os.stat(path)
@@ -571,9 +614,9 @@ def usage_text_fast() -> str:
 
     with _LOCK:
         cached = _USAGE_CACHE
-        if cached is not None and cached[:4] == (path, key_mtime, key_size, today):
-            return cached[4]
+        if cached is not None and cached[:5] == (path, key_mtime, key_size, today, lang):
+            return cached[5]
         usage = _rollover(dict(_read().get("usage") or {}))
         text = _format_usage_text(usage)
-        _USAGE_CACHE = (path, key_mtime, key_size, today, text)
+        _USAGE_CACHE = (path, key_mtime, key_size, today, lang, text)
         return text

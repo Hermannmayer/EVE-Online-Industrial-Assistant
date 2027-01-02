@@ -40,9 +40,15 @@ def _bind_listen_socket(host: str, preferred: int) -> socket.socket:
 
 
 def _ensure_web_dist(*, rebuild: bool = False) -> None:
-    """确保 `web/dist/index.html` 存在；缺失或指定 rebuild 时自动运行 npm 构建。"""
+    """确保 `web/dist/index.html` 存在；打包态或缺失 `package.json` 时直接报错，绝不调用 npm。"""
+    from core.paths import is_frozen
+
     if _WEB_DIST_INDEX.exists() and not rebuild:
         return
+    if is_frozen() or not (_WEB_DIR / "package.json").exists():
+        raise RuntimeError(
+            "未检测到 web/dist 前端构建产物；当前为打包态或缺少 web/package.json，无法自动执行 npm 构建。"
+        )
     npm_cmd = shutil.which("npm.cmd") if os.name == "nt" else None
     if not npm_cmd:
         npm_cmd = shutil.which("npm")
@@ -153,7 +159,7 @@ class _ReadyServer(uvicorn.Server):
 
 def _build_parser() -> argparse.ArgumentParser:
     """构造 Sidecar 命令行参数解析器。"""
-    parser = argparse.ArgumentParser(description="EVE Online 工业助手 FastAPI Sidecar")
+    parser = argparse.ArgumentParser(description="EVE Online 商人助手 FastAPI Sidecar")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
     parser.add_argument("--port", type=int, default=0, help="监听端口（默认 0，由系统分配空闲端口）")
     parser.add_argument("--token", default=None, help="可选一次性本地 API 鉴权令牌")
@@ -162,16 +168,46 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+class _EarlyShutdownProxy:
+    """在 uvicorn.Server 创建前接收看门狗退出信号，绑定后立即透传至 server.should_exit。"""
+
+    def __init__(self) -> None:
+        self._exit = False
+        self._server: Any = None
+
+    def attach(self, server: Any) -> None:
+        self._server = server
+        if self._exit:
+            server.should_exit = True
+
+    @property
+    def should_exit(self) -> bool:
+        return bool(self._server.should_exit) if self._server is not None else self._exit
+
+    @should_exit.setter
+    def should_exit(self, value: bool) -> None:
+        flag = bool(value)
+        self._exit = flag
+        if self._server is not None:
+            self._server.should_exit = flag
+
+
 def main(argv: list[str] | None = None) -> None:
-    """启动本地 FastAPI Sidecar、迁移数据库、输出就绪 JSON 并阻塞服务。"""
+    """启动本地 FastAPI Sidecar、先启父进程看门狗再迁移数据库、输出就绪 JSON 并阻塞服务。"""
     args = _build_parser().parse_args(argv)
     env_token = os.environ.pop("EVE_API_TOKEN", None)
     effective_token = args.token if args.token else (env_token or None)
     from api.app import create_app
     from services.infra.schema_migrations import ensure_all_schemas
 
+    watchdog_proxy = _EarlyShutdownProxy()
+    _start_parent_watchdog(args.parent_pid, watchdog_proxy)
     _ensure_web_dist(rebuild=bool(args.rebuild))
+    if watchdog_proxy.should_exit:
+        return
     ensure_all_schemas()
+    if watchdog_proxy.should_exit:
+        return
     sock = _bind_listen_socket(str(args.host), int(args.port))
     try:
         app = create_app(app_token=effective_token)
@@ -185,6 +221,7 @@ def main(argv: list[str] | None = None) -> None:
             timeout_graceful_shutdown=1,
         )
         server = _ReadyServer(config, port=port)
+        watchdog_proxy.attach(server)
 
         def _request_shutdown() -> None:
             from api.events import get_broadcaster
@@ -193,7 +230,6 @@ def main(argv: list[str] | None = None) -> None:
             server.should_exit = True
 
         app.state.request_shutdown = _request_shutdown
-        _start_parent_watchdog(args.parent_pid, server)
         try:
             server.run(sockets=[sock])
         finally:

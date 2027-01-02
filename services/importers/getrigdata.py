@@ -26,7 +26,14 @@ from core.logger import log
 from core.paths import reference_db_path
 from services.infra.db_locks import get_db_write_lock
 
-DB_PATH = reference_db_path()
+_DEFAULT_DB_PATH = reference_db_path()
+DB_PATH = _DEFAULT_DB_PATH
+
+
+def _current_db_path() -> str:
+    """运行时解析参考库路径；若测试 monkeypatch 了 DB_PATH 则优先使用覆写值。"""
+    return DB_PATH if DB_PATH != _DEFAULT_DB_PATH else reference_db_path()
+
 
 MAT_BONUS_ATTR = 2594  # attributeEngRigMatBonus（百分比，-2 = -2%）
 TIME_BONUS_ATTR = 2593  # attributeEngRigTimeBonus（百分比，-20 = -20%）
@@ -179,13 +186,14 @@ async def main(progress_cb=None):
 
     if progress_cb:
         progress_cb(5, "初始化数据库")
+    db_path = _current_db_path()
     async with get_db_write_lock("ref"):
-        init_db(DB_PATH)
+        init_db(db_path)
 
-    type_ids = get_rig_type_ids(DB_PATH)
+    type_ids = get_rig_type_ids(db_path)
     log.info(f"共计 {len(type_ids)} 个结构改装件")
 
-    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn = sqlite3.connect(db_path, timeout=30)
     try:
         existing = {int(r[0]): r[1] for r in conn.execute("SELECT type_id, cost_bonus FROM structure_rigs").fetchall()}
     finally:
@@ -234,7 +242,7 @@ async def main(progress_cb=None):
         return
 
     async with get_db_write_lock("ref"):
-        conn = sqlite3.connect(DB_PATH, timeout=30)
+        conn = sqlite3.connect(db_path, timeout=30)
         try:
             conn.executemany(
                 "INSERT OR REPLACE INTO structure_rigs "

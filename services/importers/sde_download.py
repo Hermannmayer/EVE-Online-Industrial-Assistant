@@ -120,7 +120,7 @@ def _all_cached() -> bool:
     from services.importers import sde_constants as _mod
 
     try:
-        with open(_mod.MANIFEST_PATH, encoding="utf-8") as f:
+        with open(_mod.resolve_manifest_path(), encoding="utf-8") as f:
             manifest = json.load(f)
     except (OSError, ValueError):
         return False
@@ -205,7 +205,7 @@ def _read_manifest() -> dict:
     from services.importers import sde_constants as _mod
 
     try:
-        with open(_mod.MANIFEST_PATH, encoding="utf-8") as f:
+        with open(_mod.resolve_manifest_path(), encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return {}
@@ -250,7 +250,10 @@ def _write_manifest(build: int | None = None, source: str | None = None) -> None
     from services.importers import sde_constants as _mod
 
     src = source or sde_source()
-    fd, tmp = tempfile.mkstemp(dir=_mod.CACHE_DIR, prefix=".manifest_", suffix=".tmp")
+    cache_dir = _mod.resolve_cache_dir()
+    os.makedirs(cache_dir, exist_ok=True)
+    manifest_path = _mod.resolve_manifest_path()
+    fd, tmp = tempfile.mkstemp(dir=cache_dir, prefix=".manifest_", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(
@@ -262,7 +265,7 @@ def _write_manifest(build: int | None = None, source: str | None = None) -> None
                 },
                 f,
             )
-        os.replace(tmp, _mod.MANIFEST_PATH)
+        os.replace(tmp, manifest_path)
     except OSError:
         try:
             os.unlink(tmp)
@@ -280,7 +283,7 @@ def _backfill_manifest_from_zip() -> bool:
     """
     from services.importers import sde_constants as _mod
 
-    sde_zip_path = _mod.SDE_ZIP_PATH
+    sde_zip_path = _mod.resolve_sde_zip_path()
     if not os.path.exists(sde_zip_path):
         return False
     build = None
@@ -313,7 +316,7 @@ def _validate_and_finalize() -> None:
     """校验 zip 完整性并原子 rename；损坏则删 .part 抛错（下次从头下载）。"""
     from services.importers import sde_constants as _mod
 
-    zip_part_path = _mod.ZIP_PART_PATH
+    zip_part_path = _mod.resolve_zip_part_path()
     try:
         with zipfile.ZipFile(zip_part_path) as zf:
             if zf.testzip() is not None:
@@ -321,7 +324,7 @@ def _validate_and_finalize() -> None:
     except (zipfile.BadZipFile, zipfile.LargeZipFile):
         os.remove(zip_part_path)
         raise
-    os.replace(zip_part_path, _mod.SDE_ZIP_PATH)
+    os.replace(zip_part_path, _mod.resolve_sde_zip_path())
 
 
 def _retry_after_seconds(resp: aiohttp.ClientResponse) -> float:
@@ -334,8 +337,13 @@ def _retry_after_seconds(resp: aiohttp.ClientResponse) -> float:
         return _mod._DL_DEFAULT_BACKOFF
 
 
+_DL_TOTAL_TIMEOUT_S = 1800.0
+_DL_LOW_SPEED_WINDOW_S = 60.0
+_DL_LOW_SPEED_LIMIT_BPS = 10 * 1024.0
+
+
 async def _download_zip(progress_cb: Callable[[int, str], None] | None = None, url: str | None = None) -> str:
-    """下载 SDE zip 到 .part（断点续传 + 流式写盘）。由 _zip_dl_lock 保证串行。
+    """下载 SDE zip 到 .part（断点续传 + 流式写盘 + 总超时/低速熔断）。由 _zip_dl_lock 保证串行。
 
     限流（429/503）不立即失败：按 Retry-After 等待后重试，最多 _DL_MAX_RETRIES 次。
     重试时重新计算 .part 大小与 Range 头，续传位置只前进不回退。
@@ -344,11 +352,14 @@ async def _download_zip(progress_cb: Callable[[int, str], None] | None = None, u
     from services.importers import sde_constants as _mod
 
     download_url = url or _resolve_sde_zip_url_sync()[0]
-    zip_part_path = _mod.ZIP_PART_PATH
-    sde_zip_path = _mod.SDE_ZIP_PATH
+    zip_part_path = _mod.resolve_zip_part_path()
+    sde_zip_path = _mod.resolve_sde_zip_path()
     max_retries = _mod._DL_MAX_RETRIES
-    timeout = aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=120)
+    dl_deadline = time.monotonic() + _DL_TOTAL_TIMEOUT_S
+    timeout = aiohttp.ClientTimeout(total=_DL_TOTAL_TIMEOUT_S, sock_connect=30, sock_read=120)
     for attempt in range(max_retries + 1):
+        if time.monotonic() >= dl_deadline:
+            raise TimeoutError(f"SDE 下载超出总超时 {_DL_TOTAL_TIMEOUT_S:.0f}s，已保留断点文件: {zip_part_path}")
         offset = os.path.getsize(zip_part_path) if os.path.exists(zip_part_path) else 0
         headers = {"Range": f"bytes={offset}-"} if offset else {}
         async with aiohttp.ClientSession(trust_env=True, timeout=timeout) as session:
@@ -411,9 +422,28 @@ async def _download_zip(progress_cb: Callable[[int, str], None] | None = None, u
                     + (f"（从 {offset / 1024 / 1024:.1f} MB 续传）" if offset else "")
                 )
                 t_start = time.time()
+                window_start = time.monotonic()
+                window_bytes = 0
                 with open(zip_part_path, mode) as f:
                     async for chunk in resp.content.iter_chunked(256 * 1024):
+                        now_mono = time.monotonic()
+                        if now_mono >= dl_deadline:
+                            raise TimeoutError(
+                                f"SDE 下载超出总超时 {_DL_TOTAL_TIMEOUT_S:.0f}s，已保留断点文件: {zip_part_path}"
+                            )
                         f.write(chunk)
+                        window_bytes += len(chunk)
+                        win_elapsed = now_mono - window_start
+                        if win_elapsed >= _DL_LOW_SPEED_WINDOW_S:
+                            bps = window_bytes / max(win_elapsed, 0.001)
+                            if bps < _DL_LOW_SPEED_LIMIT_BPS:
+                                raise RuntimeError(
+                                    f"SDE 下载持续低速（{bps / 1024:.1f} KB/s < "
+                                    f"{_DL_LOW_SPEED_LIMIT_BPS / 1024:.1f} KB/s），"
+                                    f"已熔断并保留断点文件: {zip_part_path}"
+                                )
+                            window_start = now_mono
+                            window_bytes = 0
                         if progress_cb:
                             done = os.path.getsize(zip_part_path)
                             elapsed = max(0.001, time.time() - t_start)
@@ -432,7 +462,7 @@ def _cached_zip_matches_source() -> bool:
     """本地 sde.zip 的**布局**是否与当前源一致（换源后必须重下，不能拿旧包当新源）。"""
     from services.importers import sde_constants as _mod
 
-    sde_zip_path = _mod.SDE_ZIP_PATH
+    sde_zip_path = _mod.resolve_sde_zip_path()
     if not os.path.exists(sde_zip_path):
         return False
     try:
@@ -446,7 +476,7 @@ def _drop_stale_zip() -> None:
     """换源时删掉与当前源布局不符的旧 zip/.part（可重下；不删已提取的 YAML）。"""
     from services.importers import sde_constants as _mod
 
-    for path in (_mod.SDE_ZIP_PATH, _mod.ZIP_PART_PATH):
+    for path in (_mod.resolve_sde_zip_path(), _mod.resolve_zip_part_path()):
         try:
             if os.path.exists(path):
                 os.remove(path)
@@ -463,11 +493,11 @@ def _sync_ensure_zip(progress_cb: Callable[[int, str], None] | None = None) -> s
         # （不多碰文件系统：既有测试按调用次数桩了 os.path.exists）。
         if sde_source() == _mod.SDE_SOURCE_STATIC_DATA and not _cached_zip_matches_source():
             _drop_stale_zip()
-        if os.path.exists(_mod.SDE_ZIP_PATH):
-            return _mod.SDE_ZIP_PATH
+        if os.path.exists(_mod.resolve_sde_zip_path()):
+            return _mod.resolve_sde_zip_path()
         url, _build = _resolve_sde_zip_url_sync()
         asyncio.run(_download_zip(progress_cb, url))
-        return _mod.SDE_ZIP_PATH
+        return _mod.resolve_sde_zip_path()
 
 
 async def ensure_sde_zip(progress_cb: Callable[[int, str], None] | None = None) -> str:
@@ -483,7 +513,7 @@ async def ensure_sde_zip(progress_cb: Callable[[int, str], None] | None = None) 
 
     loop = asyncio.get_running_loop()
     await loop.run_in_executor(None, _sync_ensure_zip, progress_cb)
-    return _mod.SDE_ZIP_PATH
+    return _mod.resolve_sde_zip_path()
 
 
 def _sync_ensure_sde_cache(progress_cb: Callable[[int, str], None] | None = None) -> None:
@@ -507,7 +537,7 @@ def _zip_is_usable() -> bool:
     """
     from services.importers import sde_constants as _mod
 
-    sde_zip_path = _mod.SDE_ZIP_PATH
+    sde_zip_path = _mod.resolve_sde_zip_path()
     if not os.path.exists(sde_zip_path):
         return False
     try:
@@ -554,7 +584,7 @@ async def _download_and_extract(progress_cb: Callable[[int, str], None] | None =
 
     missing: list[str] = []
     build: int | None = _mod._LAST_RESOLVED_BUILD
-    with zipfile.ZipFile(_mod.SDE_ZIP_PATH) as zf:
+    with zipfile.ZipFile(_mod.resolve_sde_zip_path()) as zf:
         build = _zip_build_number(zf) or build
         for fname in sorted(files):
             zip_name = _zip_member_name(zf, fname, source)
@@ -593,7 +623,7 @@ def _zip_layout_source_quiet() -> str:
     from services.importers import sde_constants as _mod
 
     try:
-        with zipfile.ZipFile(_mod.SDE_ZIP_PATH) as zf:
+        with zipfile.ZipFile(_mod.resolve_sde_zip_path()) as zf:
             return _zip_layout_source(zf)
     except (zipfile.BadZipFile, OSError):
         return "unknown"
@@ -610,7 +640,7 @@ async def ensure_sde_cache(progress_cb: Callable[[int, str], None] | None = None
     """
     from services.importers import sde_constants as _mod
 
-    os.makedirs(_mod.CACHE_DIR, exist_ok=True)
+    os.makedirs(_mod.resolve_cache_dir(), exist_ok=True)
 
     if _all_cached():
         sizes = ", ".join(

@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
+from core.cache_generation import register_cache_invalidator
 from core.constants import TRADE_HUB_SYSTEM_IDS
 from services.esi.character_trade_profile import resolve_character_trade_profile
 from services.infra import name_resolver
@@ -47,6 +48,15 @@ def _put_hauling_cache(key: tuple[Any, ...], meta: dict[str, Any], rows: list[di
             oldest_key = min(_HAULING_CACHE.items(), key=lambda kv: kv[1][0])[0]
             _HAULING_CACHE.pop(oldest_key, None)
         _HAULING_CACHE[key] = (time.monotonic(), meta, rows)
+
+
+def invalidate_hauling_cache() -> None:
+    """清空跨区跑商扫描内存缓存。"""
+    with _HAULING_CACHE_LOCK:
+        _HAULING_CACHE.clear()
+
+
+register_cache_invalidator(invalidate_hauling_cache)
 
 
 _HUB_SYS_BY_REGION: dict[int, int] = {

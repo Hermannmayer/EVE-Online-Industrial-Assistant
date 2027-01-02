@@ -9,6 +9,7 @@ import threading
 import time
 from typing import Any
 
+from core.cache_generation import register_cache_invalidator
 from core.logger import log
 from domain.formulas import calc_job_cost_fees
 from domain.market_depth import sell_price_reliable
@@ -194,6 +195,15 @@ def _lp_cache_set(
             oldest_key = min(_LP_CACHE, key=lambda k: _LP_CACHE[k][0])
             _LP_CACHE.pop(oldest_key, None)
         _LP_CACHE[key] = (now, all_rows, factions, corps)
+
+
+def invalidate_lp_cache() -> None:
+    """清空 LP 商店兑换率计算缓存。"""
+    with _LP_CACHE_LOCK:
+        _LP_CACHE.clear()
+
+
+register_cache_invalidator(invalidate_lp_cache)
 
 
 def get_lp_exchange_rates(

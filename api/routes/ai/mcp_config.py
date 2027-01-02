@@ -188,9 +188,20 @@ def get_ai_usage(session_id: str | None = None) -> dict[str, Any]:
     ctx_tokens = _BASE_PROMPT_OVERHEAD_TOKENS + sum(_estimate_message_tokens(m) for m in messages)
     ctx_window = max(1, int(cfg.effective_context_window))
     ratio = round(ctx_tokens / ctx_window, 4)
+    prompt_tokens = int(usage.get("prompt_tokens") or 0)
+    completion_tokens = int(usage.get("completion_tokens") or 0)
+    cached_tokens = int(usage.get("cached_tokens") or 0)
+    reasoning_tokens = int(usage.get("reasoning_tokens") or 0)
     return {
         "usage_today": usage,
         "usage_text": text,
+        "call_count": int(usage.get("count") or 0),
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "cached_tokens": cached_tokens,
+        "reasoning_tokens": reasoning_tokens,
+        "total_tokens": prompt_tokens + completion_tokens,
+        "cost_cny": float(usage.get("cost_cny") or 0.0),
         "context_tokens": ctx_tokens,
         "base_overhead_tokens": _BASE_PROMPT_OVERHEAD_TOKENS,
         "context_window": ctx_window,

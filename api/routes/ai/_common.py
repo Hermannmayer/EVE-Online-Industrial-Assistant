@@ -80,6 +80,10 @@ _PROPOSAL_TOOL_NAMES = frozenset(
         "watchlist.propose_delete",
         "trade.propose_cart",
         "courier.manage_systems",
+        "sync.trigger",
+        "esi.set_waypoint",
+        "esi.open_contract",
+        "esi.open_market",
     }
 )
 
@@ -109,6 +113,7 @@ _DISPLAYABLE_PROPOSAL_KINDS = frozenset(
         "watchlist_delete",
         "trade_cart_apply",
         "courier_systems_update",
+        "app_control",
         "composite",
     }
 )
@@ -124,6 +129,7 @@ _APPLIABLE_PROPOSAL_KINDS = frozenset(
         "watchlist_delete",
         "trade_cart_apply",
         "courier_systems_update",
+        "app_control",
         "composite",
     }
 )
@@ -219,7 +225,7 @@ def _append_audit_entry(entry: dict[str, Any]) -> None:
         _AUDIT_LOG.append(record)
         if len(_AUDIT_LOG) > _AUDIT_MAX_ITEMS:
             del _AUDIT_LOG[:-_AUDIT_MAX_ITEMS]
-    _save_audit_undo_state()
+        _save_audit_undo_state()
 
 
 def _sse(payload: dict[str, Any]) -> str:
@@ -333,7 +339,7 @@ def _fast_model_compact_summary(
                 {
                     "role": "system",
                     "content": (
-                        "你是对话压缩摘要器。请将以下 EVE 工业助手历史对话浓缩为简洁的中文要点列表，"
+                        "你是对话压缩摘要器。请将以下 EVE 商人助手历史对话浓缩为简洁的中文要点列表，"
                         "务必保留所有 type_id、#plan_id、角色名、星系名与 ISK 金额数字，不超过 800 字。"
                     ),
                 },

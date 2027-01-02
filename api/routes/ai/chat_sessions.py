@@ -113,10 +113,7 @@ def _compact_session_messages(
         else:
             summary = ""
     new_messages.extend(recent)
-    ai_chat_store.truncate_from(0, session_id=session_id)
-    for msg in new_messages:
-        ai_chat_store.append_message(msg, session_id=session_id)
-    persisted = ai_chat_store.load_messages(session_id)
+    persisted = ai_chat_store.replace_session_messages(session_id, new_messages)
     after_tokens = _BASE_PROMPT_OVERHEAD_TOKENS + sum(_estimate_message_tokens(m) for m in persisted)
     return {
         "ok": True,
@@ -130,8 +127,7 @@ def _compact_session_messages(
 
 @router.post("/sessions/{session_id}/compact")
 def compact_chat_session(session_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    """对指定会话执行双模式（提取式 / 快模型）历史压缩并归档原文。"""
-    ai_chat_store.switch_session(session_id)
+    """对指定会话执行双模式（提取式 / 快模型）历史压缩并归档原文，不切换全局活跃会话。"""
     cfg = load_ai_config() if is_configured() else None
     req_mode = str((payload or {}).get("mode") or getattr(cfg, "compact_mode", "extractive") or "extractive")
     return _compact_session_messages(session_id, mode=req_mode, cfg=cfg)
@@ -151,10 +147,9 @@ def export_chat_session(session_id: str) -> dict[str, Any]:
 
 @router.post("/sessions/{session_id}/clear")
 def clear_chat_session(session_id: str) -> dict[str, Any]:
-    """清空指定会话的消息历史。"""
-    ai_chat_store.switch_session(session_id)
-    ai_chat_store.clear()
-    return {"ok": True, "session_id": ai_chat_store.active_session_id(), "messages": []}
+    """清空指定会话的消息历史，不切换或污染全局活跃会话。"""
+    ok = ai_chat_store.clear_session(session_id)
+    return {"ok": ok, "session_id": session_id, "messages": []}
 
 
 @router.delete("/sessions/{session_id}")

@@ -42,13 +42,28 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             self.send_error(400, "invalid state")
             return
         self.server.pending = params
-        body = (
-            "<!doctype html><html><head><meta charset='utf-8'><title>已收到授权回调</title></head>"
-            "<body style='font-family:sans-serif;padding:2rem;line-height:1.6'>"
-            "<h2 style='margin:0 0 .5rem'>已收到授权回调</h2>"
-            "<p style='margin:0'>正在助手内换取令牌并同步角色技能，请返回软件查看进度；此窗口可随时关闭。</p>"
-            "</body></html>"
-        ).encode()
+        from services.infra.ui_text import is_english
+
+        if is_english():
+            html = (
+                "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+                "<title>Authorization Received</title></head>"
+                "<body style='font-family:sans-serif;padding:2rem;line-height:1.6'>"
+                "<h2 style='margin:0 0 .5rem'>Authorization Received</h2>"
+                "<p style='margin:0'>Exchanging token and syncing character skills in the assistant. "
+                "Please return to the app to check progress; you may close this window.</p>"
+                "</body></html>"
+            )
+        else:
+            html = (
+                "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
+                "<title>已收到授权回调</title></head>"
+                "<body style='font-family:sans-serif;padding:2rem;line-height:1.6'>"
+                "<h2 style='margin:0 0 .5rem'>已收到授权回调</h2>"
+                "<p style='margin:0'>正在助手内换取令牌并同步角色技能，请返回软件查看进度；此窗口可随时关闭。</p>"
+                "</body></html>"
+            )
+        body = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

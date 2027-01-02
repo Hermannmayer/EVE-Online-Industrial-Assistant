@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import datetime
 from typing import Any
@@ -193,15 +194,17 @@ async def get_item_live_orders(
     """实时 10 档买卖 ESI 挂单（5 分钟内存缓存；支持五大中心名、纯数字 region_id 与自定义 source_id）。"""
     from services.market import market_source_registry as _ms_reg
 
-    norm_sid = _ms_reg.resolve_source_id(region)
-    is_builtin, builtin_rid = _ms_reg.is_builtin_region_source(norm_sid)
-    if is_builtin:
-        region_id = int(builtin_rid)
-    elif str(region).strip().isdigit():
-        region_id = int(str(region).strip())
-    else:
+    def _resolve_region_id_sync() -> int:
+        norm_sid = _ms_reg.resolve_source_id(region)
+        is_builtin, builtin_rid = _ms_reg.is_builtin_region_source(norm_sid)
+        if is_builtin:
+            return int(builtin_rid)
+        if str(region).strip().isdigit():
+            return int(str(region).strip())
         src = _ms_reg.get_source(norm_sid)
-        region_id = int(src["region_id"]) if src and src.get("region_id") else int(_JITA_RID)
+        return int(src["region_id"]) if src and src.get("region_id") else int(_JITA_RID)
+
+    region_id = await asyncio.to_thread(_resolve_region_id_sync)
     cache_key = f"{int(type_id)}:{region_id}"
     now = time.time()
 

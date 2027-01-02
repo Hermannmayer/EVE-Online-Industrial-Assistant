@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
 from typing import Any
 
 from core.constants import TRADE_HUB_SYSTEM_IDS
@@ -13,27 +14,188 @@ _ESI_UI_LOCK = threading.Lock()
 _LAST_ESI_UI_TS = 0.0
 _ESI_UI_MIN_INTERVAL_S = 1.0
 
+_CONTROL_PROPOSAL_TTL_S = 600.0
+_CONTROL_PROPOSAL_MAX = 128
+_CONTROL_PROPOSALS_LOCK = threading.Lock()
+_ISSUED_CONTROL_PROPOSALS: dict[str, tuple[float, dict[str, Any]]] = {}
+
 _VALID_PAGES = frozenset({"query", "estimate", "industry", "trade", "watchlist", "contract", "storage"})
 _SYNC_DOMAIN_SET = frozenset(
     {"prices", "contracts", "system_kills", "character_esi", "industry", "history", "lp_store", "stale"}
 )
 
 
-def _require_confirm_if_needed(action_label: str, args: dict[str, Any]) -> dict[str, Any] | None:
-    """在持久化执行模式为 confirm 时，要求显式 `confirmed=True` 才执行副作用工具。"""
-    if args.get("confirmed") is True:
-        return None
+def _is_auto_execution_mode() -> bool:
+    """判断当前持久化 AI 配置是否处于 `auto` 执行模式（绝不信任模型自传参数）。"""
     from services.ai.ai_settings import is_configured, load_ai_config
 
-    if is_configured():
-        exec_mode = str(getattr(load_ai_config(), "execution_mode", "confirm") or "confirm").strip().lower()
-        if exec_mode == "auto":
-            return None
+    if not is_configured():
+        return False
+    exec_mode = str(getattr(load_ai_config(), "execution_mode", "confirm") or "confirm").strip().lower()
+    return exec_mode == "auto"
+
+
+def _prune_control_proposals_locked(now: float) -> None:
+    expired = [pid for pid, (ts, _rec) in _ISSUED_CONTROL_PROPOSALS.items() if (now - ts) >= _CONTROL_PROPOSAL_TTL_S]
+    for pid in expired:
+        _ISSUED_CONTROL_PROPOSALS.pop(pid, None)
+    if len(_ISSUED_CONTROL_PROPOSALS) > _CONTROL_PROPOSAL_MAX:
+        overflow = len(_ISSUED_CONTROL_PROPOSALS) - _CONTROL_PROPOSAL_MAX
+        oldest = sorted(_ISSUED_CONTROL_PROPOSALS.items(), key=lambda kv: kv[1][0])[:overflow]
+        for pid, _val in oldest:
+            _ISSUED_CONTROL_PROPOSALS.pop(pid, None)
+
+
+def issue_control_proposal(
+    action: str,
+    title: str,
+    action_args: dict[str, Any],
+    *,
+    items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """在服务端签发带 TTL 的 `app_control` 提案并保存可信动作载荷，供用户确认后一次性消费。"""
+    pid = f"ctrl_{uuid.uuid4().hex[:16]}"
+    now = time.monotonic()
+    record = {"action": str(action), "title": str(title), "args": dict(action_args)}
+    with _CONTROL_PROPOSALS_LOCK:
+        _prune_control_proposals_locked(now)
+        _ISSUED_CONTROL_PROPOSALS[pid] = (now, record)
+        _prune_control_proposals_locked(now)
+    return {
+        "proposal_id": pid,
+        "kind": "app_control",
+        "action": str(action),
+        "title": str(title),
+        "items": items,
+    }
+
+
+def consume_control_proposal(proposal_id: str) -> tuple[dict[str, Any] | None, str | None]:
+    """校验并一次性消费服务端签发的 `app_control` 提案；未签发或已过期返回 `(None, error_code)`。"""
+    pid = str(proposal_id or "").strip()
+    if not pid:
+        return None, "control_token_missing"
+    now = time.monotonic()
+    with _CONTROL_PROPOSALS_LOCK:
+        entry = _ISSUED_CONTROL_PROPOSALS.pop(pid, None)
+        _prune_control_proposals_locked(now)
+    if entry is None:
+        return None, "control_token_invalid"
+    issued_at, record = entry
+    if (now - issued_at) >= _CONTROL_PROPOSAL_TTL_S:
+        return None, "control_token_expired"
+    return dict(record), None
+
+
+def _run_sync_action(args: dict[str, Any]) -> dict[str, Any]:
+    from services.esi import data_sync_service
+
+    requested = list(args.get("domains") or ["stale"])
+    force = bool(args.get("force", False))
+    region_id = int(args.get("region_id") or 10000002)
+    target_domains = None if "stale" in requested else requested
+    if target_domains is None:
+        force = False
+    res = data_sync_service.run_data_sync(target_domains, force=force, region_id=region_id)
+    return {"ok": True, "domains": requested, "force": force, "region_id": region_id, "result": res}
+
+
+def _run_esi_set_waypoint(args: dict[str, Any]) -> dict[str, Any]:
+    from services.esi import esi_oauth_service
+
+    limit_err = _check_esi_rate_limit()
+    if limit_err:
+        return {"ok": False, "code": "rate_limited", "message": limit_err}
+    char = _resolve_authorized_char(str(args.get("char_name") or ""))
+    if char is None:
+        return {
+            "ok": False,
+            "code": "not_authorized",
+            "message": "尚未授权任何 ESI 角色。请前往「ESI 授权管理」登录角色并勾选 `esi-ui.write_waypoint.v1` 权限。",
+        }
+    dst_id = int(args.get("destination_id") or 0)
+    if dst_id <= 0:
+        return {"ok": False, "code": "invalid_destination", "message": "缺少有效的 destination_id"}
+    res = esi_oauth_service.set_autopilot_waypoint(
+        int(char["character_id"]),
+        dst_id,
+        add_to_beginning=bool(args.get("add_to_beginning", False)),
+        clear_other_waypoints=bool(args.get("clear_other_waypoints", False)),
+    )
+    if res.get("code") == "missing_scope":
+        res["message"] = "当前角色缺少 `esi-ui.write_waypoint.v1` 权限，请前往「ESI 授权管理」勾选该权限并重新授权。"
+    return res
+
+
+def _run_esi_open_contract(args: dict[str, Any]) -> dict[str, Any]:
+    from services.esi import esi_oauth_service
+
+    limit_err = _check_esi_rate_limit()
+    if limit_err:
+        return {"ok": False, "code": "rate_limited", "message": limit_err}
+    char = _resolve_authorized_char(str(args.get("char_name") or ""))
+    if char is None:
+        return {
+            "ok": False,
+            "code": "not_authorized",
+            "message": "尚未授权任何 ESI 角色。请前往「ESI 授权管理」登录角色并勾选 `esi-ui.open_window.v1` 权限。",
+        }
+    contract_id = int(args.get("contract_id") or 0)
+    if contract_id <= 0:
+        return {"ok": False, "code": "invalid_contract_id", "message": "缺少有效的 contract_id"}
+    res = esi_oauth_service.open_contract_in_game(int(char["character_id"]), contract_id)
+    if res.get("code") == "missing_scope":
+        res["message"] = "当前角色缺少 `esi-ui.open_window.v1` 权限，请前往「ESI 授权管理」勾选该权限并重新授权。"
+    return res
+
+
+def _run_esi_open_market(args: dict[str, Any]) -> dict[str, Any]:
+    from services.esi import esi_oauth_service
+
+    limit_err = _check_esi_rate_limit()
+    if limit_err:
+        return {"ok": False, "code": "rate_limited", "message": limit_err}
+    char = _resolve_authorized_char(str(args.get("char_name") or ""))
+    if char is None:
+        return {
+            "ok": False,
+            "code": "not_authorized",
+            "message": "尚未授权任何 ESI 角色。请前往「ESI 授权管理」登录角色并勾选 `esi-ui.open_window.v1` 权限。",
+        }
+    type_id = int(args.get("type_id") or 0)
+    if type_id <= 0:
+        return {"ok": False, "code": "invalid_type_id", "message": "缺少有效的 type_id"}
+    fn = getattr(esi_oauth_service, "open_market_in_game", None) or getattr(
+        esi_oauth_service, "open_market_details", None
+    )
+    if callable(fn):
+        res = fn(int(char["character_id"]), type_id)
+        if isinstance(res, dict) and res.get("code") == "missing_scope":
+            res["message"] = "当前角色缺少 `esi-ui.open_window.v1` 权限，请前往「ESI 授权管理」勾选该权限并重新授权。"
+        return dict(res) if isinstance(res, dict) else {"ok": True, "result": res}
     return {
         "ok": False,
-        "code": "confirmation_required",
-        "message": f"当前为确认模式（confirm），执行「{action_label}」前请先向用户确认；用户确认后再传入 confirmed=true 重试。",
+        "code": "not_supported_yet",
+        "message": (
+            "当前后端尚未内置远程打开市场窗口接口，请先使用 `ui.navigate(page='query')` 在软件内查看该物品行情，"
+            "或在「ESI 授权管理」确认已勾选 `esi-ui.open_window.v1` 权限。"
+        ),
     }
+
+
+def execute_issued_control_action(record: dict[str, Any]) -> dict[str, Any]:
+    """执行已通过服务端令牌校验的 `app_control` 动作载荷。"""
+    action = str(record.get("action") or "")
+    args = dict(record.get("args") or {})
+    if action == "sync.trigger":
+        return _run_sync_action(args)
+    if action == "esi.set_waypoint":
+        return _run_esi_set_waypoint(args)
+    if action == "esi.open_contract":
+        return _run_esi_open_contract(args)
+    if action == "esi.open_market":
+        return _run_esi_open_market(args)
+    return {"ok": False, "code": "unsupported_action", "message": f"不支持的控制动作：{action}"}
 
 
 def _check_esi_rate_limit() -> str | None:
@@ -104,12 +266,7 @@ def _h_ui_select_entity(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_sync_trigger(args: dict[str, Any]) -> dict[str, Any]:
-    """调用 `services.esi.data_sync_service` 触发指定数据域同步。"""
-    confirm_err = _require_confirm_if_needed("触发数据同步", args)
-    if confirm_err is not None:
-        return confirm_err
-    from services.esi import data_sync_service
-
+    """在 confirm 模式下签发 `app_control` 提案待用户点击确认；auto 模式直接触发数据同步。"""
     raw_domains = args.get("domains") or []
     if isinstance(raw_domains, str):
         raw_domains = [raw_domains]
@@ -117,21 +274,26 @@ def _h_sync_trigger(args: dict[str, Any]) -> dict[str, Any]:
     if not requested:
         single = str(args.get("domain") or "stale").strip()
         requested = [single] if single in _SYNC_DOMAIN_SET else ["stale"]
-    force = bool(args.get("force", False))
+    force = False if "stale" in requested else bool(args.get("force", False))
     region_id = int(args.get("region_id") or 10000002)
+    norm_args = {"domains": requested, "force": force, "region_id": region_id}
 
-    if "stale" in requested:
-        target_domains = None
-        force = False
-    else:
-        target_domains = requested
-
-    res = data_sync_service.run_data_sync(
-        target_domains,
-        force=force,
-        region_id=region_id,
-    )
-    return {"domains": requested, "force": force, "region_id": region_id, "result": res}
+    if not _is_auto_execution_mode():
+        return issue_control_proposal(
+            "sync.trigger",
+            "触发数据同步",
+            norm_args,
+            items=[
+                {
+                    "action": "sync.trigger",
+                    "name": f"同步数据域：{', '.join(requested)}",
+                    "domains": requested,
+                    "force": force,
+                    "region_id": region_id,
+                }
+            ],
+        )
+    return _run_sync_action(norm_args)
 
 
 def _h_courier_scan(args: dict[str, Any]) -> dict[str, Any]:
@@ -259,95 +421,77 @@ def _h_courier_manage_systems(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _h_esi_set_waypoint(args: dict[str, Any]) -> dict[str, Any]:
-    """调用 ESI 远程设置自动驾驶航点（含确认门控、限流与未授权引导）。"""
-    confirm_err = _require_confirm_if_needed("设置游戏内自动驾驶航点", args)
-    if confirm_err is not None:
-        return confirm_err
-    from services.esi import esi_oauth_service
-
-    limit_err = _check_esi_rate_limit()
-    if limit_err:
-        return {"ok": False, "code": "rate_limited", "message": limit_err}
-    char = _resolve_authorized_char(str(args.get("char_name") or ""))
-    if char is None:
-        return {
-            "ok": False,
-            "code": "not_authorized",
-            "message": "尚未授权任何 ESI 角色。请前往「ESI 授权管理」登录角色并勾选 `esi-ui.write_waypoint.v1` 权限。",
-        }
+    """在 confirm 模式下签发 `app_control` 提案；auto 模式直接调用 ESI 设置自动驾驶航点。"""
     dst_id = int(args.get("destination_id") or 0)
     if dst_id <= 0:
         return {"ok": False, "code": "invalid_destination", "message": "缺少有效的 destination_id"}
-    res = esi_oauth_service.set_autopilot_waypoint(
-        int(char["character_id"]),
-        dst_id,
-        add_to_beginning=bool(args.get("add_to_beginning", False)),
-        clear_other_waypoints=bool(args.get("clear_other_waypoints", False)),
-    )
-    if res.get("code") == "missing_scope":
-        res["message"] = "当前角色缺少 `esi-ui.write_waypoint.v1` 权限，请前往「ESI 授权管理」勾选该权限并重新授权。"
-    return res
+    norm_args = {
+        "destination_id": dst_id,
+        "char_name": str(args.get("char_name") or ""),
+        "add_to_beginning": bool(args.get("add_to_beginning", False)),
+        "clear_other_waypoints": bool(args.get("clear_other_waypoints", False)),
+    }
+    if not _is_auto_execution_mode():
+        return issue_control_proposal(
+            "esi.set_waypoint",
+            "设置游戏内自动驾驶航点",
+            norm_args,
+            items=[
+                {
+                    "action": "esi.set_waypoint",
+                    "name": f"设置航点：{dst_id}",
+                    **norm_args,
+                }
+            ],
+        )
+    return _run_esi_set_waypoint(norm_args)
 
 
 def _h_esi_open_contract(args: dict[str, Any]) -> dict[str, Any]:
-    """调用 ESI 远程在 EVE 客户端打开合同窗口（含确认门控、限流与未授权引导）。"""
-    confirm_err = _require_confirm_if_needed("在游戏内打开合同窗口", args)
-    if confirm_err is not None:
-        return confirm_err
-    from services.esi import esi_oauth_service
-
-    limit_err = _check_esi_rate_limit()
-    if limit_err:
-        return {"ok": False, "code": "rate_limited", "message": limit_err}
-    char = _resolve_authorized_char(str(args.get("char_name") or ""))
-    if char is None:
-        return {
-            "ok": False,
-            "code": "not_authorized",
-            "message": "尚未授权任何 ESI 角色。请前往「ESI 授权管理」登录角色并勾选 `esi-ui.open_window.v1` 权限。",
-        }
+    """在 confirm 模式下签发 `app_control` 提案；auto 模式直接调用 ESI 打开合同窗口。"""
     contract_id = int(args.get("contract_id") or 0)
     if contract_id <= 0:
         return {"ok": False, "code": "invalid_contract_id", "message": "缺少有效的 contract_id"}
-    res = esi_oauth_service.open_contract_in_game(int(char["character_id"]), contract_id)
-    if res.get("code") == "missing_scope":
-        res["message"] = "当前角色缺少 `esi-ui.open_window.v1` 权限，请前往「ESI 授权管理」勾选该权限并重新授权。"
-    return res
+    norm_args = {
+        "contract_id": contract_id,
+        "char_name": str(args.get("char_name") or ""),
+    }
+    if not _is_auto_execution_mode():
+        return issue_control_proposal(
+            "esi.open_contract",
+            "在游戏内打开合同窗口",
+            norm_args,
+            items=[
+                {
+                    "action": "esi.open_contract",
+                    "name": f"打开合同：{contract_id}",
+                    **norm_args,
+                }
+            ],
+        )
+    return _run_esi_open_contract(norm_args)
 
 
 def _h_esi_open_market(args: dict[str, Any]) -> dict[str, Any]:
-    """调用 ESI 远程在游戏内打开市场详情（当前未实现时给出清晰引导）。"""
-    confirm_err = _require_confirm_if_needed("在游戏内打开市场详情", args)
-    if confirm_err is not None:
-        return confirm_err
-    from services.esi import esi_oauth_service
-
-    limit_err = _check_esi_rate_limit()
-    if limit_err:
-        return {"ok": False, "code": "rate_limited", "message": limit_err}
-    char = _resolve_authorized_char(str(args.get("char_name") or ""))
-    if char is None:
-        return {
-            "ok": False,
-            "code": "not_authorized",
-            "message": "尚未授权任何 ESI 角色。请前往「ESI 授权管理」登录角色并勾选 `esi-ui.open_window.v1` 权限。",
-        }
+    """在 confirm 模式下签发 `app_control` 提案；auto 模式直接调用 ESI 打开市场详情。"""
     type_id = int(args.get("type_id") or 0)
     if type_id <= 0:
         return {"ok": False, "code": "invalid_type_id", "message": "缺少有效的 type_id"}
-    fn = getattr(esi_oauth_service, "open_market_in_game", None) or getattr(
-        esi_oauth_service, "open_market_details", None
-    )
-    if callable(fn):
-        res = fn(int(char["character_id"]), type_id)
-        if isinstance(res, dict) and res.get("code") == "missing_scope":
-            res["message"] = "当前角色缺少 `esi-ui.open_window.v1` 权限，请前往「ESI 授权管理」勾选该权限并重新授权。"
-        return dict(res) if isinstance(res, dict) else {"ok": True, "result": res}
-    return {
-        "ok": False,
-        "code": "not_supported_yet",
-        "message": (
-            "当前后端尚未内置远程打开市场窗口接口，请先使用 `ui.navigate(page='query')` 在软件内查看该物品行情，"
-            "或在「ESI 授权管理」确认已勾选 `esi-ui.open_window.v1` 权限。"
-        ),
+    norm_args = {
+        "type_id": type_id,
+        "char_name": str(args.get("char_name") or ""),
     }
+    if not _is_auto_execution_mode():
+        return issue_control_proposal(
+            "esi.open_market",
+            "在游戏内打开市场详情",
+            norm_args,
+            items=[
+                {
+                    "action": "esi.open_market",
+                    "name": f"打开市场：{type_id}",
+                    **norm_args,
+                }
+            ],
+        )
+    return _run_esi_open_market(norm_args)

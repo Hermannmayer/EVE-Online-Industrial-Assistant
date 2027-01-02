@@ -92,6 +92,37 @@ def _validate_plan_update_changes(raw_changes: dict[str, Any]) -> tuple[dict[str
             if not sval:
                 return None, "角色名 char_name 不能为空字符串"
             cleaned[key] = sval
+        elif key in ("mat_hub", "sell_hub"):
+            from core.constants import TRADE_HUB_IDS
+            from services.market import market_source_registry as ms_reg
+
+            sval = str(val or "").strip()
+            if not sval:
+                return None, f"{key} 不能为空字符串"
+            low = sval.lower()
+            is_valid = sval in TRADE_HUB_IDS or low in {h.lower() for h in TRADE_HUB_IDS}
+            if not is_valid and ":" in sval:
+                prefix, _, rest = sval.partition(":")
+                prefix_l = prefix.strip().lower()
+                rest_s = rest.strip()
+                if prefix_l in ("region", "station", "structure") and rest_s.isdigit():
+                    norm_sid = f"{prefix_l}:{int(rest_s)}"
+                    is_valid = (prefix_l == "region" and int(rest_s) in ms_reg.BUILTIN_REGION_IDS) or (
+                        ms_reg.get_source(norm_sid) is not None
+                    )
+            if not is_valid:
+                return None, f"无效的市场中心/数据源 {key}：{sval}"
+            cleaned[key] = sval
+        elif key in ("mat_hangar_id", "deposit_hangar_id"):
+            if val is None:
+                cleaned[key] = None
+            elif isinstance(val, bool) or not isinstance(val, (int, float)) or not float(val).is_integer():
+                return None, f"机库 ID {key} 必须是正整数或 null"
+            else:
+                ival = int(val)
+                if ival <= 0:
+                    return None, f"机库 ID {key} 必须大于 0（收到 {ival}）"
+                cleaned[key] = ival
         else:
             cleaned[key] = val
     return cleaned, None
@@ -210,13 +241,56 @@ def _rollback_undo_record(record: dict[str, Any]) -> int:
     if kind == "courier_systems_update":
         key_name = str(record.get("key_name") or "courier_avoid_systems")
         prev_list = [int(x) for x in (record.get("prev_list") or []) if str(x).isdigit()]
-        settings = user_settings.load_settings()
-        settings[key_name] = prev_list
-        user_settings.save_settings(settings)
+
+        def _restore(current: dict[str, Any]) -> dict[str, Any]:
+            current[key_name] = prev_list
+            return current
+
+        user_settings.update_settings(_restore)
         return len(record.get("ids") or [])
     if kind == "trade_cart_apply":
+        from services.market.trade_cart_service import _read_list_type
+
         cart = TradeCartService()
         cart.load()
+        delta_entries = record.get("delta_entries")
+        if isinstance(delta_entries, list):
+            changed = 0
+            for entry in reversed(delta_entries):
+                if not isinstance(entry, dict):
+                    continue
+                target_key = tuple(entry.get("key") or ())
+                if len(target_key) != 6:
+                    continue
+                old_qty = entry.get("old_qty")
+                delta_qty = int(entry.get("delta_qty") or 0)
+                for idx in range(len(cart._items) - 1, -1, -1):
+                    it = cart._items[idx]
+                    it_key = (
+                        int(it.get("type_id") or 0),
+                        str(it.get("from_hub") or ""),
+                        str(it.get("to_hub") or ""),
+                        str(it.get("from_mode") or ""),
+                        str(it.get("to_mode") or ""),
+                        _read_list_type(it.get("list_type")),
+                    )
+                    if it_key != target_key:
+                        continue
+                    if old_qty is None:
+                        rem_qty = int(it.get("qty") or 0) - delta_qty
+                        if rem_qty <= 0:
+                            cart._items.pop(idx)
+                        else:
+                            it["qty"] = rem_qty
+                    else:
+                        cur_qty = int(it.get("qty") or 0)
+                        restored_qty = max(1, cur_qty - delta_qty)
+                        it["qty"] = restored_qty
+                    changed += 1
+                    break
+            cart.rebuild()
+            cart.save()
+            return changed
         prev_items = record.get("prev_items")
         if isinstance(prev_items, list):
             cart._items = prev_items
