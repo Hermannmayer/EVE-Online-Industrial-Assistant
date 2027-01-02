@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 
 from core.logger import log
 from services.infra.database_manager import get_db
@@ -18,6 +20,32 @@ from .schemas import (
 )
 
 router = APIRouter()
+
+
+class NpcStationItem(BaseModel):
+    station_id: int
+    station_name: str
+    solar_system_id: int
+    solar_system_name: str
+    security: float
+    security_band: str
+    region_id: int
+    region_name: str
+    corp_id: int
+    corp_name: str
+    highsec_jumps: int | None = None
+    shortest_jumps: int | None = None
+
+
+class LpCorpStationsResponse(BaseModel):
+    corp_id: int
+    corp_name: str
+    en_corp_name: str
+    origin_system_id: int
+    origin_system_name: str
+    total_stations: int
+    highsec_stations: int
+    stations: list[NpcStationItem]
 
 
 def _resolve_lp_hangar_params(
@@ -291,3 +319,24 @@ def pulse_lp_bpc_gaps(
             2,
         )
     return gaps
+
+
+@router.get("/lp/corp-stations", response_model=LpCorpStationsResponse)
+async def pulse_lp_corp_stations(
+    corp_id: int = Query(..., ge=1),
+    region_id: int = Query(default=_DEFAULT_REGION_ID),
+    origin_system_id: int | None = Query(default=None),
+    highsec_only: bool = Query(default=False),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, Any]:
+    """查询指定 NPC 军团全宇宙支持 LP 商店兑换的空间站及距市场枢纽的跳数。"""
+    from services.importers.npc_store_locations import get_lp_corp_stations
+
+    return await asyncio.to_thread(
+        get_lp_corp_stations,
+        int(corp_id),
+        region_id=int(region_id),
+        origin_system_id=origin_system_id,
+        highsec_only=bool(highsec_only),
+        limit=int(limit),
+    )

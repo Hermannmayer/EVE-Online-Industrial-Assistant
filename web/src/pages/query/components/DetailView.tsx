@@ -12,6 +12,7 @@ import { HubPricePanel } from "./HubPricePanel";
 import { LiveOrdersPanel, type LiveOrdersPanelProps } from "./LiveOrdersPanel";
 import { MaterialsPanel, type MaterialsPanelProps } from "./MaterialsPanel";
 import { RefinePanel, type RefinePanelProps } from "./RefinePanel";
+import { BpoNpcQuickButton } from "./BpoNpcSellerModal";
 
 interface DetailViewProps {
   selectedId: number;
@@ -67,6 +68,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <BpoNpcQuickButton typeId={selectedId} />
           {onOpenMarketInGame && (
             <RhineButton
               size="compact"

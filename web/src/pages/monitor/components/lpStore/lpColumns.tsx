@@ -12,7 +12,9 @@ export interface LpColumnsOptions {
   onToggleFavCorp: (corpName: string) => void;
   priceBasis: LpPriceBasis;
   selectedOfferId?: number;
+  selectedStationCorpId?: number;
   onOpenBpcPanel: (row: LpRow) => void;
+  onOpenCorpStations?: (corpId: number, corpName: string) => void;
   onSelectItem?: LpStorePaneProps["onSelectItem"];
   onAskAi?: LpStorePaneProps["onAskAi"];
   t: TFunction;
@@ -23,7 +25,9 @@ export function buildLpColumns({
   onToggleFavCorp,
   priceBasis,
   selectedOfferId,
+  selectedStationCorpId,
   onOpenBpcPanel,
+  onOpenCorpStations,
   onSelectItem,
   t,
 }: LpColumnsOptions): ColumnDef<LpRow, unknown>[] {
@@ -275,7 +279,7 @@ export function buildLpColumns({
     {
       id: "actions",
       header: t("monitor.common.actions"),
-      size: 118,
+      size: 168,
       enableSorting: false,
       meta: { align: "right" },
       cell: (c) => {
@@ -283,6 +287,18 @@ export function buildLpColumns({
         const isBpc = String(row.offer_type || "").toLowerCase() === "bpc";
         return (
           <div className="inline-flex items-center gap-1">
+            {onOpenCorpStations && row.corp_id > 0 && (
+              <RhineButton
+                size="compact"
+                variant={selectedStationCorpId === row.corp_id ? "primary" : "default"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenCorpStations(row.corp_id, row.corp_name);
+                }}
+              >
+                {t("monitor.lp.exchangeStationsShort")}
+              </RhineButton>
+            )}
             {isBpc && (
               <RhineButton
                 size="compact"

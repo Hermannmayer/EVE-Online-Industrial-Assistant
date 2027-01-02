@@ -120,7 +120,7 @@ async def write_stations():
         ss_rows = []
         for sid_str, sd in ss_data.items():
             service_id = int(sid_str) if not isinstance(sid_str, int) else sid_str
-            raw_service_name = sd.get("serviceName", "") or ""
+            raw_service_name = sd.get("serviceNameID") or sd.get("serviceName") or ""
             if isinstance(raw_service_name, dict):
                 raw_service_name = raw_service_name.get("en") or raw_service_name.get("zh") or ""
             service_name = str(raw_service_name)
@@ -429,9 +429,11 @@ async def write_research():
         research_count = (await c.fetchone())[0]
         c = await db.execute("SELECT COUNT(*) FROM npc_corporation")
         corp_count = (await c.fetchone())[0]
+        c = await db.execute("SELECT COUNT(*) FROM npc_corporation_trade")
+        trade_count = (await c.fetchone())[0]
         c = await db.execute("SELECT COUNT(*) FROM agent")
         agent_count = (await c.fetchone())[0]
-        if research_count > 0 and corp_count > 0 and agent_count > 0:
+        if research_count > 0 and corp_count > 0 and trade_count > 0 and agent_count > 0:
             log.info("research 相关表已就绪，跳过")
             return
 
@@ -469,21 +471,40 @@ async def write_research():
     nc_data = _ensure_dict(await load_yaml_async("npcCorporations.yaml"))
     if nc_data:
         nc_rows = []
+        trade_rows = []
         for cid_str, cd in nc_data.items():
             corp_id = int(cid_str) if not isinstance(cid_str, int) else cid_str
             nd = cd.get("nameID") or cd.get("name") or {}
             en = (nd.get("en") or "") if isinstance(nd, dict) else ""
             zh = (nd.get("zh") or "") if isinstance(nd, dict) else ""
             nc_rows.append((corp_id, en, zh))
-        if nc_rows:
+            raw_trades = cd.get("corporationTrades") or {}
+            trade_iter = (
+                raw_trades.keys()
+                if isinstance(raw_trades, dict)
+                else raw_trades
+                if isinstance(raw_trades, list)
+                else ()
+            )
+            for raw_tid in trade_iter:
+                try:
+                    trade_rows.append((corp_id, int(raw_tid)))
+                except (TypeError, ValueError):
+                    continue
+        if nc_rows or trade_rows:
             async with _ref_db() as db:
                 for i in range(0, len(nc_rows), BATCH_SIZE):
                     await db.executemany(
                         "INSERT OR REPLACE INTO npc_corporation (corporation_id, en_name, zh_name) VALUES (?, ?, ?)",
                         nc_rows[i : i + BATCH_SIZE],
                     )
+                for i in range(0, len(trade_rows), BATCH_SIZE):
+                    await db.executemany(
+                        "INSERT OR REPLACE INTO npc_corporation_trade (corporation_id, type_id) VALUES (?, ?)",
+                        trade_rows[i : i + BATCH_SIZE],
+                    )
                 await db.commit()
-            log.info(f"npc_corporation 写入完成 ({len(nc_rows)} 条)")
+            log.info("npc_corporation (%s 条) 与 npc_corporation_trade (%s 条) 写入完成", len(nc_rows), len(trade_rows))
 
     ag_data = _ensure_dict(await load_yaml_async("agents.yaml"))
     if not ag_data:

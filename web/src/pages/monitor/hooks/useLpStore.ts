@@ -9,6 +9,7 @@ import { useShellStore } from "../../../stores/useShellStore";
 import type {
   BpcGapsResponse,
   HangarOption,
+  LpCorpStationsResponse,
   LpOfferType,
   LpPriceBasis,
   LpResponse,
@@ -65,6 +66,13 @@ export function useLpStore({
   const [data, setData] = useState<LpResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
 
+  const [stationTarget, setStationTarget] = useState<{ corpId: number; corpName: string } | null>(null);
+  const [stationOriginRegionId, setStationOriginRegionId] = useState<number>(regionId || 10000002);
+  const [stationHighsecOnly, setStationHighsecOnly] = useState<boolean>(false);
+  const [corpStations, setCorpStations] = useState<LpCorpStationsResponse | null>(null);
+  const [corpStationsLoading, setCorpStationsLoading] = useState<boolean>(false);
+  const [corpStationsError, setCorpStationsError] = useState<string | null>(null);
+
   const [hangars, setHangars] = useState<HangarOption[]>([]);
   const [selectedOffer, setSelectedOffer] = useState<LpRow | null>(null);
   const [bpcHangarId, setBpcHangarId] = useState<string>("");
@@ -74,6 +82,7 @@ export function useLpStore({
   const [bpcLoading, setBpcLoading] = useState<boolean>(false);
   const lpReqRef = useRef(0);
   const bpcReqRef = useRef(0);
+  const stationReqRef = useRef(0);
 
   useEffect(() => {
     void apiGet<{ hangars?: HangarOption[]; items?: HangarOption[] }>("/api/system/hangars")
@@ -210,6 +219,69 @@ export function useLpStore({
     [regionId, bpcHangarId, bpcRuns, pushToast, t]
   );
 
+  const loadCorpStations = useCallback(
+    async (targetCorpId: number, originRegId: number, hsOnly: boolean) => {
+      const reqId = ++stationReqRef.current;
+      setCorpStationsLoading(true);
+      setCorpStationsError(null);
+      try {
+        const params = new URLSearchParams({
+          corp_id: String(targetCorpId),
+          region_id: String(originRegId || 10000002),
+          highsec_only: String(hsOnly),
+          limit: "150",
+        });
+        const res = await apiGet<LpCorpStationsResponse>(`/api/pulse/lp/corp-stations?${params.toString()}`);
+        if (reqId !== stationReqRef.current) return;
+        setCorpStations(res);
+      } catch (err) {
+        if (reqId !== stationReqRef.current) return;
+        setCorpStations(null);
+        const msg = t("monitor.common.loadFailed", { error: String(err) });
+        setCorpStationsError(msg);
+        pushToast(t("monitor.lp.corpStationsToastTitle"), msg, "error");
+      } finally {
+        if (reqId === stationReqRef.current) setCorpStationsLoading(false);
+      }
+    },
+    [pushToast, t]
+  );
+
+  const openCorpStations = useCallback(
+    (targetCorpId: number, targetCorpName: string) => {
+      if (!targetCorpId || targetCorpId <= 0) return;
+      const nextOrigin = regionId || 10000002;
+      setStationOriginRegionId(nextOrigin);
+      setStationTarget({ corpId: targetCorpId, corpName: targetCorpName });
+      void loadCorpStations(targetCorpId, nextOrigin, stationHighsecOnly);
+    },
+    [regionId, loadCorpStations, stationHighsecOnly]
+  );
+
+  useEffect(() => {
+    if (!stationTarget) return;
+    void loadCorpStations(stationTarget.corpId, stationOriginRegionId, stationHighsecOnly);
+  }, [stationOriginRegionId, stationHighsecOnly]);
+
+  const refreshCorpStations = useCallback(() => {
+    if (!stationTarget) return;
+    void loadCorpStations(stationTarget.corpId, stationOriginRegionId, stationHighsecOnly);
+  }, [stationTarget, stationOriginRegionId, stationHighsecOnly, loadCorpStations]);
+
+  const closeCorpStations = useCallback(() => {
+    setStationTarget(null);
+    setCorpStations(null);
+    setCorpStationsError(null);
+  }, []);
+
+  const copyStationName = useCallback(
+    (stationName: string) => {
+      void copyToClipboard(stationName);
+      pushToast(t("monitor.lp.copiedStationTitle"), stationName, "success");
+    },
+    [pushToast, t]
+  );
+
   const openBpcPanel = useCallback(
     (row: LpRow) => {
       if (selectedOffer?.offer_id === row.offer_id && selectedOffer?.corp_id === row.corp_id) {
@@ -217,6 +289,8 @@ export function useLpStore({
         setBpcGaps(null);
         return;
       }
+      setStationTarget(null);
+      setCorpStations(null);
       const nextRuns = Math.max(1, row.quantity || 1);
       setBpcRuns(nextRuns);
       setSelectedOffer(row);
@@ -273,13 +347,14 @@ export function useLpStore({
           favoriteCorps,
           onSelectItem,
           onOpenBpcPanel: openBpcPanel,
+          onOpenCorpStations: openCorpStations,
           onToggleFavCorp: toggleFavCorp,
           onAskAi,
           onCopyMultibuy: copyMultibuy,
         },
         t
       ),
-    [favoriteCorps, onSelectItem, openBpcPanel, toggleFavCorp, onAskAi, copyMultibuy, t]
+    [favoriteCorps, onSelectItem, openBpcPanel, openCorpStations, toggleFavCorp, onAskAi, copyMultibuy, t]
   );
 
   const copyBpcMultibuy = useCallback(() => {
@@ -340,6 +415,18 @@ export function useLpStore({
     selectedCorpName,
     rows,
     cleanMultibuy,
+    stationTarget,
+    stationOriginRegionId,
+    setStationOriginRegionId,
+    stationHighsecOnly,
+    setStationHighsecOnly,
+    corpStations,
+    corpStationsLoading,
+    corpStationsError,
+    openCorpStations,
+    refreshCorpStations,
+    closeCorpStations,
+    copyStationName,
     toggleFavCorp,
     loadLp,
     openBpcPanel,

@@ -2,12 +2,13 @@
 
 from fastapi import APIRouter
 
-from . import dashboard, items, prices
+from . import bpo_npc, dashboard, items, prices
 from .prices import _fetch_live_orders_async
 
 router = APIRouter()
 router.include_router(dashboard.router)
 router.include_router(items.router)
 router.include_router(prices.router)
+router.include_router(bpo_npc.router)
 
 __all__ = ["_fetch_live_orders_async", "router"]

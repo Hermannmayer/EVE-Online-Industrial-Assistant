@@ -109,7 +109,7 @@ export interface BatchCostItem {
   cost_price: number;
 }
 
-export type StorageTab = "items" | "blueprints";
+export type StorageTab = "items" | "blueprints" | "bpo_npc";
 
 export type ImportMode = "full" | "incremental";
 

@@ -856,7 +856,9 @@
       "showHistory": "90日趋势图",
       "volume": "体积 {{value}} m³",
       "openMarketInGame": "游戏内打开市场",
-      "openMarketInGameTip": "在游戏客户端中打开该物品的市场详情"
+      "openMarketInGameTip": "在游戏客户端中打开该物品的市场详情",
+      "bpoNpcBtn": "NPC 原图 · {{price}}",
+      "bpoNpcTip": "查看「{{name}}」的 NPC 官售军团与空间站"
     },
     "hub": {
       "buy": "买单 ↓",
@@ -1109,6 +1111,7 @@
       "refresh": "刷新",
       "tabItems": "机库管理",
       "tabBlueprints": "蓝图管理",
+      "tabBpoNpc": "原图 NPC 采购",
       "unconfiguredHangar": "未配置机库",
       "scopeCorp": "军团",
       "scopePersonal": "个人",
@@ -1236,6 +1239,32 @@
       "stats": "当前显示 {{shown}} / {{total}} 张（BPO {{bpo}} · BPC {{bpc}} · 从未使用 {{unused}}）",
       "hint": "右键蓝图可批量修改参数、移动机库、自动填充成本或加入规划"
     },
+    "bpoNpc": {
+      "title": "原图 NPC 采购",
+      "treeTitle": "EVE 蓝图市场分类",
+      "allCategories": "全部 NPC 官售原图",
+      "listTitle": "NPC 官售原图（BPO）",
+      "stationsTitle": "NPC 售卖空间站 · {{name}}",
+      "searchPlaceholder": "搜原图名 / 成品名 / typeID（如 渡鸦）",
+      "sortLabel": "排序",
+      "sortPriceAsc": "官价 低→高",
+      "sortPriceDesc": "官价 高→低",
+      "sortName": "名称 A→Z",
+      "sortCorpCount": "军团数多→少",
+      "originLabel": "跳数起点",
+      "originHangar": "当前机库星系",
+      "onlyUnowned": "仅看未拥有",
+      "ownedBadge": "已有 BPO",
+      "matchCount": "显示 {{shown}} / {{total}} 张",
+      "colBpoName": "原图名称",
+      "colNpcBasePrice": "NPC 官价",
+      "colNpcCorpCount": "军团",
+      "npcPriceBadge": "NPC 官价 {{price}}",
+      "sellerCorpsLabel": "售卖军团（点击过滤）：",
+      "allCorpsBtn": "全部军团",
+      "emptyNoMatch": "未找到匹配的 NPC 官售原图",
+      "selectPrompt": "请在左侧选择一张原图查看售卖军团与空间站"
+    },
     "menus": {
       "copyTypeId": "复制物品 ID",
       "item": {
@@ -1259,6 +1288,7 @@
       },
       "blueprint": {
         "research": "研究分析",
+        "findNpcSeller": "查看原图 NPC 卖家",
         "copyName": "复制蓝图名称",
         "deleteRow": "删除行 ({{count}})",
         "deleteRowSingle": "删除行",

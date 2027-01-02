@@ -23,7 +23,10 @@ export interface StorageMenuHandlers {
   blueprintMenuHandlers: BlueprintContextMenuHandlers;
 }
 
-export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
+export function useStorageMenus(
+  actions: StorageActions,
+  options?: { onFindBpoNpcSeller?: (blueprintTypeId: number) => void }
+): StorageMenuHandlers {
   const { t } = useTranslation();
   const askAi = useShellStore((s) => s.askAi);
   const addAiContextPill = useShellStore((s) => s.addAiContextPill);
@@ -149,6 +152,7 @@ export function useStorageMenus(actions: StorageActions): StorageMenuHandlers {
     },
     blueprintMenuHandlers: {
       onResearch: actions.setResearchTarget,
+      onFindBpoNpcSeller: options?.onFindBpoNpcSeller,
       onCopyNames: handleCopyBlueprintNames,
       onCopyTypeIds: handleCopyBlueprintTypeIds,
       onSendToEstimate: handleSendBlueprintsToEstimate,

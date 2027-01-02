@@ -856,7 +856,9 @@
       "showHistory": "90-day trend chart",
       "volume": "Volume {{value}} m³",
       "openMarketInGame": "Open Market in Game",
-      "openMarketInGameTip": "Open this item market details in the EVE client"
+      "openMarketInGameTip": "Open this item market details in the EVE client",
+      "bpoNpcBtn": "NPC BPO · {{price}}",
+      "bpoNpcTip": "View NPC selling corps and stations for “{{name}}”"
     },
     "hub": {
       "buy": "Buy ↓",
@@ -1109,6 +1111,7 @@
       "refresh": "Refresh",
       "tabItems": "Hangar inventory",
       "tabBlueprints": "Blueprints",
+      "tabBpoNpc": "NPC BPO Sourcing",
       "unconfiguredHangar": "No hangar configured",
       "scopeCorp": "Corp",
       "scopePersonal": "Personal",
@@ -1236,6 +1239,32 @@
       "stats": "Showing {{shown}} / {{total}} (BPO {{bpo}} · BPC {{bpc}} · never used {{unused}})",
       "hint": "Right-click blueprints to edit parameters in bulk, move hangars, auto-fill costs, or add to plans"
     },
+    "bpoNpc": {
+      "title": "NPC BPO Sourcing",
+      "treeTitle": "EVE Blueprint Market Tree",
+      "allCategories": "All NPC-Seeded BPOs",
+      "listTitle": "NPC-Seeded BPOs",
+      "stationsTitle": "NPC Selling Stations · {{name}}",
+      "searchPlaceholder": "Search BPO / product name / typeID (e.g. Raven)",
+      "sortLabel": "Sort",
+      "sortPriceAsc": "Price Low→High",
+      "sortPriceDesc": "Price High→Low",
+      "sortName": "Name A→Z",
+      "sortCorpCount": "Most Corps",
+      "originLabel": "Origin",
+      "originHangar": "Current Hangar System",
+      "onlyUnowned": "Unowned Only",
+      "ownedBadge": "Owned BPO",
+      "matchCount": "Showing {{shown}} / {{total}}",
+      "colBpoName": "Blueprint Original",
+      "colNpcBasePrice": "NPC Price",
+      "colNpcCorpCount": "Corps",
+      "npcPriceBadge": "NPC Price {{price}}",
+      "sellerCorpsLabel": "Selling corps (click to filter):",
+      "allCorpsBtn": "All Corps",
+      "emptyNoMatch": "No matching NPC-seeded BPOs found",
+      "selectPrompt": "Select a BPO on the left to view NPC selling corps and stations"
+    },
     "menus": {
       "copyTypeId": "Copy Type ID",
       "item": {
@@ -1259,6 +1288,7 @@
       },
       "blueprint": {
         "research": "Research analysis",
+        "findNpcSeller": "Find NPC BPO sellers",
         "copyName": "Copy blueprint name",
         "deleteRow": "Delete rows ({{count}})",
         "deleteRowSingle": "Delete row",

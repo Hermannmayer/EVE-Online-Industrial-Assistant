@@ -16,6 +16,8 @@ export interface LpCorpFilterGroup {
   favoriteCorps: string[];
   selectedCorpName: string;
   onToggleFavCorp: (corpName: string) => void;
+  onOpenCorpStations?: (corpId: number, corpName: string) => void;
+  selectedStationCorpId?: number;
   factions: LpFaction[];
   filteredCorps: LpCorp[];
 }
@@ -68,6 +70,8 @@ export const LpFilterBar: React.FC<LpFilterBarProps> = ({
     favoriteCorps,
     selectedCorpName,
     onToggleFavCorp,
+    onOpenCorpStations,
+    selectedStationCorpId,
     factions,
     filteredCorps,
   } = corp;
@@ -144,13 +148,24 @@ export const LpFilterBar: React.FC<LpFilterBarProps> = ({
         </RhineButton>
 
         {selectedCorpName && (
-          <RhineButton
-            size="compact"
-            variant={favoriteCorps.includes(selectedCorpName) ? "primary" : "default"}
-            onClick={() => onToggleFavCorp(selectedCorpName)}
-          >
-            {favoriteCorps.includes(selectedCorpName) ? t("monitor.lp.faved") : t("monitor.lp.favCorpButton")}
-          </RhineButton>
+          <>
+            <RhineButton
+              size="compact"
+              variant={favoriteCorps.includes(selectedCorpName) ? "primary" : "default"}
+              onClick={() => onToggleFavCorp(selectedCorpName)}
+            >
+              {favoriteCorps.includes(selectedCorpName) ? t("monitor.lp.faved") : t("monitor.lp.favCorpButton")}
+            </RhineButton>
+            {onOpenCorpStations && corpId > 0 && (
+              <RhineButton
+                size="compact"
+                variant={selectedStationCorpId === corpId ? "primary" : "default"}
+                onClick={() => onOpenCorpStations(corpId, selectedCorpName)}
+              >
+                {t("monitor.lp.viewExchangeStations")}
+              </RhineButton>
+            )}
+          </>
         )}
 
         <span className="h-4 w-[1px] bg-[var(--border)]" />

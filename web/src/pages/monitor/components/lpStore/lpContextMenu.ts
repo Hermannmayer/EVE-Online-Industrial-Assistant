@@ -9,6 +9,7 @@ export interface LpContextMenuActions {
   favoriteCorps: string[];
   onSelectItem?: LpStorePaneProps["onSelectItem"];
   onOpenBpcPanel: (row: LpRow) => void;
+  onOpenCorpStations?: (corpId: number, corpName: string) => void;
   onToggleFavCorp: (corpName: string) => void;
   onAskAi?: LpStorePaneProps["onAskAi"];
   onCopyMultibuy: (row: LpRow) => void;
@@ -19,7 +20,7 @@ export function buildLpContextMenu(
   actions: LpContextMenuActions,
   t: TFunction
 ): TableContextItem<LpRow>[] {
-  const { favoriteCorps, onSelectItem, onOpenBpcPanel, onToggleFavCorp, onAskAi, onCopyMultibuy } = actions;
+  const { favoriteCorps, onSelectItem, onOpenBpcPanel, onOpenCorpStations, onToggleFavCorp, onAskAi, onCopyMultibuy } = actions;
   const isBpc = String(row.offer_type || "").toLowerCase() === "bpc";
   const targetTid = isBpc && row.product_type_id && row.product_type_id > 0 ? row.product_type_id : row.type_id;
   const targetName = isBpc && row.product_name ? row.product_name : row.name;
@@ -30,6 +31,12 @@ export function buildLpContextMenu(
   ];
   if (isBpc) {
     items.push({ label: t("monitor.lp.openBpcBreakdown"), onClick: () => onOpenBpcPanel(row) });
+  }
+  if (onOpenCorpStations && row.corp_id > 0) {
+    items.push({
+      label: t("monitor.lp.viewExchangeStationsForCorp", { name: row.corp_name }),
+      onClick: () => onOpenCorpStations(row.corp_id, row.corp_name),
+    });
   }
   if (row.corp_name) {
     items.push({

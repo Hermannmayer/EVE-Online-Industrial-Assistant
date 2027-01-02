@@ -171,6 +171,7 @@ export const StorageHeader: React.FC<StorageHeaderProps> = ({
         items={[
           { key: "items", label: t("storage.header.tabItems") },
           { key: "blueprints", label: t("storage.header.tabBlueprints") },
+          { key: "bpo_npc", label: t("storage.header.tabBpoNpc") },
         ]}
       />
     </>

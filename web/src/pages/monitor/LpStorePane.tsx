@@ -10,6 +10,7 @@ import { LpSummaryBanner } from "./components/lpStore/LpSummaryBanner";
 import { LpFilterBar } from "./components/lpStore/LpFilterBar";
 import { LpRankingCard } from "./components/lpStore/LpRankingCard";
 import { LpBpcPanel } from "./components/lpStore/LpBpcPanel";
+import { LpCorpStationsDialog } from "./components/lpStore/LpCorpStationsDialog";
 
 export const LpStorePane: React.FC<LpStorePaneProps> = ({
   regionId,
@@ -58,6 +59,18 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({
     selectedCorpName,
     rows,
     cleanMultibuy,
+    stationTarget,
+    stationOriginRegionId,
+    setStationOriginRegionId,
+    stationHighsecOnly,
+    setStationHighsecOnly,
+    corpStations,
+    corpStationsLoading,
+    corpStationsError,
+    openCorpStations,
+    refreshCorpStations,
+    closeCorpStations,
+    copyStationName,
     toggleFavCorp,
     loadLp,
     openBpcPanel,
@@ -73,12 +86,25 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({
         onToggleFavCorp: toggleFavCorp,
         priceBasis,
         selectedOfferId: selectedOffer?.offer_id,
+        selectedStationCorpId: stationTarget?.corpId,
         onOpenBpcPanel: openBpcPanel,
+        onOpenCorpStations: openCorpStations,
         onSelectItem,
         onAskAi,
         t,
       }),
-    [favoriteCorps, toggleFavCorp, priceBasis, selectedOffer?.offer_id, openBpcPanel, onSelectItem, onAskAi, t]
+    [
+      favoriteCorps,
+      toggleFavCorp,
+      priceBasis,
+      selectedOffer?.offer_id,
+      stationTarget?.corpId,
+      openBpcPanel,
+      openCorpStations,
+      onSelectItem,
+      onAskAi,
+      t,
+    ]
   );
 
   const bpcColumns = useMemo<ColumnDef<BpcMaterialRow, unknown>[]>(() => buildBpcMaterialColumns(t), [t]);
@@ -97,6 +123,8 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({
           favoriteCorps,
           selectedCorpName,
           onToggleFavCorp: toggleFavCorp,
+          onOpenCorpStations: openCorpStations,
+          selectedStationCorpId: stationTarget?.corpId,
           factions: data?.factions ?? [],
           filteredCorps,
         }}
@@ -160,6 +188,20 @@ export const LpStorePane: React.FC<LpStorePaneProps> = ({
           bpcColumns={bpcColumns}
         />
       )}
+      <LpCorpStationsDialog
+        open={stationTarget !== null}
+        corpName={stationTarget?.corpName ?? ""}
+        data={corpStations}
+        loading={corpStationsLoading}
+        error={corpStationsError}
+        originRegionId={stationOriginRegionId}
+        onOriginRegionIdChange={setStationOriginRegionId}
+        highsecOnly={stationHighsecOnly}
+        onToggleHighsecOnly={() => setStationHighsecOnly((v) => !v)}
+        onCopyStation={copyStationName}
+        onRefresh={refreshCorpStations}
+        onClose={closeCorpStations}
+      />
     </div>
   );
 };

@@ -97,6 +97,7 @@ REFERENCE_TABLE_DDLS: tuple[str, ...] = (
     "CREATE TABLE IF NOT EXISTS station_service (service_id INTEGER PRIMARY KEY, service_name TEXT)",
     "CREATE TABLE IF NOT EXISTS research_agent (agent_id INTEGER PRIMARY KEY, corporation_id INTEGER, skill_type_id INTEGER, research_cost_modifier REAL)",
     "CREATE TABLE IF NOT EXISTS npc_corporation (corporation_id INTEGER PRIMARY KEY, en_name TEXT, zh_name TEXT)",
+    "CREATE TABLE IF NOT EXISTS npc_corporation_trade (corporation_id INTEGER NOT NULL, type_id INTEGER NOT NULL, PRIMARY KEY (corporation_id, type_id))",
     "CREATE TABLE IF NOT EXISTS agent (agent_id INTEGER PRIMARY KEY, corporation_id INTEGER, division_id INTEGER, level INTEGER, location_id INTEGER, quality INTEGER)",
     REGION_TABLE_DDL,
     "CREATE TABLE IF NOT EXISTS constellation (constellation_id INTEGER PRIMARY KEY, constellation_name TEXT, region_id INTEGER)",
@@ -110,7 +111,8 @@ async def initialize_database():
     async with _ref_db() as db:
         for sql in REFERENCE_TABLE_DDLS:
             await db.execute(sql)
-        for col, col_type in [("meta_group_id", "INTEGER"), ("category_id", "INTEGER")]:
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_npc_corp_trade_type ON npc_corporation_trade(type_id)")
+        for col, col_type in [("meta_group_id", "INTEGER"), ("category_id", "INTEGER"), ("base_price", "REAL")]:
             try:
                 await db.execute(f"ALTER TABLE item ADD COLUMN {col} {col_type}")
             except aiosqlite.OperationalError as e:
@@ -171,21 +173,34 @@ async def write_meta_groups():
         return
 
     updates = []
+    base_price_updates = []
     for tid_str, tdata in type_ids.items():
         tid = int(tid_str) if not isinstance(tid_str, int) else tid_str
         mgid = tdata.get("metaGroupID")
         if mgid is not None:
             updates.append((int(mgid), tid))
+        bp = tdata.get("basePrice")
+        if bp is not None:
+            base_price_updates.append((float(bp), tid))
 
-    if updates:
+    if updates or base_price_updates:
         async with _ref_db() as db:
             for i in range(0, len(updates), BATCH_SIZE):
                 await db.executemany(
                     "UPDATE item SET meta_group_id = ? WHERE type_id = ?",
                     updates[i : i + BATCH_SIZE],
                 )
+            for i in range(0, len(base_price_updates), BATCH_SIZE):
+                await db.executemany(
+                    "UPDATE item SET base_price = ? WHERE type_id = ?",
+                    base_price_updates[i : i + BATCH_SIZE],
+                )
             await db.commit()
-        log.info(f"item.meta_group_id 更新完成 ({len(updates)} 条)")
+        log.info(
+            "item.meta_group_id (%s 条) 与 base_price (%s 条) 更新完成",
+            len(updates),
+            len(base_price_updates),
+        )
 
 
 async def write_type_materials():

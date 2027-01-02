@@ -1,5 +1,10 @@
 /** LP 商店兑换率面板的数据契约与公共类型。 */
 
+import type { components } from "../../../lib/api-types.generated";
+
+export type NpcStationItem = components["schemas"]["NpcStationItem"];
+export type LpCorpStationsResponse = components["schemas"]["LpCorpStationsResponse"];
+
 export interface LpFaction {
   faction: string;
   offer_count: number;

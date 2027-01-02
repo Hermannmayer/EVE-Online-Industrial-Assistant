@@ -1492,6 +1492,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pulse/lp/corp-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pulse Lp Corp Stations
+         * @description 查询指定 NPC 军团全宇宙支持 LP 商店兑换的空间站及距市场枢纽的跳数。
+         */
+        get: operations["pulse_lp_corp_stations_api_pulse_lp_corp_stations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pulse/macro": {
         parameters: {
             query?: never;
@@ -2276,6 +2296,46 @@ export interface paths {
          * @description 通过 ESI `POST /ui/openwindow/marketdetails/` 在游戏客户端打开指定物品市场详情。
          */
         post: operations["open_market_in_game_route_api_query_open_market_in_game_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/query/bpo-npc-tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query Bpo Npc Tree
+         * @description 返回全宇宙 NPC 官售原图（BPO）的 EVE 市场分类树及各节点原图计数。
+         */
+        get: operations["query_bpo_npc_tree_api_query_bpo_npc_tree_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/query/bpo-npc-sellers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query Bpo Npc Sellers
+         * @description 按市场分类树、关键词、军团或精确 type_id 查询 NPC 官售原图及售卖空间站。
+         */
+        get: operations["query_bpo_npc_sellers_api_query_bpo_npc_sellers_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5319,6 +5379,134 @@ export interface components {
             /** Ignore Tiny Scraps */
             ignore_tiny_scraps?: boolean | null;
         };
+        /** BpoNpcCorpSummary */
+        BpoNpcCorpSummary: {
+            /** Corp Id */
+            corp_id: number;
+            /** Corp Name */
+            corp_name: string;
+            /** En Corp Name */
+            en_corp_name: string;
+            /** Station Count */
+            station_count: number;
+        };
+        /** BpoNpcListItem */
+        BpoNpcListItem: {
+            /** Type Id */
+            type_id: number;
+            /** Name */
+            name: string;
+            /** En Name */
+            en_name: string;
+            /** Base Price */
+            base_price: number;
+            /** Corp Count */
+            corp_count: number;
+            /** Market Group Id */
+            market_group_id?: number | null;
+            /**
+             * Owned In Hangar
+             * @default false
+             */
+            owned_in_hangar: boolean;
+            /** Icon Url */
+            icon_url: string;
+        };
+        /** BpoNpcSellerDetail */
+        BpoNpcSellerDetail: {
+            /** Type Id */
+            type_id: number;
+            /** Name */
+            name: string;
+            /** En Name */
+            en_name: string;
+            /** Base Price */
+            base_price: number;
+            /** Market Group Id */
+            market_group_id?: number | null;
+            /**
+             * Owned In Hangar
+             * @default false
+             */
+            owned_in_hangar: boolean;
+            /** Icon Url */
+            icon_url: string;
+            /** Corp Count */
+            corp_count: number;
+            /** Total Stations */
+            total_stations: number;
+            /** Highsec Stations */
+            highsec_stations: number;
+            /** Corps */
+            corps: components["schemas"]["BpoNpcCorpSummary"][];
+            /** Stations */
+            stations: components["schemas"]["BpoNpcStationItem"][];
+        };
+        /** BpoNpcSellersResponse */
+        BpoNpcSellersResponse: {
+            /** Origin System Id */
+            origin_system_id: number;
+            /** Origin System Name */
+            origin_system_name: string;
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["BpoNpcListItem"][];
+            selected?: components["schemas"]["BpoNpcSellerDetail"] | null;
+        };
+        /** BpoNpcStationItem */
+        BpoNpcStationItem: {
+            /** Station Id */
+            station_id: number;
+            /** Station Name */
+            station_name: string;
+            /** Solar System Id */
+            solar_system_id: number;
+            /** Solar System Name */
+            solar_system_name: string;
+            /** Security */
+            security: number;
+            /** Security Band */
+            security_band: string;
+            /** Region Id */
+            region_id: number;
+            /** Region Name */
+            region_name: string;
+            /** Corp Id */
+            corp_id: number;
+            /** Corp Name */
+            corp_name: string;
+            /** Highsec Jumps */
+            highsec_jumps?: number | null;
+            /** Shortest Jumps */
+            shortest_jumps?: number | null;
+        };
+        /** BpoNpcTreeNode */
+        BpoNpcTreeNode: {
+            /** Market Group Id */
+            market_group_id: number;
+            /** Parent Group Id */
+            parent_group_id?: number | null;
+            /** Name */
+            name: string;
+            /** En Name */
+            en_name: string;
+            /** Count */
+            count: number;
+            /** Depth */
+            depth: number;
+            /** Has Children */
+            has_children: boolean;
+        };
+        /** BpoNpcTreeResponse */
+        BpoNpcTreeResponse: {
+            /** Total Bpos */
+            total_bpos: number;
+            /** Uncategorized Count */
+            uncategorized_count: number;
+            /** Nodes */
+            nodes: components["schemas"]["BpoNpcTreeNode"][];
+        };
         /** ChildParallelApplyRequest */
         ChildParallelApplyRequest: {
             /** Updates */
@@ -5517,6 +5705,25 @@ export interface components {
             /** Actual Output Runs */
             actual_output_runs: number;
         };
+        /** LpCorpStationsResponse */
+        LpCorpStationsResponse: {
+            /** Corp Id */
+            corp_id: number;
+            /** Corp Name */
+            corp_name: string;
+            /** En Corp Name */
+            en_corp_name: string;
+            /** Origin System Id */
+            origin_system_id: number;
+            /** Origin System Name */
+            origin_system_name: string;
+            /** Total Stations */
+            total_stations: number;
+            /** Highsec Stations */
+            highsec_stations: number;
+            /** Stations */
+            stations: components["schemas"]["NpcStationItem"][];
+        };
         /**
          * ManualLedgerEntryRequest
          * @description 离线手动记账请求体。
@@ -5666,6 +5873,33 @@ export interface components {
         MinSavePctRequest: {
             /** Min Save Pct */
             min_save_pct: number;
+        };
+        /** NpcStationItem */
+        NpcStationItem: {
+            /** Station Id */
+            station_id: number;
+            /** Station Name */
+            station_name: string;
+            /** Solar System Id */
+            solar_system_id: number;
+            /** Solar System Name */
+            solar_system_name: string;
+            /** Security */
+            security: number;
+            /** Security Band */
+            security_band: string;
+            /** Region Id */
+            region_id: number;
+            /** Region Name */
+            region_name: string;
+            /** Corp Id */
+            corp_id: number;
+            /** Corp Name */
+            corp_name: string;
+            /** Highsec Jumps */
+            highsec_jumps?: number | null;
+            /** Shortest Jumps */
+            shortest_jumps?: number | null;
         };
         /** PlanCreateRequest */
         PlanCreateRequest: {
@@ -8572,6 +8806,41 @@ export interface operations {
             };
         };
     };
+    pulse_lp_corp_stations_api_pulse_lp_corp_stations_get: {
+        parameters: {
+            query: {
+                corp_id: number;
+                region_id?: number;
+                origin_system_id?: number | null;
+                highsec_only?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LpCorpStationsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     pulse_macro_api_pulse_macro_get: {
         parameters: {
             query?: {
@@ -10062,6 +10331,66 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    query_bpo_npc_tree_api_query_bpo_npc_tree_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BpoNpcTreeResponse"];
+                };
+            };
+        };
+    };
+    query_bpo_npc_sellers_api_query_bpo_npc_sellers_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                type_id?: number | null;
+                market_group_id?: number | null;
+                corp_id?: number | null;
+                hangar_id?: number | null;
+                region_id?: number;
+                origin_system_id?: number | null;
+                highsec_only?: boolean;
+                sort_by?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BpoNpcSellersResponse"];
                 };
             };
             /** @description Validation Error */

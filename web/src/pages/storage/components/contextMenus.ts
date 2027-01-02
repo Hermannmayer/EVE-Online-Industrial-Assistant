@@ -29,6 +29,7 @@ export interface ItemContextMenuHandlers {
 
 export interface BlueprintContextMenuHandlers {
   onResearch: (row: BlueprintRow) => void;
+  onFindBpoNpcSeller?: (blueprintTypeId: number) => void;
   onCopyNames: (rows: BlueprintRow[]) => void;
   onCopyTypeIds: (rows: BlueprintRow[]) => void;
   onSendToEstimate: (rows: BlueprintRow[]) => void;
@@ -172,6 +173,14 @@ export function buildBlueprintContextMenu(
       label: t("storage.menus.blueprint.research"),
       onClick: () => handlers.onResearch(row),
     },
+    ...(single && handlers.onFindBpoNpcSeller
+      ? [
+          {
+            label: t("storage.menus.blueprint.findNpcSeller"),
+            onClick: () => handlers.onFindBpoNpcSeller?.(row.blueprint_type_id || row.type_id),
+          },
+        ]
+      : []),
     {
       label: t("storage.menus.blueprint.copyName"),
       onClick: () => handlers.onCopyNames(targetRows),

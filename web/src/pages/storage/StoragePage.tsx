@@ -3,8 +3,9 @@
  * 双 Tab、全套右键多选菜单、跨页联动出口与剪贴板/钱包/ESI 同步导入弹窗。
  */
 
-import React, { useRef } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { BlueprintsTab } from "./components/BlueprintsTab";
+import { BpoNpcSellersTab } from "./components/BpoNpcSellersTab";
 import { ItemsTab } from "./components/ItemsTab";
 import { StorageDialogs } from "./components/StorageDialogs";
 import { StorageHeader } from "./components/StorageHeader";
@@ -12,13 +13,22 @@ import { useStorageActions } from "./hooks/useStorageActions";
 import { useStorageAi } from "./hooks/useStorageAi";
 import { useStorageData } from "./hooks/useStorageData";
 import { useStorageMenus } from "./hooks/useStorageMenus";
+import type { StorageTab } from "./types";
 
 export const StoragePage: React.FC<{ active?: boolean }> = ({ active = true }) => {
   const data = useStorageData(active);
   const actions = useStorageActions(data);
-  const menus = useStorageMenus(actions);
+  const [bpoFocusTypeId, setBpoFocusTypeId] = useState<number | null>(null);
+  const handleFindBpoNpcSeller = useCallback(
+    (blueprintTypeId: number) => {
+      setBpoFocusTypeId(blueprintTypeId);
+      data.setActiveTab("bpo_npc");
+    },
+    [data.setActiveTab]
+  );
+  const menus = useStorageMenus(actions, { onFindBpoNpcSeller: handleFindBpoNpcSeller });
   const ai = useStorageAi(data);
-  const mountedTabsRef = useRef<Set<"items" | "blueprints">>(new Set([data.activeTab]));
+  const mountedTabsRef = useRef<Set<StorageTab>>(new Set([data.activeTab]));
   mountedTabsRef.current.add(data.activeTab);
   const mountedTabs = mountedTabsRef.current;
 
@@ -85,6 +95,16 @@ export const StoragePage: React.FC<{ active?: boolean }> = ({ active = true }) =
               onAutoFill: actions.handleAutoFillFiltered,
             }}
             menuHandlers={menus.blueprintMenuHandlers}
+          />
+        </div>
+      )}
+
+      {mountedTabs.has("bpo_npc") && (
+        <div className={data.activeTab === "bpo_npc" ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
+          <BpoNpcSellersTab
+            hangarId={data.hangarId}
+            focusTypeId={bpoFocusTypeId}
+            onConsumeFocusTypeId={() => setBpoFocusTypeId(null)}
           />
         </div>
       )}
